@@ -192,8 +192,8 @@ impl World {
             if self.player.weapon == crate::Weapon::Greatsword { self.player.gear.crossguard(); }
             self.player.arms.counter = self.time + crate::tuning::arms::RECOVER + WINDUP;
             let first = self.events.len();
-            self.sends_off(m, harm, a, its, cut);
-            if harm == 0 && let Some(hit) = self.events[first..].iter_mut().find(|e| e.kind == Ev::Hit) {
+            self.sends_off(m, harm, a, its, cut, true);
+            if let Some(hit) = self.events[first..].iter_mut().find(|e| e.kind == Ev::Hit) {
                 hit.cells |= Met::HEARD_AS_KICK;
             }
             // What did no harm lights nobody up.
@@ -240,6 +240,7 @@ impl World {
         }
         // The leg takes up part of the return before it reaches the kicker's head.
         landed.n = ((back - self.kick_brace()) / LEG).clamp(0., 1.);
+        landed.impact_by(self.seated());
         self.events.push(landed);
         if any { self.noise(x, y, noise::HIT, true); }
         // And whatever lies about loose there flies.
@@ -326,9 +327,11 @@ impl World {
     }
 
     /// Somebody is sent that way at that speed. What feet can catch they step back; anything faster takes them off their feet.
-    pub(crate) fn sends_off(&mut self, m: &mut Mob, harm: i32, a: f32, speed: f32, cut: Cut) {
+    pub(crate) fn sends_off(&mut self, m: &mut Mob, harm: i32, a: f32, speed: f32, cut: Cut, kicked: bool) {
         let slips = m.slips;
-        self.wound(m, harm, a, carries(speed).larger(0.05), cut);
+        let push = carries(speed).larger(0.05);
+        if kicked { self.wound_from_player(m, harm, a, push, cut); }
+        else { self.wound(m, harm, a, push, cut); }
         if m.mode == Mode::Dead || speed <= crate::tuning::tumble::BACKS { return; }
         // Someone off their feet cannot finish the blow they were winding up.
         if m.grounded() && !m.rooted() {
@@ -402,7 +405,7 @@ impl World {
             // Nobody has set their feet against that.
             let (its, own) = shares(closing, mine, unmoved(o));
             let a = dy.arctangent2(dx);
-            self.sends_off(&mut mobs[j], 0, a, its, Cut::None);
+            self.sends_off(&mut mobs[j], 0, a, its, Cut::None, false);
             self.stopped_by(&mut mobs[j], a + std::f32::consts::PI, its);
             mobs[i].flung = (v.0 - a.cosine() * own, v.1 - a.sine() * own);
             self.stopped_by(&mut mobs[i], a, own);

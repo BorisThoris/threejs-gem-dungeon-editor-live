@@ -239,7 +239,7 @@ impl World {
                     }
                     let before = V(m.x, m.y, m.z + m.h);
                     let events = self.events.len();
-                    self.wound(m, q.damage, face, if q.head == 2 { BRACE } else { RECOVER }, cut_at(m.z));
+                    self.wound_from_player(m, q.damage, face, if q.head == 2 { BRACE } else { RECOVER }, cut_at(m.z));
                     let blocked = self.events[events..].iter().any(|e| matches!(e.kind, Ev::Blocked | Ev::Splits) && e.mob == Some(m.kind));
                     if blocked {
                         lodged = None;

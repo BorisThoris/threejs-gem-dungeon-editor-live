@@ -94,7 +94,14 @@ impl Hud {
     pub fn captioned(&self) -> Vec<&str> { self.captions.iter().map(|c| &*c.text).collect() }
     pub fn events(&mut self, w: &World, events: &[Event]) {
         for e in events {
-            match e.kind { Ev::Hurt => (self.hurt, self.hurt_at, self.hurt_by) = (0., (e.x, e.y), w.mobs.iter().find(|m| !m.gone && (m.x - e.x).hypot(m.y - e.y) < 0.2).map(|m| m.id)), Ev::Hit => self.hit = 0., Ev::Kill => self.kill = 0., Ev::Wound => self.ail = gem_core::wounds::Ail::ALL.get(e.cells as usize).map(|a| (*a, 0.)), _ => {} }
+            match e.kind {
+                Ev::Hurt => (self.hurt, self.hurt_at, self.hurt_by) = (0., (e.x, e.y),
+                    w.mobs.iter().find(|m| !m.gone && (m.x - e.x).hypot(m.y - e.y) < 0.2).map(|m| m.id)),
+                Ev::Hit if e.impact_seat() == Some(w.seated()) && !e.shielded_impact() => self.hit = 0.,
+                Ev::Kill if e.impact_seat() == Some(w.seated()) => self.kill = 0.,
+                Ev::Wound => self.ail = gem_core::wounds::Ail::ALL.get(e.cells as usize).map(|a| (*a, 0.)),
+                _ => {}
+            }
             let Some((text, far)) = (e.kind == Ev::BowDraws && e.n > 3.5).then_some(if e.n > 5.5 { ("a blade, going by", 8.) } else if e.n > 4.5 { ("a small bell", 24.) } else { ("a chain, running over iron", 10.) }).or(caption(e.kind)).or((e.kind == Ev::Shift && e.n > 0.5).then_some(("something loose inside", 6.))) else { continue };
             if (e.x - w.player.x).hypot(e.y - w.player.y) > far { continue; }
             // Whoever minds its own business may walk about.
@@ -525,6 +532,21 @@ fn what_strikes_from_behind_has_an_arrow() {
     use std::f32::consts::PI;
     assert!(side(PI, 1.1) == Icon::ArrowD && side(-PI / 2., 0.8) == Icon::ArrowL && side(0., 9.) == Icon::ArrowU);
     assert!(side(PI, 0.1) == Icon::Dot, "what is underfoot has no side");
+}
+
+#[test]
+fn the_sight_only_confirms_your_own_body_hit_or_kill() {
+    let w = World::lab(5);
+    let tells = |kind, cells| {
+        let mut h = Hud::default();
+        h.events(&w, &[Event { kind, cells, ..Default::default() }]);
+        (h.hit == 0., h.kill == 0.)
+    };
+    assert_eq!(tells(Ev::Hit, 1 << 32), (true, false));
+    assert_eq!(tells(Ev::Hit, (1 << 32) | (1 << 25)), (false, false));
+    assert_eq!(tells(Ev::Hit, 2 << 32), (false, false));
+    assert_eq!(tells(Ev::Kill, 1 << 32), (false, true));
+    assert_eq!(tells(Ev::Kill, 2 << 32), (false, false));
 }
 
 /// An arrowhead of whole pixels pointing along `face`, edged in ink.

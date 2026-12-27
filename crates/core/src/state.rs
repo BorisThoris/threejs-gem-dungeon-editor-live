@@ -309,6 +309,23 @@ impl Event {
         Some(((self.cells >> 9) as usize, crate::wield::Hand::ALL[(self.cells >> 8 & 1) as usize], weapon))
     }
 
+    const SHIELDED_HIT: u64 = 1 << 25;
+
+    pub(crate) fn impact_by(&mut self, seat: usize) {
+        self.cells |= (seat as u64 + 1) << 32;
+    }
+
+    pub(crate) fn hit_shield(&mut self) { self.cells |= Self::SHIELDED_HIT; }
+
+    /// The player whose weapon or boot made contact. The low bits still describe its material and force.
+    pub fn impact_seat(self) -> Option<usize> {
+        if !matches!(self.kind, Ev::Hit | Ev::Kick | Ev::Kill) { return None; }
+        ((self.cells >> 32) as usize).checked_sub(1)
+    }
+
+    /// The blow was stopped by a creature's shield, before it could touch the body.
+    pub fn shielded_impact(self) -> bool { self.kind == Ev::Hit && self.cells & Self::SHIELDED_HIT != 0 }
+
     const SWING_CHARGED: u64 = 1;
     const SWING_LEVER: u64 = 2;
 

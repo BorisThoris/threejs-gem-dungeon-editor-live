@@ -107,10 +107,10 @@ impl Fx {
         self.base = f.ground_at(x, y);
         let owner = e.shooter().or_else(|| e.parry().map(|(who, ..)| who))
             .or_else(|| e.weapon_draw().map(|d| d.seat)).or_else(|| e.shield_block().map(|(who, _)| who))
-            .or_else(|| e.floor_pickup().map(|p| p.seat)).or_else(|| e.swinging_seat());
-        let own = owner.map_or_else(|| e.kind != Ev::Swing && (x - cam.eye[0]).hypot(y - cam.eye[1]) < 0.6,
-            |who| Some(who) == seat);
-        if own && e.kind != Ev::Parried { (x, y) = (x + cam.fwd[0] * 0.9, y + cam.fwd[1] * 0.9); }
+            .or_else(|| e.floor_pickup().map(|p| p.seat)).or_else(|| e.swinging_seat()).or_else(|| e.impact_seat());
+        let own = owner.map_or_else(|| !matches!(e.kind, Ev::Swing | Ev::Hit | Ev::Kick | Ev::Kill)
+            && (x - cam.eye[0]).hypot(y - cam.eye[1]) < 0.6, |who| Some(who) == seat);
+        if own && !matches!(e.kind, Ev::Parried | Ev::Hit | Ev::Kick | Ev::Kill) { (x, y) = (x + cam.fwd[0] * 0.9, y + cam.fwd[1] * 0.9); }
         self.happen(e, x, y, n, own, cam);
         self.base = 0.;
     }
@@ -152,17 +152,26 @@ impl Fx {
             Ev::DryFire => cam.recoil(0.25),
             Ev::Draw if own && e.weapon_draw().is_none_or(|d| d.from != gem_core::wield::DrawFrom::OtherHand) => cam.knock += 0.05,
             // The boot stops at contact. Only the return that gets through the braced leg throws the view back.
-            Ev::Kick if !cam.calm => {
+            Ev::Kick if own && !cam.calm => {
                 if let Some(m) = gem_core::blow::Met::of(e.cells) {
                     let back = n.clamp(0., 1.);
                     cam.recoil(0.24 + 0.5 * m.force + 0.75 * back);
                     self.shake(0.06 + 0.12 * m.force + 0.12 * back);
                 } else { cam.recoil(0.16); }
             }
-            // As hard as it was.
-            Ev::Hit if e.cells & gem_core::blow::Met::HEARD_AS_KICK == 0 => { let k = gem_core::blow::Met::of(e.cells).map_or(0.5, |m| m.force); self.shake(0.06 + 0.26 * k); cam.recoil(0.12 + 0.5 * k); }
+            Ev::Hit if own && e.cells & gem_core::blow::Met::HEARD_AS_KICK == 0 => {
+                let force = gem_core::blow::Met::of(e.cells).map_or(0.5, |m| m.force);
+                let calm = if cam.calm { 0.4 } else { 1. };
+                if e.shielded_impact() {
+                    self.shake(calm * (0.03 + 0.09 * force));
+                    cam.recoil(calm * (0.08 + 0.17 * force));
+                } else {
+                    self.shake(calm * (0.06 + 0.26 * force));
+                    cam.recoil(calm * (0.12 + 0.5 * force));
+                }
+            }
             Ev::BarHit => { self.shake(0.22); cam.recoil(0.35); }
-            Ev::Kill | Ev::BoneDown | Ev::HarrierDown => { self.shake(0.25); }
+            Ev::Kill if own && !cam.calm => { self.shake(0.08); }
             Ev::Hurt => { self.hurt = 1.; self.shake(0.55); cam.recoil(-1.2); cam.knock += if self.unit() < 0.5 { 1. } else { -1. }; }
             Ev::Die => { self.hurt = 1.; self.shake(0.8); }
             // Nothing was struck. It passes close before the eyes, and its own light with it.
@@ -327,6 +336,38 @@ impl Fx {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_player_who_lands_a_blow_feels_the_impact() {
+        let w = gem_core::World::lab(5);
+        let met = gem_core::blow::Met { on: Stuffs::Flesh, by: Stuffs::Iron, force: 0.75 }.pack();
+        for kind in [Ev::Hit, Ev::Kick, Ev::Kill] {
+            let event = Event { kind, cells: (3 << 32) | met, ..Default::default() };
+            for seat in [None, Some(0), Some(2)] {
+                let mut fx = Fx::default();
+                fx.event(&event, &w.floor, seat, &mut Camera::default());
+                assert_eq!(fx.trauma > 0., seat == Some(2), "{kind:?} for {seat:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_shield_catch_feels_different_from_a_body_hit_and_calm_limits_both() {
+        let w = gem_core::World::lab(5);
+        let met = gem_core::blow::Met { on: Stuffs::Flesh, by: Stuffs::Iron, force: 0.8 }.pack();
+        let reacts = |shielded, calm| {
+            let mut cam = Camera::default();
+            cam.calm = calm;
+            let mut fx = Fx::default();
+            let flags = if shielded { 1 << 25 } else { 0 };
+            let event = Event { kind: Ev::Hit, cells: (1 << 32) | met | flags, ..Default::default() };
+            fx.event(&event, &w.floor, Some(0), &mut cam);
+            fx.trauma
+        };
+        let shield = reacts(true, false);
+        assert!(shield > 0. && shield < reacts(false, false));
+        assert!(reacts(true, true) < shield && reacts(false, true) < reacts(false, false));
+    }
 
     #[test]
     fn only_a_local_parry_waits_for_the_drawn_blade_before_sparking() {

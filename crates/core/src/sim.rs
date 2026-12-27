@@ -1188,7 +1188,7 @@ impl World {
                 }
             }
             if ether && mob.is_some_and(|i| self.prism_drinks(&mobs[i])) { continue; }
-            if let Some(i) = mob { let cut = shot(self, mobs[i].z); self.wound(&mut mobs[i], w.damage, a, if w.balls > 1 { 0.14 } else { 0.4 }, cut); }
+            if let Some(i) = mob { let cut = shot(self, mobs[i].z); self.wound_from_player(&mut mobs[i], w.damage, a, if w.balls > 1 { 0.14 } else { 0.4 }, cut); }
             else if let Some(i) = thing { if takes_blows(self.floor.things[i].kind) && !is_alight(&self.floor.things[i]) { let cut = shot(self, self.floor.foot_of(&self.floor.things[i])); self.lets_out(); self.chip(i, w.damage, a, cut); } else { self.spill(i, a); } }
             // The ground, or the side of something higher: only what is marked on a wall is.
             else if tall && line < flat - 0.01 { let h = (eye + tilt * line - self.floor.ground_at(x + dx * (line - 0.02), y + dy * (line - 0.02))).larger(0.02); self.events.push(Event { kind: Ev::Puff, x: x + dx * (line - 0.02), y: y + dy * (line - 0.02), n: 1., h, ..Default::default() }); }

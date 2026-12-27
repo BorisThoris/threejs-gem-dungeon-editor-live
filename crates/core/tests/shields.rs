@@ -66,6 +66,9 @@ fn it_stops_a_blow_from_the_front_and_none_from_behind() {
         blow(&mut w);
         assert!(saw(&w, Ev::Blocked) && !reached(&w), "{arm:?}: {}", w.mobs[0].hp);
         assert!(boards(&w) < whole(), "{arm:?} leaves its mark");
+        let hit = w.events.iter().find(|e| e.kind == Ev::Hit).expect("the weapon met the shield");
+        assert!(hit.shielded_impact());
+        assert_eq!(hit.impact_seat(), Some(0));
         // Round behind him, and from the side.
         for (x, y) in [(9.5, 4.8), (10.7, 6.)] {
             let mut w = meet(clad, true, 1.2);
@@ -73,6 +76,9 @@ fn it_stops_a_blow_from_the_front_and_none_from_behind() {
             place(&mut w, x, y);
             blow(&mut w);
             assert!(reached(&w) && boards(&w) == whole(), "{arm:?} from {x} {y}: {}", w.mobs[0].hp);
+            let hit = w.events.iter().find(|e| e.kind == Ev::Hit).expect("the weapon reached the body");
+            assert!(!hit.shielded_impact());
+            assert_eq!(hit.impact_seat(), Some(0));
         }
     }
 }

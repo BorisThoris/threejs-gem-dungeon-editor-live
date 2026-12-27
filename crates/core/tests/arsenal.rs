@@ -425,7 +425,14 @@ fn a_full_draw_leaves_the_arrow_in_the_moving_body() {
         if w.shafts().first().is_some() { break; }
     }
     assert!(w.shafts()[0].v.len() >= 33.);
-    for _ in 0..14 { tick(&mut w, Input { pitch, ..Default::default() }); }
+    let mut hit = None;
+    for _ in 0..14 {
+        tick(&mut w, Input { pitch, ..Default::default() });
+        hit = hit.or_else(|| w.events.iter().find(|e| e.kind == Ev::Hit).copied());
+    }
+    let hit = hit.expect("the arrow hit the guard");
+    assert_eq!(hit.impact_seat(), Some(0));
+    assert!(!hit.shielded_impact());
     let arrow = |w: &World| {
         let l = w.lost.iter().find(|l| l.figure == Figure::Arrow).expect("a shaft after the hit");
         assert!(l.rests && l.at.2 > 0.45, "the shaft stays lodged: {:?}", l.at);

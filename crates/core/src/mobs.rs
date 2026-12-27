@@ -684,14 +684,16 @@ impl World {
 
     // ------------------------------------------------------------ being hurt
     /// Wounds that can take a living figure out of its day or its fight.
-    pub(crate) fn living_injuries(&mut self, m: &mut Mob) {
+    pub(crate) fn living_injuries(&mut self, m: &mut Mob) { self.living_injuries_from(m, None); }
+
+    fn living_injuries_from(&mut self, m: &mut Mob, attacker: Option<usize>) {
         if m.gone || m.mode == Mode::Dead || m.body.skin.is_empty() || gem_matter::anatomy(m.figure()).vitals.is_empty() { return; }
         if !m.enough() {
             self.why_ends(m, false);
-            self.die(m);
+            self.die_from(m, attacker);
         } else if m.body.spent >= crate::tuning::able::LIVING_BLOOD {
             self.because(|| format!("{:?} ends: too much blood lost", m.kind));
-            self.die(m);
+            self.die_from(m, attacker);
         } else if m.mode != Mode::Down && m.can(Can::Walk) < crate::tuning::able::SUPPORT {
             self.lays_low(m);
         }
@@ -726,27 +728,39 @@ impl World {
     /// The weapon has reached a body. The defender can still stop the blow.
     pub(crate) fn wound_melee(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut) {
         let bonus = self.sneak_bonus(m);
-        self.wound_with(m, damage, angle, push, cut, bonus);
+        self.wound_with(m, damage, angle, push, cut, Some((self.seated(), bonus)));
+    }
+
+    /// A player attack without the melee opening bonus.
+    pub(crate) fn wound_from_player(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut) {
+        self.wound_with(m, damage, angle, push, cut, Some((self.seated(), 0)));
     }
 
     /// A blow (`damage` above 0) or a push (0) from the direction `angle`, `push` tiles back.
     pub(crate) fn wound(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut) {
-        self.wound_with(m, damage, angle, push, cut, 0);
+        self.wound_with(m, damage, angle, push, cut, None);
     }
 
-    fn wound_with(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut, bonus: i32) {
+    fn wound_with(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut, attack: Option<(usize, i32)>) {
         if m.mode == Mode::Dead { return; }
         self.party_struck(m);
         let met = self.met(m, damage, &cut).pack();
+        let hit = self.events.len();
         self.events.push(Event { kind: Ev::Hit, x: m.x, y: m.y, n: damage as f32, cells: met, ..Default::default() });
         if damage > 0 { self.fate_cut(m, cut); }
         if m.kind == MobKind::Keeper { return; }
-        let Some((damage, cut)) = self.fended(m, damage, angle, cut) else { return };
+        let through = self.fended(m, damage, angle, cut);
+        let attacker = attack.map(|(seat, _)| seat);
+        let shielded = through.is_none() && self.events[hit + 1..].iter()
+            .any(|e| matches!(e.kind, Ev::Blocked | Ev::Splits) && e.mob == Some(m.kind));
+        if shielded { self.events[hit].hit_shield(); }
+        if let Some(seat) = attacker && (through.is_some() || shielded) { self.events[hit].impact_by(seat); }
+        let Some((damage, cut)) = through else { return };
         m.hurt_until = self.time + 0.14;
         let push = if m.kind == MobKind::Crown { 0. } else { push };
         self.ground_tips(m, angle, push);
         // Keep the ordinary sleep vulnerability, then add a single opening-strike bonus.
-        let bonus = if damage > 0 && !matches!(cut, Cut::None) { bonus } else { 0 };
+        let bonus = if damage > 0 && !matches!(cut, Cut::None) { attack.map_or(0, |(_, bonus)| bonus) } else { 0 };
         let damage = (if m.mode == Mode::Sleep || self.icehouse_brittle(m.id) { damage * 3 } else { damage }) + bonus;
         let had = m.hp.max(1);
         // A foot that does harm pushes all the same.
@@ -765,8 +779,8 @@ impl World {
             return self.lays_low(m);
         }
         // A body with next to nothing left is not one.
-        if done || !m.stands_up() { self.why_ends(m, done); self.die(m); return self.fells(m, angle, push, cut); }
-        self.living_injuries(m);
+        if done || !m.stands_up() { self.why_ends(m, done); self.die_from(m, attacker); return self.fells(m, angle, push, cut); }
+        self.living_injuries_from(m, attacker);
         if m.mode == Mode::Dead || m.laid_low() { return; }
         if self.being_splits(m, damage, &cut, throw) { return m.steps_back(angle, push); }
         match m.kind {
@@ -814,7 +828,9 @@ impl World {
         }
     }
 
-    pub(crate) fn die(&mut self, m: &mut Mob) {
+    pub(crate) fn die(&mut self, m: &mut Mob) { self.die_from(m, None); }
+
+    fn die_from(&mut self, m: &mut Mob, attacker: Option<usize>) {
         if m.mode == Mode::Dead { return; }
         let carrying = m.kind == MobKind::Cutpurse && m.lets_go();
         self.fate_down(m);
@@ -824,7 +840,13 @@ impl World {
         m.set(Mode::Dead);
         m.hp = 0;
         if let Some(p) = crate::folk::person(m.kind) { self.folk_died(m, p); }
-        else if !self.sim.wild { self.stats.kills += 1; self.spoils(m); self.emit(Ev::Kill, m.x, m.y, 0.); }
+        else if !self.sim.wild {
+            self.stats.kills += 1;
+            self.spoils(m);
+            let mut kill = Event { kind: Ev::Kill, x: m.x, y: m.y, ..Default::default() };
+            if let Some(seat) = attacker { kill.impact_by(seat); }
+            self.events.push(kill);
+        }
         // The bones went down armed, some of them.
         if m.kind == MobKind::Bonehand && self.rng().chance(0.55) { let room = self.floor.room_of(m.x, m.y).max(0) as usize; let n = self.rng().int(1, 3); let t = self.floor.add_thing(ThingKind::Charges, m.x, m.y, room); t.n = n; let i = t.id; self.goods_fall(i, crate::tuning::lying::FROM_BOX, gem_matter::V::default()); }
         match m.kind {

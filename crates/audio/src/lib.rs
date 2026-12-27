@@ -87,7 +87,8 @@ impl Listener {
             if e.kind == Ev::Speaks && e.mob.is_some() { continue; }
             if e.floor_pickup().is_some_and(|p| world.is_some_and(|w| p.seat != w.seated())) { continue; }
             let heard_as_kick = e.kind == Ev::Hit && e.cells & gem_core::blow::Met::HEARD_AS_KICK != 0;
-            if heard_as_kick || e.kind == Ev::Kick && e.cells == 0 { continue; }
+            if heard_as_kick || e.shielded_impact()
+                || e.kind == Ev::Kick && gem_core::blow::Met::of(e.cells).is_none() { continue; }
             let m = patches::manner(e.kind);
             let at = match world { Some(w) if m.reach > 0. => self.ears.hear_at(&w.floor, e.x, e.y, e.h, m.reach), _ => HERE };
             if at.gain < 0.004 { continue; }

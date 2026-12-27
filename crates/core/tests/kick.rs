@@ -171,6 +171,7 @@ fn the_boot_winds_up_then_only_contacts_what_it_meets() {
         while !heard(&w, Ev::Kick) && w.time < start + kick::LASTS { step(&mut w, Input::default()); }
         let e = *w.events.iter().find(|e| e.kind == Ev::Kick).expect("the boot lands");
         assert!((w.time - start - kick::WINDUP).abs() <= 2. * DT);
+        assert_eq!(e.impact_seat(), Some(0));
         (Met::of(e.cells), e.n)
     };
     assert_eq!(impact(room()), (None, 0.));
