@@ -125,7 +125,8 @@ impl Fields {
         };
         code(at, face.low)
     }
-    /// A torn wall must show its own bed, never the nearby substitute of a crowded page.
+    /// Whether a face has a strip of its own.
+    #[cfg(test)]
     pub(crate) fn owns(&self, face: Face) -> bool { self.faces.contains_key(&face) }
     /// Whether a cave begins to ask, and nobody has looked yet what is free between the rooms.
     pub fn asks(&self) -> bool { self.holes.is_none() }
@@ -329,38 +330,6 @@ mod tests {
             let col = rock(*sample);
             assert_eq!(sides[0][px], [byte(col[0]), byte(col[1]), byte(col[2]), 255]);
             assert_eq!(sides[1][px][2], (sample.high as i32 + 64).clamp(0, 255) as u8);
-        }
-    }
-
-    #[test]
-    fn torn_walls_expose_their_own_bed() {
-        use crate::level::{EARTH, STRIP, WALL, Level};
-        for (seed, depth, rows) in [(1, 1, crate::pages::MOST), (2, 3, crate::pages::TALL)] {
-            let f = Floor::generate(seed, depth, Default::default());
-            let mut l = Level::default();
-            l.pages.most = rows;
-            l.build(&f);
-            while !l.pages.fill(&f, [f.start.0, f.start.1], 64) {}
-            let mut checked = 0;
-            for s in l.slabs.iter().filter(|s| s.meta[3] == EARTH) {
-                assert_ne!(s.meta[2] & STRIP, 0, "seed {} depth {depth}", f.seed);
-                let [x, y, z, _] = (s.pos[3] as u32).to_le_bytes();
-                let row = i32::from(u16::from_le_bytes([y, z])) - OFF;
-                let k = (s.meta[0] - WALL) as usize;
-                let a = s.pos[0].round() as i32 - (k == 0) as i32;
-                let b = s.pos[1].round() as i32 - (k == 1) as i32;
-                let lo = (s.pos[2] * LUMPS as f32).floor() as i32;
-                let hi = ((s.pos[2] + s.size[1]) * LUMPS as f32).floor() as i32;
-                let face = f.rock_face(a, b, (k + 2) % 4, lo, hi - lo + 1);
-                for (n, c) in face.iter().enumerate() {
-                    let i = (row + lo + n as i32 / LUMPS) as usize * WIDE + x as usize * LUMPS as usize + n % LUMPS as usize;
-                    let rgb = rock(*c);
-                    assert_eq!(l.pages.sides[0][i], [byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), 255]);
-                }
-                checked += 1;
-            }
-            println!("seed {} depth {depth}: {checked} torn slabs", f.seed);
-            assert!(checked > 0);
         }
     }
 

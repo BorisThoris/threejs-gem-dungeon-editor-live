@@ -3862,11 +3862,6 @@ pub mod heaps {
     pub const LEAST: f32 = 0.004;
     /// How far water creeps into a heap from its foot, in cells.
     pub const CREEPS: usize = 6;
-    /// What has come through a tile of torn wall, in full cells: in the middle of the hole, and on either side of it.
-    pub const COMES: [f32; 2] = [6., 3.];
-    /// None of it is let lie so near to a door, a trap or steps, in tiles, nor under a roof that is lower than this over the floor.
-    pub const CLEAR: f32 = 2.2;
-    pub const ROOF: f32 = 2.4;
 }
 
 /// Sand that has gone quick under somebody (`mire.rs`). Depths in tiles, and what is so much a second.

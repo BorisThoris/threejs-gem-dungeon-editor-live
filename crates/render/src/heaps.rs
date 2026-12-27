@@ -3,7 +3,7 @@
 //! that nothing about a heap is different when it is touched. `level.wgsl` paints them with what lies there, as it does the floor.
 //! The rules have the same shape in `gem_core::mounds`.
 
-use crate::level::{EARTH, FLOOR, Slab, lifts, solid};
+use crate::level::{FLOOR, LOOSE_EARTH, Slab, lifts, solid};
 use gem_core::World;
 use gem_core::ether::Grain;
 use gem_core::form::Form;
@@ -253,7 +253,7 @@ impl Heaps {
 fn piece(f: &Floor, at: [f32; 2], size: [f32; 2], g: f32, stands: [f32; 4], falls: [[f32; 4]; 2], nudge: [[i8; 2]; 4], biome: u8) -> Slab {
     let byte = |v: f32| (v / 1.5 * 127.).round().clamp(-127., 127.) as i8;
     // Where it is too thin to hide what it lies on there is a floor under it, and out of doors that is earth.
-    Slab { pos: [at[0], at[1], g, g], size, meta: [FLOOR, biome | biome << 4, 0, if f.is_land() { EARTH } else { 0 }],
+    Slab { pos: [at[0], at[1], g, g], size, meta: [FLOOR, biome | biome << 4, 0, if f.is_land() { LOOSE_EARTH } else { 0 }],
         // Never all level, or it would not be drawn from underneath.
         lift: lifts(g, stands).map(|l| l * 2 + if l == 0 { 2 } else { 0 }), lean: falls.map(|f| f.map(byte)), nudge, ..Default::default() }
 }

@@ -911,10 +911,11 @@ impl World {
             self.wall_opens(n, false);
         }
     }
-    /// Old tears in laid walls start as missing masonry, before a player can reach them.
-    pub(crate) fn torn_masonry(&mut self) {
+    /// Old tears in laid walls start as missing masonry, with the loose grains before them.
+    pub(crate) fn torn_masonry(&mut self) -> (Vec<crate::form::Torn>, Vec<crate::made::Lie>) {
         use crate::tuning::form::{TORN, TORN_DEEP, TORN_LESS};
-        if self.floor.is_land() || self.floor.plan.tiles.is_empty() { return; }
+        let (mut sites, mut spoil) = (Vec::new(), Vec::new());
+        if self.floor.is_land() || self.floor.plan.tiles.is_empty() { return (sites, spoil); }
         let hung = self.floor.hung();
         let mut cuts = Vec::new();
         for tear in crate::form::torn(&self.floor) {
@@ -973,13 +974,18 @@ impl World {
                     }
                 }
             }
+            if gone.is_empty() { continue; }
             self.wall_keeps_cuts(x, y, gone);
             self.wall_loses_grains(per_stone);
+            sites.push(tear);
             let (a, b) = (tear.x as f32 + 0.5 - dx as f32 * 0.3, tear.y as f32 + 0.5 - dy as f32 * 0.3);
             for (of, count) in Stuff::ALL.into_iter().zip(loose).filter(|(_, n)| *n > 0) {
-                if let Some(spoil) = crate::crumbs::settles_as(of) { self.pour(spoil, a, b, count as f32 * crate::crumbs::BIT); }
+                if let Some(stuff) = crate::crumbs::settles_as(of) {
+                    spoil.push(crate::made::Lie { stuff, x: a, y: b, much: count as f32 * crate::crumbs::BIT, from: None });
+                }
             }
         }
+        (sites, spoil)
     }
     /// Remove the grains reached by the hit, starting at the first one still along that line.
     pub(crate) fn wall_grains(&mut self, x: i32, y: i32, chip: crate::building::Chip) -> [u32; Stuff::ALL.len()] {
@@ -1989,6 +1995,29 @@ fn generated_wall_tears_leave_air_in_front_of_the_surviving_stone() {
         }
     }
     assert!(checked > 0, "the generated floors have a physical tear");
+}
+
+#[test]
+fn a_generated_wall_bank_contains_only_the_grains_cut_from_it() {
+    let mut w = World::lab_on(Floor::generate(2, 3, Default::default()));
+    let plots = bond::plots(&w.floor);
+    let may = std::mem::take(&mut w.floor.walls.may);
+    w.floor.walls = Walls { plots, may, ..Default::default() };
+    let (tears, spoil) = w.torn_masonry();
+    assert!(!tears.is_empty() && !spoil.is_empty());
+    let mut source = [0; Stuff::ALL.len()];
+    for wall in &w.floor.walls.of {
+        for &g in w.floor.walls.removed_at(wall.x, wall.y) {
+            let b = w.floor.walls.left(wall).find(|b| (0..3).all(|k| (b.from[k] as i32..b.to[k] as i32).contains(&g[k]))).unwrap();
+            let (n, k) = w.floor.walls.whose(b).unwrap();
+            let block = &w.floor.walls.of[n].blocks[k];
+            source[crate::crumbs::settles_as(block.of).unwrap() as usize] += 1;
+        }
+    }
+    for (of, count) in Stuff::ALL.into_iter().zip(source) {
+        let much: f32 = spoil.iter().filter(|p| p.stuff == of).map(|p| p.much).sum();
+        assert!((much - count as f32 * crate::crumbs::BIT).abs() < 0.001, "{of:?}: {count} removed, {much} in the bank");
+    }
 }
 
 #[test]

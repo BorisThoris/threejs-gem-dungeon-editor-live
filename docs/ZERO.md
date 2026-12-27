@@ -27,7 +27,6 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 22 | The tint of shadow, light and air by the name of the place | flame21 |
 | 23 | The glow in the walls of Ember | zero1 |
 | 24 | Grass and flowers: all blades of a tile follow one tuft | zero3 |
-| 40 | Earth behind a torn wall | soil18 |
 | 42 | Ripples, cracks of ice, crust, charge and the edge of what lies in pools | water8 |
 | 45 | Leaves off trees, pollen, and what flies over flowers | zero3 |
 | 49 | Wet and poisoned bodies | stuffs |
@@ -132,11 +131,11 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | land.wgsl lumps_at | 1 | 4 |
 | land.wgsl fs_land | 4 | 4 |
 | level.wgsl stratum | 1 | 0 |
-| level.wgsl ragged | 3 | 40 |
+| level.wgsl ragged | 3 | 4, 5 |
 | level.wgsl ripple | 2 | 42 |
 | level.wgsl fs | 6 | 14, 23 |
 | level.wgsl covered | 1 | 42, 69 |
-| level.wgsl hash3 | 1 | 40, 69 |
+| level.wgsl hash3 | 1 | 69 |
 | level.wgsl broken | 7 | 14, 15 |
 | level.wgsl solid | 2 | 42 |
 | level.wgsl lying | 28 | 42, 69 |

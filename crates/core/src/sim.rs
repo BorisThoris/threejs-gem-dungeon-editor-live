@@ -369,7 +369,12 @@ impl World {
         self.asks_lay();
         self.ropes_lay();
         self.machines_lay(off);
-        self.torn_masonry();
+        let (tears, spoil) = self.torn_masonry();
+        self.roots_lay(&tears);
+        if !spoil.is_empty() {
+            for pile in spoil { self.pour(pile.stuff, pile.x, pile.y, pile.much); }
+            self.heaps_rest();
+        }
         self.roots_bedded();
         self.furnish_works();
         self.warden_gone_gives();

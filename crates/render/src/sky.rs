@@ -19,7 +19,7 @@ pub struct Day {
     pub tints: palette::Tints,
 }
 
-/// Under the ground: no light and no sky, but earth has its colour there too (`EARTH` in level.rs).
+/// Under the ground: no light and no sky.
 impl Default for Day { fn default() -> Day { let o = [0.; 3]; Day { to: o, light: o, fill: o, top: o, low: o, sun: o, moon: o, stars: 0., cloud: 0., tints: palette::stuff() } } }
 fn ramp(a: f32, b: f32, v: f32) -> f32 { let k = ((v - a) / (b - a)).clamp(0., 1.); k * k * (3. - 2. * k) }
 

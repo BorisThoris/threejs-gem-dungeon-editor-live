@@ -394,7 +394,7 @@ impl Renderer {
         let fresh = self.level.update(floor);
         if fresh { self.gpu.send_highs(&self.level.highs); self.grass.ground(); }
         let hazy = self.haze.follow(world, &mut self.level, fresh);
-        self.broke.follow(world.map(|w| &w.building), floor, self.level.form(), fresh || new);
+        self.broke.follow(world.map(|w| &w.building), floor, fresh || new);
         self.marks.frame(&self.gpu, world.map(|w| &w.building), &mut self.level, fresh, hazy);
         if let Some((card, rows)) = self.haze.gas() { self.gpu.send_gas(card, rows); }
 

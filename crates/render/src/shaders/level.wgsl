@@ -5,7 +5,7 @@ struct In {
     @location(3) lift: vec4i, // how much higher each corner is than the rectangle's, in 512ths; the odd ones are of corners that may slip
     @location(4) east: vec4f, @location(5) south: vec4f, // how steeply the ground falls that way at each corner, in one and a halves
     @location(6) north: vec4f, @location(7) under: vec4f, // how far each corner is moved east and south, in halves: of a wall, first its top
-    @location(2) meta_: vec4u, // kind in & 15, 128 if pos.w says where on the page it is, 32 if its layer chars and 64 if the one it turns into does (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer and in the high half the one it turns into, neighbours, of a wall under 100 what `settled` says, 253 what fs_cave draws, else over 127 what fs_land draws, 127 earth that has come through a wall, 126 what was inside a wall until somebody broke that (masonry.rs), or of a ceiling: 120 broken open, 100 to 103 a crack that opens, 110 one that has closed, or 1 to 96 how much is asked of it
+    @location(2) meta_: vec4u, // kind in & 15, 128 if pos.w says where on the page it is, 32 if its layer chars and 64 if the one it turns into does (0 floor, 1 ceiling, 2..5 wall facing east, south, west, north, 6 water), layer and in the high half the one it turns into, neighbours, of a wall under 100 what `settled` says, 253 what fs_cave draws, else over 127 what fs_land draws, 127 loose earth underfoot, 126 what was inside a wall until somebody broke that (masonry.rs), or of a ceiling: 120 broken open, 100 to 103 a crack that opens, 110 one that has closed, or 1 to 96 how much is asked of it
     @location(8) ends: vec4f, // how far it has, at each corner
 }
 struct Mid {
@@ -310,30 +310,15 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32, scale: f32) -> vec3f
     var glow = aux.a; var gloss = 0.06;
     if (g.gas.y > 0.5 && g.sun.w > 0.5 && kind != 1u && !water) { let on = lies_built(color, m.at, out_, select(9.0, m.uv.y * m.size.y, wall && (by & 4u) == 0u)); color = on.rgb; gloss = max(gloss, on.gloss); }
     let e = edges(m);
-    // Earth that has come through a wall, or lies on the land: grain by grain what the bank has under that name, as in the heap before
-    // it. Round the hole what is broken sticks out, the pale stones of it further and the dark joints less.
-    var earth = m.meta_.w == 127u && kind != 1u;
-    if (earth) {
-        if (wall && lap(by, e) < 0.02 + 0.22 * smoothstep(0.04, 0.16, luma(color))) { earth = false; color *= 0.6; }
-        else {
-            // None is moist right through, but behind a wall it never dries.
-            var ink = to_linear(name_of(EARTH, 0).rgb);
-            if (wall && (by & 16u) != 0u) {
-                // Same strip as fs_cave. At a join the last texel belongs to this wall.
-                let address = u32(round(m.base));
-                let x = f32(address & 255u) * LUMPS + clamp(floor(m.uv.x * LUMPS), 0.0, LUMPS - 1.0);
-                let y = f32(address >> 8u) - 1024.0 + floor(m.at.z * LUMPS);
-                let bed = textureLoad(t0, vec2i(vec2f(x, y)), 0);
-                if (bed.a > 0.5) { ink = bed.rgb; }
-            }
-            color = ink * (0.6 + 0.6 * hash3(floor(m.at * GRAINS) + 5.0)) * select(1.0, 0.7, wall);
-            n = facet; glow = 0.0; gloss = 0.0;
-        }
+    if (m.meta_.w == 127u && kind == 0u) {
+        let ink = to_linear(name_of(EARTH, 0).rgb);
+        color = ink * (0.6 + 0.6 * hash3(floor(m.at * GRAINS) + 5.0));
+        n = facet; glow = 0.0; gloss = 0.0;
     }
     let ao = dark(by, wall, e);
-    if (wall) {
-        // Behind earth there is only more of it.
-        if (!earth && !inside && !hangs) { let k = broken(m.at, out_, layer, gx, gy, color, n, paged); color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole; }
+    if (wall && !inside && !hangs) {
+        let k = broken(m.at, out_, layer, gx, gy, color, n, paged);
+        color = k.color; n = k.n; glow *= k.whole; gloss *= k.whole;
     }
     if (kind == 1u) { color *= 0.8; }
     color *= ao;
