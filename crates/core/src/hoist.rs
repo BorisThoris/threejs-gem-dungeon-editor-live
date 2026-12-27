@@ -9,8 +9,10 @@ use crate::{Ev, Phase, World};
 use gem_matter::Stuff;
 use gem_matter::same::{Alike, Same};
 
-const CELLAR: usize = 2;
+pub(crate) const CELLAR: usize = 2;
 const MARK: i32 = -741;
+const FOR_WOOD: u16 = 2;
+const FOR_IRON: u16 = 4;
 
 pub fn is_handle(t: &Thing) -> bool { t.kind == ThingKind::Lever && t.n == MARK }
 
@@ -47,7 +49,10 @@ impl Hoist {
 }
 
 #[derive(Clone, Copy)]
-enum Work { Restore, Send(Stuff), Take(Stuff) }
+pub(crate) struct Quote { pub cargo: Stuff, pub pay: Stuff, pub earns: u16 }
+
+#[derive(Clone, Copy)]
+enum Work { Restore, Send(Stuff), Take(Stuff), Deliver(Quote) }
 
 impl Work {
     fn stock(self) -> [(Stuff, i32); 2] {
@@ -57,6 +62,8 @@ impl Work {
             Self::Send(_) => (0, -((LOAD + FEE) as i32)),
             Self::Take(Stuff::Iron) => (LOAD as i32, 0),
             Self::Take(_) => (0, LOAD as i32),
+            Self::Deliver(quote) if quote.cargo == Stuff::Iron => (LOAD as i32, quote.earns as i32),
+            Self::Deliver(quote) => (quote.earns as i32, LOAD as i32),
         };
         [(Stuff::Iron, iron), (Stuff::Wood, wood)]
     }
@@ -82,6 +89,18 @@ pub(crate) fn restore_stock(store: &mut Store, text: &str) {
 }
 
 impl World {
+    /// One offer belongs to each pair of empty and loaded receipts. It changes only when that basket is emptied.
+    pub(crate) fn freight_quote(&self) -> Option<Quote> {
+        let hoist = self.home.hoist;
+        if !self.ways.above || !self.home.road || self.seats() != 1 || self.party.road_work.is_some()
+            || !hoist.ready() || hoist.number == u32::MAX { return None; }
+        Some(if (hoist.number - 1) / 2 % 2 == 0 {
+            Quote { cargo: Stuff::Wood, pay: Stuff::Iron, earns: FOR_WOOD }
+        } else {
+            Quote { cargo: Stuff::Iron, pay: Stuff::Wood, earns: FOR_IRON }
+        })
+    }
+
     /// The stair can move with the seed. Pick a clear spot beside that stair, away from its route.
     pub(crate) fn stands_hoist(&mut self) {
         if !self.ways.above || !self.home.road || self.floor.things.iter().any(is_handle) { return; }
@@ -128,9 +147,19 @@ impl World {
         if self.seats() != 1 { return ("The hoist takes a single keeper".into(), None); }
         if !self.has_arm(t.id) { return ("The hoist handle has broken".into(), None); }
         if hoist.number == u32::MAX { return ("The keeper's tally is full".into(), None); }
+        // Standing uses the same freight service. A crouched delver may take the quote on the board.
+        let quote = if self.player.motion.bend >= 0.5 { self.freight_quote() } else { None };
         if self.is_above() {
             if let Some(s) = hoist.parcel() {
                 let name = s.row().name;
+                if let Some(q) = quote {
+                    if q.cargo != s { return ("That cargo is for ordinary freight. Stand to empty the basket.".into(), None); }
+                    let pay = q.pay.row().name;
+                    if store.room(s) < LOAD || store.room(q.pay) < q.earns {
+                        return (format!("Commission waiting\nMake room for {LOAD} {name} and {} {pay}", q.earns), None);
+                    }
+                    return (format!("Complete freight commission\nTake {LOAD} {name} and {} {pay} for the haul", q.earns), Some(Work::Deliver(q)));
+                }
                 return if store.room(s) < LOAD { (format!("Parcel waiting\nMake room for {LOAD} {name}"), None) }
                     else { (format!("Take {LOAD} {name} from the hoist"), Some(Work::Take(s))) };
             }
@@ -139,6 +168,16 @@ impl World {
         }
         if !hoist.ready() { return ("The cellar hoist\nMend the upper handle first".into(), None); }
         if hoist.parcel().is_some() { return ("The basket is still loaded above".into(), None); }
+        if let Some(q) = quote {
+            let (name, pay) = (q.cargo.row().name, q.pay.row().name);
+            let paid = if q.cargo == Stuff::Wood { wood >= LOAD + FEE } else { iron >= LOAD && wood >= FEE };
+            if !paid {
+                let stock = if q.cargo == Stuff::Wood { format!("{wood}/{} wood including the lift", LOAD + FEE) }
+                    else { format!("{iron}/{LOAD} iron and {wood}/{FEE} wood") };
+                return (format!("Freight commission needs supplies\n{stock}"), None);
+            }
+            return (format!("Send {LOAD} {name} for the commission\nSpend {FEE} wood for the lift and earn {} {pay} above", q.earns), Some(Work::Send(q.cargo)));
+        }
         let stuff = if iron >= LOAD && wood >= FEE { Stuff::Iron }
             else if wood >= LOAD + FEE { Stuff::Wood }
             else { return (format!("Send {LOAD} iron or wood up\nRequires {FEE} wood for the lift"), None); };
@@ -181,6 +220,10 @@ impl World {
                 self.say("The bell rings. The parcel is waiting by the upper handle.");
             }
             Work::Take(_) => { self.emit(Ev::Buy, t.x, t.y, 0.); self.say("You empty the basket."); }
+            Work::Deliver(q) => {
+                self.emit(Ev::Buy, t.x, t.y, 0.);
+                self.say(format!("Commission delivered. You take {LOAD} {} and {} {} for the haul.", q.cargo.row().name, q.earns, q.pay.row().name));
+            }
         }
     }
 

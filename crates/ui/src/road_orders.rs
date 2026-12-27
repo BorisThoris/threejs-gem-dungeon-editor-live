@@ -19,6 +19,7 @@ impl Ui {
         } else {
             "Choose a stair you haven’t used to come home. Return above to record it."
         };
+        let commission = w.road_commission();
         let heist = match w.road_heist() {
             Heist::NeedHoist => "The cellar needs a working hoist before it can send anything.".into(),
             Heist::Send => format!("Bring up {LOAD} iron or wood in the basket. Raise it from below for {FEE} wood."),
@@ -28,7 +29,7 @@ impl Ui {
             format!("{label} {}", if ctx.records.came_back_by(i) { "kept" } else { "untried" })).collect::<Vec<_>>().join("   ");
         let width = (ctx.w - 8.).min(422.);
         let text_w = width - 24.;
-        let rows = [("Builder", build.as_str()), ("Explorer", way_home), ("Heist", heist.as_str())];
+        let rows = [("Builder", build.as_str()), ("Explorer", way_home), ("Heist", commission.as_deref().unwrap_or(&heist))];
         let button_h = self.thumb(ctx, 19.);
         let practice = ctx.records.lake_practice.then_some(if ctx.records.can_practise_ice(w) {
             "The ice gave way under you. Try freezing water in the practice yard."

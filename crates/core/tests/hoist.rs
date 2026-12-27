@@ -25,7 +25,16 @@ fn aim_at_handle(w: &mut World) -> f32 {
 }
 
 fn pull(w: &mut World) {
+    pull_as(w, false);
+}
+
+fn pull_as(w: &mut World, low: bool) {
     let face = aim_at_handle(w);
+    if w.player.motion.low != low {
+        w.step(&Input { aim: Some(face), low: true, ..Default::default() });
+        for _ in 0..24 { w.step(&Input { aim: Some(face), ..Default::default() }); }
+    }
+    assert_eq!(w.player.motion.bend, if low { 1. } else { 0. });
     w.events.clear();
     let depth = w.depth;
     w.step(&Input { aim: Some(face), use_: true, ..Default::default() });
@@ -147,4 +156,102 @@ fn the_bell_reaches_sleepers_near_the_lower_handle() {
     assert_eq!(of(&w, Stuff::Wood), 0);
     assert_ne!(watch(&w), gem_core::Mode::Sleep);
     assert_eq!(w.mobs.iter().find(|m| m.id == far).unwrap().mode, gem_core::Mode::Sleep);
+}
+
+#[test]
+fn each_freight_quote_pays_once_for_a_real_parcel() {
+    let mut w = yard(7);
+    w.lab_store(Stuff::Iron, IRON);
+    pull(&mut w);
+    assert!(w.road_commission().unwrap().contains("ship 12 wood"));
+    let had = w.home.hoist;
+    pull_as(&mut w, true);
+    assert_eq!(w.home.hoist, had, "no cargo has arrived");
+    take_stair(&mut w, 2, 2);
+
+    // Both shipments can be afforded. The quote calls for wood, while ordinary freight prefers iron.
+    w.player.craft.store = Default::default();
+    w.lab_store(Stuff::Wood, LOAD + FEE);
+    w.lab_store(Stuff::Iron, LOAD);
+    w.lab_checkpoint();
+    pull_as(&mut w, true);
+    assert_eq!(w.home.hoist.parcel(), Some(Stuff::Wood));
+    assert_eq!((of(&w, Stuff::Wood), of(&w, Stuff::Iron)), (0, LOAD));
+    assert_eq!(bell(&w), 1);
+    let packed = w.save_exact();
+    for text in [w.checkpoint_now(), packed.clone()] {
+        let kept = World::resume(&text).unwrap();
+        assert_eq!(kept.home.hoist.parcel(), Some(Stuff::Wood));
+        assert_eq!((of(&kept, Stuff::Wood), of(&kept, Stuff::Iron)), (0, LOAD));
+    }
+    let mut w = World::resume(&packed).unwrap();
+    take_stair(&mut w, gem_core::ways::UP + 2, 0);
+    assert!(w.road_commission().unwrap().contains("Crouch at the upper handle"));
+    w.player.craft.store = Default::default();
+    w.lab_store(Stuff::Iron, STORE_HOLDS - 1);
+    pull_as(&mut w, true);
+    assert_eq!(of(&w, Stuff::Iron), STORE_HOLDS - 1);
+    assert_eq!(w.home.hoist.parcel(), Some(Stuff::Wood), "leave it in the basket until there is room for the pay");
+    assert!(w.road_commission().unwrap().contains("Make room"));
+    w.player.craft.store = Default::default();
+    w.lab_checkpoint();
+    let waiting = w.save_exact();
+    pull_as(&mut w, true);
+    assert_eq!((of(&w, Stuff::Wood), of(&w, Stuff::Iron)), (LOAD, 2));
+    assert!(w.notice.contains("Commission delivered"));
+    assert!(w.road_commission().unwrap().contains("ship 12 iron"));
+    for text in [w.checkpoint_now(), w.save_exact()] {
+        let mut kept = World::resume(&text).unwrap();
+        pull_as(&mut kept, true);
+        assert_eq!(kept.home.hoist.parcel(), None);
+        assert_eq!((of(&kept, Stuff::Wood), of(&kept, Stuff::Iron)), (LOAD, 2));
+        assert!(!kept.events.iter().any(|e| e.kind == Ev::Buy));
+    }
+    let mut old = World::resume_as(&waiting, w.home.clone(), Default::default()).unwrap();
+    pull_as(&mut old, true);
+    assert_eq!((of(&old, Stuff::Wood), of(&old, Stuff::Iron)), (0, 0), "an earlier picture cannot pay again");
+
+    take_stair(&mut w, 2, 2);
+    w.player.craft.store = Default::default();
+    w.lab_store(Stuff::Iron, LOAD);
+    w.lab_store(Stuff::Wood, FEE - 1);
+    pull_as(&mut w, true);
+    assert_eq!(w.home.hoist.parcel(), None);
+    assert_eq!((of(&w, Stuff::Wood), of(&w, Stuff::Iron)), (FEE - 1, LOAD));
+    w.lab_store(Stuff::Wood, 1);
+    pull_as(&mut w, true);
+    assert_eq!((of(&w, Stuff::Wood), of(&w, Stuff::Iron)), (0, 0));
+    assert_eq!(w.home.hoist.parcel(), Some(Stuff::Iron));
+    take_stair(&mut w, gem_core::ways::UP + 2, 0);
+    w.player.craft.store = Default::default();
+    w.lab_checkpoint();
+    pull_as(&mut w, true);
+    assert_eq!((of(&w, Stuff::Wood), of(&w, Stuff::Iron)), (4, LOAD));
+    assert!(w.road_commission().unwrap().contains("ship 12 wood"));
+    w.audit().unwrap();
+}
+
+#[test]
+fn an_old_freight_receipt_waits_for_standing_use_and_a_shut_cellar_shows_why() {
+    use gem_core::home::Home;
+    let mut w = World::above_as(7, Delver::ALL[0], 7, Home::from_text("above1 road=1 hoist=2:iron"), Default::default());
+    assert!(w.road_commission().unwrap().contains("ordinary iron parcel"));
+    pull_as(&mut w, true);
+    assert_eq!(w.home.hoist.parcel(), Some(Stuff::Iron));
+    assert_eq!((of(&w, Stuff::Iron), of(&w, Stuff::Wood)), (0, 0));
+    pull(&mut w);
+    assert_eq!(w.home.hoist.parcel(), None);
+    assert_eq!((of(&w, Stuff::Iron), of(&w, Stuff::Wood)), (LOAD, 0));
+    let mut ordinary = World::above_as(7, Delver::ALL[0], 7, Home::from_text("above1 road=1 hoist=2:wood"), Default::default());
+    pull(&mut ordinary);
+    assert_eq!(ordinary.home.hoist.parcel(), None);
+    assert_eq!((of(&ordinary, Stuff::Iron), of(&ordinary, Stuff::Wood)), (0, LOAD), "standing Use stays ordinary even for the quoted cargo");
+    let mut shut = World::above_as(7, Delver::ALL[0], 0, w.home.clone(), Default::default());
+    assert!(shut.road_commission().unwrap().contains("Open the cellar stair"));
+    let handle = shut.floor.things.iter().find(|t| is_handle(t)).unwrap().id;
+    shut.lab_break(handle);
+    assert!(shut.road_commission().unwrap().contains("handle is broken"));
+    let mut room = World::shared_yard(7, Delver::ALL[0]);
+    room.home = w.home.clone();
+    assert!(room.road_commission().is_none(), "one seat in a hosted yard is still a shared yard");
 }

@@ -1229,7 +1229,10 @@ fn road_orders_fit_and_offer_ice_practice_after_the_break() {
     scene.records = Records::from_text("rec1 returns=2 lake_practice=1");
     let mut settings = scene.settings.clone();
 
-    for (w, h) in SIZES.into_iter().chain([(360., 270.)]) {
+    for (w, h, commission) in SIZES.into_iter().chain([(360., 270.)]).flat_map(|(w, h)| [(w, h, false), (w, h, true)]) {
+        if let Some(world) = &mut scene.world {
+            world.home = home::Home::from_text(if commission { "above1 road=1 hoist=2:wood" } else { "above1 road=1" });
+        }
         scene.device = Device::Touch;
         let mut ui = Ui::new(&atlas);
         ui.finger = finger(h);
@@ -1251,5 +1254,6 @@ fn road_orders_fit_and_offer_ice_practice_after_the_break() {
         for s in ["Builder", "Explorer", "Heist", "Cave kept", "Practice ice"] {
             assert!(words.contains(s), "{w}x{h}: {words}");
         }
+        if commission { assert!(words.contains("Crouch at the upper handle") && words.contains("2 iron"), "{w}x{h}: {words}"); }
     }
 }
