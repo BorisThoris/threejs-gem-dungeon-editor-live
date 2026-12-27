@@ -5270,3 +5270,8 @@ pub mod worksite {
     /// Room to reach the wheels, in tiles.
     pub const CLEAR: f32 = 1.65;
 }
+
+pub mod brushwood {
+    /// Clear ground around the fallen branches, in tiles.
+    pub const CLEAR: f32 = 1.2;
+}

@@ -17,6 +17,27 @@ fn walked(f: &Floor, without: &[(f32, f32)]) -> Vec<u16> {
 fn stones() -> Vec<(f32, f32)> { CRACKED.iter().map(|c| (c.0 as f32 + 0.5, c.1 as f32 + 0.5)).collect() }
 
 #[test]
+fn the_wood_leaves_a_dry_trail_to_the_fallen_branches() {
+    use gem_core::heights::{Go, WAYS};
+    use gem_core::road_orders::Project;
+    for seed in [0, 5, 7, 9, 13, 24, 61, 72] {
+        let home = home::Home { road: true, ..Default::default() };
+        let mut w = World::above_as(seed, Delver::Vagrant, 7, home, Default::default());
+        let (x, y) = w.project_brief(Project::Brushwood).and_then(|b| b.at).unwrap_or_else(|| panic!("no brushwood on seed {seed}"));
+        let f = &w.floor;
+        let i = f.idx(x, y);
+        let trail = f.steps(gem_core::garden::GATE);
+        assert_eq!(f.soil[i], Soil::Wood);
+        assert_eq!(f.flags[i] & SOLID, 0, "seed {seed}: the branches block a step");
+        assert!(!w.watery(x, y), "seed {seed}: the brushwood is in the water");
+        assert!(WAYS.into_iter().map(|(a, b)| f.idx(x + a as f32, y + b as f32)).any(|j| {
+            f.soil[j] == Soil::Path && trail[j] < u16::MAX && f.feet(j, i) == Go::Walk
+        }), "seed {seed}: no walk from the trail to {x},{y}");
+        w.finish_ahead();
+    }
+}
+
+#[test]
 fn the_ground_is_ground() {
     let cut = ravine::Cut::new(LAND);
     let f = Floor::land(LAND);

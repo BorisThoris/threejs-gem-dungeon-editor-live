@@ -1305,7 +1305,7 @@ fn projects_fit_and_mark_one_site_in_the_current_yard() {
             frame(&mut ui, &mut settings, &mut out, &scene, Press::default());
             let bad = faults("projects", w, h, &ui.log, &out);
             assert!(bad.is_empty(), "{bad:?}");
-            let at = ui.nav.at(5).expect("Mark on map").mid();
+            let at = ui.nav.at(Project::ALL.len() as u32 + 1).expect("Mark on map").mid();
             tap_village_button(&mut ui, &mut settings, &mut out, &scene, at, frame);
             let world = scene.world.as_ref().unwrap();
             assert_eq!(ui.project_mark.unwrap().project, project);
@@ -1314,7 +1314,7 @@ fn projects_fit_and_mark_one_site_in_the_current_yard() {
             assert!(world.floor.rooms.iter().map(|r| (r.visited, r.charted)).eq(known.iter().copied()));
         }
         frame(&mut ui, &mut settings, &mut out, &scene, Press::default());
-        let at = ui.nav.at(5).expect("Clear mark").mid();
+        let at = ui.nav.at(Project::ALL.len() as u32 + 1).expect("Clear mark").mid();
         tap_village_button(&mut ui, &mut settings, &mut out, &scene, at, frame);
         assert!(signs(&ui, scene.world.as_ref().unwrap()).is_empty());
     }

@@ -12,6 +12,8 @@ use gem_matter::same::Same;
 use gem_matter::{Figure, Stuff, plan};
 
 mod saw;
+mod brushwood;
+pub(crate) use brushwood::is_brushwood;
 pub use saw::bench_figure;
 pub(crate) use saw::is_saw;
 
@@ -27,6 +29,7 @@ pub fn boards_figure(t: &Thing) -> Figure {
 
 fn was_windfall(t: &Thing) -> bool { t.kind == ThingKind::Log && t.v == WINDFALL }
 pub(crate) fn is_windfall(t: &Thing) -> bool { was_windfall(t) && t.n != WITHDRAWN }
+pub(crate) fn log_figure(t: &Thing) -> Figure { if is_brushwood(t) { Figure::Brushwood } else { Figure::Log } }
 
 /// Every held grain on the replacement has been paid for. Nothing is owed against another piece of furniture.
 pub fn bridge_wood() -> u16 { plan(Figure::RepairBoards).slots.iter().filter(|s| s.stuff == Stuff::Wood).count() as u16 }
@@ -54,6 +57,7 @@ pub(crate) fn lay(f: &mut Floor) {
         f.things[i].gone = true;
     }
     let _ = lay_windfall(f);
+    let _ = brushwood::lay(f);
 }
 
 fn lay_windfall(f: &mut Floor) -> Option<usize> {
@@ -95,10 +99,12 @@ impl World {
         if !self.home.road || !self.floor.is_country() || self.seats() != 1 { return; }
         for t in self.floor.things.iter_mut().filter(|t| is_windfall(t) && t.n == PENDING) { t.n = 0; }
         if let Some(i) = lay_windfall(&mut self.floor) { self.floor.things[i].n = PENDING; }
+        self.stands_brushwood();
     }
 
     /// Only the storm timber drawn by the attempted sale is taken back when the receipt cannot be saved.
     pub(crate) fn withdraw_windfall(&mut self) {
+        self.withdraw_brushwood();
         let Some(i) = self.floor.things.iter().position(|t| is_windfall(t) && t.n == PENDING && !t.gone) else { return };
         if self.prop(i).is_some() { return; }
         if i + 1 == self.floor.things.len() { self.floor.things.pop(); }
@@ -311,6 +317,72 @@ mod tests {
         assert!(w.floor.things[log].gone);
         assert_eq!(w.floor.things.iter().filter(|t| was_windfall(t)).count(), 1);
         assert_eq!(w.floor.decks, decks);
+    }
+
+    #[test]
+    fn fallen_branches_pay_for_a_ravine_repair_once() {
+        use crate::garden::GATE;
+        use crate::sky::Weather;
+        let mut w = World::above_as(7, Delver::Vagrant, 7, Default::default(), Default::default());
+        let pile = |w: &World| w.floor.things.iter().find(|t| is_brushwood(t) && t.n != WITHDRAWN).map(|t| t.id);
+        assert!(pile(&w).is_none());
+        pay_at_a_lamp(&mut w);
+        let id = pile(&w).expect("the paid signs point to the branches");
+        let spot = (w.floor.things[id].x, w.floor.things[id].y);
+        w.refund_road();
+        assert!(pile(&w).is_none(), "a refused road receipt does not leave extra brushwood");
+        pay_at_a_lamp(&mut w);
+        let id = pile(&w).expect("a second attempt to pay may finish");
+        assert_eq!((w.floor.things[id].x, w.floor.things[id].y), spot);
+        w.finish_ahead();
+        let mut w = World::above_as(7, Delver::Vagrant, 7, w.home.clone(), Default::default());
+        let id = pile(&w).expect("a freshly drawn funded yard has its own branches");
+        let spot = (w.floor.things[id].x, w.floor.things[id].y);
+        w.finish_ahead();
+        let mut w = World::resume(&w.save_exact()).unwrap();
+        assert_eq!(w.brushwood_project().0, Some(spot));
+        w.sky.fix(Some(Weather { hour: 10.5, warm: 14., ..Default::default() }));
+
+        w.lab_stand(GATE.0, GATE.1);
+        let start = w.time;
+        approach(&mut w, spot, None);
+        let walk = w.time - start;
+        let total = |w: &World| stock(w) as usize + w.grains.iter().filter(|g| g.stuff == Stuff::Wood).count();
+        let wood = plan(Figure::Brushwood).slots.iter().filter(|s| s.stuff == Stuff::Wood).count();
+        let before = total(&w);
+        let mut full = w.clone();
+        full.player.craft.store.add(Stuff::Wood, crate::tuning::craft::STORE_HOLDS);
+        use_facing(&mut full, spot);
+        assert!(!full.floor.things[id].gone && !full.brushwood_line(&full.floor.things[id]).unwrap().1);
+        use_facing(&mut w, spot);
+        assert!(w.floor.things[id].gone, "{}", w.notice);
+        assert_eq!(total(&w) - before, wood);
+        use_facing(&mut w, spot);
+        assert_eq!(total(&w) - before, wood);
+        let ground = w.floor.ground_at(spot.0, spot.1);
+        route(&mut w, spot, ground);
+        for _ in 0..360 { w.step(&Input::default()); }
+        let held = stock(&w);
+        assert!(held >= bridge_wood(), "carried {held} from {wood} grains");
+        println!("Seed 7: {walk:.1} seconds of scripted walking from the garden gate, {wood} wood in the pile at {spot:?}, {held} gathered.");
+
+        let t = gap(&w);
+        let socket = (t.x, t.y);
+        let high = Cut::new(w.floor.seed).high;
+        route(&mut w, (socket.0, socket.1 + 1.), high);
+        use_facing(&mut w, socket);
+        let repair = w.floor.idx(socket.0, socket.1);
+        assert_eq!(stock(&w), held - bridge_wood());
+        assert!(w.floor.deck_over(repair).is_some());
+        w.finish_ahead();
+        let mut w = World::resume(&w.save_exact()).unwrap();
+        assert!(w.floor.things[id].gone && w.floor.deck_over(repair).is_some());
+        assert!(w.brushwood_project().0.is_none());
+        w.lab_under();
+        w.lab_up();
+        assert!(w.floor.things[id].gone && w.floor.deck_over(repair).is_some());
+        w.audit().unwrap();
+        w.finish_ahead();
     }
 
     #[test]

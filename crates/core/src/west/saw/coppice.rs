@@ -37,7 +37,7 @@ impl World {
     pub(super) fn coppice_line(&self, saw: &Thing) -> Option<(String, bool)> {
         let plot = self.coppice_plot(saw)?;
         if let Some(crop) = self.coppice_crop(saw.id).filter(|t| !t.gone) {
-            let held = self.saw_held(crop, wood);
+            let held = self.wood_stock(crop, wood);
             return Some(if held == 0 { ("Clear the spent coppice before planting again.".into(), false) }
                 else if self.grains.len() + held > GRAINS_MAX { ("Clear the loose debris before sawing".into(), false) }
                 else { (format!("Saw the coppice\n{held} wood on the stems"), true) });
@@ -51,7 +51,7 @@ impl World {
     pub(super) fn use_coppice(&mut self, i: usize) {
         if !self.coppice_line(&self.floor.things[i]).is_some_and(|(_, ok)| ok) { return; }
         if let Some(crop) = self.coppice_crop(i).filter(|t| !t.gone) {
-            if self.saw_cut(crop.id, wood) { self.say("The coppice is cut. Gather the wood, and plant again for another crop."); }
+            if self.loosen_wood(crop.id, wood) { self.say("The coppice is cut. Gather the wood, and plant again for another crop."); }
             return;
         }
         if !self.stock_used(Stuff::Leaf, CUTTINGS) { return; }

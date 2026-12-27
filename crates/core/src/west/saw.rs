@@ -92,7 +92,7 @@ impl World {
         self.floor.things.get(saw.n as usize).filter(|t| is_windfall(t) && !t.gone)
     }
 
-    fn saw_held(&self, t: &Thing, takes: fn(Stuff) -> bool) -> usize {
+    pub(super) fn wood_stock(&self, t: &Thing, takes: fn(Stuff) -> bool) -> usize {
         self.prop(t.id).map_or_else(
             || crate::props::stance(t).map_or(0, |(f, _)| plan(f).slots.iter().filter(|s| takes(s.stuff)).count()),
             |p| p.body.skin.iter().filter(|s| s.held && takes(s.stuff)).count(),
@@ -103,7 +103,7 @@ impl World {
         let Some(log) = self.saw_log(t) else {
             return self.coppice_line(t).unwrap_or_else(|| ("The timber saw has no log to cut".into(), false));
         };
-        let held = self.saw_held(log, |_| true);
+        let held = self.wood_stock(log, |_| true);
         if held == 0 { return ("The timber saw has no log to cut".into(), false); }
         if self.grains.len() + held > GRAINS_MAX { return ("Clear the loose debris before sawing".into(), false); }
         ("Saw the windfall\nGather wood for the ravine crossing".into(), true)
@@ -111,11 +111,11 @@ impl World {
 
     pub(crate) fn use_timber_saw(&mut self, i: usize) {
         let Some(log) = self.saw_log(&self.floor.things[i]) else { return self.use_coppice(i) };
-        if self.saw_cut(log.id, |_| true) { self.say("The windfall is cut. Gather the wood around it."); }
+        if self.loosen_wood(log.id, |_| true) { self.say("The windfall is cut. Gather the wood around it."); }
     }
 
-    fn saw_cut(&mut self, id: usize, takes: fn(Stuff) -> bool) -> bool {
-        let held = self.saw_held(&self.floor.things[id], takes);
+    pub(super) fn loosen_wood(&mut self, id: usize, takes: fn(Stuff) -> bool) -> bool {
+        let held = self.wood_stock(&self.floor.things[id], takes);
         if held == 0 || self.grains.len() + held > GRAINS_MAX { return false; }
         let mut p = self.unprop(id);
         let mut parts = vec![];

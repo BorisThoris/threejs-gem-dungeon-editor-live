@@ -90,7 +90,8 @@ impl Ui {
         let bh = self.thumb(ctx, 19.);
         let note_h = pen.height(&brief.notice, text_w);
         self.scrim(ctx, pen, 0.62);
-        let mut room = self.window(ctx, pen, width, 54. + bh * 3. + note_h, "Projects");
+        let rows = Project::ALL.chunks(2).len() as f32;
+        let mut room = self.window(ctx, pen, width, 46. + bh + rows * (bh + 4.) + note_h, "Projects");
         let mut choice = None;
         let col = ((text_w - 8.) / 2.).floor();
         for (row, pair) in Project::ALL.chunks(2).enumerate() {
@@ -110,7 +111,7 @@ impl Ui {
         let wide = col.min(126.);
         let back = self.button(pen, 0, buttons.left(wide), "Back to orders", true);
         buttons.left(8.);
-        let mark = self.button(pen, 5, buttons.left(wide), if active { "Clear mark" } else { "Mark on map" }, active || brief.at.is_some());
+        let mark = self.button(pen, Project::ALL.len() as u32 + 1, buttons.left(wide), if active { "Clear mark" } else { "Mark on map" }, active || brief.at.is_some());
         self.end_window(pen);
         let key = self.footer(ctx, pen, "", "Back");
         if back || key { self.close(); }

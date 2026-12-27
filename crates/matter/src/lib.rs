@@ -353,6 +353,7 @@ figures! {
     TimberSaw
     ShelterPost
     ShelterScreen
+    Brushwood
 }
 /// The dimensions fix the saved address layout of detached roof grains.
 pub const ROOF_TILE_SIDE: usize = 24;
@@ -463,7 +464,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
         Bell | Skull | Rib | Stars => wonders::build(m, f, act, t),
         ThrowingStar => throwing_star::build(m),
-        Stump | Log => green::build(m, f),
+        Stump | Log | Brushwood => green::build(m, f),
         // Grown, and not put together: `tree::blueprint`.
         Oak | Pine | Birch | Oak1 | Oak2 | Pine1 | Birch1 | Bush => {}
         ElderBroad => elder::build(m, f),
