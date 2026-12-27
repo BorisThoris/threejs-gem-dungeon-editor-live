@@ -147,7 +147,9 @@ impl World {
     pub(crate) fn floor_impact_stuff(&self, x: f32, y: f32, underfoot: Stuff) -> Stuff {
         if self.pools.at(x, y).is_some_and(|(s, _)| gem_matter::bank::rests(s).is_some()) { return underfoot; }
         let at = self.floor.idx(x, y);
-        self.floor.lining_at(at).or_else(|| self.soil_bed(at)).or_else(|| self.floor.flag_under(x, y)).unwrap_or(underfoot)
+        self.floor.lining_at(at).or_else(|| self.soil_bed(at)).or_else(|| self.floor.flag_under(x, y)).or_else(|| {
+            self.floor.yard_cut_through(x, y, at).then(|| self.floor.yard_material(x, y, self.floor.ground_at(x, y) - gem_matter::GRAIN / 2.))
+        }).unwrap_or(underfoot)
     }
     /// The floor thins where a blow has met material that it can break.
     pub(crate) fn floor_hewn(&mut self, x: f32, y: f32, damage: i32) -> bool {

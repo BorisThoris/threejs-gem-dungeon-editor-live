@@ -19,7 +19,7 @@ use std::collections::BinaryHeap;
 
 /// Grains to a tile.
 pub const TILE: i32 = 24;
-/// A pocket ends in solid paving. Larger failures are resolved by the slab or the roof frame.
+/// The limit of a pocket in flooring or a roof that carries a room. Courtyard flag columns can come out down to the soil.
 pub(crate) const CHIP_DEPTH: i32 = 3;
 /// The tiles are taken two by two, and every two have a joint all along their edge.
 const LIFT: i32 = TILE * 2;
@@ -739,8 +739,18 @@ impl Floor {
         let (u, v) = ((x * TILE as f32).floor() as i32, (y * TILE as f32).floor() as i32);
         let (i, j) = (u.div_euclid(TILE), v.div_euclid(TILE));
         if roof && self.inside(i, j) && self.roof_bare((j * self.w + i) as usize) { return None; }
-        self.laid(i, j, roof)?.beds(i, j).into_iter()
-            .find(|b| !b.beam && b.still != Still::Gone && b.holds(u, v)).map(|b| b.of)
+        let bed = self.laid(i, j, roof)?.beds(i, j).into_iter()
+            .find(|b| !b.beam && b.still != Still::Gone && b.holds(u, v))?;
+        let tile = (j * self.w + i) as usize;
+        let through = !roof && self.yard_surface(tile)
+            && Self::paving_depth(self.walls.paving_cut(tile, false), u, v) >= bed.thick;
+        (!through).then_some(bed.of)
+    }
+
+    /// The backing already touches the air at this coordinate, while adjoining flags still stand.
+    pub(crate) fn yard_cut_through(&self, x: f32, y: f32, tile: usize) -> bool {
+        self.yard_surface(tile) && self.paving_recess(tile, x, y, false) >= THICK.0 as f32 * gem_matter::GRAIN
+            && self.flag_under(x, y).is_none()
     }
     /// The slabs and whatever bears them over a tile, each whole.
     pub fn overhead(&self, x: i32, y: i32) -> Vec<Bed> { self.laid(x, y, true).map_or(vec![], |l| l.beds(x, y)) }
@@ -812,7 +822,7 @@ impl crate::World {
             let settles = crate::crumbs::settles_as(of).is_some();
             let cut = if settles { cut } else if gem_matter::bank::fibrous(of) { cut.smaller(*splinters) } else { 0 };
             if cut == 0 { continue; }
-            let most = CHIP_DEPTH.smaller(bed.thick - 1);
+            let most = if yard { bed.thick } else { CHIP_DEPTH.smaller(bed.thick - 1) };
             if most <= 0 { continue; }
             let cut = match cuts.binary_search_by_key(&(a, b), |&[x, y, _]| (x, y)) {
                 Ok(j) => { let old = cuts[j][2]; cuts[j][2] = (old + cut).smaller(most).larger(old); cuts[j][2] - old }
@@ -884,7 +894,7 @@ fn failed_yard_flags((x, y): (i32, i32), beds: &[Bed], visible: &[Grain], cuts: 
                 left[bed.of as usize] += (bed.thick - depth).max(0);
                 if own {
                     on += 1;
-                    hit += (depth > 0 && depth == CHIP_DEPTH.smaller(bed.thick - 1)) as i32;
+                    hit += (depth > 0 && depth >= CHIP_DEPTH.smaller(bed.thick - 1)) as i32;
                 }
             }
         }
@@ -923,8 +933,58 @@ fn page(lay: &Lay, all: &[Bed], x: i32, y: i32, wide: &dyn Fn(&Bed) -> i32) -> V
     for &[u, v, deep] in lay.f.walls.paving_cut(tile, lay.roof) {
         let g = &mut out[((v - a[1]) * TILE + u - a[0]) as usize];
         g.high = g.high.saturating_sub((deep * PART) as i8);
+        if !lay.roof && lay.f.yard_surface(tile) && let Some((id, _)) = g.of
+            && all.iter().any(|bed| bed.id == id && deep >= bed.thick) {
+            let [x, y] = [u, v].map(|p| (p as f32 + 0.5) * gem_matter::GRAIN);
+            let exposed = lay.f.ground[tile] - (deep as f32 + 0.5) * gem_matter::GRAIN;
+            g.of = Some((id, lay.f.yard_material(x, y, exposed)));
+            g.high = (-deep * PART) as i8;
+        }
     }
     out
+}
+
+#[test]
+fn a_courtyard_cut_exposes_backing_in_only_the_struck_grain_column() {
+    use crate::{Delver, World};
+    use gem_matter::GRAIN;
+
+    let mut w = World::above(7, Delver::ALL[0]);
+    let (a, b, wide, high) = crate::land::YARD;
+    let (x, y, tile, grain, thick) = (b + 2..b + high - 2).flat_map(|y| (a + 2..a + wide - 2).map(move |x| (x, y))).find_map(|(x, y)| {
+        let f = &w.floor;
+        let tile = (y * f.w + x) as usize;
+        if !f.yard_paving(tile) || f.heaps.on(tile) { return None; }
+        let face = f.flags_seen(x, y);
+        f.flags(x, y).into_iter().filter(|bed| bed.of == Stuff::Stone && !bed.beam && bed.thick > CHIP_DEPTH).find_map(|bed| {
+            (1..TILE - 2).flat_map(|v| (1..TILE - 2).map(move |u| (u, v))).find(|&(u, v)| {
+                [u, u + 1].into_iter().all(|u| face.get((v * TILE + u) as usize).is_some_and(|g| g.of == Some((bed.id, bed.of))))
+            }).map(|grain| (x, y, tile, grain, bed.thick))
+        })
+    }).expect("an adjacent pair of columns in one generated flag");
+    let (u, v) = (x * TILE + grain.0, y * TILE + grain.1);
+    let (px, py) = ((u as f32 + 0.5) * GRAIN, (v as f32 + 0.5) * GRAIN);
+    let top = w.floor.bed(tile);
+    let mut splinters = 0;
+    let mut removed = 0;
+    for _ in 0..3 {
+        removed += w.cut_paving((x, y), false, |a, b, _| if (a, b) == (u, v) { CHIP_DEPTH } else { 0 }, &mut splinters)[Stuff::Stone as usize];
+    }
+    assert_eq!(removed, thick);
+    let expected = top - thick as f32 * GRAIN;
+    let saved = World::resume(&w.save_exact()).expect("the through-cut saves at its full depth");
+    for w in [w, saved] {
+        let f = &w.floor;
+        assert_eq!(f.bed(tile), top, "the paved tile stays in place");
+        assert_eq!(f.ground_at(px, py), expected);
+        assert_eq!(f.ground_at(px + GRAIN, py), top);
+        assert!(f.stands_at([px, py, expected + GRAIN * 0.5]).is_none());
+        assert_eq!(f.stands_at([px + GRAIN, py, expected + GRAIN * 0.5]).unwrap().0.of, Stuff::Stone);
+        let backing = f.yard_material(px, py, expected - GRAIN * 0.5);
+        assert_eq!(f.stands_at([px, py, expected - GRAIN * 0.5]).unwrap().0.of, backing);
+        assert_eq!(w.floor_impact_stuff(px, py, Stuff::Stone), backing);
+        assert_eq!(f.flags_seen(x, y)[(grain.1 * TILE + grain.0) as usize].of.unwrap().1, backing);
+    }
 }
 
 #[test]
