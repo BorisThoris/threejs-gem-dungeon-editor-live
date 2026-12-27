@@ -34,13 +34,15 @@ A trellis on the north side of the kitchen garden takes six loose wood for a bed
 
 Once the signs are paid for, the surface stays as you left it during ordinary trips below. The next descent can draw a new dungeon while the repaired crossing, damaged cart and growing herbs remain where you left them. An exact save keeps the bed’s remaining time. It pauses while you are below or away from the game. Starting a new run draws a fresh yard.
 
-In a newly funded yard, check the north side of the ravine crossing and the windfall by the lean-to. Bring the wood you take from the windfall to the gap to lay planks. The low trail remains open while the crossing is broken. Back east, paid signs and Ilse’s repaired lens mark two routes between the shore and foothills. The high bank takes longer. The ice shortcut depends on the weight you are carrying.
+When you start a fresh run after paying for the signs, check the north side of the ravine crossing and the windfall by the lean-to. Bring the wood you take from the windfall to the gap to lay planks. The low trail remains open while the crossing is broken. Back east, paid signs and Ilse’s repaired lens mark two routes between the shore and foothills. The high bank takes longer. The ice shortcut depends on the weight you are carrying.
 
 After paying for the signs, head into the western meadow. Crouch and face an adjacent square when the meadow plot prompt appears. Lay boards on dry ground that can carry them. Each square costs 138 loose wood, the same as a repair on the ravine bridge. Build a landing one square at a time. Face a board from the side to lift it and salvage the remaining wood. Installed boards and their damage follow the saved yard.
 
 **Road orders** under **Village work** lists a builder’s errand, a route to explore and a shipment to get out, according to what is still available in the current yard. The road journal counts actual returns from below. Falling through lake ice opens an invitation to practise crossing it in a separate yard. Come back from practice and your expedition is waiting for you.
 
-In a hosted yard, everybody can bring wood to either lamp. Use gives the amount shown, up to what is still needed. The signs go up for the whole party. The player who founded the yard can turn the shutters, including after another player takes over as network leader. The signs and the wood belong to that room. Your solo yard and records are kept separate.
+After the Crown, a bell hangs outside the village lodge. Ring it to bring up the evening lanterns. During the day the prompt tells you it will wait until dusk. When a star falls, the bell marks the real landing site on the map. A star you miss stays subject to the normal nights and weather. You can ring again on a later visit.
+
+In a hosted yard, everybody can bring wood to either lamp. Use gives the amount shown, up to what is still needed. The signs go up for the whole party. The player who founded the yard can turn the shutters, including after another player takes over as network leader. The signs and the wood belong to that room. Your solo yard and material stock are separate.
 
 ### How to tell if this earns another trip
 
@@ -78,4 +80,4 @@ If nobody finds a lamp, put a clue where wood first lands. If everyone finds one
 | GDROAD-19 | 05, 11 | Visitors. Separate owner, guest and leader. Exercise concurrent deposits, reconnect and host transfer. Keep local materials outside account issuance. |
 | GDROAD-20 | 14–19 | Qualify seeded replays, saves, native and WebGL limits. Measure project completion, later use, voluntary second trips and day-one and day-seven return with consent. |
 
-The later rows are design proposals. Station costs follow measured yields. The three ways out of the yard are distinct from the three ways down. Resolve the latter from the generated floor. Do not fix them at the reference seed's coordinates.
+The table includes work still in progress. Station costs follow measured yields. The three ways out of the yard are distinct from the three ways down. Resolve the latter from the generated floor. Do not fix them at the reference seed's coordinates.

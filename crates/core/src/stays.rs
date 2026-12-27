@@ -97,7 +97,10 @@ impl World {
     /// Where one comes in, and which way one looks there: at the foot of the stair one took, or before its head in the open.
     pub(crate) fn comes_in(&mut self, from: u32) -> (f32, f32, f32) {
         let by = self.ways.by as usize;
-        if self.depth == 0 { let (x, y) = ways(self.floor.seed)[by]; return (x, y, -std::f32::consts::FRAC_PI_2); }
+        if self.depth == 0 {
+            let (x, y) = if self.phase == Phase::Won { self.floor.start } else { ways(self.floor.seed)[by] };
+            return (x, y, -std::f32::consts::FRAC_PI_2);
+        }
         if from == 0 && DEEP[by] == self.depth && let Some((x, y, face)) = self.floor.foot_of_way(by) { return (x, y, face); }
         // Down the stair from the floor above.
         let f = &self.floor;
@@ -145,6 +148,24 @@ impl World {
 mod tests {
     use super::*;
     use crate::data::Delver;
+
+    #[test]
+    fn returning_to_the_locker_wakes_the_yard_at_the_gate() {
+        let home = crate::home::Home { road: true, ..Default::default() };
+        let mut w = World::above_as(7, Delver::ALL[0], 7, home, Default::default());
+        let cart = w.worksite_at().unwrap();
+        let id = w.floor.things.iter().find(|t| (t.x, t.y) == cart).unwrap().id;
+        w.lab_break(id);
+        w.lab_under_by(1);
+        assert_eq!(w.depth, 1);
+        w.phase = Phase::Won;
+        w.return_to_locker();
+        assert_eq!((w.player.x, w.player.y), w.floor.start);
+        assert!(w.floor.things[id].gone);
+        w.phase = Phase::Play;
+        assert!(w.locker_near(), "the victory option arrives beside the locker");
+        w.finish_ahead();
+    }
 
     /// So the sixteen copies the lab keeps cost no more for places that nobody is in.
     #[test]
