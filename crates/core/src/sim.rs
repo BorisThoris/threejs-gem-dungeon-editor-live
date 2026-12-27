@@ -801,7 +801,7 @@ impl World {
             let r = if run { noise::SPRINT } else if wet { noise::SPLASH * 0.6 } else { noise::WALK };
             let soft = self.growth_hush(x, y) * self.green_hush(x, y);
             let gear = &self.player.gear;
-            let (loud, plates) = (gear.loud() * self.player.limbs.loud(), (gear.armour() * 100.) as u64);
+            let (loud, plates) = (gear.loud() * self.player.limbs.loud(), gear.clink(self.player.arms.lining));
             if plates > 0 { self.events.push(Event { kind: Ev::Clink, x, y, n: run as u8 as f32, cells: plates, ..Default::default() }); }
             self.noise(x, y, r * hush * loud * soft * step, true);
         }

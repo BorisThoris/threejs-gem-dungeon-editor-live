@@ -296,7 +296,7 @@ impl Arms {
     pub(crate) fn read(s: &str) -> Option<Self> {
         let v = s.split(',').map(str::parse::<u8>).collect::<Result<Vec<_>, _>>().ok()?;
         let [kit, head, arrows, loaded, stone, keep, device, lining, water, bile, balm] = v[..] else { return None };
-        if kit != 0 && !(20..=30).contains(&kit) || head >= 9 || loaded > 2 || stone > 1 || keep > 1 || device >= 8 || lining > 5 { return None; }
+        if kit != 0 && !(20..=30).contains(&kit) || head >= 9 || loaded > 2 || stone > 1 || keep > 1 || device >= 8 || lining > outfit::QUIET_WATCH { return None; }
         Some(Self { kit, head, arrows, loaded, stone: stone != 0, conserve: keep != 0, device, lining, bulbs: [water, bile, balm], ..Default::default() })
     }
     pub(crate) fn left(&mut self, now: Self) {
@@ -310,7 +310,7 @@ impl Player {
     pub(crate) fn arms_sane(&self, tiles: usize, things: usize) -> bool {
         let a = &self.arms;
         a.beat <= 3 && a.taps <= 2 && a.beat + a.taps <= 3 && (a.beat != 0 || a.taps == 0)
-            && (a.beat == 0 || follow(self.weapon, 2).is_some()) && self.loot.sane(&self.weapons) && (a.kit == 0 || (20..=30).contains(&a.kit)) && a.head < 9 && a.device < 8 && a.lining <= 5 && a.loaded <= 2
+            && (a.beat == 0 || follow(self.weapon, 2).is_some()) && self.loot.sane(&self.weapons) && (a.kit == 0 || (20..=30).contains(&a.kit)) && a.head < 9 && a.device < 8 && a.lining <= outfit::QUIET_WATCH && a.loaded <= 2
             && (0..=crate::tuning::CHARGES_MAX - a.loaded as i32).contains(&self.charges)
             && (0. ..=1.).contains(&a.draw) && (0. ..=LOAD * 2.).contains(&a.load) && a.counter.is_finite()
             && a.clamp.is_none_or(|i| i < things) && a.braced.is_none_or(|i| i < tiles)

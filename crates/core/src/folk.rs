@@ -8,6 +8,7 @@
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
+use crate::arsenal::outfit::{QUIET_WATCH, WATCH};
 use crate::home::Fate;
 use crate::house::HEARTH;
 use crate::map::*;
@@ -16,7 +17,7 @@ use crate::nav::{FAR, Field, clear};
 use crate::sim::angle_gap;
 use crate::state::*;
 use crate::tuning::folk::*;
-use crate::tuning::{DT, OIL_MAX, OIL_MEASURE, gear::MENDS_AT};
+use crate::tuning::{DT, OIL_MAX, OIL_MEASURE, gear::{MENDS_AT, WATCH_IRON}};
 use gem_matter::Stuff;
 
 pub mod voice;
@@ -322,6 +323,27 @@ impl World {
         };
         Some((what, n, p.has(&self.player) >= n as u32))
     }
+    fn offers_quiet_watch(&self, m: &Mob, smith: &Person) -> bool {
+        let p = &self.player;
+        self.ways.above && self.depth == 0 && smith.trade == Trade::Edge
+            && p.arms.lining == WATCH && p.gear.plates.as_ref().is_some_and(|(f, _)| *f == gem_matter::Figure::Ironhand)
+            && !self.folk_deal(smith).is_some_and(|(_, _, paid)| paid)
+            && self.level_with(m.x, m.y) && clear(&self.floor, p.x, p.y, m.x, m.y, false)
+    }
+
+    fn fit_quiet_watch(&mut self, smith: usize) {
+        if !self.stock_used(Stuff::Iron, WATCH_IRON) {
+            let iron = self.player.craft.store.of(Stuff::Iron);
+            return self.say(format!("Orra: It takes {WATCH_IRON} iron for new fastenings. You have {iron}."));
+        }
+        self.player.arms.lining = QUIET_WATCH;
+        self.player.clothe();
+        self.home.folk[smith].dealt = true;
+        self.write_checkpoint();
+        self.emit(Ev::Whet, self.player.x, self.player.y, 0.);
+        self.say("Orra fits the Quiet Watch coat. Iron at the chest. Cloth at the shoulders and shins.");
+    }
+
     /// What Use says of the one looked at.
     pub(crate) fn folk_offers(&self, m: &Mob) -> Option<(String, bool)> {
         if m.mode == Mode::Dead || m.can(gem_matter::Can::Talk) == 0. { return None; }
@@ -341,6 +363,10 @@ impl World {
             Mode::Sleep => (format!("{name} is asleep"), false),
             Mode::Flee | Mode::Stagger => return None,
             _ if r.sore > 0 => (format!("{name} does not look round"), false),
+            _ if r.met && self.offers_quiet_watch(m, p) => {
+                let iron = self.player.craft.store.of(Stuff::Iron);
+                (format!("Fit a Quiet Watch coat\n{iron}/{WATCH_IRON} iron. Lighter, quieter and less protection."), true)
+            }
             _ => match self.folk_deal(p).filter(|_| r.met) {
                 Some((what, n, true)) => (format!("Have {name} {what} ({n} grains of {})", p.word), true),
                 // What it takes is said before anybody asks for it.
@@ -364,6 +390,7 @@ impl World {
             self.home.folk[who].met = true;
             return self.folk_says(id, p.hello, p.hello);
         }
+        if self.offers_quiet_watch(m, p) { return self.fit_quiet_watch(who); }
         match self.folk_deal(p) {
             Some((_, n, true)) => {
                 p.pay(&mut self.player, n);

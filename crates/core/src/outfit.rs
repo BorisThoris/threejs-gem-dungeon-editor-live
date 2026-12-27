@@ -23,6 +23,9 @@ const KITS: [(&str, Weapon, &str); 11] = [
 fn extra_arm(n: u8) -> Option<Weapon> {
     match n { 21 | 29 => Some(Knife), 23 => Some(Bill), _ => None }
 }
+pub(crate) const WATCH: u8 = 2;
+pub(crate) const QUIET_WATCH: u8 = SUITS.len() as u8 + 1;
+pub(crate) const QUIET_NAME: &str = "Quiet Watch coat";
 pub(crate) const SUITS: [(&str, Stuff); 5] = [("Quilted jack", Stuff::Cloth), ("Watch coat", Stuff::Iron), ("Reed mantle", Stuff::Leaf), ("Kiln apron", Stuff::Stone), ("Mirror harness", Stuff::Lightstone)];
 impl Player {
     pub(crate) fn receive_arm(&mut self, w: Weapon) {
@@ -50,7 +53,7 @@ impl Player {
                 if self.find(Item::Snare).is_none() { self.put_in(Item::Snare); }
             }
             27 => self.craft.store.add(Stuff::Iron, crate::tuning::limbs::TAKES),
-            25 => self.suit(2),
+            25 => self.suit(WATCH),
             26 => { self.ether = self.ether.larger(crate::tuning::runes::STOKE); self.craft.bring_fork(); self.craft.spell.first = Verb::Stoke; self.craft.spell.then = None; }
             29 => { self.charges = 2; self.arms.conserve = true; }
             30 => { self.put_in(Item::Rattle); self.arms.loaded = 1; self.charges = 1; }
@@ -67,6 +70,10 @@ impl Player {
         self.clothe();
     }
     pub(crate) fn clothe(&mut self) {
+        if self.arms.lining == QUIET_WATCH {
+            if let Some((f, body)) = &mut self.gear.plates { crate::gear::quiet_cut(*f, body); }
+            return;
+        }
         let Some(&(_, s)) = SUITS.get(self.arms.lining.wrapping_sub(1) as usize) else { return };
         if let Some((_, b)) = &mut self.gear.plates {
             crate::gear::clothe(b, s);
