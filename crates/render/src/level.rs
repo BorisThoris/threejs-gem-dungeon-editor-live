@@ -838,8 +838,7 @@ impl Level {
             (n > 0.).then(|| (snap(low / n + 0.7 + 0.7 * lump(31)), [to.0, to.1].map(|v| (v / long * deep * 254.).round() as i8)))
         };
         let soil = |x: i32, y: i32| if sea(x, y) { Soil::Shore } else { f.soil[id(x, y)] };
-        let cut_roofs: std::collections::BTreeSet<_> = f.paving_cuts()
-            .filter_map(|(i, roof, _)| roof.then_some(i)).chain(roof_top_cuts.keys().copied()).collect();
+        let mut caps = std::collections::BTreeMap::new();
         // What lies past its edge never changes.
         if self.afar.0 != Some(f.seed) { self.afar = (Some(f.seed), f.afar().iter().map(afar).collect()); }
         self.slabs.extend_from_slice(&self.afar.1);
@@ -910,13 +909,16 @@ impl Level {
                             let Some((from, to, lift)) = riser(hem, next, s, hi) else { continue };
                             (from, to, lift)
                         } else {
-                            // The yard's cap, and a damaged eave, show their laid material where they meet open air.
-                            let yard_cap = f.is_country() && f.room_at[id(a, b)] == gem_core::land::Spot::Yard as i16;
-                            let cut = from >= lo && (f.roof_hole(i) || f.roof_was(i) != f.ceil[i] || cut_roofs.contains(&id(a, b)));
-                            if hi >= SKY && there[1].0 > lo && rock == Soil::Built as u8 && (yard_cap || cut) {
-                                let pieces = f.roof_pieces(a, b);
-                                if !pieces.is_empty() || f.laid(a, b, true).is_some() {
-                                    Self::roof_edge(&mut self.slabs, &pieces, (a, b), (s + 2) % 4, from.max(lo), there[1].0);
+                            // Exposed laid roofs show each slab that reaches the edge.
+                            let foot = from.max(lo);
+                            let head = hi.min(there[1].0);
+                            if head > foot && rock == Soil::Built as u8 {
+                                let cap = caps.entry((a, b)).or_insert_with(|| {
+                                    let pieces = f.roof_pieces(a, b);
+                                    (!pieces.is_empty() || f.laid(a, b, true).is_some()).then_some(pieces)
+                                });
+                                if let Some(pieces) = cap {
+                                    Self::roof_edge(&mut self.slabs, pieces, (a, b), (s + 2) % 4, foot, head);
                                     continue;
                                 }
                             }
@@ -1385,6 +1387,52 @@ mod tests {
             }
         } }
         assert!(seen >= 2);
+    }
+
+    #[test]
+    fn intact_gatehouse_and_lean_to_eaves_show_the_laid_slabs() {
+        use gem_core::land::{LAND, Spot};
+        use gem_core::pieces::Kind;
+
+        let f = Floor::land(LAND);
+        let mut level = Level::default();
+        level.build(&f);
+        let dirs = [(-1, 0), (0, -1), (1, 0), (0, 1)];
+        for spot in [Spot::Gate, Spot::Store] {
+            let (x, y, side, roof, top, count) = f.room_at.iter().enumerate().filter(|&(i, room)| {
+                *room == spot as i16 && f.tiles[i].open() && f.ceil[i] < SKY
+            }).find_map(|(i, _)| {
+                let (a, b) = (i as i32 % f.w, i as i32 / f.w);
+                let pieces = f.roof_pieces(a, b);
+                dirs.into_iter().enumerate().find_map(|(s, (dx, dy))| {
+                    let (x, y) = (a - dx, b - dy);
+                    let view = (y * f.w + x) as usize;
+                    if !f.inside(x, y) || solid(&f, x, y) || f.ceil[view] < SKY || f.ground[view] >= f.ceil[i] { return None; }
+                    let mut edges = vec![];
+                    Level::roof_edge(&mut edges, &pieces, (a, b), (s + 2) % 4, f.ceil[i], f.over[i]);
+                    (!edges.is_empty()).then_some((x, y, s, f.ceil[i], f.over[i], edges.len()))
+                })
+            }).unwrap_or_else(|| panic!("an intact laid eave at {spot:?}"));
+            let (axis, along) = (side % 2, 1 - side % 2);
+            let corner = [x as f32, y as f32];
+            let inward = if side >= 2 { 1. } else { -1. };
+            let plane = corner[axis] + (side >= 2) as u8 as f32;
+            let faces: Vec<_> = level.slabs.iter().filter(|q| q.meta[0] & 15 == WALL + side as u8
+                && q.pos[axis] == plane
+                && q.pos[along] < corner[along] + 1. - 0.005 && q.pos[along] + q.size[0] > corner[along] + 0.005
+                && q.pos[2] < top - 0.005 && q.pos[2] + q.size[1] > roof + 0.005).collect();
+            assert_eq!(faces.len(), count, "exposed slabs at {spot:?} {x},{y}");
+            for face in faces {
+                let mut p = [plane, plane, face.pos[2] + face.size[1] * 0.5];
+                p[along] = face.pos[along] + face.size[0] * 0.5;
+                p[axis] += GRAIN * inward * 0.5;
+                let physical = f.stands_at(p).expect("solid material behind the edge face").0;
+                assert_eq!((physical.kind, built_of(physical.of) as u8), (Kind::Laid, face.meta[1]));
+                assert_eq!(face.meta[3], RAW);
+                p[axis] -= GRAIN * inward;
+                assert!(f.stands_at(p).is_none());
+            }
+        }
     }
 
     use std::collections::BTreeMap;
