@@ -5,6 +5,7 @@
 
 use crate::heights::*;
 use crate::map::*;
+use gem_matter::same::Alike;
 use gem_matter::Stuff;
 
 /// How thick a deck is that says nothing else, and what has to be free under one that is walked under.
@@ -34,6 +35,13 @@ impl Floor {
         let d = &self.decks[k];
         let lift = if d.raft == 0 { 0. } else { self.rafts[d.raft as usize - 1].lift };
         (d.under + lift, d.top + lift)
+    }
+    /// Whether a deck occupies the space from this height to a surface in its tile.
+    pub(crate) fn deck_shields(&self, tile: usize, from: f32, to: f32) -> bool {
+        self.deck_over(tile).is_some_and(|k| {
+            let (under, top) = self.deck_faces(k);
+            from.smaller(to) < top && from.larger(to) > under
+        })
     }
     /// Lays one tile of a deck, with its upper face so high. What was over that tile before is no more.
     pub fn lay_deck(&mut self, tile: usize, top: f32, stuff: Stuff, span: u16) -> usize {

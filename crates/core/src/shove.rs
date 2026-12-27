@@ -25,16 +25,20 @@ impl World {
         let middle = self.floor.idx(push.at.0, push.at.1);
         let width = self.floor.w as usize;
         let stone = crate::masonry::stands(Stuff::Stone);
-        for i in std::iter::once(middle).chain(self.floor.beside(middle)) {
-            let at = if i == middle { push.at } else { ((i % width) as f32 + 0.5, (i / width) as f32 + 0.5) };
-            let (x, y) = at;
-            let Some(p) = push.on(x, y) else { continue };
-            if self.floor.tiles[i] == Tile::Floor && !self.floor.is_land() && self.soil_bed(i).is_none() {
+        for q in &push.felt {
+            let i = q.tile as usize;
+            if q.ends { continue; }
+            let (x, y) = if i == middle { push.at } else { ((i % width) as f32 + 0.5, (i / width) as f32 + 0.5) };
+            let pressure = push.pressure(q, x, y);
+            if pressure <= 0. { continue; }
+            let floor = self.floor.ground_at(x, y);
+            let roof = self.floor.ceil_at(x, y);
+            if self.floor.tiles[i] == Tile::Floor && !self.floor.is_land() && self.soil_bed(i).is_none()
+                && !self.floor.deck_shields(i, height, floor) {
                 let slab = self.floor.things.iter().find(|t| t.kind == ThingKind::Slab && !t.gone && self.floor.idx(t.x, t.y) == i);
                 // The old thin stones already felt the full blast.
                 if slab.is_none_or(crate::ground::dug) {
-                    let off = (self.floor.ground_at(x, y) - height).abs();
-                    let left = (p.hard - off / push.reach()).larger(0.);
+                    let left = (pressure - (floor - height).abs() / push.reach()).larger(0.);
                     if left > 0. {
                         let of = self.floor_impact_stuff(x, y, self.underfoot(x, y).stuff);
                         let by = (FLOOR_BITE * left * left * stone / crate::masonry::blast_stands(of)).smaller(FLOOR_BITE);
@@ -43,10 +47,8 @@ impl World {
                 }
             }
             if self.floor.tiles[i].open() && !crate::picks::shuts(&self.floor, i) {
-                let roof = self.floor.ceil[i];
-                let left = (p.hard - (roof - height).abs() / ROOF_REACH).larger(0.);
-                // A deck between the blast and the ceiling shields the bay.
-                if left <= 0. || self.floor.roof_over(x, y, height) < roof { continue; }
+                let left = (pressure - (roof - height).abs() / ROOF_REACH).larger(0.);
+                if left <= 0. || self.floor.deck_shields(i, height, roof) { continue; }
                 let beam = self.beam_over(x, y).map(|b| b.0);
                 let laid = beam.or_else(|| self.floor.paving_stuff(x, y, true));
                 let cave = if laid.is_none() { self.cave_roof_stuff(i, nearby) } else { None };
@@ -103,16 +105,16 @@ impl World {
             let (x, y) = (q.tile % self.floor.w, q.tile / self.floor.w);
             let px = q.from.0.clamp(x as f32 + 0.001, x as f32 + 0.999);
             let py = q.from.1.clamp(y as f32 + 0.001, y as f32 + 0.999);
-            let strongest = (1. - (q.before + (px - q.from.0).hypotenuse(py - q.from.1)) / push.reach) * q.left;
+            let strongest = push.pressure(q, px, py);
             let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
             let angle = (cy - q.from.1).arctangent2(cx - q.from.0);
             for roof in [false, true] {
-                let off = if roof { (self.floor.ceil[i] - height).abs() / roof_reach } else { (self.floor.ground[i] - height).abs() / push.reach };
-                if strongest - off < 0.12 { continue; }
+                let surface = if roof { self.floor.ceil[i] } else { self.floor.ground[i] };
+                let off = (surface - height).abs() / if roof { roof_reach } else { push.reach };
+                if strongest - off < 0.12 || self.floor.deck_shields(i, height, surface) { continue; }
                 let work = |u: i32, v: i32, of: Stuff| {
                     let [a, b] = [u, v].map(|n| (n as f32 + 0.5) * gem_matter::GRAIN);
-                    let travel = q.before + (a - q.from.0).hypotenuse(b - q.from.1);
-                    let pressure = ((1. - travel / push.reach) * q.left - off).larger(0.);
+                    let pressure = (push.pressure(q, a, b) - off).larger(0.);
                     let work = pressure * pressure * stone / crate::masonry::blast_stands(of);
                     if work >= 0.52 { 3 } else if work >= 0.25 { 2 } else if work >= 0.045 { 1 } else { 0 }
                 };
@@ -166,6 +168,9 @@ impl World {
 }
 impl Shove {
     pub fn reach(&self) -> f32 { self.reach }
+    fn pressure(&self, q: &Felt, x: f32, y: f32) -> f32 {
+        (1. - (q.before + (x - q.from.0).hypotenuse(y - q.from.1)) / self.reach) * q.left
+    }
     pub fn on(&self, x: f32, y: f32) -> Option<Push> {
         let tile = x.floor() as i32 + y.floor() as i32 * self.w;
         let q = self.felt.iter().find(|q| q.tile == tile)?;
@@ -199,6 +204,36 @@ mod tests {
         let (small, small_diagonal) = blast(1.05);
         let (large, large_diagonal) = blast(BOMB_RADIUS);
         assert!(small > 0 && large > small * 2 && large_diagonal > small_diagonal, "small {small}/{small_diagonal}, large {large}/{large_diagonal}");
+    }
+
+    #[test]
+    fn a_deck_shields_only_the_paving_on_its_far_side() {
+        let mut before = World::lab_on(Floor::generate(0, 1, Options::default()));
+        let f = &before.floor;
+        let (i, x, y) = (0..f.tiles.len()).find_map(|i| {
+            if f.tiles[i] != Tile::Floor || f.flags[i] & SOLID != 0 || f.steps_in(i).is_some()
+                || f.deck_over(i).is_some() || f.lining_at(i).is_some() || f.heaps.on(i)
+                || crate::picks::shuts(f, i) || !(1.6..=2.8).contains(&(f.ceil[i] - f.ground[i]))
+            { return None; }
+            let (x, y) = (i as i32 % f.w, i as i32 / f.w);
+            let gives = |b: &crate::paving::Bed| !b.beam && b.thick > 1 && b.cut == crate::paving::Cut::Flat
+                && (crate::crumbs::settles_as(b.of).is_some() || gem_matter::bank::fibrous(b.of));
+            (f.flags(x, y).iter().any(gives) && f.overhead(x, y).iter().any(gives))
+                .then_some((i, x as f32 + 0.5, y as f32 + 0.5))
+        }).expect("a generated bay with a laid floor and roof");
+        let top = (f.ceil[i] + f.ground[i]) * 0.5;
+        let deck = before.floor.lay_deck(i, top, Stuff::Wood, 1);
+        let under = before.floor.deck_faces(deck).0;
+        for (height, roof) in [(under - 0.05, false), (top + 0.05, true)] {
+            let mut w = before.clone();
+            let push = w.shove(x, y, BOMB_RADIUS);
+            w.blast_terrain(&push, height, Default::default());
+            assert!(w.floor.walls.paving_cut(i, !roof).is_empty(), "the deck shields the other surface");
+            assert!(!w.floor.walls.paving_cut(i, roof).is_empty(), "the exposed surface sheds grains");
+            let back = World::resume(&w.save_exact()).expect("the blast and the deck save");
+            assert_eq!(back.floor.walls.paving_cut(i, roof), w.floor.walls.paving_cut(i, roof));
+            assert!(back.floor.walls.paving_cut(i, !roof).is_empty());
+        }
     }
 
     #[test]

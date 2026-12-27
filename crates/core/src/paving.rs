@@ -756,7 +756,9 @@ impl crate::World {
         let mut splinters = self.splinter_room();
         for ty in (v - radius).div_euclid(TILE)..=(v + radius).div_euclid(TILE) {
             for tx in (u - radius).div_euclid(TILE)..=(u + radius).div_euclid(TILE) {
-                if yard && (!self.floor.inside(tx, ty) || !self.floor.yard_paving((ty * self.floor.w + tx) as usize)) { continue; }
+                if !self.floor.inside(tx, ty) { continue; }
+                let tile = (ty * self.floor.w + tx) as usize;
+                if self.floor.deck_over(tile).is_some() || yard && !self.floor.yard_paving(tile) { continue; }
                 if tx != cx && ty != cy && !self.floor.tile(tx as f32 + 0.5, cy as f32 + 0.5).open()
                     && !self.floor.tile(cx as f32 + 0.5, ty as f32 + 0.5).open() { continue; }
                 let work = |a: i32, b: i32, stuff| {
@@ -775,13 +777,13 @@ impl crate::World {
 
     pub(crate) fn splinter_room(&self) -> i32 { (crate::tuning::ether::GRAINS_MAX / 2).saturating_sub(self.grains.len()) as i32 }
 
-    /// Removes only the visible boards and flags. The load-bearing slab underneath keeps its own damage and collapse rules.
+    /// Removes grains from a laid surface. The caller checks whether the strike can reach it.
     pub(crate) fn cut_paving(&mut self, (x, y): (i32, i32), roof: bool, work: impl Fn(i32, i32, Stuff) -> i32, splinters: &mut i32) -> [i32; Stuff::ALL.len()] {
         let mut removed = [0; Stuff::ALL.len()];
         let f = &self.floor;
         if !f.inside(x, y) { return removed; }
         let i = (y * f.w + x) as usize;
-        if f.steps_in(i).is_some() || f.deck_over(i).is_some() || f.lining_at(i).is_some() || crate::picks::shuts(f, i)
+        if f.steps_in(i).is_some() || f.lining_at(i).is_some() || crate::picks::shuts(f, i)
             || (!roof && f.heaps.on(i)) || (roof && f.ceil[i] != f.roof_was(i)) { return removed; }
         let Some(lay) = f.laid(x, y, roof) else { return removed };
         let beds = lay.beds(x, y);
