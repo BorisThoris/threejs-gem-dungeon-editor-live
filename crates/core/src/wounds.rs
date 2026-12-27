@@ -51,7 +51,8 @@ impl Strike {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Treatment { /// With what hangs or lies there, by thing, or with loose rags.
     Bind(Option<usize>), /// With something hot. It costs a burn.
-    Sear }
+    Sear, /// With the cloth the delver has kept.
+    BindStock }
 pub(crate) const SEAR_IN_COALS: &str = "Sear the wound shut at the brazier";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -235,6 +236,9 @@ impl World {
             return Some((Treatment::Bind(Some(t.id)), Prompt { text: format!("Bind the {what} with {from}"), x: t.x, y: t.y, ok: true }));
         }
         if self.rags().take(RAGS).count() == RAGS { return Some((Treatment::Bind(None), Prompt { text: format!("Bind the {what} with rags off the floor"), x: p.x, y: p.y, ok: true })); }
+        if p.craft.store.of(Stuff::Cloth) >= RAGS as u16 {
+            return Some((Treatment::BindStock, Prompt { text: format!("Bind the {what} with {RAGS} cloth from your pouch"), x: p.x, y: p.y, ok: true }));
+        }
         if w.shows(Ail::Bleed) && self.blade_sears() && p.weapon.info().balls == 0 { return Some((Treatment::Sear, Prompt { text: "Sear the wound shut with the hot blade".into(), x: p.x, y: p.y, ok: true })); }
         None
     }
@@ -247,25 +251,77 @@ impl World {
     }
     pub(crate) fn treat(&mut self, t: Treatment) {
         match t {
-            Treatment::Bind(from) => {
-                match from {
-                    // A banner is torn down for it; the dead have only the one coat.
-                    Some(i) => { let t = &mut self.floor.things[i]; if t.kind == ThingKind::Banner { t.gone = true; } else { t.on = true; } }
-                    // What they are worth goes where it would have gone.
-                    None => { let mut n: Vec<usize> = self.rags().take(RAGS).collect(); n.sort_unstable(); let mut worth = 0.; for k in n.into_iter().rev() { worth += self.grains[k].worth; self.grain_out(k); } self.add_ether(worth); }
-                }
-                self.eases(Ail::Bleed, 1.);
-                self.eases(Ail::Arm, SPLINTS);
-                self.eases(Ail::Leg, SPLINTS);
-                self.say("You tie it off with your teeth. It holds.");
+            // A banner is torn down for it; the dead have only the one coat.
+            Treatment::Bind(Some(i)) => { let t = &mut self.floor.things[i]; if t.kind == ThingKind::Banner { t.gone = true; } else { t.on = true; } }
+            // Cloth splinters carry no ether. Whatever ether was in the rags goes into the purse.
+            Treatment::Bind(None) => {
+                let mut n: Vec<usize> = self.rags().take(RAGS).collect();
+                n.sort_unstable();
+                let mut worth = 0.;
+                for k in n.into_iter().rev() { worth += self.grains[k].worth.larger(0.); self.grain_out(k); }
+                self.add_ether(worth);
             }
+            Treatment::BindStock => { if !self.stock_used(Stuff::Cloth, RAGS as u16) { return; } }
             Treatment::Sear => {
                 self.eases(Ail::Bleed, 1.);
                 self.ails(Ail::Burn, SEARING_BURNS);
                 self.say("It stops bleeding. It does not stop hurting.");
             }
         }
+        if t != Treatment::Sear {
+            self.eases(Ail::Bleed, 1.);
+            self.eases(Ail::Arm, SPLINTS);
+            self.eases(Ail::Leg, SPLINTS);
+            self.say("You tie it off with your teeth. It holds.");
+        }
         let (x, y) = (self.player.x, self.player.y);
         self.noise(x, y, crate::tuning::noise::WALK, true);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn carried_cloth_binds_a_wound_at_the_usual_price() {
+        let mut w = World::lab(7);
+        w.mobs.clear();
+        w.lab_wound(Ail::Bleed, 0.6);
+        w.lab_store(Stuff::Cloth, RAGS as u16 - 1);
+        w.step(&Input { use_: true, ..Default::default() });
+        assert!(w.player.wounds.shows(Ail::Bleed));
+        assert_eq!(w.player.craft.store.of(Stuff::Cloth), RAGS as u16 - 1);
+        w.lab_store(Stuff::Cloth, 2);
+        w.step(&Input::default());
+        assert!(w.prompt.as_ref().is_some_and(|p| p.text.contains("cloth from your pouch")), "{:?}", w.prompt);
+        w.step(&Input { use_: true, ..Default::default() });
+        assert_eq!(w.player.wounds.of(Ail::Bleed), 0.);
+        assert_eq!(w.player.craft.store.of(Stuff::Cloth), 1);
+        assert!(w.treatment().is_none());
+        w.audit().unwrap();
+    }
+
+    #[test]
+    fn loose_rags_are_still_used_before_carried_cloth() {
+        use crate::ether::{Grain, Mind};
+        let mut w = World::lab(7);
+        w.mobs.clear();
+        w.lab_wound(Ail::Bleed, 0.6);
+        w.lab_store(Stuff::Cloth, RAGS as u16);
+        w.player.ether = 1.;
+        let at = (w.player.x, w.player.y);
+        let scrap = Grain::chip((at.0, at.1, 0.1), Mind::Fly, (0., 0., 0.), Stuff::Cloth, [150; 3]);
+        for i in 0..RAGS {
+            w.free(if i == 0 { scrap.worthy(0.75) } else { scrap });
+        }
+        for _ in 0..90 { w.step(&Input::default()); }
+        assert_eq!(w.treatment().map(|(from, _)| from), Some(Treatment::Bind(None)));
+        w.step(&Input { use_: true, ..Default::default() });
+        assert_eq!(w.player.wounds.of(Ail::Bleed), 0.);
+        assert_eq!(w.player.craft.store.of(Stuff::Cloth), RAGS as u16);
+        assert_eq!(w.player.ether, 1.75);
+        assert!(w.grains.iter().all(|g| g.stuff != Stuff::Cloth));
+        w.audit().unwrap();
     }
 }
