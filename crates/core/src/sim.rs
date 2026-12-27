@@ -1393,7 +1393,7 @@ impl World {
             Tub if self.dips_hot(t).is_some() => (format!("Dip the blade in the {}", self.dips_hot(t)?.row().name), true),
             Anvil => (self.offers_edge(false).or_else(|| self.little_kept())?, true),
             Bench => self.slab_says()?,
-            Lamppost => self.road_line()?,
+            Lamppost => self.road_line(t)?,
             Brazier => ("Light the brazier".into(), true),
             Font | Forge if self.hearth_line(t).is_some() => return self.hearth_line(t),
             Scuttle => (if t.n > 0 { "Coal, enough for one fire" } else { "The scuttle is empty" }.into(), false),
@@ -1555,7 +1555,7 @@ impl World {
             Brazier if t.on && self.offers_edge(true).is_some() => self.bind_edge(),
             Tub => { self.bathes_in(i); }
             Bench => self.slab_takes(),
-            Lamppost => self.mark_road(x, y),
+            Lamppost => self.mark_road(i),
             Brazier if t.on && self.offers_coals().is_some() => self.hold_in_coals(),
             Forge if self.moulds().is_some_and(|m| m.3) => self.mould(),
             Forge if self.bindable().is_none() && self.offers_coals().is_some() => self.hold_in_coals(),
@@ -2131,7 +2131,7 @@ impl World {
                 ThingKind::Sac => { let Some(r) = crate::shine::sac_light(self.prop(t.id)) else { continue }; (0.6, r, LightKind::Sac) }
                 ThingKind::Torch => (1.5, 5.2, LightKind::Torch),
                 ThingKind::Stairs if t.n >= crate::ways::UP => (1.7, 6., LightKind::Day),
-                ThingKind::Lamppost if t.on => (2.0, 7., LightKind::Glass),
+                ThingKind::Lamppost => { if let Some(l) = self.road_light(t) { out.push(l); } continue; }
                 ThingKind::Hook if t.on && t.v == 1 => (1.7, 3.2, LightKind::Glass),
                 ThingKind::Lamp if t.on => (2.2, 5.2, LightKind::Torch),
                 ThingKind::Shopkeeper => (1.4, 6., LightKind::Shop),
@@ -2143,7 +2143,7 @@ impl World {
                 _ => continue,
             };
             // Torches hang on a wall face; their light starts just in front of it.
-            let off = if matches!(t.kind, ThingKind::Torch | ThingKind::Stairs | ThingKind::Glim) { let o = t.out(); (o.0 * 0.25, o.1 * 0.25) } else if t.kind == ThingKind::Lamppost { (t.face.cosine() * 0.42, t.face.sine() * 0.42) } else { (0., 0.) };
+            let off = if matches!(t.kind, ThingKind::Torch | ThingKind::Stairs | ThingKind::Glim) { let o = t.out(); (o.0 * 0.25, o.1 * 0.25) } else { (0., 0.) };
             out.push(Light { x: t.x + off.0, y: t.y + off.1, h, radius, kind });
         }
         // The nearest few flames speak for the rest.

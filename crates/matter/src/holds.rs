@@ -8,6 +8,10 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 
 /// How high the middle of a hook's board is.
 pub const HOOK: f32 = 2.2;
+/// Parts of a roadside lantern's hood and wick. The idle plan keeps their positions in older saves.
+pub const ROAD_HOOD: u16 = 9;
+pub const ROAD_WICK: u16 = 15;
+pub const ROAD_LENS_OFFSET: f32 = 0.42;
 /// The run of the grain in a board.
 fn boards(p: V) -> f32 { hash2((p.0 * 5.).floor() as i32, 0, 21) * 0.8 - 0.4 + if (p.2 * 7. + p.0 * 3.).sine() > 0.86 { -0.7 } else { 0. } }
 
@@ -66,7 +70,15 @@ pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
             m.limb(wood.up(0.2), v(0., 0.05, 2.02), v(0., 0.34, 2.34), 0.035, 0.035);
             for i in 0..5u32 { let a = i as f32 * TAU / 5.; m.put(mt(STONE, -0.4), Shape::Rock(v(0.09, 0.08, 0.07), i), v(a.cosine() * 0.12, a.sine() * 0.12, 0.04)); }
             m.limb(PLATE.up(0.4), v(0., 0.42, 2.34), v(0., 0.42, 2.22), 0.014, 0.014);
-            m.put(PLATE.up(0.2), Shape::Cone(0.13, 0.06, 0.03), v(0., 0.42, 2.17)).put(PLATE.up(0.1), block(0.10, 0.10, 0.018, 0.004), v(0., 0.42, 1.86));
+            let hood = Shape::Cone(0.13, 0.06, 0.03);
+            if act == Act::Open {
+                // Tilt the hood away from the opening so it hangs between the flame and the road behind it.
+                let turn = yaw(t).then(roll(1.05));
+                m.turn(PLATE.up(0.2), hood, v(0., ROAD_LENS_OFFSET, 2.04) + turn.go(v(0., 0., 0.13)), turn);
+            } else {
+                m.put(PLATE.up(0.2), hood, v(0., ROAD_LENS_OFFSET, 2.17));
+            }
+            m.put(PLATE.up(0.1), block(0.10, 0.10, 0.018, 0.004), v(0., ROAD_LENS_OFFSET, 1.86));
             for (x, y) in [(-0.085, -0.085), (0.085, -0.085), (-0.085, 0.085), (0.085, 0.085)] { m.limb(PLATE.up(0.5), v(x, 0.42 + y, 1.86), v(x, 0.42 + y, 2.13), 0.014, 0.014); }
             // White where the flame stands behind the glass, so that it is a point of light from far off.
             m.put(if m.lit { mat(FIRE).up(1.8).glow(1.).pat(|p| if p.2.abs() < 0.07 { 1. } else { -0.7 }) } else { mt(BLACK, 1.4) }, block(0.078, 0.078, 0.125, 0.01), v(0., 0.42, 1.99));

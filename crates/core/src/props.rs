@@ -70,11 +70,14 @@ pub fn stand(t: &Thing, sunk: f32, parts: &mut Vec<Part>) -> Option<Figure> {
     let (f, face) = stance(t)?;
     let turn = yaw(face);
     // A lid that is up stays up.
-    if let Some((act, k)) = crate::gullet::pulse(t) { pose(f, act, k, parts); } else if t.kind == ThingKind::Coffer && t.on { pose(f, Act::Open, 1., parts); } else if f == Figure::Bulge { pose(f, Act::Open, t.state as f32 / 3., parts); } else if f == Figure::Cart { pose(f, Act::Open, crate::carts::turned(t), parts); } else if matches!(f, Figure::Wallbow | Figure::Sinker | Figure::Lever | Figure::Sluice | Figure::Chime) { pose(f, Act::Open, t.t.smaller(1.), parts); } else { pose(f, Act::Idle, 0., parts); }
+    if let Some((act, k)) = crate::gullet::pulse(t) { pose(f, act, k, parts); } else if t.kind == ThingKind::Coffer && t.on { pose(f, Act::Open, 1., parts); } else if let Some(angle) = shutter_angle(t) { pose(f, Act::Open, angle, parts); } else if f == Figure::Bulge { pose(f, Act::Open, t.state as f32 / 3., parts); } else if f == Figure::Cart { pose(f, Act::Open, crate::carts::turned(t), parts); } else if matches!(f, Figure::Wallbow | Figure::Sinker | Figure::Lever | Figure::Sluice | Figure::Chime) { pose(f, Act::Open, t.t.smaller(1.), parts); } else { pose(f, Act::Idle, 0., parts); }
     let sunk = if in_floor(t.kind) { crate::traps::stand(t, f, sunk, parts) } else { sunk };
     for q in parts.iter_mut() { *q = Part { at: turn.go(q.at) + V(t.x, t.y, crate::cages::lift(t) - sunk), turn: turn.then(q.turn) }; }
     Some(f)
 }
+/// The hood swings independently of the post and its hanging arm.
+pub fn shutter_angle(t: &Thing) -> Option<f32> { (t.kind == ThingKind::Lamppost && t.n == 2).then_some(t.t) }
+
 pub fn askew(t: &Thing) -> f32 { t.face + ((t.id * 37 % 11) as f32 - 5.) * 0.05 }
 /// What a jar looks like, by what is in it.
 pub fn jar(t: &Thing) -> Figure { match holds(t) { Some(Stuff::Balm) => Figure::JarBalm, Some(Stuff::Void) => Figure::JarVoid, Some(Stuff::Quicksilver) => Figure::JarQuicksilver, _ => Figure::JarVenom } }

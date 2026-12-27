@@ -5093,4 +5093,10 @@ pub mod adrift {
 /// Timber for the signs at both of Bram's lamps, in loose grains.
 pub mod road {
     pub const WOOD: u16 = 20;
+    /// Height and radius of the lamplighter's pool of light, in tiles.
+    pub const LIGHT_HEIGHT: f32 = 2.;
+    pub const LIGHT_RADIUS: f32 = 7.;
+    /// A closed shutter screens most of the spill behind the lantern.
+    pub const SCREEN_RADIUS: f32 = 5.5;
+    pub const SCREEN_REACH: f32 = 1.65;
 }

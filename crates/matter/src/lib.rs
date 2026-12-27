@@ -51,6 +51,7 @@ pub mod tree;
 pub mod elder;
 pub mod garden;
 mod holds;
+pub use holds::{ROAD_HOOD, ROAD_WICK, ROAD_LENS_OFFSET};
 pub mod machines;
 mod caldera;
 mod icehouse;

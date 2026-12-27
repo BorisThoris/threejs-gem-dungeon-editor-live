@@ -271,6 +271,11 @@ impl Scene {
             let (id, g) = (PROPS | p.thing as u32, foot(t, s.floor, s.level));
             out.load = Some(w.roof_on(p.thing));
             out.body(id, f, &p.body, g, 0., 0., |parts, _| { stand(t, p.sunk, parts); self.near.note(id, f, &p.body, parts, g, false); });
+            if t.kind == ThingKind::Lamppost {
+                if !t.on { out.snuff(); }
+                // The lamp's spill, if any, is already drawn from the simulation's glass light.
+                if let Some(n) = self.near.seen.last_mut().filter(|n| n.id == id) { n.is.shine = Default::default(); }
+            }
             if gem_core::elder::is_elder(t.kind) { out.wakes(self.nights.awake(p.thing)); }
             // One that has been struck is as green as those nobody has touched.
             out.leafs(w.leaves.of(p.thing));
@@ -588,7 +593,7 @@ impl Scene {
             };
             if r > 0. { self.shade(x, y, g, r, 0.55); }
             // Whole ones have no body to ask.
-            if far < 10. && s.world.is_some_and(|w| w.prop(t.id).is_none()) {
+            if far < 10. && t.kind != Lamppost && s.world.is_some_and(|w| w.prop(t.id).is_none()) {
                 let of = if t.kind == Mushroom { Some(Figure::Mushroom0.look(t.v as usize % 4)) } else { stance(t).map(|f| f.0) };
                 if let Some(of) = of { let l = Rest::whole(of).shines(); if l.glow > 0. { self.glowing.push(((PROPS | t.id as u32) as u64, l, [x, y, g + gem_matter::plan(of).size.1 * 0.7])); } }
             }
@@ -1129,7 +1134,10 @@ fn dress(t: &Thing, floor: &Floor, level: &Level, veins: bool, lit: bool, leaf: 
         Post => still(Figure::Post, at, askew), Cleat => still(if t.on { Figure::CleatBare } else { Figure::Cleat }, at, t.face), Rope => still(gem_core::ropes::figure(t), [at[0], at[1], at[2] + t.t], t.face), Boards => still(Figure::Boards, at, t.face), Bench => still(Figure::Bench, at, t.face),
         Lamp => Pose { dead: !t.on, ..still(Figure::Lamp, [t.x, t.y, t.t - 1.15], t.face) },
         Hook => { let Some((f, face)) = stance(t) else { return }; still(f, at, face) }
-        Lamppost => Pose { dead: !t.on, ..still(Figure::Lamppost, at, t.face) },
+        Lamppost => Pose {
+            dead: !t.on,
+            ..gem_core::props::shutter_angle(t).map_or_else(|| still(Figure::Lamppost, at, t.face), |angle| open(Figure::Lamppost, angle))
+        },
         Bomb if !t.on => still(Figure::Bomb, at, t.face),
         Oak | Pine | Birch | Bush | Stump | Log | Cabbage | Herbs | Sunflower | Beans | Trellis | Well | Wicket => { let Some((f, face)) = stance(t) else { return }; Pose { dead: t.kind == Stump && t.n == 1, leaf, ..still(f, at, face) } }
         Ore | Glim => still(gem_core::secrets::Ore::of(t).figure(), at, t.face),

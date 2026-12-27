@@ -22,7 +22,7 @@ The integration branch is `agent-gdroad-00`, based on `4d09286ff`. Each leaf bel
 
 Start a solo game in the yard. Break a wooden crate and pick up the loose wood. Get out of the yard and follow the road to either of Bram’s lamps. Look at the post. It tells you what you have and what you need. Use it with 20 wood to mark the cave and the old cellar. Both marks appear on the map and compass. The cave starts on the first floor, the cellar on the second. Walk to either entrance yourself. The price buys directions for future visits, including a new seed. The ground between you and the stairs stays blank until you see it.
 
-The front stair remains free. Bram still tends the lights. The purchase adds directions, with a physical change to the lamp reserved for 07. The daily starts clean and a party cannot buy a project yet. Clearing the records clears the signs.
+The front stair remains free. Once the signs are up, use a lamp again to turn its iron shutter towards the cellar. Use it again to light the road. Bram still lights and snuffs the wick on his rounds. A broken hood leaves the light open, and a lost wick leaves the post dark. The village remembers the signs. The shutter's position is kept in an exact save of the yard. The daily starts clean and a party cannot buy a project yet. Clearing the records clears the signs.
 
 The first check struck a crate with the starting hand on seed 7. At the first step with enough wood the store held 23 grains in the shut yard and 24 beside an already opened gap. These are counts at the threshold on one seed. They say little about the time it takes a newcomer to spot a crate, reach the road or find a lamp. The automated checks place the traveller beside each object and use ordinary attacks, Use and stair travel.
 

@@ -314,6 +314,8 @@ impl Grains {
 
     /// The last of them is not seen above this height.
     pub fn trim(&mut self, h: f32) { if let Some(i) = self.items.last_mut() { i.cut = h; } }
+    /// The last body's lamp has no flame, even if its housing still stands.
+    pub(crate) fn snuff(&mut self) { if let Some(i) = self.items.last_mut() { i.flags |= DEAD; } }
     /// So deep lies snow on the last of them.
     pub fn bears(&mut self, k: f32) { if let Some(i) = self.items.last_mut() { i.snow = k; } }
     /// How wide awake what lives in the last of them is, 0 to 1.

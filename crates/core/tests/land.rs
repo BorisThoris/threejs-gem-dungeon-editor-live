@@ -920,7 +920,7 @@ fn either_lamp_marks_the_road_once_and_only_for_wood() {
         assert_eq!(w.player.craft.store.of(Stuff::Wood), 0);
         w.lab_store(Stuff::Wood, cost);
         by_the_lamp(&mut w, 1 - first);
-        assert!(w.prompt.as_ref().is_some_and(|p| !p.ok && p.text.contains("floor 2")));
+        assert!(w.prompt.as_ref().is_some_and(|p| p.ok && p.text.contains("shutter")));
         press(&mut w);
         assert_eq!(w.player.craft.store.of(Stuff::Wood), cost);
         assert_eq!(w.player.gems, gems);
@@ -928,4 +928,72 @@ fn either_lamp_marks_the_road_once_and_only_for_wood() {
         w.finish_ahead();
         w.audit().unwrap();
     }
+}
+
+#[test]
+fn the_road_shutter_turns_the_light_and_bram_can_still_tend_it() {
+    use gem_matter::{Figure, Stuff, ROAD_HOOD, ROAD_WICK, plan};
+    use gem_core::props::shutter_angle;
+
+    let mut w = World::above(7, Delver::ALL[0]);
+    let at = |hour| gem_core::sky::Weather { hour, cloud: 0., rain: 0., snow: 0., mist: 0., wind: 0., warm: 10. };
+    let idx = w.floor.things.iter().find(|t| t.kind == ThingKind::Lamppost).unwrap().id;
+    let post = w.floor.things[idx].clone();
+    println!("seed 7 lamp at {},{} faces {:?}", post.x, post.y, post.out());
+    let cellar = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n == 2).unwrap().clone();
+    let pool = |w: &World| w.lights.iter().copied().find(|l| l.kind == LightKind::Glass && (l.x - post.x).hypot(l.y - post.y) < 3.);
+    let press = |w: &mut World| w.step(&Input { aim: Some(w.player.face), use_: true, ..Default::default() });
+    w.lab_store(Stuff::Wood, tuning::road::WOOD);
+    by_the_lamp(&mut w, 0);
+    press(&mut w);
+    press(&mut w);
+    assert!(shutter_angle(&w.floor.things[idx]).is_some());
+    assert_eq!(w.floor.things[idx].face, post.face);
+    assert!(pool(&w).is_none());
+    assert_eq!(w.player.craft.store.of(Stuff::Wood), 0);
+
+    let mut w = World::resume(&w.save_exact()).unwrap();
+    assert!(shutter_angle(&w.floor.things[idx]).is_some());
+    stand(&mut w, (post.x + 3., post.y), (post.x + 3., post.y + 1.));
+    w.sky.fix(Some(at(19.)));
+    for _ in 0..60 * 90 {
+        w.step(&Input::default());
+        if pool(&w).is_some() { break; }
+    }
+    let lit = pool(&w).expect("Bram reaches the turned shutter from the same road");
+    assert_eq!(lit.radius, tuning::road::SCREEN_RADIUS);
+    // Let Bram walk away after lighting it so the next Use reaches the shutter.
+    for _ in 0..60 * 45 {
+        if w.mobs.iter().filter(|m| m.kind == MobKind::Lamplighter).all(|m| (m.x - post.x).hypot(m.y - post.y) > 3.) { break; }
+        w.step(&Input::default());
+    }
+
+    by_the_lamp(&mut w, 0);
+    assert!(w.prompt.as_ref().is_some_and(|p| p.ok && p.text.contains("light the road")), "{:?}", w.prompt);
+    press(&mut w);
+    assert!(shutter_angle(&w.floor.things[idx]).is_none());
+    let open = pool(&w).unwrap();
+    assert_eq!(open.radius, tuning::road::LIGHT_RADIUS);
+    let dot = (lit.x - open.x) * (cellar.x - post.x) + (lit.y - open.y) * (cellar.y - post.y);
+    assert!(dot > 1., "the smaller pool should move towards the cellar, got {dot}");
+    press(&mut w);
+
+    let blueprint = plan(Figure::Lamppost);
+    for part in [ROAD_HOOD, ROAD_WICK] { assert!(blueprint.slots.iter().any(|slot| slot.part == part)); }
+    w.lab_lacks(idx, |i| blueprint.slots[i].part == ROAD_HOOD);
+    w.step(&Input::default());
+    assert!(w.prompt.as_ref().is_some_and(|p| !p.ok && p.text.contains("broken")));
+    assert_eq!(pool(&w).unwrap().radius, tuning::road::LIGHT_RADIUS);
+    w.lab_lacks(idx, |i| blueprint.slots[i].part == ROAD_WICK);
+    w.step(&Input::default());
+    assert!(pool(&w).is_none());
+
+    stand(&mut w, (post.x + 3., post.y), (post.x + 3., post.y + 1.));
+    w.sky.fix(Some(at(12.)));
+    for _ in 0..60 * 90 {
+        w.step(&Input::default());
+        if !w.floor.things[idx].on { break; }
+    }
+    assert!(!w.floor.things[idx].on && pool(&w).is_none());
+    w.finish_ahead();
 }

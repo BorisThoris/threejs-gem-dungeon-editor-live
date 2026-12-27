@@ -148,7 +148,7 @@ impl World {
         if m.kind != MobKind::Lamplighter || now.does == Does::Sleeps { return None; }
         let lit = burns_at(self.hour());
         let far = |t: &Thing| (t.x - m.x).hypotenuse(t.y - m.y);
-        let next = self.floor.things.iter().filter(|t| t.kind == ThingKind::Lamppost && !t.gone && t.on != lit).min_by(|a, b| far(a).against(&far(b)));
+        let next = self.floor.things.iter().filter(|t| t.kind == ThingKind::Lamppost && !t.gone && t.on != lit && (!lit || self.road_wick(t))).min_by(|a, b| far(a).against(&far(b)));
         // From under it, on the road.
         if let Some(t) = next { let o = t.out(); return Some((Turn { from: 0., at: (t.x + o.0, t.y + o.1), faces: (t.x, t.y), does: Does::Works }, Some(t.id))); }
         (self.sky.night_is() == Night::Lanterns && self.sky.night()).then_some((Turn { from: 0., at: (86.5, 75.5), faces: (86.5, 84.), does: Does::Stands }, None))
