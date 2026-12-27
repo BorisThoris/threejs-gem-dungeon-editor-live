@@ -600,14 +600,15 @@ impl Hands {
             let piece = &torch.piece;
             let f = Figure::ArmSword;
             let left = side == Hand::Left;
-            let u = (self.still / span(f, Do::Idle).0.max(0.1)).fract();
+            let phase = if left { 0.23 } else { 0. };
+            let u = (self.still / span(f, Do::Idle).0.max(0.1) + phase).fract();
             let shift = V(-0.16 * down, (-bx * 0.5 + sway.0) * k + 0.37 * down,
                 -(by + breath + sway.1 + sink) * k - 0.1 - kicked * 0.1 - 0.94 * down);
             let cam = &cam.turned(if left { -0.18 * down } else { 0.18 * down }, -0.36 * down);
             let arm = self.arm(f, Some(Weapon::Found), p, bled);
             out.held_on(f, arm, Do::Idle, u, shift, cam, 0., 0., left);
             let (at, turn) = gem_matter::hands::grip(f, Do::Idle, u);
-            let parts = in_grip(piece.figure, piece.grip, at, turn, NEARER);
+            let parts = in_grip(piece.figure, crate::weapon_mesh::torch_grip(), at, turn, NEARER);
             out.held_as_on(f, piece.figure, &piece.body, &parts, shift, cam, if torch.lit { 0.11 } else { 0. }, 0., left);
             if !torch.lit { continue; }
             let Some(&(part, _)) = gem_matter::light::bed(piece.figure).first() else { continue };

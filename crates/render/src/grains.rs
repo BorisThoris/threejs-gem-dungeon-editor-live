@@ -365,7 +365,8 @@ impl Grains {
         let hidden = if self.lens == Lens::Off {
             crate::weapon_mesh::draw(&mut self.weapon_mesh, f, body, &self.parts[from as usize..], glow, hot)
         } else { 0 };
-        let flags = HAND | (hidden << 24);
+        let snuffed = f == Figure::Torch && glow == 0.;
+        let flags = HAND | (hidden << 24) | if snuffed { DEAD } else { 0 };
         let skin = self.skin(HELD | (left as u32) << 26 | skin_key | f as u32, f, body);
         self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid: e, r: 9., skin, hot: hot * bank::ALIGHT as f32, ground: 0., own: None, stands: false, snow: 0., flash: 0., glow, cut: 99., flags });
         fire
@@ -789,6 +790,22 @@ mod tests {
         // As much of the crown is covered from afar as near by.
         for k in [1., 0.5, 0.25, 0.05] { let c = k * wider(k) * wider(k); assert!((0.99..1.3).contains(&c), "{k}: {c}"); }
     }
+    #[test]
+    fn snuffing_one_held_torch_only_darkens_its_own_coals() {
+        let mut g = Grains::default();
+        g.begin(0.1, Lens::Off);
+        let cam = crate::camera::Camera::default();
+        let body = Body::whole(Figure::Torch);
+        for (left, glow) in [(true, 0.11), (false, 0.)] {
+            g.held_on(Figure::Torch, &body, Act::Idle, 0., V::default(), &cam, glow, 0., left);
+        }
+        let [lit, out] = g.items.as_slice() else { panic!("both torches must be drawn"); };
+        assert_eq!(lit.flags & DEAD, 0);
+        assert_eq!(out.flags & DEAD, DEAD);
+        assert_eq!(lit.flags >> 24, out.flags >> 24, "both solid cases leave the same fuel grains");
+        assert_ne!(lit.skin, out.skin, "the torches have separate render state");
+    }
+
     /// A tree in forty pieces costs about what the tree did, and every piece finds room for its own grains.
     #[test]
     fn pieces_of_a_tree_cost_no_more_than_the_tree() {

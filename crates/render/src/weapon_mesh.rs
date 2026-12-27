@@ -5,6 +5,7 @@ mod firearms;
 mod hafted;
 mod handheld;
 mod shield;
+mod torch;
 pub(crate) mod grip;
 
 use bytemuck::{Pod, Zeroable};
@@ -188,8 +189,10 @@ fn maul() -> &'static [Vertex] {
 
 /// The drawn steel sits in the same grip as the figure, including forged dimensions and the point's movement at contact.
 pub(crate) use bow::nock as bow_nock;
+pub(crate) use torch::held_grip as torch_grip;
 
 pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[Part], glow: f32, hot: f32) -> u32 {
+    if figure == Figure::Torch { return torch::draw(out, skin, parts, hot); }
     if glow > 0. || hot > 0. { return 0; }
     if let Some(hidden) = firearms::draw(out, figure, skin, parts) { return hidden; }
     if figure == Figure::ArmShield { return shield::draw(out, skin, parts); }
