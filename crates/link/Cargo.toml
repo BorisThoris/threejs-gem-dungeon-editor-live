@@ -15,6 +15,9 @@ steam = ["dep:steamworks"]
 [dependencies]
 gem_core = { workspace = true }
 
+[dev-dependencies]
+gem_matter = { workspace = true }
+
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 steamworks = { version = "0.13.1", optional = true }
 

@@ -608,6 +608,7 @@ name = "gem_link"
 version = "2.0.0"
 dependencies = [
  "gem_core",
+ "gem_matter",
  "steamworks",
 ]
 

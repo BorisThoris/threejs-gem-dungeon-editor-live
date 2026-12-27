@@ -20,7 +20,7 @@ impl Together {
     }
     /// A hosted company begins above, where everybody arrives with their own kit.
     pub fn in_courtyard(seed: u32, delver: Delver) -> Together {
-        Together { w: Some(World::above(seed, delver)), at: 0, marks: vec![], tape: None }
+        Together { w: Some(World::shared_yard(seed, delver)), at: 0, marks: vec![], tape: None }
     }
     /// From its beginning on: whoever has come later has not seen that.
     pub fn taped(seed: u32, delver: Delver) -> Together { Together { tape: Some(format!("party {seed} {}\n", delver as usize)), ..Together::new(seed, delver) } }
@@ -61,8 +61,11 @@ impl Party for Together {
     fn landing(&self) -> bool { let w = self.world(); w.phase == Phase::Descend || w.dwell < 3. }
     /// What is one's own, and what all may hear.
     fn heard(&mut self, seat: usize, into: &mut Vec<Event>) {
-        self.w().hears(seat);
-        into.append(&mut self.w().events);
+        let w = self.w();
+        // A joining machine may replay steps from before its body arrived.
+        if seat >= w.seats() || w.quit(seat) { w.events.clear(); return; }
+        w.hears(seat);
+        into.append(&mut w.events);
     }
 }
 
