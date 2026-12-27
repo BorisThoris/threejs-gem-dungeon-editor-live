@@ -4,7 +4,7 @@
 //! They are matter like anybody else, and can be hurt. The Ether Plane returns the dead to the yard after a time. They remember
 //! it for a while after they stand again. Nothing that a run needs is theirs to refuse.
 //!
-//! They deal in stuffs and not in gems. Iron worn off a blade is put back as iron, by the grain.
+//! They take matter for repairs and gems to sign a coat. Iron worn off a blade is put back as iron, by the grain.
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
@@ -204,6 +204,7 @@ impl World {
         }
         self.folk_hearth(m, t);
         m.set(match t.does { Does::Works => Mode::Kneel, Does::Stands => Mode::Idle, Does::Sleeps => Mode::Sleep });
+        if t.does == Does::Works && lamp.is_none() { self.village_job_step(who, m); }
         // Who has been hurt turns their back.
         m.face = eased(m.face, if sore && sees { dir + std::f32::consts::PI } else { (t.faces.1 - m.y).arctangent2(t.faces.0 - m.x) });
         // Iron on iron, whenever the hammer comes down.

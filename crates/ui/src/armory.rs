@@ -105,7 +105,12 @@ impl Ui {
         let made = |n: Id, a: Weapon| if n >= FIND { p.loot.finds().nth((n - FIND) as usize).map(|q| q.1) } else if matches!(n, 108 | 109 | 113) { p.loot.offer.map(|q| q.1) } else { p.loot.get(a) };
         let rows = &choices.rows;
         if !rows.iter().any(|row| row.0 == self.selected) {
-            self.selected = rows.first().map_or(0, |row| row.0);
+            let other = match self.selected {
+                116..=118 => self.selected + 3,
+                119..=121 => self.selected - 3,
+                _ => 0,
+            };
+            self.selected = rows.iter().find(|row| row.0 == other).or_else(|| rows.first()).map_or(0, |row| row.0);
             self.nav.focus = self.selected;
         }
         if self.nav.focus == 0 { self.nav.focus = self.selected; }
@@ -217,6 +222,7 @@ impl Ui {
                 1..=4 | 10 | 12 | 14 => "Next", 20..=30 if fitting => "Accept outfit", 20..=30 => "Take outfit", 40..=64 => "Buy",
                 72..=76 => "Fit head", 77 => "Fill", 78 => "Rehearse", 80..=95 => "Fit pattern",
                 108 => "Equip find", 109 => "Salvage", 110 => "Forge", 111 => "Next", 112 | 113 => "Inspect", 114 => "Next", 115 => "Hone",
+                116..=118 => "Reserve", 119..=121 => "Collect",
                 PRACTICE => "Enter yard",
                 FIND.. => "Compare",
                 HELD.. => if *live { "Equip R" } else if grounded.is_some() && grounded == *weapon { "On satchel" } else { "In hand" }, _ => "Apply",

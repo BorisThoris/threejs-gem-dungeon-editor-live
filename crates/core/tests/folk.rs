@@ -274,6 +274,143 @@ fn old_saves_and_strange_ones_load() {
     assert!(w.checkpoint().starts_with(run.trim()), "{}\n{run}", w.checkpoint());
     let old = Records::from_text(include_str!("saves/records-before-above.txt"));
     assert_eq!((old.runs, old.escapes, old.open), (12, 3, 0));
+    let purse = World::resume(include_str!("saves/run-of-the-build-before.txt")).expect("old solo run with salvage loads");
+    assert_eq!(purse.player.craft.store.of(Stuff::Iron), 40);
+    assert_eq!(purse.player.craft.store.of(Stuff::Bone), 10);
+    assert!(!purse.checkpoint().contains(" jobs="));
+    assert!(!purse.bench_choices().iter().any(|r| r.1 == "Specialist work"));
+}
+
+#[test]
+fn specialists_keep_paid_work_and_hand_out_one_item_per_order() {
+    use gem_core::sky::Weather;
+    use gem_core::tuning::village_jobs::{MAP_STONE, RATTLE_WOOD, SNARE_IRON, WORK_TICKS};
+    use gem_core::village_jobs::{COLLECT, LAST, RESERVE};
+
+    let fair = Weather { hour: 10.5, warm: 14., ..Default::default() };
+    let mut w = World::above_as(7, Delver::ALL[0], 7, Home { road: true, ..Default::default() }, Default::default());
+    w.sky.fix(Some(fair));
+    let at_station = |w: &mut World, kind| {
+        before(w, kind);
+        w.lab_stand(w.player.x, w.player.y);
+    };
+    let command = |w: &mut World, id| { w.step(&Input { aim: Some(w.player.face), bench: id, ..Default::default() }); };
+    let note = |w: &World, id| w.bench_choices().into_iter().find(|r| r.0 == id).map(|r| (r.3, r.4)).unwrap();
+    let item_count = |w: &World, item| w.player.items.iter().filter(|&&s| s == item).count();
+    let words = |s: &str| s.split_whitespace().find_map(|s| s.strip_prefix("jobs_now="))
+        .or_else(|| s.split_whitespace().find_map(|s| s.strip_prefix("jobs="))).unwrap().to_string();
+    let ready = |w: &World, id| w.bench_choices().into_iter().any(|r| r.0 == id && r.2.starts_with("Collect"));
+    let orders = [
+        (MobKind::Smith, Stuff::Iron, SNARE_IRON, Item::Snare),
+        (MobKind::Lamplighter, Stuff::Wood, RATTLE_WOOD, Item::Rattle),
+        (MobKind::Watcher, Stuff::Stone, MAP_STONE, Item::Mapping),
+    ];
+    let starts = orders.map(|(_, _, _, item)| item_count(&w, item));
+    w.lab_store(Stuff::Iron, SNARE_IRON - 1);
+    command(&mut w, RESERVE);
+    assert_eq!(w.player.craft.store.of(Stuff::Iron), SNARE_IRON - 1);
+    assert!(note(&w, RESERVE).0.contains("yard anvil"));
+    at_station(&mut w, MobKind::Smith);
+    command(&mut w, RESERVE);
+    assert!(w.notice.contains("Bring 1 more iron"), "{}", w.notice);
+    w.lab_store(Stuff::Iron, SNARE_IRON + 1);
+    w.lab_store(Stuff::Wood, RATTLE_WOOD);
+    w.lab_store(Stuff::Stone, MAP_STONE);
+    for (i, (kind, stuff, takes, item)) in orders.into_iter().enumerate() {
+        let (reserve, collect) = (RESERVE + i as u8, COLLECT + i as u8);
+        at_station(&mut w, kind);
+        let before = w.player.craft.store.of(stuff);
+        assert!(note(&w, reserve).1, "{kind:?}: {:?}", note(&w, reserve));
+        command(&mut w, reserve);
+        command(&mut w, reserve);
+        command(&mut w, collect);
+        assert_eq!(w.player.craft.store.of(stuff), before - takes, "{kind:?}");
+        assert_eq!(item_count(&w, item), starts[i]);
+    }
+
+    let (x, y) = w.floor.start;
+    w.lab_stand(x, y);
+    idle(&mut w, 75);
+    w.finish_ahead();
+    let floor = w.checkpoint_now();
+    let exact = w.save_exact();
+    let live = words(&exact);
+    assert!(exact.contains(" jobs_now=") && words(&floor) != live, "the workers actually used some of their shift");
+    let mut w = World::resume(&exact).expect("the exact timer and receipt are checksummed together");
+    assert_eq!(words(&w.save_exact()), live);
+    let short = World::resume(&floor).expect("a short save keeps the debit");
+    assert_eq!(words(&short.checkpoint_now()), words(&floor));
+    assert_eq!(short.player.craft.store.of(Stuff::Iron), SNARE_IRON);
+    assert_eq!(short.player.craft.store.of(Stuff::Wood), 0);
+    assert_eq!(short.player.craft.store.of(Stuff::Stone), 0);
+    assert!(World::resume(&format!("{floor} jobs=smith:1:0")).is_none(), "duplicate receipts cannot be collected");
+    let mut hosted = World::shared_yard(7, Delver::ALL[0]);
+    hosted.set_road(true);
+    for seats in 1..=if gem_core::party::SEVERAL { 2 } else { 1 } {
+        if seats == 2 { assert!(hosted.joins(Delver::ALL[1]).is_some()); }
+        hosted.lab_store(Stuff::Iron, SNARE_IRON);
+        at_station(&mut hosted, MobKind::Smith);
+        let kept = hosted.player.craft.store.of(Stuff::Iron);
+        command(&mut hosted, RESERVE);
+        assert_eq!(hosted.player.craft.store.of(Stuff::Iron), kept);
+        assert!(!hosted.bench_choices().iter().any(|r| r.1 == "Specialist work"));
+        assert!(!hosted.save_exact().contains(" jobs="));
+        hosted.finish_ahead();
+    }
+
+    w.sky.fix(Some(Weather { hour: 2., ..fair }));
+    assert!(note(&w, COLLECT).0.contains("off shift"));
+    idle(&mut w, 2);
+    w.finish_ahead();
+    assert_eq!(words(&w.save_exact()), live, "an off-shift worker does not spend the paid time");
+    w.sky.fix(Some(fair));
+    w.lab_under();
+    w.phase = Phase::Play;
+    idle(&mut w, 8);
+    w.finish_ahead();
+    let mut w = World::resume(&w.save_exact()).expect("orders travel with the run, and the funded yard sleeps");
+    w.lab_up();
+    w.phase = Phase::Play;
+    assert_eq!(words(&w.save_exact()), live, "the yard has done no work while sleeping");
+    w.sky.fix(Some(fair));
+    w.lab_stand(x, y);
+    for _ in 0..WORK_TICKS / 15 {
+        if ready(&w, LAST) && ready(&w, LAST - 1) && ready(&w, LAST - 2) { break; }
+        idle(&mut w, 30);
+    }
+    for (i, (kind, _, _, item)) in orders.into_iter().enumerate() {
+        let id = COLLECT + i as u8;
+        w.lab_stand(x, y);
+        command(&mut w, id);
+        assert_eq!(item_count(&w, item), starts[i], "{kind:?} will not send an item to the gate");
+        at_station(&mut w, kind);
+        let count = w.player.items.len();
+        w.player.items.resize(w.player.slots, Item::Bomb);
+        command(&mut w, id);
+        assert!(w.notice.contains("Make room in your satchel"), "{kind:?}: {}", w.notice);
+        w.player.items.truncate(count);
+        assert!(note(&w, id).1, "{kind:?}: {:?}", note(&w, id));
+        command(&mut w, id);
+        command(&mut w, id);
+        assert_eq!(item_count(&w, item), starts[i] + 1, "{kind:?} delivers one item");
+    }
+    w.finish_ahead();
+    for saved in [w.checkpoint_now(), w.save_exact()] {
+        let mut back = World::resume(&saved).expect("the issued items and receipts are kept together");
+        command(&mut back, COLLECT);
+        command(&mut back, COLLECT + 1);
+        command(&mut back, LAST);
+        for (i, (_, _, _, item)) in orders.into_iter().enumerate() {
+            assert_eq!(item_count(&back, item), starts[i] + 1);
+        }
+        back.finish_ahead();
+    }
+    at_station(&mut w, MobKind::Smith);
+    command(&mut w, RESERVE);
+    assert_eq!(w.player.craft.store.of(Stuff::Iron), 0, "a later order costs more carried stock");
+    assert_eq!(item_count(&w, Item::Snare), starts[0] + 1);
+    w.audit().unwrap();
+    w.finish_ahead();
 }
 
 /// The house stands up as more is known, can be gone into at every stage, and nothing in it is worth anything below.

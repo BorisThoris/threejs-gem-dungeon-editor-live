@@ -98,6 +98,7 @@ pub mod folk;
 pub mod home;
 pub mod hoist;
 pub mod road_orders;
+pub mod village_jobs;
 pub mod east;
 mod towline;
 mod coat_finish;
