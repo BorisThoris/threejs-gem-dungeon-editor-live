@@ -104,6 +104,17 @@ With cached turning bounds and the revised pressure solver, both paired runs too
 
 For the same-tick contact discovery comparison, aim each guard at the delver before setting it to chase. Across two runs per build, the baseline ranged from 25.0 to 28.3 ms at the 95th percentile and the revised solver ranged from 25.6 to 27.2 ms. Mean CPU time across the paired samples went from 13.06 to 12.33 seconds for 720 steps, while nearby pairs went from 16.6 to 16.9 per step. See these as timings for the whole encounter with changed contact outcomes. The tail still exceeds the 16.7 ms budget.
 
+Run the packed encounter on each build with the same target and comparable machine load. The command prints a trace of the final guard positions and facing for each seed, wall-clock percentiles, CPU time on Linux and the mean counts of nearby pairs and active rigs. If a change moves the crowd differently, the timings measure the total encounter cost. Profile a matching window to learn where that cost went.
+
+```sh
+scripts/ether-build exec cargo build --release -p gem_core --example cost
+target/release/examples/cost --crowd
+```
+
+In the packed encounter, the mixed-contact prototype first went from 24.7–26.6 ms on the parent to 40.2–41.5 ms at the 95th percentile. A late segment showed repeated fitting of bystanders as the main new cost. Reusing these fits and rejecting parts whose swept bounds are clear brought the revised build to 30.6–32.4 ms against 25.6–30.0 ms on its paired parent runs. CPU time was 14.45–15.27 s versus 12.28–13.05 s over 720 steps. The optimization preserved all three prototype traces. The prototype also kept more rigs active, from 15.1 to 17.1 per step.
+
+The standard eight-armoured-guard scene produced a native 99th percentile of 5.80–5.86 ms with mixed contact, compared with 8.88–8.90 ms on the parent. The encounter ended with fewer loose grains and bodies, so the timings compare the outcome of the whole rule change. The packed scene still overruns 16.7 ms before rendering and needs a target-device check.
+
 ### Implementation order
 
 | Work | Inputs and outputs | Release check |
