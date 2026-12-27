@@ -3504,6 +3504,22 @@ pub mod haven {
     pub const HUSHES: f32 = 0.35;
 }
 
+/// The cellar hoist, and where its handles fit beside the stairs.
+pub mod hoist {
+    /// Loose iron, in grains, for replacement pins.
+    pub const IRON: u16 = 12;
+    /// Grains in a sealed parcel.
+    pub const LOAD: u16 = 12;
+    /// Wood grains used to ready the basket for each trip.
+    pub const FEE: u16 = 4;
+    /// Clear space beside a handle, in tiles.
+    pub const ROOM: f32 = 0.85;
+    /// In tiles from the landing.
+    pub const NEAR: [f32; 4] = [2., 3., 4., 5.];
+    /// How far feet could move towards the handle before taking a grip.
+    pub const REACH_MARGIN: f32 = 1.;
+}
+
 /// The room between two floors (`landing.rs`), in tiles, seconds and grains.
 pub mod landing {
     /// How wide it is and how deep, from the lower door to the upper; the first of the two tiles that both doors are in; and its roof.

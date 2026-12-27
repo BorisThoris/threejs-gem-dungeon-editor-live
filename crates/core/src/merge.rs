@@ -35,6 +35,7 @@ pub fn records(was: &Records, ours: &Records, theirs: &Records) -> Records {
 pub fn home(ours: &Home, theirs: &Home) -> Home {
     let mut h = ours.clone();
     h.road |= theirs.road;
+    h.hoist = h.hoist.newer(theirs.hoist);
     for (a, b) in h.folk.iter_mut().zip(&theirs.folk) { (a.met, a.dealt, a.sore) = (a.met | b.met, a.dealt | b.dealt, a.sore.larger(b.sore)); }
     if h.last.is_none() {
         h.last = theirs.last;

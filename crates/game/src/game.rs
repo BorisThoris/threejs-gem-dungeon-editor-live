@@ -91,6 +91,13 @@ impl Game {
             home.road = true;
             if !store.put("above", &home.to_text()) { ui.say("The signs are still saved only with this run."); }
         }
+        if let Some(w) = &kept {
+            let recent = home.hoist.newer(w.home.hoist);
+            if recent != home.hoist {
+                home.hoist = recent;
+                if !store.put("above", &home.to_text()) { ui.say("The hoist receipt is saved with this run."); }
+            }
+        }
         let below = kept.as_ref().is_some_and(|w| !w.is_above());
         // What cannot be read is put aside, the last one only, for whoever may find out why. If it cannot be, it stays where it is
         // until there is another run.
@@ -436,9 +443,21 @@ impl Game {
             #[cfg(not(target_arch = "wasm32"))]
             let since = self.trace.as_ref().map(|_| web_time::Instant::now());
             #[cfg(feature = "diagnostics")] { self.evidence.steps += 1; self.evidence.tick += 1; self.evidence.consumed |= p.attack; }
+            let before_hoist = (!self.lab && p.use_ && w.near_hoist()).then(|| w.clone());
             if self.others.is_empty() { w.step(p); } else {
                 w.step_party(&[&[*p], &self.others[..]].concat());
                 for o in &mut self.others { *o = Input { mx: o.mx, my: o.my, aim: o.aim, pitch: o.pitch, sprint: o.sprint, ..Input::default() }; }
+            }
+            if let Some(before) = before_hoist.filter(|before| before.home.hoist != w.home.hoist) {
+                if let Some(receipt) = road::write_hoist(&self.store, w) {
+                    self.writes = None;
+                    self.saved = receipt;
+                    self.no_room = false;
+                } else {
+                    *w = before;
+                    self.ui.say("No room to save the hoist receipt. Everything stays where it was.");
+                    self.tape = None;
+                }
             }
             w.hears(w.seated());
             #[cfg(not(target_arch = "wasm32"))]
@@ -1373,6 +1392,58 @@ mod tests {
         g.hub = true;
         g.start(Delver::ALL[0], Some(23));
         assert!(g.world.as_ref().unwrap().home.road);
+    }
+
+
+    fn pull_hoist(g: &mut Game) {
+        use gem_core::hoist::is_handle;
+        let w = g.world.as_mut().unwrap();
+        let handle = w.floor.things.iter().find(|t| is_handle(t) && !t.gone).unwrap();
+        let (dx, dy) = handle.out();
+        let (x, y) = (handle.x + dx * 0.9, handle.y + dy * 0.9);
+        let face = (-dy).atan2(-dx);
+        (w.player.x, w.player.y, w.player.px, w.player.py, w.player.face) = (x, y, x, y, face);
+        w.player.z = w.floor.ground_at(x, y);
+        g.view.yaw = face;
+        assert!(g.playing());
+        g.step(DT, &hands(Input { use_: true, ..Default::default() }, (0., 0.)));
+        g.world.as_mut().unwrap().finish_ahead();
+    }
+
+    #[test]
+    fn the_hoist_keeps_both_the_payment_and_receipt_or_neither() {
+        use gem_core::tuning::hoist::IRON;
+        use gem_matter::Stuff;
+        let all = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
+        let shelf = |limit| Store::Small(all.clone(), limit);
+        shelf(usize::MAX).put("above", "above1 road=1");
+        let open = || Game::new(&gem_art::Atlas::load(), shelf(usize::MAX));
+        let mut g = open();
+        g.hub = true;
+        g.start(Delver::ALL[0], Some(7));
+        assert_eq!(steps(&mut g, 0., Input::default()), 0);
+        g.world.as_mut().unwrap().lab_store(Stuff::Iron, IRON);
+        g.writes = g.world.as_ref().unwrap().save_begins();
+        g.store = shelf(1);
+        pull_hoist(&mut g);
+        assert!(!g.world.as_ref().unwrap().home.hoist.ready());
+        assert_eq!(g.world.as_ref().unwrap().player.craft.store.of(Stuff::Iron), IRON);
+
+        g.store = shelf(usize::MAX);
+        pull_hoist(&mut g);
+        assert!(g.writes.is_none());
+        assert!(g.world.as_ref().unwrap().home.hoist.ready());
+        assert_eq!(g.world.as_ref().unwrap().player.craft.store.of(Stuff::Iron), 0);
+        // The run reached storage before the home record.
+        g.store.put("above", "above1 road=1");
+        let mut back = open();
+        assert!(back.home.hoist.ready() && home::Home::from_text(&back.store.get("above")).hoist.ready());
+        back.act(Action::Resume);
+        assert!(back.world.as_ref().unwrap().home.hoist.ready());
+        assert_eq!(back.world.as_ref().unwrap().player.craft.store.of(Stuff::Iron), 0);
+        let mut title = open();
+        title.act(Action::ClearRecords);
+        assert!(!open().home.hoist.ready());
     }
 
     /// While the exact save is switched off a run is kept as it always was: whoever comes back begins the floor again, with what they

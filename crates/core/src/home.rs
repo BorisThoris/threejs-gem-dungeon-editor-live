@@ -49,16 +49,19 @@ pub struct Home { /// In the order of `PEOPLE`; written down by their names.
     /// The courtyard clocks while nobody is there, in the order of the townsfolk and then the outfitter.
     pub return_at: [Option<u32>; PEOPLE.len() + 1],
     /// Bram has put up the wooden signs.
-    pub road: bool }
-crate::pack::pack!(Home { folk, last, gone, read } anew { lockers: Default::default(), return_at: Default::default(), road: false });
+    pub road: bool,
+    /// The receipt for the cellar hoist.
+    pub hoist: crate::hoist::Hoist }
+crate::pack::pack!(Home { folk, last, gone, read } anew { lockers: Default::default(), return_at: Default::default(), road: false, hoist: Default::default() });
 
 // Tape marks take Home by its Debug text. Until the signs go up, keep every word of that text.
 impl std::fmt::Debug for Home {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let Self { folk, last, gone, read, lockers, return_at, road } = self;
+        let Self { folk, last, gone, read, lockers, return_at, road, hoist } = self;
         let mut d = f.debug_struct("Home");
         d.field("folk", folk).field("last", last).field("gone", gone).field("read", read).field("lockers", lockers).field("return_at", return_at);
         if *road { d.field("road", road); }
+        if hoist.ready() { d.field("hoist", hoist); }
         d.finish()
     }
 }
@@ -85,6 +88,7 @@ impl Home {
         if self.read != Default::default() { o += &format!(" read={}", self.read.to_text()); }
         if self.lockers.written() { o += &format!(" locker={}", self.lockers.text()); }
         if self.road { o += " road=1"; }
+        o += &self.hoist.words();
         o
     }
     /// Whatever is missing, or makes no sense, is as it was before anybody came.
@@ -103,6 +107,7 @@ impl Home {
                 "last" => h.last = Last::from_text(v).or(h.last),
                 "locker" => h.lockers = crate::locker::Lockers::read(v).unwrap_or_default(),
                 "road" => h.road |= v == "1",
+                "hoist" => if let Some(hoist) = crate::hoist::Hoist::read(v) { h.hoist = h.hoist.newer(hoist); },
                 "read" => h.read = crate::scrawl::Read::from_text(v),
                 "gone" => {
                     h.gone = v.split(',').filter_map(|g| { let (end, by) = g.rsplit_once(':')?; Some(Gone { end: Last::from_text(end)?, by: Stuff::ALL.iter().copied().find(|s| key(*s) == by) }) }).collect();

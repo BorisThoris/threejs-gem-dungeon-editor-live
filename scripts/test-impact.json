@@ -47,6 +47,10 @@
     "paths": ["crates/core/src/folk.rs", "crates/core/src/mobs.rs", "crates/core/src/state.rs", "crates/core/src/sim.rs", "crates/core/src/home.rs", "crates/core/src/save.rs", "crates/core/src/whole.rs"],
     "checks": ["folk/the_ether_plane_returns_the_dead_then_their_anger_wears_off", "folk/a_trip_underground_cannot_skip_the_courtyards_wait"]
   },
+  "cellar-hoist": {
+    "paths": ["crates/core/src/hoist.rs", "crates/core/tests/hoist.rs"],
+    "checks": ["hoist/the_hoist_holds_one_paid_parcel_across_death_and_remembers_it_was_taken", "hoist/the_bell_reaches_sleepers_near_the_lower_handle"]
+  },
   "creatures": {
     "paths": ["crates/matter/sheets/*.txt", "crates/core/src/beings*.rs", "crates/core/src/bench/*.rs"],
     "checks": ["sheets/a_wrong_sheet_changes_nothing_and_says_which_line", "sheets/fire_is_done_with_a_wick_sooner_than_with_bones"]
