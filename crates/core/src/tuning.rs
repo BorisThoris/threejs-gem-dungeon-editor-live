@@ -312,6 +312,12 @@ pub mod gear {
     /// Walking and running speed, as shares of the speed when lightly laden.
     /// Express equipment weight in kilograms, balancing it against the weight of an iron suit.
     pub const IRON_SUIT_KG: f32 = 23.;
+    /// Loose grains of iron for the smaller fastenings in Orra's cut.
+    pub const WATCH_IRON: u16 = 12;
+    /// The chest band that keeps iron, in tiles on the coat at rest.
+    pub const WATCH_CHEST_LOW: f32 = 0.60;
+    pub const WATCH_CHEST_HIGH: f32 = 1.37;
+    pub const WATCH_CHEST_SIDE: f32 = 0.24;
     pub const MEDIUM_KG: f32 = 9.;
     pub const HEAVY_KG: f32 = 20.;
     pub const LOAD_GAIT: [(f32, f32); 3] = [(1., 1.), (0.94, 0.89), (0.85, 0.75)];

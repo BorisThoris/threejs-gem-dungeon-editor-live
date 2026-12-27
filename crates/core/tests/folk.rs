@@ -597,3 +597,73 @@ fn only_the_one_who_paid_for_the_road_loses_wood() {
     again.party_anew(8);
     assert!(again.home.road);
 }
+
+#[test]
+fn orra_fits_one_quiet_watch_coat_with_salvaged_iron() {
+    use gem_core::locker::Locker;
+    use gem_core::tuning::gear::WATCH_IRON;
+    let mut w = above();
+    let (x, y) = w.floor.fitting_stand();
+    w.lab_stand(x + 1.6, y);
+    w.step(&Input { bench: 25, ..Default::default() });
+    assert!(w.player.gear.plates.is_some(), "Marek offers the Bearer's Watch coat");
+    let (mass, noise, coverage, gems) = (w.player.gear.plate_mass(), w.player.gear.loud(), w.player.gear.armour(), w.player.gems);
+    before(&mut w, MobKind::Smith);
+    assert!(ask(&mut w).contains("Orra"), "{}", w.notice);
+    w.lab_store(Stuff::Iron, WATCH_IRON - 1);
+    idle(&mut w, 2);
+    let price = format!("{}/{WATCH_IRON} iron", WATCH_IRON - 1);
+    assert!(w.prompt.as_ref().is_some_and(|p| p.text.contains(&price)), "{:?}", w.prompt);
+    assert!(ask(&mut w).contains(&format!("{WATCH_IRON} iron")), "{}", w.notice);
+    assert_eq!(w.player.craft.store.of(Stuff::Iron), WATCH_IRON - 1);
+    assert_eq!(w.player.gear.armour_name(), None);
+    w.lab_store(Stuff::Iron, 1 + WATCH_IRON);
+    assert!(ask(&mut w).contains("Quiet Watch coat"), "{}", w.notice);
+    let after = |w: &World| {
+        assert_eq!(w.player.gear.armour_name(), Some("Quiet Watch coat"));
+        assert_eq!(w.player.gear.armour(), coverage);
+        assert!(w.player.gear.plate_mass() < mass && w.player.gear.loud() < noise,
+            "quiet cut weighs {} kg of {mass} kg and carries {} of {noise}", w.player.gear.plate_mass(), w.player.gear.loud());
+        w.audit().unwrap();
+    };
+    after(&w);
+    assert_eq!(w.player.gems, gems);
+    ask(&mut w);
+    assert_eq!(w.player.craft.store.of(Stuff::Iron), WATCH_IRON, "Orra charges only once");
+    w.finish_ahead();
+    for save in [w.checkpoint_now(), w.save_exact()] {
+        let back = World::resume(&save).expect("the fit and its payment are in the same save");
+        after(&back);
+        assert_eq!(back.player.craft.store.of(Stuff::Iron), WATCH_IRON);
+    }
+
+    let mut passage = w.clone();
+    passage.lab_under();
+    assert_eq!(passage.depth, 1);
+    after(&passage);
+    passage.lab_up();
+    assert_eq!(passage.depth, 0);
+    after(&passage);
+    passage.finish_ahead();
+
+    w.phase = Phase::Won;
+    w.return_to_locker();
+    w.phase = Phase::Play;
+    assert!(w.use_locker(Locker::Plates));
+    assert!(w.player.gear.plates.is_none());
+    let (seal, name) = w.locker_contents().into_iter().next().unwrap();
+    assert_eq!(name, "Quiet Watch coat");
+    let mut back = World::resume(&w.save_exact()).unwrap();
+    assert!(back.player.gear.plates.is_none());
+    w.finish_ahead();
+    let mut down = back.clone();
+    down.lab_under();
+    assert_eq!(down.depth, 1);
+    assert!(down.player.gear.plates.is_none(), "the Bearer's coat is still sealed");
+    assert_eq!(down.locker_contents().len(), 1);
+    down.finish_ahead();
+    assert!(back.use_locker(seal));
+    assert!(back.locker_contents().is_empty() && !back.use_locker(seal));
+    after(&back);
+    back.finish_ahead();
+}

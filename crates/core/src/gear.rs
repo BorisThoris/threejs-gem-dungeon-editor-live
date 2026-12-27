@@ -8,7 +8,7 @@ use gem_matter::same::Alike;
 use ironwork::Fitting;
 use crate::data::Weapon;
 use crate::arms_slots::WeaponSlots;
-use crate::arsenal::outfit::SUITS;
+use crate::arsenal::outfit::{QUIET_NAME, QUIET_WATCH, SUITS};
 use crate::ether::{Blow, Body, Grain, Skin};
 use crate::sim::angle_gap;
 use crate::state::*;
@@ -88,6 +88,15 @@ impl Gear {
     pub fn nicked(&self, w: Weapon) -> u32 { (self.dull[w as usize] * 64.).ceil() as u32 | self.bound.look(w) << 7 | (self.temper(w).word() as u32) << 25 }
     /// How much further the player's steps are heard.
     pub fn loud(&self) -> f32 { 1. + PLATES_LOUD * self.cover(|s| s.stuff.heft() / Stuff::Iron.heft()) }
+    /// How much mail is heard with each step, in hundredths of an iron suit.
+    pub(crate) fn clink(&self, coat: u8) -> u64 {
+        let mail = if coat == QUIET_WATCH { self.plate_mass() / IRON_SUIT_KG } else { self.armour() };
+        (mail * 100.) as u64
+    }
+    pub fn armour_name(&self) -> Option<&'static str> {
+        let (f, body) = self.plates.as_ref()?;
+        (lining(*f, body) == QUIET_WATCH).then_some(QUIET_NAME)
+    }
     /// Only the grains still covering the wearer count. Missing plates contribute nothing.
     fn cover(&self, by: impl Fn(&Skin) -> f32) -> f32 {
         let Some((f, b)) = &self.plates else { return 0. };
@@ -203,8 +212,31 @@ fn hard(f: Figure) -> f32 { let s = &plan(f).slots; s.iter().filter(|s| turns(s.
 /// Whether a stuff is as hard as what blades are made of.
 pub(crate) fn turns(s: Stuff) -> bool { s.row().edge >= Stuff::Iron.row().edge }
 
-/// A made coat is all one stuff. A suit taken off a creature can have padding and valuable grains.
-fn lining(b: &Body) -> u8 {
+/// The iron stays about the chest. The rest of the same cut is quilted.
+fn quiet_materials() -> &'static [Stuff] {
+    static MATERIALS: OnceLock<Vec<Stuff>> = OnceLock::new();
+    MATERIALS.get_or_init(|| {
+        let f = Figure::Ironhand;
+        let mut parts = vec![];
+        pose(f, Act::Idle, 0., &mut parts);
+        plan(f).slots.iter().map(|s| {
+            let at = parts[s.part as usize].put(s.at);
+            if s.plate() && (WATCH_CHEST_LOW..=WATCH_CHEST_HIGH).contains(&at.2) && at.1.abs() <= WATCH_CHEST_SIDE {
+                Stuff::Iron
+            } else {
+                Stuff::Cloth
+            }
+        }).collect()
+    })
+}
+
+/// A made coat has a cut to it. A suit taken off a creature can have valuable grains.
+fn lining(f: Figure, b: &Body) -> u8 {
+    // Even a lost flake leaves its place in the coat. Read those places as well so
+    // a worn shoulder or an empty breast does not change what can be patched into it.
+    if f == Figure::Ironhand && b.worn > 0 && b.skin.iter().zip(&plan(f).slots).zip(quiet_materials()).all(|((k, s), &stuff)| {
+        !s.worn || k.stuff == stuff && k.worth == 0.
+    }) { return QUIET_WATCH; }
     let mut held = b.skin.iter().filter(|s| s.held);
     let Some(first) = held.next() else { return 0 };
     if first.worth != 0. || held.any(|s| s.stuff != first.stuff || s.worth != 0.) { return 0; }
@@ -223,6 +255,15 @@ pub(crate) fn clothe(b: &mut Body, stuff: Stuff) {
         weave(&mut b.skin[i], stuff);
         b.skin[i].worth = 0.;
         b.touch(i);
+    }
+}
+/// Orra keeps the cuttings, leaving the same suit with its gaps and the cloth she fitted.
+pub(crate) fn quiet_cut(f: Figure, b: &mut Body) {
+    if f != Figure::Ironhand { return; }
+    for (i, _) in plan(f).slots.iter().enumerate().filter(|(_, s)| s.worn) {
+        let stuff = quiet_materials()[i];
+        if b.skin[i].stuff != stuff { weave(&mut b.skin[i], stuff); b.touch(i); }
+        b.skin[i].worth = 0.;
     }
 }
 /// What is visible in the gun, even when there is no powder left.
@@ -254,8 +295,12 @@ pub fn hand(f: Figure, w: Option<Weapon>, g: &Gear, rev: u32) -> Body {
     let mut b = Body::of(f, true, rev);
     let worn = flakes(f);
     for &i in &worn[(worn.len() as f32 * g.armour()).ceil() as usize..] { b.drop(&p.slots[i], i); }
-    if !worn.is_empty() && let Some((_, coat)) = &g.plates && let Some(&(_, stuff)) = SUITS.get(lining(coat).wrapping_sub(1) as usize) {
-        for &i in worn { if b.skin[i].held { weave(&mut b.skin[i], stuff); } }
+    if !worn.is_empty() && let Some((f, coat)) = &g.plates {
+        let cut = lining(*f, coat);
+        let stuff = if cut == QUIET_WATCH { Some(Stuff::Cloth) } else { SUITS.get(cut.wrapping_sub(1) as usize).map(|&(_, s)| s) };
+        if let Some(stuff) = stuff {
+            for &i in worn { if b.skin[i].held { weave(&mut b.skin[i], stuff); } }
+        }
     }
     // The fist is there for something else.
     if w == Some(Weapon::Found) { for (i, s) in p.slots.iter().enumerate().filter(|(_, s)| s.zone == Zone::Held) { b.drop(s, i); } return b; }
@@ -449,21 +494,23 @@ impl World {
         if l.figure == Figure::Shield { return self.offers_shield(l); }
         if l.suit.is_none() || !l.rests { return None; }
         Some(match &self.player.gear.plates {
+            None if lining(l.figure, &l.body) == QUIET_WATCH => "Put on the Quiet Watch coat",
             None => "Put on these plates",
             Some(_) if self.patches_with(l) => "Patch your plates with these",
+            _ if lining(l.figure, &l.body) == QUIET_WATCH => "Wear the Quiet Watch coat and leave yours here",
             _ => "Change plates and leave yours here",
         })
     }
 
     fn patches_with(&self, l: &crate::lost::Lost) -> bool {
-        self.player.gear.armour() <= SUIT_FULL && self.player.arms.lining == lining(&l.body)
+        self.player.gear.armour() <= SUIT_FULL && self.player.arms.lining == lining(l.figure, &l.body)
             && self.player.gear.plates.as_ref().is_some_and(|p| p.0 == l.figure)
     }
     pub(crate) fn put_on(&mut self, id: u32) {
         if self.lost.iter().any(|l| l.id == id && l.figure == Figure::Shield) { return self.take_shield(id); }
         if self.lost.iter().any(|l| l.id == id && l.figure == Figure::DartBolt) { return self.take_dart(id); }
         let Some(k) = self.lost.iter().position(|l| l.id == id) else { return };
-        let coat = lining(&self.lost[k].body);
+        let coat = lining(self.lost[k].figure, &self.lost[k].body);
         if self.lost[k].suit.is_none() || !self.lost[k].rests { return; }
         if self.player.gear.plates.is_some() && !self.patches_with(&self.lost[k]) { self.lay_down(); }
         self.player.arms.lining = coat;
@@ -483,7 +530,8 @@ impl World {
         }
         self.events.push(Event { kind: Ev::Rearm, x, y, h: 1., n: 1., cells: n as u64, mob: None });
         self.noise(x, y, crate::tuning::noise::HIT, true);
-        self.say(format!("{} armour. Plates turn blows, and everything hears you coming.", self.player.gear.armour_weight().name()));
+        if coat == QUIET_WATCH { self.say("Quiet Watch coat. The iron still turns blows. Your steps carry less far."); }
+        else { self.say(format!("{} armour. Plates turn blows, and everything hears you coming.", self.player.gear.armour_weight().name())); }
     }
     /// Out of them again. They lie where they are put.
     pub(crate) fn lay_down(&mut self) {
@@ -613,7 +661,7 @@ mod tests {
             w.lay_down();
             assert_eq!(w.player.arms.lining, 0);
             let l = w.lost.last().unwrap();
-            assert_eq!(lining(&l.body), coat);
+            assert_eq!(lining(l.figure, &l.body), coat);
             w.put_on(l.id);
             assert_eq!(w.player.arms.lining, coat);
             assert_eq!((w.player.gear.loud(), w.player.gear.stops()), full);
@@ -627,6 +675,74 @@ mod tests {
         }
         assert!(heard[2] < heard[0] && heard[0] < heard[3] && heard[3] < heard[1]);
         assert!(stopped[2] < stopped[0] && stopped[0] < stopped[4] && stopped[4] < stopped[3] && stopped[3] < stopped[1]);
+    }
+
+    #[test]
+    fn a_quiet_watch_coat_still_turns_a_blow_and_patches_only_its_own_cut() {
+        let mut w = World::lab(5);
+        let mut plain = Gear::worn_to(0., true, false);
+        clothe(&mut plain.plates.as_mut().unwrap().1, Stuff::Iron);
+        w.player.gear = plain.clone();
+        w.player.arms.lining = QUIET_WATCH;
+        w.player.clothe();
+        let made = w.player.gear.clone();
+        let (f, body) = made.plates.as_ref().unwrap();
+        let iron_held = |b: &Body| b.skin.iter().filter(|s| s.held && s.stuff == Stuff::Iron).count();
+        let iron = iron_held(body);
+        assert!(iron > 0 && iron < iron_held(&plain.plates.as_ref().unwrap().1));
+        assert!(made.plate_mass() < plain.plate_mass() && made.loud() < plain.loud());
+        assert!(made.stops() < plain.stops() && made.stops() > 0.);
+        assert!(made.clink(QUIET_WATCH) < plain.clink(crate::arsenal::outfit::WATCH));
+        println!("iron coverage {iron} of {} grains, mass {:.2} vs {:.2} kg, noise {:.2} vs {:.2}, protection {:.2} vs {:.2}",
+            iron_held(&plain.plates.as_ref().unwrap().1), made.plate_mass(), plain.plate_mass(), made.loud(), plain.loud(), made.stops(), plain.stops());
+        assert_eq!(w.turned_aside(1, w.player.x, w.player.y), 0);
+        let worn = w.player.gear.armour();
+        assert!(worn < made.armour() && w.player.gear.armour_name() == Some(QUIET_NAME));
+
+        let (x, y, face) = (w.player.x, w.player.y, w.player.face);
+        w.lay_suit(*f, plain.plates.take().unwrap().1, (x, y + 0.6), face, 9.);
+        assert!(!w.patches_with(w.lost.last().unwrap()));
+        w.lay_suit(*f, body.clone(), (x, y - 0.6), face, 9.);
+        let other = w.lost.last().unwrap();
+        assert!(w.patches_with(other));
+        w.put_on(other.id);
+        assert_eq!(w.player.gear.armour(), made.armour());
+        assert_eq!(w.player.gear.armour_name(), Some(QUIET_NAME));
+
+        w.lay_down();
+        assert!(w.player.gear.plates.is_none());
+        let lost = w.lost.last().unwrap();
+        assert_eq!(lining(lost.figure, &lost.body), QUIET_WATCH);
+        w.put_on(lost.id);
+        assert_eq!(w.player.gear.armour_name(), Some(QUIET_NAME));
+        assert_eq!(w.player.gear.worth(), 0.);
+        w.audit().unwrap();
+    }
+
+    #[test]
+    fn mend_keeps_iron_and_cloth_where_orra_put_them() {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        w.player.gear = Gear::worn_to(0., true, false);
+        w.player.arms.lining = QUIET_WATCH;
+        w.player.clothe();
+        let (f, body) = w.player.gear.plates.as_mut().unwrap();
+        let p = plan(*f);
+        let covered = body.worn;
+        let cuts = [Stuff::Iron, Stuff::Cloth].map(|s| body.skin.iter().position(|k| k.held && k.stuff == s).unwrap());
+        for i in cuts { body.drop(&p.slots[i], i); }
+        w.lab_store(Stuff::Iron, crate::tuning::craft::MEND_TAKES);
+        w.player.ether = 50.;
+        w.player.craft.power = crate::powers::Power::Mend;
+        w.sim.pitch = 1.2;
+        assert!(w.lab_work(), "{}", w.notice);
+        let repaired = &w.player.gear.plates.as_ref().unwrap().1;
+        assert_eq!(repaired.worn, covered);
+        assert!(cuts.into_iter().zip([Stuff::Iron, Stuff::Cloth]).all(|(i, stuff)| repaired.skin[i].held && repaired.skin[i].stuff == stuff));
+        assert_eq!(w.player.gear.armour_name(), Some(QUIET_NAME));
+        assert_eq!(w.player.craft.store.of(Stuff::Iron), 0);
+        assert_eq!(w.sim.owing[Stuff::Iron as usize], 0);
+        assert_eq!(w.sim.owing[Stuff::Cloth as usize], 1);
     }
 
     #[test]

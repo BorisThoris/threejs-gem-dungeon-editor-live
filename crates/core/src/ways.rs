@@ -195,6 +195,11 @@ impl World {
             p.arms.lining = had.arms.lining;
             (p.items, p.gaps, p.slots) = (had.items.clone(), had.gaps, had.slots);
         }
+        // A fitted coat goes with its wearer. The Bearer's original plates were given at the counter.
+        if had.arms.lining == crate::arsenal::outfit::QUIET_WATCH || self.ways.dives == 0 && had.arms.kit == 25 {
+            p.gear.plates = had.gear.plates.clone();
+            p.arms.lining = had.arms.lining;
+        }
         if p.arms.kit != 21 { p.gear.cracked &= had.gear.cracked; }
         if !matches!(p.arms.kit, 26 | 27 | 29) { p.oil = p.oil.larger(had.oil); }
         for w in p.weapons.iter().map(|w| *w as usize) {
