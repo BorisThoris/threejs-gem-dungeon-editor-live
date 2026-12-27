@@ -832,12 +832,13 @@ impl Level {
                             let Some((from, to, lift)) = riser(hem, next, s, hi) else { continue };
                             (from, to, lift)
                         } else {
-                            // The edge over an opening shows what is left in the roof next to it.
-                            if hi >= SKY && from >= lo && rock == Soil::Built as u8
-                                && (f.roof_hole(i) || f.roof_was(i) != f.ceil[i] || cut_roofs.contains(&id(a, b))) {
+                            // The yard's cap, and a damaged eave, show their laid material where they meet open air.
+                            let yard_cap = f.is_country() && f.room_at[id(a, b)] == gem_core::land::Spot::Yard as i16;
+                            let cut = from >= lo && (f.roof_hole(i) || f.roof_was(i) != f.ceil[i] || cut_roofs.contains(&id(a, b)));
+                            if hi >= SKY && there[1].0 > lo && rock == Soil::Built as u8 && (yard_cap || cut) {
                                 let pieces = f.roof_pieces(a, b);
                                 if !pieces.is_empty() || f.laid(a, b, true).is_some() {
-                                    Self::roof_edge(&mut self.slabs, &pieces, (a, b), (s + 2) % 4, from, there[1].0);
+                                    Self::roof_edge(&mut self.slabs, &pieces, (a, b), (s + 2) % 4, from.max(lo), there[1].0);
                                     continue;
                                 }
                             }
@@ -1106,6 +1107,52 @@ mod tests {
         for (face, slab) in faces.into_iter().zip(&expected) {
             assert_eq!((face.pos, face.size, face.meta), (slab.pos, slab.size, slab.meta));
         }
+    }
+
+    #[test]
+    fn the_intact_arcade_ridge_has_physical_step_faces() {
+        use gem_core::land::{LAND, Spot};
+        use gem_core::pieces::Kind;
+
+        let f = Floor::land(LAND);
+        let (x, y) = f.fitting_stand();
+        let soffit = f.ceil[f.idx(x, y)];
+        let mut level = Level::default();
+        level.build(&f);
+        let mut seen = 0;
+        for y in 1..f.h - 1 { for x in 1..f.w - 1 {
+            let low = (y * f.w + x) as usize;
+            if f.room_at[low] != Spot::Yard as i16 || f.ceil[low] != soffit { continue; }
+            for (s, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
+                let high = ((y + dy) * f.w + x + dx) as usize;
+                if f.room_at[high] != Spot::Yard as i16 || f.ceil[high] != soffit || f.over[high] <= f.over[low] { continue; }
+                let axis = s % 2;
+                let along = 1 - axis;
+                let corner = [x as f32, y as f32];
+                let plane = corner[axis] + (s >= 2) as u8 as f32;
+                let faces: Vec<_> = level.slabs.iter().filter(|q| q.meta[0] & 15 == WALL + s as u8
+                    && q.pos[axis] == plane
+                    && q.pos[along] < corner[along] + 0.995 && q.pos[along] + q.size[0] > corner[along] + 0.005
+                    && q.pos[2] >= f.over[low] - 0.005 && q.pos[2] < f.over[high] - 0.005).collect();
+                assert!(!faces.is_empty(), "a roof step needs a side at {x},{y}");
+                for face in faces {
+                    let mid = face.pos[along] + face.size[0] * 0.5;
+                    let z = face.pos[2] + face.size[1] * 0.5;
+                    let mut point = [plane, plane, z];
+                    point[along] = mid;
+                    let through = if s >= 2 { GRAIN * 0.5 } else { -GRAIN * 0.5 };
+                    point[axis] += through;
+                    let slab = f.stands_at(point).expect("physical roof immediately behind the step").0;
+                    assert_eq!(slab.kind, Kind::Laid);
+                    assert_eq!(face.meta[1], built_of(slab.of) as u8);
+                    assert_eq!(face.meta[3], RAW);
+                    point[axis] -= 2. * through;
+                    assert!(f.stands_at(point).is_none(), "clear air on the low side of the ridge");
+                }
+                seen += 1;
+            }
+        } }
+        assert!(seen >= 2);
     }
 
     use std::collections::BTreeMap;

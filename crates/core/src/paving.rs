@@ -459,6 +459,7 @@ impl<'a> Lay<'a> {
         let Some(own) = self.level(t) else { return vec![] };
         let lift = t[1].div_euclid(2);
         let lines = [self.lines(0, t[0]), self.lines(1, t[1])];
+        let yard_cap = self.f.is_country() && self.room == Some(crate::land::Spot::Yard as usize);
         let mut all = vec![];
         for l in lines[0].windows(2).filter(|l| l[1] > t[0] * TILE && l[0] < (t[0] + 1) * TILE) {
             let (wood, tiles) = (self.look == Biome::Timber, self.look == Biome::Cistern);
@@ -469,7 +470,11 @@ impl<'a> Lay<'a> {
                 let mut u = l[0];
                 while v + broad > t[1] * TILE && v < (t[1] + 1) * TILE && u < l[1] {
                     let to = l[1].smaller(u.saturating_add(pitch));
-                    if to > t[0] * TILE && u < (t[0] + 1) * TILE && let Some(cut) = self.cut([u, v], [to, v + broad], t) {
+                    if to > t[0] * TILE && u < (t[0] + 1) * TILE && let Some((from, to)) = self.cut([u, v], [to, v + broad], t) {
+                        // Each cap course ends at the edge of its own tile. Beams continue below.
+                        let cut = if yard_cap {
+                            ([0, 1].map(|d| from[d].larger(t[d] * TILE)), [0, 1].map(|d| to[d].smaller((t[d] + 1) * TILE)))
+                        } else { (from, to) };
                         let mut b = self.bed(cut, |whim| within(whim, SAGS + 1), if wood || tiles { BOARD } else { THICK.0 + within(hash(l[0], lift, k as i32, self.salt), THICK.1 - THICK.0 + 1) }, roofed(self.look).0, Cut::Flat);
                         if tiles { b.sort = Some(Sort::Tile); }
                         all.push(b);

@@ -224,6 +224,36 @@ fn the_seed_lays_out_the_fitting_arcade() {
 }
 
 #[test]
+fn the_arcade_ridge_is_laid_above_a_level_soffit() {
+    use gem_core::pieces::Kind;
+    use gem_matter::GRAIN;
+
+    for seed in [LAND, 5, 7] {
+        let f = Floor::land(seed);
+        let (x, y) = f.fitting_stand();
+        let tile = id(&f, (x, y));
+        let soffit = f.ceil[tile];
+        let mut tops = std::collections::BTreeSet::new();
+        for t in (0..f.tiles.len()).filter(|&t| f.room_at[t] == Spot::Yard as i16 && f.ceil[t] == soffit) {
+            let (x, y) = (t as i32 % f.w, t as i32 / f.w);
+            let [u, v] = [x as f32 + 0.5, y as f32 + 0.5];
+            let top = f.over[t];
+            tops.insert(((top - soffit) / GRAIN).round() as i32);
+            assert!(soffit - f.ground[t] >= 2.4, "seed {seed}: the cap must leave the approach clear");
+            let below = [u, v, top - GRAIN * 0.5];
+            let above = [u, v, top + GRAIN * 0.5];
+            let piece = f.stands_at(below).expect("a laid cap at its top").0;
+            assert_eq!(piece.kind, Kind::Laid);
+            assert_eq!(piece.to[2], top);
+            assert!(f.stands_at(above).is_none());
+            assert!(f.roof_pieces(x, y).iter().filter(|p| p.from[2] >= soffit).all(|p|
+                p.from[0] >= u - 0.501 && p.to[0] <= u + 0.501 && p.from[1] >= v - 0.501 && p.to[1] <= v + 0.501));
+        }
+        assert_eq!(tops, [15, 19, 22, 24].into_iter().collect(), "seed {seed}");
+    }
+}
+
+#[test]
 fn the_arcade_roof_falls_when_its_posts_are_gone() {
     let mut w = World::lab_land(LAND);
     let at = w.floor.fitting_stand();

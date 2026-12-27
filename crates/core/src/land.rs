@@ -715,10 +715,17 @@ impl Floor {
         if lots.is_empty() { return false; }
         let (x, y, w, h) = lots[dice_for(self.seed, "fitting-bay").int(0, lots.len() as i32 - 1) as usize];
         let roof = self.ground[tile(x + 1, y + 1)] + 2.45;
+        let mut ridge = dice_for(self.seed, "fitting-ridge");
+        let east = w > h || w == h && ridge.int(0, 1) == 0;
+        let ends = if ridge.int(0, 1) == 0 { [4, 7] } else { [7, 4] };
         for b in y..y + h { for a in x..x + w {
             let at = tile(a, b);
+            let (along, run, across, wide) = if east { (a - x, w, b - y, h) } else { (b - y, h, a - x, w) };
+            // The laid cap rises along the long axis. Its two ends step down to the eaves.
+            let up = if across == 0 || across + 1 == wide { 0 }
+                else if along == 0 { ends[0] } else if along + 1 == run { ends[1] } else { 9 };
             self.ceil[at] = roof;
-            self.over[at] = roof + 0.75;
+            self.over[at] = roof + (15 + up) as f32 * gem_matter::GRAIN;
         } }
         self.add_thing(Table, x as f32 + 1.5, y as f32 + 2.5, yard).n = FITTING_COUNTER;
         for (a, b) in [(x, y), (x + w - 1, y), (x, y + h - 1), (x + w - 1, y + h - 1)] {

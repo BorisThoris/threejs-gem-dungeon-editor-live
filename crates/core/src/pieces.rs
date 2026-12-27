@@ -165,7 +165,10 @@ impl<'a> Paver<'a> {
             // What bears hangs under the slabs, and they lie on it.
             // Boards lie on their bearers.
             let (lo, hi) = if !roof && b.beam { (-BOARD - b.thick, -BOARD) } else if !roof || b.cut != Cut::Flat { (-b.thick, 0) } else { (0, b.thick) };
-            let hi = if roof && f.is_land() && b.cut == Cut::Flat { ((f.over[i] - level) / GRAIN).ceil() as i32 } else { hi };
+            let hi = if roof && f.is_land() && b.cut == Cut::Flat {
+                let grains = (f.over[i] - level) / GRAIN;
+                if f.is_country() && room == crate::land::Spot::Yard as i16 { grains.round() as i32 } else { grains.ceil() as i32 }
+            } else { hi };
             let level = if steps.is_some() {
                 let u = (b.from[0] + b.to[0] - 2 * x * TILE) as f32 * GRAIN / 2.;
                 let v = (b.from[1] + b.to[1] - 2 * y * TILE) as f32 * GRAIN / 2.;
