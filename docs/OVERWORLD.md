@@ -58,6 +58,8 @@ After paying for the signs, head into the western meadow. Crouch and face an adj
 
 Crouch on the ground, face the middle of three clear, dry meadow squares and look steeply up. Use **Raise a timber shelter** to spend 571 loose wood on a post, a timber screen and three roof panels. The middle stays open to walk through. The surviving roof panels keep rain off the ground below them. A panel that breaks leaves its square exposed, and the roof falls if both supports give way. Crouch and look up from outside to take the shelter down and gather the surviving wood. The shelter and its damage follow the saved yard.
 
+If a panel breaks and both supports are still standing, the Meadow shelter entry in **Projects** can mark the gap. Bring 138 loose wood, crouch beside the gap and look partway up until you see **Replace the roof panel**. The new panel keeps the rain off that square again. Each panel costs the same wood as a ravine repair, so timber grown beside the saw can go toward either job.
+
 Snuff the west brazier in the courtyard. If Use opens the work menu, choose **Snuff the brazier**. At the meadow shelter, crouch and look steeply down at a dry, empty square just beside the open middle. Use **Set the meadow brazier** to spend 24 wood and bring the old brazier to the shelter. Leave a clear entrance on the other side. Light the brazier to warm the shelter and work at its coals. The brazier keeps its new place in an exact save and when you return from below.
 
 Strike high ground in the meadow plot with a pick to lower it by up to one step from its original grade. The cut stops where going lower would spoil a walkable edge. The removed earth falls into nearby heaps. Clear a square before cutting it.
