@@ -170,7 +170,7 @@ impl World {
             if self.paving_hewn(x, y, false, of, force, self.player.face) { self.sim.dirty = true; }
         } else {
             let why = self.floor_bitten(at, by, Default::default());
-            // A room may reserve the through-shaft. Its exposed flag still takes the blow.
+            // The exposed flag and the material below it both take the blow.
             let chipped = laid && self.paving_hewn(x, y, false, of, force, self.player.face);
             if let Some(why) = why.filter(|_| !chipped) {
                 if why == LINING { self.emit(Ev::Clang, x, y, 0.6); }
@@ -217,7 +217,7 @@ impl World {
     }
     pub(crate) fn built_to_stay(&self, at: usize) -> bool {
         let f = &self.floor;
-        shuts(f, at) || f.door_at[at] >= 0 || f.tiles[at] != Tile::Floor || f.deck_over(at).is_some()
+        (!self.breaks() && shuts(f, at)) || f.door_at[at] >= 0 || f.tiles[at] != Tile::Floor || f.deck_over(at).is_some()
     }
     fn floor_begun(&mut self, at: usize) -> usize {
         // It takes a while to draw what is below, so that is begun with the first blow.
@@ -292,7 +292,7 @@ impl World {
     }
 }
 
-/// Local coordinates on two generated floors can disagree about a locked room in both directions.
+/// The same local coordinates on two generated floors can point into air on one and rock on the other.
 #[cfg(test)]
 #[test]
 fn the_pick_and_a_breach_meet_the_same_room_below() {
@@ -308,17 +308,15 @@ fn the_pick_and_a_breach_meet_the_same_room_below() {
             let (x, y) = (i as i32 % w.floor.w, i as i32 / w.floor.w);
             let world = a.over(x, y);
             let q = b.under(world.0, world.1);
-            let blocked = |x, y| f.inside(x, y) && f.shaft_lined((y * f.w + x) as usize);
-            let expected = blocked(q.0, q.1);
-            if !f.inside(q.0, q.1) {
-                assert!(!w.shut_below(i));
-                continue;
-            }
-            if blocked(x, y) == expected || seen[expected as usize] || f.tiles[(q.1 * f.w + q.0) as usize] != Tile::Floor { continue; }
-            assert_eq!(w.shut_below(i), expected, "seed {seed}: ({x},{y}) over {q:?}");
+            let take = |x, y| f.inside(x, y).then(|| (y * f.w + x) as usize);
+            let lands = |x, y| take(x, y).is_some_and(|j| f.tiles[j].open() && f.flags[j] & SOLID == 0 && f.lining_at(j).is_none());
+            let expected = lands(q.0, q.1);
+            if lands(x, y) == expected || seen[expected as usize] { continue; }
+            let lined = take(q.0, q.1).is_some_and(|j| f.lining_at(j).is_some());
+            assert_eq!(w.shut_below(i), lined, "seed {seed}: ({x},{y}) over {q:?}");
             let opened = w.floor_opens(&[i], true);
-            assert_eq!(opened, usize::from(!expected), "seed {seed}: ({x},{y}) over {q:?}");
-            assert_eq!(w.shut_below(i), expected, "the awake room must agree with the survey");
+            assert_eq!(opened, usize::from(expected), "seed {seed}: ({x},{y}) over {q:?}");
+            assert_eq!(w.shut_below(i), lined, "the awake room must agree with the survey");
             seen[expected as usize] = true;
             if seen == [true; 2] { return; }
         }

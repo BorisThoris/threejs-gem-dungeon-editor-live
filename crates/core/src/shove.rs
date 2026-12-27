@@ -46,7 +46,7 @@ impl World {
                     }
                 }
             }
-            if self.floor.tiles[i].open() && !crate::picks::shuts(&self.floor, i) {
+            if self.floor.tiles[i].open() && (self.breaks() || !crate::picks::shuts(&self.floor, i)) {
                 let left = (pressure - (roof - height).abs() / ROOF_REACH).larger(0.);
                 if left <= 0. || self.floor.deck_shields(i, height, roof) { continue; }
                 let beam = self.beam_over(x, y).map(|b| b.0);

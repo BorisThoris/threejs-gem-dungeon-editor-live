@@ -714,7 +714,8 @@ impl World {
     pub(crate) fn cave_roof_stuff(&mut self, tile: usize, nearby: NearbyFloors<'_>) -> Option<Stuff> {
         let (x, y) = (tile as i32 % self.floor.w, tile as i32 / self.floor.w);
         if !self.floor.wild(x, y) || self.floor.ceil[tile] >= crate::land::SKY
-            || self.floor.roof_holes.binary_search(&tile).is_ok() || crate::picks::shuts(&self.floor, tile)
+            || self.floor.roof_holes.binary_search(&tile).is_ok() || self.floor.shaft_lined(tile)
+            || !self.breaks() && crate::picks::shuts(&self.floor, tile)
         { return None; }
         self.ground_learnt(tile, nearby);
         let c = self.floor.beds.col(x, y)?;

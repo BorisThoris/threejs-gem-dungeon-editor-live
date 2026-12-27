@@ -20,18 +20,12 @@ use std::mem::take;
 impl Floor {
     /// What stops a shaft reaching this room before it can enter the air below.
     pub(crate) fn shaft_lined(&self, tile: usize) -> bool {
-        self.lining_at(tile).is_some() || crate::picks::shuts(self, tile)
-            && self.rooms[self.room_at[tile] as usize].kind != RoomKind::Secret
+        self.lining_at(tile).is_some()
     }
 
-    /// A hidden room still has a physical ceiling. Reach it over clear space inside the room.
+    /// There is air to open into. An escape route from here is the digger's concern.
     fn shaft_landing(&self, tile: usize) -> bool {
-        if !self.tiles[tile].open() || self.shaft_lined(tile) { return false; }
-        if self.room_at[tile] < 0 || self.rooms[self.room_at[tile] as usize].kind != RoomKind::Secret { return true; }
-        let clear = |i| self.tiles[i] == Tile::Floor && self.flags[i] & SOLID == 0 && self.door_at[i] < 0
-            && self.deck_over(i).is_none() && self.steps_in(i).is_none() && !self.bottomless(i);
-        clear(tile) && self.beside(tile).any(|i| self.room_at[i] == self.room_at[tile] && clear(i)
-            && self.feet(tile, i) == crate::heights::Go::Walk)
+        self.tiles[tile].open() && self.flags[tile] & SOLID == 0 && !self.shaft_lined(tile)
     }
 
     /// A floor that a cave can reach, and the underside where its paving begins.
@@ -39,7 +33,7 @@ impl Floor {
         if !self.inside(x, y) { return None; }
         let i = (y * self.w + x) as usize;
         if self.tiles[i] != Tile::Floor || self.door_at[i] >= 0 || self.deck_over(i).is_some()
-            || self.steps_in(i).is_some() || self.lining_at(i).is_some() || crate::picks::shuts(self, i)
+            || self.steps_in(i).is_some() || self.shaft_lined(i)
         { return None; }
         let sill = self.paving_in_tile(x, y).iter().fold(self.bed(i), |z, p| z.smaller(p.from[2]));
         Some((i, sill))
@@ -267,7 +261,7 @@ impl World {
         };
         if !f.inside(x, y) { return None; }
         let i = (y * f.w + x) as usize;
-        if f.tiles[i] != Tile::Floor || f.flags[i] & SOLID != 0 || f.door_at[i] >= 0 || crate::picks::shuts(f, i) { return None; }
+        if f.tiles[i] != Tile::Floor || f.flags[i] & SOLID != 0 || f.door_at[i] >= 0 || !f.shaft_landing(i) { return None; }
         Some(f.ceil[i] + lie.nought as f32 / CELLS as f32 + crate::tuning::beds::ROOF as f32 / crate::beds::TILE as f32)
     }
 
@@ -430,6 +424,52 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_generated_vault_arena_or_trap_can_be_reached_by_digging() {
+        let (mut w, tile, mouth) = (0..8).find_map(|seed| {
+            let mut w = World::new(seed, crate::Delver::ALL[0]).with_breaks();
+            if !w.below_wakes() { return None; }
+            let to = PlaceId::of(2, w.cycle);
+            let lower = w.shaft_floor(to)?;
+            let upper = &w.floor;
+            let routes = upper.reachable(false);
+            let (tile, mouth) = (0..upper.tiles.len()).find_map(|i| {
+                let (x, y) = (i as i32 % upper.w, i as i32 / upper.w);
+                if !routes[i] || upper.flags[i] & SOLID != 0 || upper.heaps.on(i) || upper.shaft_lip(x, y).is_none() {
+                    return None;
+                }
+                let (_, (x, y)) = w.ground_column(i);
+                if !lower.inside(x, y) { return None; }
+                let j = (y * lower.w + x) as usize;
+                let room = lower.rooms.get(usize::try_from(lower.room_at[j]).ok()?)?;
+                (matches!(room.kind, RoomKind::Vault | RoomKind::Arena | RoomKind::Trap)
+                    && lower.shaft_landing(j)).then_some((i, j))
+            })?;
+            Some((w, tile, mouth))
+        }).expect("a generated reserved room beneath a reachable floor");
+        let from = w.floor.place;
+        let to = PlaceId::of(2, w.cycle);
+        let (x, y) = (tile as i32 % w.floor.w, tile as i32 / w.floor.w);
+        let at = (x as f32 + 0.5, y as f32 + 0.5);
+        let (of, lining) = {
+            let lower = w.shaft_floor(to).unwrap();
+            (lower.rooms[lower.room_at[mouth] as usize].kind,
+                lower.lining.iter().copied().find(|&i| lower.tiles[i as usize].open()).unwrap())
+        };
+        assert!(w.shaft_floor(to).unwrap().shaft_lined(lining as usize));
+        assert!(!w.links().hole_at(from, at.0, at.1));
+        for _ in 0..64 {
+            if w.links().hole_at(from, at.0, at.1) { break; }
+            assert_eq!(w.floor_bitten(tile, crate::tuning::picks::AT_MOST, Default::default()), None);
+            for _ in 0..60 { w.ground_step(); }
+        }
+        assert!(w.floor.floor_hole(tile), "excavation reaches the actual {of:?} underneath");
+        let saved = World::resume(&w.save_exact()).unwrap();
+        assert!(saved.floor.floor_hole(tile) && saved.shaft_floor(to).unwrap().roof_hole(mouth));
+        assert!(saved.sights().iter().any(|s| s.to == to && s.down));
+        assert!(saved.shaft_floor(to).unwrap().shaft_lined(lining as usize));
+    }
 
     #[test]
     fn a_pick_reaches_the_hidden_room_through_its_ceiling() {
