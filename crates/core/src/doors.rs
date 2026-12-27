@@ -31,6 +31,13 @@ fn motion(f: Figure) -> Motion {
     }
 }
 
+fn pin(d: &Door) -> V { if d.across { V(0., DOOR_W / 2., 0.) } else { V(-DOOR_W / 2., 0., 0.) } }
+
+pub(crate) fn swing_hinge(f: &Floor, d: &Door) -> Option<V> {
+    let (x, y) = d.center();
+    (motion(figure(f, d)) == Motion::Swing).then(|| V(x, y, f.ground_at(x, y)) + pin(d))
+}
+
 /// The leaf's origin and facing at this point in its travel.
 pub fn placement(f: &Floor, d: &Door, open: f32) -> (V, f32) {
     use std::f32::consts::FRAC_PI_2;
@@ -44,8 +51,8 @@ pub fn placement(f: &Floor, d: &Door, open: f32) -> (V, f32) {
             let r = &f.rooms[d.room];
             let inward = if d.across { r.cx as f32 - x } else { r.cy as f32 - y };
             let swung = face + FRAC_PI_2 * open * if inward < 0. { -1. } else { 1. };
-            let pin = V(0., DOOR_W / 2., 0.);
-            (at + side * pin.1 - yaw(swung).go(pin), swung)
+            let local_pin = V(0., DOOR_W / 2., 0.);
+            (at + pin(d) - yaw(swung).go(local_pin), swung)
         }
         Motion::Slide => (at + side * (open * DOOR_SLIDES), face),
         Motion::Lift => (at + V(0., 0., open * DOOR_LIFTS), face),

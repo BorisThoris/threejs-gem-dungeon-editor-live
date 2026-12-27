@@ -9,6 +9,9 @@ use crate::pose_sweep::{PartPath, path_clear};
 use crate::state::{Mob, World};
 use crate::tuning::wall_pose::*;
 
+#[path = "door_sweep.rs"]
+mod door_sweep;
+
 #[derive(Clone, Copy)]
 struct Bounds { low: V, high: V }
 

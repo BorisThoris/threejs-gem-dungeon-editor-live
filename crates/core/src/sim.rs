@@ -1697,10 +1697,12 @@ impl World {
             let want = d.broken || !d.barred && !self.iced(i) && (mine || !self.party.havens(&self.haven).any(|h| h.holds && d.room as i32 == h.room) && self.mobs.iter().any(|m| m.walks() && !m.gone && !crate::appetite::small(m.kind) && m.mode != Mode::Sleep && m.mode != Mode::Dead && (m.x - cx).hypotenuse(m.y - cy) < 1.2));
             if want { self.sim.door_shut_at[i] = time + 0.6; }
             let goal = if want || !self.floor.doors[i].barred && time < self.sim.door_shut_at[i] { 1. } else { 0. };
+            let was = self.floor.doors[i].open;
+            let speed = if self.floor.doors[i].broken { crate::tuning::building::DOOR_KICK_SWING } else { 6. };
+            let next = was + (goal - was).clamp(-5. * DT, speed * DT);
+            let accepted = if next == was { was } else { self.swing_clearance(i, next) };
             let d = &mut self.floor.doors[i];
-            let was = d.open;
-            let speed = if d.broken { crate::tuning::building::DOOR_KICK_SWING } else { 6. };
-            d.open += (goal - d.open).clamp(-5. * DT, speed * DT);
+            d.open = accepted;
             let (a, b) = (was > 0.5, d.open > 0.5);
             if a != b {
                 for (x, y) in d.tiles() { let k = (y * self.floor.w + x) as usize; if b { self.floor.flags[k] &= !OPAQUE } else { self.floor.flags[k] |= OPAQUE } }
