@@ -76,6 +76,8 @@ In WebGL at `50b218ece`, the seed-7 yard ran in headless Chrome 158 on the RTX 3
 
 At `3a9ba5471` the same WebGL yard ran five 15-second windows after 20 seconds of warmup each. At 1280×720, Full averaged 51.0 and 37.0 FPS. Coarse averaged 57.5 and 42.7 FPS. The scene was 1280×720 at both settings, and the longest gap was about 149 ms. The high-DPI run averaged 34.3 FPS at 844×390 CSS pixels with double pixel density and automatic quality. A fresh game started by touch in the emulated phone viewport. The WebAssembly bundle was 8,436 KB with Brotli, and Dawn accepted the exercised WebGPU commands. These are measurements from a shared desktop through WSL. [Timed browser procedure](TESTING.md#which-command-to-use).
 
+At `4f006e8b1`, two fresh WebGL diagnostics runs opened a window after 1.81 and 1.89 seconds. From the start of yard generation, the HUD cleared after 4.66 and 4.19 seconds. Movement was confirmed about 0.20 seconds later in each run, including input and the check for several simulation steps. Terrain page work took 1.31 and 1.29 seconds between yard generation and the clear HUD. Lazy pipeline creation took 0.54 and 0.56 seconds before the HUD cleared. The required starter figures were ready before the yard began in both runs. These are elapsed measurements from an instrumented build on the shared desktop. The nested timings overlap. [Startup diagnostics procedure](DIAGNOSTICS.md).
+
 ## Second investment and the heist
 
 | Key | Needs | Work and proof |
