@@ -546,7 +546,7 @@ mod tests {
         let mut w = World::new(0, crate::Delver::ALL[0]).with_breaks();
         let tile = w.lab_bore_site().expect("a paved tile above a deeper chamber");
         assert!(!w.lab_open_ground(tile) && w.floor.excavated(tile));
-        let (x, y) = ((tile % w.floor.w as usize) as f32 + 0.375, (tile / w.floor.w as usize) as f32 + 0.375);
+        let (x, y) = ((tile % w.floor.w as usize) as f32 + 0.34375, (tile / w.floor.w as usize) as f32 + 0.34375);
         let top = w.floor.bed(tile);
         let stock = |w: &World| Stuff::ALL.iter().filter(|&&of| gem_matter::bank::rests(of).is_some())
             .map(|&of| w.pools.owed(of) as f64).sum::<f64>();
@@ -558,12 +558,16 @@ mod tests {
         let local = w.floor.bore_bed(x, y).expect("the point has cut the bed");
         assert!(local < top);
         assert_eq!(w.floor.bed(tile), top);
-        assert_eq!(w.floor.bare_at(x + 0.25, y), top);
+        assert_eq!(w.floor.bare_at(x + 0.0625, y), top);
         let at = [x, y, (local + top) * 0.5];
         assert!(w.floor.stands_at(at).is_none());
-        assert!(w.floor.stands_at([x + 0.25, y, at[2]]).is_some());
+        let adjacent = w.floor.stands_at([x + 0.0625, y, at[2]]).unwrap().0;
+        assert!(!adjacent.holds(at), "the neighboring rock ends at the edge of the cut");
+        let crossing = w.floor.stands_in([x, y - 0.02, at[2]], [x + 0.07, y + 0.02, at[2] + 0.01], true);
+        assert!(crossing.at(at).is_none() && crossing.at([x + 0.0625, y, at[2]]).is_some());
         assert!(w.floor.stands_in([x - 0.02, y - 0.02, at[2]], [x + 0.02, y + 0.02, at[2] + 0.01], true).pieces.is_empty());
-        assert!((stock(&w) - before - (top - local) as f64).abs() <= 1e-5);
+        let fine_area = crate::scoops::BORE_AREA as f64;
+        assert!((stock(&w) - before - fine_area * (top - local) as f64).abs() <= 1e-6);
         let mut saved = World::resume(&w.save_exact()).expect("the local cut saves");
         assert_eq!(saved.floor.bore_bed(x, y), Some(local));
         assert_eq!(stock(&saved), stock(&w));
@@ -572,6 +576,25 @@ mod tests {
         assert_eq!(saved.floor.bed(tile), local);
         let area = crate::tuning::wet::CELLS.pow(2) as f64 / crate::tuning::heaps::HIGH as f64;
         assert!((stock(&saved) - before - area * (top - local) as f64).abs() <= 1e-4);
+    }
+
+    #[test]
+    fn old_bore_pockets_keep_their_area_when_a_fine_cut_crosses_them() {
+        let mut w = World::new(0, crate::Delver::ALL[0]).with_breaks();
+        let tile = w.lab_bore_site().unwrap();
+        assert!(!w.lab_open_ground(tile));
+        let (x, y) = ((tile % w.floor.w as usize) as f32, (tile / w.floor.w as usize) as f32);
+        let top = w.floor.bed(tile);
+        let old = (top * BORE_STEPS).floor() as i32 - 40;
+        w.floor.walls.bore_keeps(tile, vec![[1, 1, old]]);
+        let mut w = World::resume(&w.save_exact()).expect("legacy quarter-tile records still load");
+        let [a, b] = [x + 0.34375, y + 0.34375];
+        assert_eq!(w.lab_bore_point(a, b, 0.04), None);
+        let old = old as f32 / BORE_STEPS;
+        assert!(w.floor.bore_bed(a, b).is_some_and(|z| z < old));
+        let w = World::resume(&w.save_exact()).expect("the upgraded records load");
+        assert_eq!(w.floor.bore_bed(a + 0.0625, b), Some(old));
+        assert_eq!(w.floor.bore_bed(x + 0.5, b), None);
     }
 
     #[test]

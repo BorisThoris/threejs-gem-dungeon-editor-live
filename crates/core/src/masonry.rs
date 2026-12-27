@@ -266,10 +266,13 @@ impl Walls {
             && self.removed.iter().all(|(&key, cells)| {
                 let i = (key & CUT_TILE) as usize;
                 if key >= BORE_POCKET {
-                    let cells_per_tile = crate::tuning::lie::CELLS;
+                    use crate::land::BORE_GRID;
+                    let fine = cells.first().is_some_and(|p| p[0] >= BORE_GRID);
+                    // The offset distinguishes fine pocket records from the original survey cells.
+                    let (first, count) = if fine { (BORE_GRID, BORE_GRID) } else { (0, crate::tuning::lie::CELLS) };
                     return i < n && self.paving_gone(i) && !cells.is_empty()
                         && cells.windows(2).all(|p| p[0][..2] < p[1][..2])
-                        && cells.iter().all(|&[u, v, z]| (0..cells_per_tile).contains(&u) && (0..cells_per_tile).contains(&v)
+                        && cells.iter().all(|&[u, v, z]| (first..first + count).contains(&u) && (0..count).contains(&v)
                             && (-1_048_576..=1_048_576).contains(&z));
                 }
                 let paving = key >= PAVING_FLOOR;
@@ -403,6 +406,18 @@ impl Walls {
     pub(crate) fn bore_pockets(&self, tile: usize) -> &[[i32; 3]] {
         if self.removed.last_key_value().is_none_or(|(&k, _)| k < BORE_POCKET) { return &[]; }
         self.removed.get(&(tile as u32 | BORE_POCKET)).map_or(&[], Vec::as_slice)
+    }
+
+    /// Iterate over saved pockets in fine-grid coordinates. Old survey pockets retain their full area.
+    pub(crate) fn bore_columns(&self, tile: usize) -> impl Iterator<Item = [i32; 3]> + '_ {
+        use crate::land::BORE_GRID;
+        let cuts = self.bore_pockets(tile);
+        let fine = cuts.first().is_some_and(|p| p[0] >= BORE_GRID);
+        let scale = if fine { 1 } else { BORE_GRID / crate::tuning::lie::CELLS };
+        cuts.iter().flat_map(move |&[u, v, z]| {
+            let x = if fine { u - BORE_GRID } else { u * scale };
+            (0..scale).flat_map(move |a| (0..scale).map(move |b| [x + a, v * scale + b, z]))
+        })
     }
 
     pub(crate) fn bore_pockets_fit(&self, ground: &[f32]) -> bool {

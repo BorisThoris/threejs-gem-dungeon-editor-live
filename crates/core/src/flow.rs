@@ -215,7 +215,8 @@ impl World {
         let stands = if rests(s).is_some() { self.heap_room(at) } else { flow.stands };
         let whole = stands.smaller(much);
         let Some(i) = self.pools.place(at) else {
-            if whole < 1e-4 || !self.pools.put(at, s, whole) { return 0. }
+            // Dry spoil is quantized and can start a cell with a single unit.
+            if whole <= 0. || (rests(s).is_none() && whole < 1e-4) || !self.pools.put(at, s, whole) { return 0. }
             // What lies beside it may want to spread over it.
             for d in 0..4 { if let Some(n) = self.pools.beside(at, d) && let Some(j) = self.pools.place(n) && rides(self.pools.cells[j].stuff, s) { self.pools.wake(n); } }
             return whole;

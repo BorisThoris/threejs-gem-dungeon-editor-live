@@ -25,6 +25,8 @@ pub const SEA: f32 = -1.5;
 pub const SLOPE: f32 = crate::heights::CLIMB;
 /// And the most that is made so.
 const EASY: f32 = 0.38;
+/// Horizontal excavation resolution. The geological survey remains coarser.
+pub const BORE_GRID: i32 = 16;
 /// The highest and lowest anything of the land can be: to that height the sun is followed.
 pub const LOWEST: f32 = -1.75;
 pub const HIGHEST: f32 = 24.;
@@ -114,16 +116,17 @@ impl Floor {
     /// Whether excavation has removed the laid surface and exposed the rock beneath it.
     pub fn excavated(&self, tile: usize) -> bool { self.walls.paving_gone(tile) }
 
-    /// The saved height of a pocket in the rock, within one survey column.
+    /// The saved height of a pocket in the rock, within one excavation column.
     pub fn bore_bed(&self, x: f32, y: f32) -> Option<f32> {
         self.bore_bed_in(self.idx(x, y), x, y)
     }
 
     pub(crate) fn bore_bed_in(&self, tile: usize, x: f32, y: f32) -> Option<f32> {
         let cuts = self.walls.bore_pockets(tile);
-        if cuts.is_empty() { return None; }
-        let cell = |p: f32| (p.fract() * crate::tuning::lie::CELLS as f32).floor() as i32;
-        let k = cuts.binary_search_by_key(&(cell(x), cell(y)), |p| (p[0], p[1])).ok()?;
+        let fine = cuts.first()?[0] >= BORE_GRID;
+        let grid = if fine { BORE_GRID } else { crate::tuning::lie::CELLS };
+        let cell = |p: f32| ((p - p.floor()) * grid as f32).floor() as i32;
+        let k = cuts.binary_search_by_key(&(cell(x) + if fine { BORE_GRID } else { 0 }, cell(y)), |p| (p[0], p[1])).ok()?;
         Some(cuts[k][2] as f32 / crate::scoops::BORE_STEPS)
     }
 

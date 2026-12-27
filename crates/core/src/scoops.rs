@@ -1,6 +1,6 @@
 //! What a cut in open ground displaces. Soil and crumbs enter the same cells as a heap, where gravity can let them slide.
 
-use crate::land::Soil;
+use crate::land::{BORE_GRID, Soil};
 use crate::map::{SOLID, Tile};
 use crate::state::World;
 use crate::tuning::{heaps::{HEAPS_MAX, HIGH, UNITS}, lie, wet::CELLS};
@@ -12,6 +12,7 @@ use gem_matter::Stuff;
 
 /// Exact binary elevations keep the final cut and its spoil on the same grid.
 pub(crate) const BORE_STEPS: f32 = 1024.;
+pub(crate) const BORE_AREA: f32 = (lie::CELLS * lie::CELLS) as f32 / (BORE_GRID * BORE_GRID) as f32;
 
 impl World {
     /// What lies under cover, according to the soil and, where rock shows, its bed.
@@ -137,7 +138,6 @@ impl World {
     /// Reserve room for every material in a mixed slice before removing it. The cut is still
     /// level, so leaving one of its columns in place would invent air there.
     fn mixed_bore_spoil(&mut self, beds: [Option<Stuff>; BORE_COLUMNS], cut: f32, spare: &[u32]) -> Result<f32, &'static str> {
-        const BLOCKED: &str = "There is nowhere for the mixed spoil to go.";
         let units = (cut * BORE_COLUMNS as f32 * UNITS / HIGH).floor() as usize;
         let mut wanted = [0; Stuff::ALL.len()];
         for (i, bed) in beds.into_iter().enumerate() {
@@ -145,6 +145,12 @@ impl World {
             let spoil = spoil_of(bed)?;
             wanted[spoil as usize] += units / BORE_COLUMNS + (i < units % BORE_COLUMNS) as usize;
         }
+        self.deposit_bore_spoil(wanted, spare)?;
+        Ok(cut)
+    }
+
+    fn deposit_bore_spoil(&mut self, wanted: [usize; Stuff::ALL.len()], spare: &[u32]) -> Result<(), &'static str> {
+        const BLOCKED: &str = "There is nowhere for the mixed spoil to go.";
         let mut room: Vec<_> = spare.iter().filter_map(|&at| {
             let cell = self.pools.place(at).map(|i| self.pools.cells[i]);
             // Liquid underneath can react with newly deposited spoil. Reserve dry cells only.
@@ -162,7 +168,7 @@ impl World {
                     if left <= 0. { break; }
                     if already_here && *of != Some(stuff) || !already_here && (of.is_some() || empty == 0) { continue; }
                     let much = left.smaller(*free);
-                    if much <= 0. || !already_here && much < 1e-4 { continue; }
+                    if much <= 0. { continue; }
                     // Each cell holds only one of the dry spoil materials in this transaction.
                     if !already_here { empty -= 1; }
                     *of = Some(stuff);
@@ -178,7 +184,7 @@ impl World {
             debug_assert_eq!(put, much);
             self.pools.run.came(stuff, put);
         }
-        Ok(cut)
+        Ok(())
     }
 
     /// A deep cut can cross beds. Loose matter from a lower bed can leave only after the bed above has come out.
@@ -187,11 +193,14 @@ impl World {
         let (x, y) = (at.0 as f32 + 0.5, at.1 as f32 + 0.5);
         let tile = self.floor.idx(x, y);
         let yard = self.floor.yard_backing(tile);
-        let mut pockets = [f32::INFINITY; BORE_COLUMNS];
-        for &[u, v, z] in self.floor.walls.bore_pockets(tile) { pockets[(v * lie::CELLS + u) as usize] = z as f32 / BORE_STEPS; }
+        let pockets: Vec<_> = self.floor.walls.bore_columns(tile).map(|[u, v, z]| {
+            let ratio = BORE_GRID / lie::CELLS;
+            let survey = (v / ratio * lie::CELLS + u / ratio) as usize;
+            (survey, z as f32 / BORE_STEPS)
+        }).collect();
         while top > target {
             let step = rock_step(top);
-            let bottom = pockets.iter().copied().filter(|&z| z < top).fold(step.larger(target), Alike::larger);
+            let bottom = pockets.iter().map(|&(_, z)| z).filter(|&z| z < top).fold(step.larger(target), Alike::larger);
             let z = step + 0.5 / lie::CELLS as f32;
             let depth = top - bottom;
             let cut = if spread {
@@ -199,11 +208,15 @@ impl World {
                 self.cut_spoil(bed, depth, spare, true)
             } else {
                 let beds = bore_beds(&self.floor, at, z);
-                if pockets.iter().all(|&z| z >= top) && beds.iter().all(|&bed| bed == beds[0]) {
-                    self.cut_spoil(beds[0], depth, spare, false)
+                let mut missing = [0; BORE_COLUMNS];
+                for &(survey, z) in &pockets {
+                    if z < top { missing[survey] += 1; }
+                }
+                if missing.iter().all(|&n| n == 0) {
+                    if beds.iter().all(|&bed| bed == beds[0]) { self.cut_spoil(beds[0], depth, spare, false) }
+                    else { self.mixed_bore_spoil(beds.map(Some), depth, spare) }
                 } else {
-                    let solid = std::array::from_fn(|i| (pockets[i] >= top).then_some(beds[i]));
-                    self.mixed_bore_spoil(solid, depth, spare)
+                    self.pocket_spoil(beds, missing, depth, spare)
                 }
             };
             match cut {
@@ -214,6 +227,18 @@ impl World {
             }
         }
         Ok(top)
+    }
+
+    /// One survey cell can have several independent cuts. Charge only for its surviving area.
+    fn pocket_spoil(&mut self, beds: [Stuff; BORE_COLUMNS], missing: [usize; BORE_COLUMNS], depth: f32, spare: &[u32]) -> Result<f32, &'static str> {
+        let cells = (BORE_GRID / lie::CELLS).pow(2) as usize;
+        let mut wanted = [0.; Stuff::ALL.len()];
+        for (bed, removed) in beds.into_iter().zip(missing) {
+            if removed == cells { continue; }
+            wanted[spoil_of(bed)? as usize] += (cells - removed) as f32 * depth / cells as f32;
+        }
+        self.deposit_bore_spoil(wanted.map(|amount| (amount * UNITS / HIGH).floor() as usize), spare)?;
+        Ok(depth)
     }
 
     /// Lower an exposed rock floor only by the volume that found space as spoil.
@@ -238,29 +263,37 @@ impl World {
         Ok(())
     }
 
-    /// Deepen just the surveyed column hit by the point, up to the open room's roof.
+    /// Deepen just the fine column hit by the point, up to the open room's roof.
     pub(crate) fn bore_column(&mut self, tile: usize, x: f32, y: f32, target: f32) -> Result<(), &'static str> {
-        let cell = |p: f32| (p.fract() * lie::CELLS as f32).floor() as i32;
+        let cell = |p: f32| ((p - p.floor()) * BORE_GRID as f32).floor() as i32;
         let (u, v) = (cell(x), cell(y));
-        let k = (v * lie::CELLS + u) as usize;
         let before = self.floor.bore_bed(x, y).unwrap_or_else(|| self.floor.bed(tile));
         let spare = self.spoil_cells(tile);
         let mut top = before;
         while top > target {
             let step = rock_step(top);
             let bottom = step.larger(target);
-            let mut beds = [None; BORE_COLUMNS];
-            beds[k] = Some(self.floor.rock_at(x, y, step + 0.5 / lie::CELLS as f32));
-            match self.mixed_bore_spoil(beds, top - bottom, &spare) {
+            let of = self.floor.rock_at(x, y, step + 0.5 / lie::CELLS as f32);
+            let deposit = spoil_of(of).and_then(|spoil| {
+                let mut wanted = [0; Stuff::ALL.len()];
+                wanted[spoil as usize] = ((top - bottom) * BORE_AREA * UNITS / HIGH).floor() as usize;
+                self.deposit_bore_spoil(wanted, &spare)
+            });
+            match deposit {
                 Ok(_) => top = bottom,
                 Err(why) if top == before => return Err(why),
                 Err(_) => break,
             }
         }
         if top < before {
-            let cut = [u, v, (top * BORE_STEPS).round() as i32];
-            let mut cuts = self.floor.walls.bore_pockets(tile).to_vec();
-            match cuts.binary_search_by_key(&(u, v), |p| (p[0], p[1])) {
+            let cut = [u + BORE_GRID, v, (top * BORE_STEPS).round() as i32];
+            let raw = self.floor.walls.bore_pockets(tile);
+            let mut cuts = if raw.first().is_none_or(|p| p[0] >= BORE_GRID) { raw.to_vec() } else {
+                let mut fine: Vec<_> = self.floor.walls.bore_columns(tile).map(|[u, v, z]| [u + BORE_GRID, v, z]).collect();
+                fine.sort_unstable();
+                fine
+            };
+            match cuts.binary_search_by_key(&(cut[0], v), |p| (p[0], p[1])) {
                 Ok(i) => cuts[i] = cut,
                 Err(i) => cuts.insert(i, cut),
             }

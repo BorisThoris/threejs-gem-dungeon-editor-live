@@ -22,29 +22,42 @@ const AT: [(i32, i32); 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
 
 /// The horizontal rock exposed by a bore uses the same survey as the next cut.
 pub(crate) fn bore_floor(f: &Floor, at: (i32, i32), bed: f32, slabs: &mut Vec<Slab>, pages: &mut Pages) {
-    use gem_core::tuning::lie::CELLS;
+    use gem_core::{land::BORE_GRID, tuning::lie::CELLS};
     let ends = pages.face(Face { at, side: GROUND, low: 0, high: LUMPS, soil: Soil::Rock });
-    let put = |x, y, z, width, slabs: &mut Vec<Slab>| slabs.push(Slab { pos: [x, y, z, z], size: [width; 2],
+    let put = |x, y, z, size, slabs: &mut Vec<Slab>| slabs.push(Slab { pos: [x, y, z, z], size,
         meta: [FLOOR, 0, 0, CAVE], ends, ..Default::default() });
     let (x, y) = (at.0 as f32, at.1 as f32);
     let tile = (at.1 * f.w + at.0) as usize;
-    if !f.bore_has_pockets(tile) { return put(x, y, bed, 1., slabs); }
-    let width = 1. / CELLS as f32;
-    for v in 0..CELLS { for u in 0..CELLS {
+    if !f.bore_has_pockets(tile) { return put(x, y, bed, [1.; 2], slabs); }
+    const N: usize = BORE_GRID as usize;
+    let width = 1. / BORE_GRID as f32;
+    let low: [[f32; N]; N] = std::array::from_fn(|v| std::array::from_fn(|u| {
+        f.bore_bed(x + (u as f32 + 0.5) * width, y + (v as f32 + 0.5) * width).unwrap_or(bed)
+    }));
+    // Merge coplanar tops so a lone cut adds a handful of quads.
+    let mut drawn = [[false; N]; N];
+    for v in 0..N { for u in 0..N {
+        if drawn[v][u] { continue; }
+        let z = low[v][u];
+        let right = (u + 1..N).find(|&a| drawn[v][a] || low[v][a] != z).unwrap_or(N);
+        let bottom = (v + 1..N).find(|&b| (u..right).any(|a| drawn[b][a] || low[b][a] != z)).unwrap_or(N);
+        for row in &mut drawn[v..bottom] { row[u..right].fill(true); }
+        put(x + u as f32 * width, y + v as f32 * width, z, [(right - u) as f32 * width, (bottom - v) as f32 * width], slabs);
+    } }
+    for (v, row) in low.iter().enumerate() { for (u, &cut) in row.iter().enumerate() {
+        let (u, v) = (u as i32, v as i32);
         let (x, y) = (x + width * u as f32, y + width * v as f32);
         let (cx, cy) = (x + width * 0.5, y + width * 0.5);
-        let cut = f.bore_bed(cx, cy).unwrap_or(bed);
-        put(x, y, cut, width, slabs);
         if cut >= bed { continue; }
         for (side, (dx, dy)) in [(-1, 0), (0, -1), (1, 0), (0, 1)].into_iter().enumerate() {
             let (px, py) = (cx + dx as f32 * width, cy + dy as f32 * width);
-            let high = if (0..CELLS).contains(&(u + dx)) && (0..CELLS).contains(&(v + dy)) {
-                f.bore_bed(px, py).unwrap_or(bed)
+            let high = if (0..BORE_GRID).contains(&(u + dx)) && (0..BORE_GRID).contains(&(v + dy)) {
+                low[(v + dy) as usize][(u + dx) as usize]
             } else if f.inside(px.floor() as i32, py.floor() as i32) && f.floor_hole(f.idx(px, py)) { cut }
             else { f.bare_at(px, py).min(bed) };
             let mut low = cut;
             while low < high {
-                let top = (((low / width).floor() + 1.) * width).min(high);
+                let top = (((low * CELLS as f32).floor() + 1.) / CELLS as f32).min(high);
                 let of = f.rock_at(px, py, (low + top) * 0.5);
                 let ends = crate::masonry::rock_color(of);
                 slabs.push(Slab { pos: [x + (dx > 0) as u8 as f32 * width, y + (dy > 0) as u8 as f32 * width, low, low],
@@ -203,7 +216,7 @@ mod tests {
         let tile = w.lab_bore_site().expect("a generated room below this flagstone");
         assert!(!w.lab_open_ground(tile));
         let (x, y) = ((tile % w.floor.w as usize) as f32, (tile / w.floor.w as usize) as f32);
-        let (px, py) = (x + 0.375, y + 0.375);
+        let (px, py) = (x + 0.34375, y + 0.34375);
         let top = w.floor.bed(tile);
         assert_eq!(w.lab_bore_point(px, py, 0.12), None);
         let saved = World::resume(&w.save_exact()).unwrap();
@@ -213,7 +226,10 @@ mod tests {
         let ends = |s: &Slab, ax, ay| s.meta[0] & 15 == FLOOR && (s.pos[0]..s.pos[0] + s.size[0]).contains(&ax)
             && (s.pos[1]..s.pos[1] + s.size[1]).contains(&ay);
         assert_eq!(level.slabs.iter().filter(|s| ends(s, px, py)).map(|s| s.pos[2]).collect::<Vec<_>>(), vec![low]);
-        assert!(level.slabs.iter().any(|s| ends(s, px + 0.25, py) && s.pos[2] == top));
+        assert!(level.slabs.iter().any(|s| ends(s, px + 0.0625, py) && s.pos[2] == top));
+        let tops = level.slabs.iter().filter(|s| s.meta[0] & 15 == FLOOR
+            && (x..x + 1.).contains(&s.pos[0]) && (y..y + 1.).contains(&s.pos[1])).count();
+        assert!(tops <= 5, "a single cut should only subdivide the slabs it touches, found {tops}");
         assert!(level.slabs.iter().any(|s| s.meta[3] == crate::level::GROUND && (WALL..WALL + 4).contains(&(s.meta[0] & 15))
             && (x + 0.25..=x + 0.5).contains(&s.pos[0]) && (y + 0.25..=y + 0.5).contains(&s.pos[1]) && s.pos[2] == low));
     }

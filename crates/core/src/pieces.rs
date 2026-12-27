@@ -29,7 +29,7 @@ impl Id {
     fn new(x: i32, y: i32, layer: u32, n: u32) -> Id { Id((y as u64 & 0xf_ffff) << 44 | (x as u64 & 0xf_ffff) << 24 | (layer as u64) << 20 | n as u64) }
     fn layer(self) -> u32 { (self.0 >> 20 & 15) as u32 }
     /// Nobody laid it: it is what the floor was dug into, below it, over it, beside it and off its map.
-    pub fn ground(self) -> bool { matches!(self.layer(), BELOW | ABOVE | INSIDE | OUTSIDE) }
+    pub fn ground(self) -> bool { matches!(self.layer(), BELOW | BORE | ABOVE | INSIDE | OUTSIDE) }
     /// Whose stone it is, and its number there. None: it is no stone of a wall.
     pub(crate) fn stone(self) -> Option<(i32, i32, u16)> { (self.layer() == 0).then_some(((self.0 >> 24 & 0xf_ffff) as i32, (self.0 >> 44 & 0xf_ffff) as i32, self.0 as u16)) }
 }
@@ -111,6 +111,7 @@ const OUTSIDE: u32 = 5;
 /// And the flags of a floor, and what is laid overhead.
 const FLAG: u32 = 6;
 const OVER: u32 = 7;
+const BORE: u32 = 8;
 /// Further than this from its level nothing is laid of either.
 const NEAR: f32 = 0.5;
 
@@ -315,7 +316,7 @@ impl Floor {
             m[k] += if on { 0.01 } else { -0.01 };
             let there = if next.is_some() { None } else { self.mass_at(m).map(|q| q.id) };
             // Beside its foot is the floor's edge, and beside its top the roof's.
-            let there = there.map(|id| if matches!(id.layer(), BELOW | ABOVE) { paver.get_or_insert_with(|| Paver::new(self)).near(m).iter().map(|b| b.piece()).find(|b| b.holds(m)).map_or(id, |b| b.id) } else { id });
+            let there = there.map(|id| if matches!(id.layer(), BELOW | BORE | ABOVE) { paver.get_or_insert_with(|| Paver::new(self)).near(m).iter().map(|b| b.piece()).find(|b| b.holds(m)).map_or(id, |b| b.id) } else { id });
             to.push(Joint { of: id, side, to: there, from, upto, wide: if there.is_some() { own as f32 * GRAIN } else { 0. }, open: if there.is_some() { open.map_or(0., |o| o.0) } else { 0. }, kept: open.is_some(), dead: open.is_some_and(|o| o.1) });
         }
     }
@@ -379,7 +380,17 @@ impl Floor {
             let bottom = from[2].larger(lo);
             // More than one bed can fit inside a survey cell.
             let id = if exposed.is_some() { (bottom * crate::beds::TILE as f32).round() as i32 } else { c };
-            Some(piece(Id::new(a, b, layer, id as u32 & 0xf_ffff), kind, of, [from[0], from[1], bottom], [to[0], to[1], to[2].smaller(hi)]))
+            let (mut low, mut high) = (from, to);
+            let (a, b, layer) = if layer == BELOW && i.is_some_and(|i| self.bore_has_pockets(i)) {
+                let grid = crate::land::BORE_GRID as f32;
+                let [u, v, _] = p.map(|v| (v * grid).floor() as i32);
+                for (k, cell) in [u, v].into_iter().enumerate() {
+                    low[k] = cell as f32 / grid;
+                    high[k] = (cell + 1) as f32 / grid;
+                }
+                (u, v, BORE)
+            } else { (a, b, layer) };
+            Some(piece(Id::new(a, b, layer, id as u32 & 0xf_ffff), kind, of, [low[0], low[1], bottom], [high[0], high[1], high[2].smaller(hi)]))
         };
         let Some(i) = i else { return if self.is_land() { None } else { cube(OUTSIDE, f32::MIN, f32::MAX, None) } };
         if self.tiles[i].open() {
@@ -534,16 +545,18 @@ impl Floor {
             let built = self.built_in(x, y);
             let slope = self.ground_slope(x, y);
             let bed_roof = self.beds.open(x, y).then(|| self.ceil[(y * self.w + x) as usize]);
-            let cells = |k: usize, t: i32| (t * CELLS).larger((from[k] * CELLS as f32).floor() as i32)..((t + 1) * CELLS).smaller((to[k] * CELLS as f32).ceil() as i32);
+            let grid = if self.inside(x, y) && from[2] < self.bed((y * self.w + x) as usize)
+                && self.bore_has_pockets((y * self.w + x) as usize) { crate::land::BORE_GRID } else { CELLS };
+            let cells = |k: usize, t: i32| (t * grid).larger((from[k] * grid as f32).floor() as i32)..((t + 1) * grid).smaller((to[k] * grid as f32).ceil() as i32);
             for b in cells(1, y) { for a in cells(0, x) {
                 let mut z = from[2];
                 while z < to[2] {
                     if let Some((lo, hi)) = built && z >= lo && z < hi { z = hi; continue; }
-                    match self.mass([(a as f32 + 0.5) / CELLS as f32, (b as f32 + 0.5) / CELLS as f32, z], slope) {
+                    match self.mass([(a as f32 + 0.5) / grid as f32, (b as f32 + 0.5) / grid as f32, z], slope) {
                         Some(mut q) => {
                             if let Some((lo, hi)) = built { if q.from[2] < lo { q.to[2] = q.to[2].smaller(lo); } else { q.from[2] = q.from[2].larger(hi); } }
                             z = if q.to[2] > z { q.to[2] } else { z + 0.01 };
-                            match q.id.layer() { BELOW => q.to[2] = q.to[2].smaller(under), ABOVE => q.from[2] = q.from[2].larger(over), _ => {} }
+                            match q.id.layer() { BELOW | BORE => q.to[2] = q.to[2].smaller(under), ABOVE => q.from[2] = q.from[2].larger(over), _ => {} }
                             if q.reaches(from, to) && laid.insert(q.id) { all.pieces.push(q); }
                         }
                         None => z = bed_roof.filter(|&h| h > z && h < z + 0.125).unwrap_or(z + 0.125),
