@@ -9,7 +9,7 @@ use gem_core::form::{Form, Nick, UNIT};
 use gem_core::heights::{RISER, Steps};
 use gem_core::paving::TILE;
 use gem_core::sod::LUMPS;
-use gem_core::land::{SKY, Soil};
+use gem_core::land::{BORE_GRID, SKY, Soil};
 use gem_matter::{GRAIN, Stuff};
 use gem_core::looks::built_of;
 use gem_core::map::{DOOR_H, DoorKind, Floor, ROUND, Thing, ThingKind, Tile};
@@ -302,6 +302,8 @@ pub struct Level {
     pub biomes: Vec<u8>, pub ground: Vec<f32>, treads: Vec<u8>,
     /// Fine openings, for anything drawn with a height measured from the ground.
     shafts: Vec<(usize, gem_core::links::ShaftPort)>,
+    /// Only the excavation columns whose height differs from their tile's bed.
+    bore_beds: Vec<(usize, f32)>,
     pub w: i32, pub h: i32, /// The corners of tiles that slope, if any do.
     corners: Vec<[f32; 4]>, /// Worked out once for a floor, and again when a wall comes to lie in blocks: those walls are `square`.
     cracks: Vec<usize>,
@@ -423,6 +425,9 @@ impl Level {
         self.ground.clone_from(&f.ground);
         self.treads.clone_from(&f.treads);
         self.shafts.clear();
+        self.bore_beds.clear();
+        self.bore_beds.extend(f.bore_beds().map(|(i, [u, v], z)| (Self::bore_key(i, u as usize, v as usize), z)));
+        self.bore_beds.sort_unstable_by_key(|&(key, _)| key);
         self.corners.clear();
         if !f.soil.is_empty() { self.corners.extend((0..f.tiles.len() as i32).map(|i| if f.slopes(i as usize) { f.corners(i % f.w, i / f.w).map(snap) } else { [f.ground[i as usize]; 4] })); }
         // Eight bits have room for so much, and most floors need no more.
@@ -1087,8 +1092,18 @@ impl Level {
             let port = self.shafts[k].1;
             if port.contains(x as f32 + u, y as f32 + v) { return port.surface; }
         }
+        if !self.bore_beds.is_empty() {
+            let column = |p: f32| (p * BORE_GRID as f32) as usize;
+            let key = Self::bore_key(i, column(u), column(v));
+            if let Ok(k) = self.bore_beds.binary_search_by_key(&key, |&(key, _)| key) { return self.bore_beds[k].1; }
+        }
         if let Some(c) = self.corners.get(i) { return gem_core::land::rise(*c, u, v); }
         gem_core::heights::rises(self.ground[i], self.treads.get(i).and_then(|b| Steps::read(*b)), u, v)
+    }
+
+    fn bore_key(tile: usize, u: usize, v: usize) -> usize {
+        let grid = BORE_GRID as usize;
+        (tile * grid + u) * grid + v
     }
 }
 

@@ -164,6 +164,12 @@ impl Floor {
 
     pub fn bore_has_pockets(&self, tile: usize) -> bool { !self.walls.bore_pockets(tile).is_empty() }
 
+    /// Saved pocket heights on the fine excavation grid. Old survey pockets cover their original area.
+    pub fn bore_beds(&self) -> impl Iterator<Item = (usize, [i32; 2], f32)> + '_ {
+        self.walls.bore_tiles().flat_map(|tile| self.walls.bore_columns(tile)
+            .map(move |[u, v, z]| (tile, [u, v], z as f32 / crate::scoops::BORE_STEPS)))
+    }
+
     /// Open ground that nobody has levelled: it runs from corner to corner. All else is as flat as its tile. Whoever wants a slope
     /// below ground says what the ground there is, as up here: a floor without `soil` has none.
     pub fn slopes(&self, i: usize) -> bool {

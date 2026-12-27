@@ -495,6 +495,10 @@ impl Walls {
         self.removed.get(&(tile as u32 | BORE_POCKET)).map_or(&[], Vec::as_slice)
     }
 
+    pub(crate) fn bore_tiles(&self) -> impl Iterator<Item = usize> + '_ {
+        self.removed.range(BORE_POCKET..).map(|(&key, _)| (key & CUT_TILE) as usize)
+    }
+
     /// Iterate over saved pockets in fine-grid coordinates. Old survey pockets retain their full area.
     pub(crate) fn bore_columns(&self, tile: usize) -> impl Iterator<Item = [i32; 3]> + '_ {
         use crate::land::BORE_GRID;

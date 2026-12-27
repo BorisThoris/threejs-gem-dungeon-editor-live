@@ -278,6 +278,8 @@ mod tests {
         let low = saved.floor.bore_bed(px, py).expect("the cut survives reloading");
         let mut level = Level::default();
         level.build(&saved.floor);
+        assert_eq!(level.floor_at(px, py), low, "rendered objects follow the saved pocket depth");
+        assert_eq!(level.floor_at(px + CUT_WIDTH, py), top, "the cut leaves nearby objects at their original height");
         let ends = |s: &Slab, ax, ay| s.meta[0] & 15 == FLOOR && (s.pos[0]..s.pos[0] + s.size[0]).contains(&ax)
             && (s.pos[1]..s.pos[1] + s.size[1]).contains(&ay);
         assert_eq!(level.slabs.iter().filter(|s| ends(s, px, py)).map(|s| s.pos[2]).collect::<Vec<_>>(), vec![low]);

@@ -117,7 +117,9 @@ impl World {
             if a.lit { a.much -= SLICK_USES * secs; }
             let floats = a.floats();
             // The shaft takes whole drops. Leave the remainder in the stream until there is enough to fall.
-            if floats && !r.top && r.to.is_none() && self.links().hole_at(self.floor.place, x, y) { return a.much > 0.; }
+            if floats && !r.top && r.to.is_none() && (self.floor.floor_hole(r.at as usize) || self.floor.shaft_port(r.at as usize, false).is_some()) {
+                return a.much > 0.;
+            }
             a.along += r.speed * secs;
             if a.along >= 1. {
                 a.along -= 1.;

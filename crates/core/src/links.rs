@@ -99,6 +99,19 @@ fn in_aperture([left, top, right, bottom]: [f32; 4], x: f32, y: f32, by: f32) ->
     x - by >= left && x + by < right && y - by >= top && y + by < bottom
 }
 
+/// Spread fractional drops over a saved clock without rounding a small outlet down each tick.
+fn shaft_drops(per_step: f32, beat: u32, phase: u32) -> usize {
+    let rate = (per_step * phase as f32).round() as u32;
+    let carry = beat.wrapping_sub(1).wrapping_mul(rate) % phase;
+    (rate.saturating_add(carry) / phase) as usize
+}
+
+fn stream_shaft_drops(flux: f32, area: f32, beat: u32) -> usize {
+    // Preserve the full-mouth cadence. At the smallest fine outlet a brook needs a longer phase.
+    let phase = if area < 1. { 16_384 } else { 256 };
+    shaft_drops(flux * area, beat, phase)
+}
+
 /// One mouth of a fine shaft, expressed in the receiving floor's coordinates.
 #[derive(Clone, Copy, Debug)]
 pub struct ShaftPort {
@@ -620,13 +633,20 @@ impl World {
         let lip = lie.local_of([0., 0., hole.high()])[2];
         for (x, y) in hole.tiles() {
             let (x, y) = lie.under(x, y);
-            if !hole.partial() { self.stream_over(x, y, lip); }
+            let partial = hole.partial();
+            let bounds = if partial {
+                let [a, b, u, v] = hole.bounds();
+                let [a, b, _] = lie.local_of([a, b, 0.]);
+                let [u, v, _] = lie.local_of([u, v, 0.]);
+                [a, b, u, v]
+            } else { [x as f32, y as f32, x as f32 + 1., y as f32 + 1.] };
+            self.stream_over(x, y, lip, bounds);
             for at in self.pools.tile(x, y) {
                 let Some(c) = self.pools.place(at).map(|i| self.pools.cells[i]).filter(|c| runs(c.stuff) > 0. && c.stuff.row().flow.is_some()) else { continue };
                 let (mut sx, mut sy) = self.pools.spot(at);
                 let mut share = 1.;
-                if let Some(port) = self.floor.shaft_port(self.pools.tile_of(at), false).filter(|_| hole.partial()) {
-                    let [x, y, a, b] = port.bounds;
+                if partial {
+                    let [x, y, a, b] = bounds;
                     let grid = crate::tuning::wet::CELLS as f32;
                     let half = 0.5 / grid;
                     let (x, y) = (x.larger(sx - half), y.larger(sy - half));
@@ -635,12 +655,16 @@ impl World {
                     (sx, sy, share) = ((x + a) * 0.5, (y + b) * 0.5, (a - x) * (b - y) * grid * grid);
                 }
                 let from = lip - self.floor.ground_at(sx, sy) - 0.02;
-                for k in 0..(c.deep * share / DROP) as usize {
+                let available = (c.deep / DROP) as usize;
+                let drops = if partial {
+                    shaft_drops(c.deep * share / DROP, self.pools.run.beat.wrapping_add(at), 256).smaller(available)
+                } else { available };
+                for k in 0..drops {
                     if self.grains.len() >= GRAINS_MAX { return; }
                     self.pools.lift(at, DROP);
                     let (px, py) = self.pools.spot(at);
                     let (u, v) = (self.pools.whim(px + k as f32, py) - 0.5, self.pools.whim(px, py + k as f32) - 0.5);
-                    let (x, y, u, v) = if hole.partial() { (sx, sy, 0., 0.) } else { (px + u * 0.2, py + v * 0.2, u, v) };
+                    let (x, y, u, v) = if partial { (sx, sy, 0., 0.) } else { (px + u * 0.2, py + v * 0.2, u, v) };
                     self.grains.push(Grain::dust(x, y, from, (u * 0.3, v * 0.3, 0.), c.stuff, c.stuff.row().flow.map_or([200; 3], |f| f.rgb)));
                 }
             }
@@ -707,25 +731,22 @@ impl World {
         }).expect("the shaft source stays awake while the destination is filled");
     }
 
-    fn stream_over(&mut self, x: i32, y: i32, lip: f32) {
+    fn stream_over(&mut self, x: i32, y: i32, lip: f32, [a, b, u, v]: [f32; 4]) {
         let Some(on) = self.streams.place(&self.floor, x as f32 + 0.5, y as f32 + 0.5) else { return };
         let r = self.streams.reaches[on as usize];
         if r.to.is_some() { return; }
         use crate::tuning::wet::CELLS;
         // The course stores flux in tiles cubed per second. A drop represents part of a wet cell.
-        // The saved stream clock distributes fractional drops without storing another counter.
-        const PHASE: u32 = 256;
-        let rate = ((r.z - r.bed) * r.speed * (CELLS * CELLS) as f32 * DT / DROP * PHASE as f32).round() as u32;
+        let (width, height) = (u - a, v - b);
+        let flux = (r.z - r.bed) * r.speed * (CELLS * CELLS) as f32 * DT / DROP;
         let beat = self.streams.beat();
-        let carry = beat.wrapping_sub(1).wrapping_mul(rate) % PHASE;
         let capacity = GRAINS_MAX.saturating_sub(self.grains.len());
-        let water = (rate.saturating_add(carry) / PHASE) as usize;
-        let water = water.smaller(capacity);
+        let water = stream_shaft_drops(flux, width * height, beat).smaller(capacity);
         let floor = &self.floor;
         let drop = |k: usize, stuff: Stuff, lit: bool| {
             let cell = beat.wrapping_mul(5).wrapping_add(k as u32) % (CELLS * CELLS) as u32;
-            let (px, py) = (x as f32 + ((cell % CELLS as u32) as f32 + 0.5) / CELLS as f32,
-                y as f32 + ((cell / CELLS as u32) as f32 + 0.5) / CELLS as f32);
+            let (px, py) = (a + width * ((cell % CELLS as u32) as f32 + 0.5) / CELLS as f32,
+                b + height * ((cell / CELLS as u32) as f32 + 0.5) / CELLS as f32);
             let h = lip - floor.ground_at(px, py) - 0.02;
             let mut drop = Grain::dust(px, py, h, (0., 0., -0.08), stuff, stuff.row().flow.map_or([200; 3], |f| f.rgb));
             if lit { drop.heat = 1.; }
@@ -1124,6 +1145,52 @@ mod tests {
     use crate::data::Delver;
     use crate::ether::Body;
     use gem_matter::{Figure, Part, R, plan};
+
+    #[test]
+    fn a_brook_trickles_through_one_excavation_column() {
+        let wet = crate::tuning::wet::CELLS as f32;
+        let grid = crate::land::BORE_GRID as f32;
+        let flux = crate::tuning::stream::STANDS * crate::tuning::stream::RUNS * wet * wet * DT / DROP;
+        let actual: usize = (1..=1300).map(|beat| stream_shaft_drops(flux, 1. / (grid * grid), beat)).sum();
+        assert_eq!(actual, 2);
+    }
+
+    #[test]
+    fn shallow_water_drips_through_the_wet_part_of_a_courtyard_shaft() {
+        let (mut w, tile, (x, y)) = World::lab_yard_bore().expect("a courtyard pit above a laid roof");
+        for _ in 0..24 {
+            if w.floor.shaft_port(tile, false).is_some() { break; }
+            w.lab_laid_bore_strike(x, y);
+        }
+        let port = w.floor.shaft_port(tile, false).expect("a narrow opening");
+        let lie = w.links().lie(w.floor.place);
+        let hole = *w.links().holes.iter().find(|h| h.over == w.floor.place && h.partial()).unwrap();
+        let (a, b) = (x.floor() as i32, y.floor() as i32);
+        let [left, near, right, far] = port.bounds;
+        let grid = crate::tuning::wet::CELLS as f32;
+        let half = 0.5 / grid;
+        let overlap = |x: f32, y: f32| (right.smaller(x + half) - left.larger(x - half)).larger(0.)
+            * (far.smaller(y + half) - near.larger(y - half)).larger(0.) * grid * grid;
+        let (wet, rim) = (
+            w.pools.tile(a, b).find(|&at| { let (x, y) = w.pools.spot(at); (0.01..=0.25).contains(&overlap(x, y)) }).unwrap(),
+            w.pools.tile(a, b).find(|&at| { let (x, y) = w.pools.spot(at); overlap(x, y) == 0. }).unwrap(),
+        );
+        let depth = 2.4 * DROP;
+        w.pools.lay(wet, Stuff::Water, depth, 0.);
+        w.pools.lay(rim, Stuff::Water, depth, 0.);
+        let mut w = World::resume(&w.save_exact()).expect("the shallow water and aperture survive a save");
+        let depth_at = |w: &World, at| w.pools.cells[w.pools.place(at).unwrap()].deep;
+        let before = w.grains.len();
+        for _ in 0..256 {
+            w.pools.run.beat = w.pools.run.beat.wrapping_add(1);
+            w.runs_over(&hole, &lie);
+        }
+        let drops = &w.grains[before..];
+        assert_eq!(drops.len(), 2);
+        assert!(drops.iter().all(|g| g.stuff == Stuff::Water && port.contains(g.x, g.y)));
+        assert!((depth_at(&w, wet) + drops.len() as f32 * DROP - depth).abs() < 1e-5);
+        assert_eq!(depth_at(&w, rim), depth);
+    }
 
     #[test]
     fn a_paid_stair_opens_a_continuous_way_down() {

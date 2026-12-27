@@ -2441,6 +2441,46 @@ mod tests {
     }
 
     #[test]
+    fn a_spring_carries_water_and_oil_through_a_narrow_courtyard_shaft() {
+        let (mut w, tile, (x, y)) = World::lab_yard_bore().expect("a courtyard pit above a laid roof");
+        let from = w.floor.place;
+        let to = w.shaft_below(tile).unwrap().place;
+        for _ in 0..24 {
+            if w.floor.shaft_port(tile, false).is_some() { break; }
+            w.lab_laid_bore_strike(x, y);
+        }
+        let port = w.floor.shaft_port(tile, false).expect("a narrow opening");
+        let (a, b) = (x.floor() as i32, y.floor() as i32);
+        let (cx, cy) = (a as f32 + 0.5, b as f32 + 0.5);
+        assert!(port.contains(x, y) && !port.contains(cx, cy));
+        w.floor.springs = vec![crate::stream::Spring { x: a, y: b, wide: 1, high: None, deep: crate::tuning::stream::STANDS }];
+        w.stream_look();
+        assert!(w.streams.at(&w.floor, x, y).is_some_and(|r| r.to.is_none()));
+        w.sets_down(cx, cy);
+        w.player.safe_until = f32::MAX;
+        w.pour(Stuff::Oil, cx, cy, 1.);
+        assert!(w.streams.adrift.iter().any(|a| a.stuff == Stuff::Oil && a.much >= 1.));
+        let mut w = World::resume(&w.save_exact()).expect("the spring, oil and aperture survive a save");
+        let up = w.links().lie(from);
+        let down = w.links().lie(to);
+        let mut passed = [false; 2];
+        for _ in 0..700 {
+            w.step(&Input::default());
+            assert_eq!(w.floor.place, from, "the intact rim still holds the player");
+            let Some(seen) = w.place_within(to, |w| {
+                [Stuff::Water, Stuff::Oil].map(|stuff| w.grains.iter().filter(|g| g.stuff == stuff).any(|g| {
+                    let [sx, sy, _] = up.local_of(down.world_of([g.x, g.y, 0.]));
+                    port.contains(sx, sy)
+                }))
+            }) else { panic!("the shaft keeps its receiving room awake") };
+            for (passed, seen) in passed.iter_mut().zip(seen) { *passed |= seen; }
+            if passed == [true; 2] { break; }
+        }
+        assert_eq!(passed, [true; 2], "water and floating oil both cross within the cut");
+        assert!(w.streams.adrift.iter().filter(|a| a.stuff == Stuff::Oil).map(|a| a.much).sum::<f32>() < 1.);
+    }
+
+    #[test]
     fn a_bomb_leaves_the_hand_above_a_dug_shaft_and_bursts_below() {
         let (mut w, tile, (a, b), roof) = surface_with_room();
         let from = w.floor.place;
