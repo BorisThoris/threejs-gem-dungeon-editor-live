@@ -274,3 +274,16 @@ fn a_swing_gives_at_the_wall() {
     assert!(stopped & ((1 << Zone::ArmR as u8) | (1 << Zone::Held as u8)) != 0);
     assert!(reach(&out) < 10., "the weapon ends inside the wall at {}", reach(&out));
 }
+
+#[test]
+fn the_room_stops_a_limb_at_the_door_leaf_as_it_swings() {
+    let mut w = World::lab(5);
+    w.lab_leaf(9., 7.);
+    let height = V(0., 0., 1.);
+    let closed = gem_core::doors::placement(&w.floor, w.floor.doors.last().unwrap(), 0.).0 + height;
+    assert!(w.floor.body_shut(closed, 0.02));
+    w.floor.doors.last_mut().unwrap().open = 1.;
+    let open = gem_core::doors::placement(&w.floor, w.floor.doors.last().unwrap(), 1.).0 + height;
+    assert!(!w.floor.body_shut(closed, 0.02));
+    assert!(w.floor.body_shut(open, 0.02));
+}

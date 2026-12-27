@@ -464,22 +464,25 @@ fn a_forged_or_committed_edge_only_chips_a_crate_it_reaches() {
 
 #[test]
 fn the_charged_edge_can_reach_a_farther_guard_first() {
-    let (first, last) = (6.4, 5.6);
     let mut w = before(1.4, 0., |w| {
-        w.lab_guard(9.5, first, false);
-        w.lab_guard(9.8, last, false);
+        w.lab_guard(9.5, 6.4, false);
+        w.lab_guard(9.8, 5.6, false);
         for m in &mut w.mobs { m.set(Mode::Stagger); m.timer = 9.; m.face = 0.; }
     });
     let (aim, pitch) = (Some(w.player.face), -0.25);
     for _ in 0..45 { w.step(&Input { aim, pitch, ..Input::default() }); }
+    // The guards have made room for one another before the swing.
+    let [farther, nearer] = [0, 1].map(|i| (w.mobs[i].x, w.mobs[i].y));
+    let reach = |(x, y): (f32, f32)| (x - w.player.x).hypot(y - w.player.y);
+    assert!(reach(farther) > reach(nearer));
     w.events.clear();
     charges(&mut w, pitch);
     for _ in 0..60 {
         w.step(&Input { aim, pitch, ..Input::default() });
         if w.events.iter().any(|e| e.kind == Ev::Swing) { break; }
     }
-    let order: Vec<_> = w.events.iter().filter(|e| e.kind == Ev::Hit).map(|e| e.y).collect();
-    assert_eq!(order, [first, last], "the right hand's charged cut goes across the farther guard first");
+    let order: Vec<_> = w.events.iter().filter(|e| e.kind == Ev::Hit).map(|e| (e.x, e.y)).collect();
+    assert_eq!(order, [farther, nearer], "the right hand's charged cut goes across the farther guard first");
 }
 
 /// Ready the last cut of a chain in empty air, so the first cuts never touch its target.

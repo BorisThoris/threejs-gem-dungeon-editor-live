@@ -85,6 +85,7 @@ impl<'a> Room<'a> {
             let Some(i) = self.tile(x, y) else { return true };
             let f = self.f;
             if !f.tiles[i].open() || f.flags[i] & OPAQUE != 0 && f.door_at[i] < 0 { return true; }
+            if f.walls.kept(i).is_some() { return true; }
             let g = f.ground[i];
             if b.high.2 > f.ceil[i] || f.deck_over(i).is_some_and(|k| { let (under, top) = f.deck_faces(k); b.high.2 > under && b.low.2 < top }) { return true; }
             if f.lies_level(i) {
@@ -111,6 +112,14 @@ impl<'a> Room<'a> {
                 let d = exits.iter().filter(|(_, facing)| *facing || !exits.iter().any(|(_, yes)| *yes)).min_by(|a, b| a.0.dot(a.0).against(&b.0.dot(b.0))).unwrap().0;
                 if d.len() > by.len() { by = d; }
                 continue;
+            }
+            for block in crate::masonry::remaining(f, x, y) {
+                let [lx, ly, lz] = block.from.map(|v| v as f32 * GRAIN - r);
+                let [hx, hy, hz] = block.to.map(|v| v as f32 * GRAIN + r);
+                if p.0 <= lx || p.0 >= hx || p.1 <= ly || p.1 >= hy || p.2 <= lz || p.2 >= hz { continue; }
+                let faces = [V(lx - p.0, 0., 0.), V(hx - p.0, 0., 0.), V(0., ly - p.1, 0.), V(0., hy - p.1, 0.), V(0., 0., lz - p.2), V(0., 0., hz - p.2)];
+                let d = faces.into_iter().min_by(|a, b| a.dot(*a).against(&b.dot(*b))).unwrap();
+                if d.len() > by.len() { by = d; }
             }
             let i = i.unwrap();
             let g = f.ground_in(i, u - x as f32, v - y as f32);
@@ -177,10 +186,11 @@ impl Fitting<'_> {
         let plan = plan(self.figure);
         let stretch = p.turn.0.len().larger(p.turn.1.len()).larger(p.turn.2.len());
         let mut hit = None;
-        let mut zones = 0;
+        let (mut zones, mut held_zones) = (0, 0);
         for &k in &self.shape.slots[i] {
             if self.body.skin.get(k).is_some_and(|s| !s.held) { continue; }
             let s = &plan.slots[k];
+            held_zones |= 1 << s.zone as u8;
             let at = p.put(s.at);
             if let Some(h) = self.room.hit(at, plan.grain * s.big * SKIN * stretch, self.root, true) {
                 zones |= 1 << s.zone as u8;
@@ -188,14 +198,14 @@ impl Fitting<'_> {
             }
         }
         if let Some(h) = hit { return Some((h, zones)); }
+        if held_zones == 0 { return None; }
         // The middle of a far part can have passed right through a thin leaf.
         let d = p.at - joint;
         let n = (d.len() / (DOOR_SIDE * 0.75)).ceil() as usize;
         for k in 1..n {
             let at = joint + d * (k as f32 / n as f32);
             if let Some(h) = self.room.hit(at, GRAIN * SKIN, self.root, true) {
-                let z = self.shape.slots[i].iter().fold(0, |z, &k| z | 1 << plan.slots[k].zone as u8);
-                return Some((h, z));
+                return Some((h, held_zones));
             }
         }
         None
@@ -241,7 +251,9 @@ impl Mob {
         let frame = frame(f);
         let plan = plan(f);
         let mut stopped = 0;
-        for _ in 0..FITS {
+        let mut least = f32::MAX;
+        let best = &mut spare[0];
+        for pass in 0..=FITS {
             let mut give = None;
             for (i, bone) in frame.bones.iter().enumerate() {
                 let joint = if bone.joint.is_empty() { out[bone.lead as usize].at } else {
@@ -276,6 +288,9 @@ impl Mob {
                 } else if give.is_none_or(|by: V| hit.by.len() > by.len()) { give = Some(hit.by); }
             }
             let Some(by) = give else { break };
+            let depth = by.len();
+            if depth < least { least = depth; best.clone_from(out); }
+            if pass == FITS { out.clone_from(best); break; }
             for p in out.iter_mut() { p.at = p.at + by + by.norm() * GAP; }
         }
         for p in out.iter_mut() { p.at = p.at - rise; }

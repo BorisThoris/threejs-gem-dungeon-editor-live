@@ -36,8 +36,8 @@
     "checks": ["anatomy/a_leg_less_is_a_limp_and_two_a_crawl", "anatomy/a_body_braces_on_the_grains_it_still_has", "minds/a_crawling_guard_has_to_turn_before_it_can_lunge", "minds/a_guard_cannot_finish_the_swing_of_a_hand_it_lost", "minds/losing_the_wings_in_a_dive_turns_it_into_a_fall", "tumble/somebody_who_is_falling_is_saved_as_they_fall"]
   },
   "creature-contact": {
-    "paths": ["crates/core/src/crowd.rs", "crates/core/src/wall_pose.rs", "crates/core/src/shields.rs", "crates/render/src/scene.rs", "crates/core/tests/kick.rs", "crates/core/tests/tumble.rs"],
-    "checks": ["tumble/a_swing_gives_at_the_wall", "kick/a_rushing_guard_pushes_the_rat_it_catches_up_to", "kick/a_guard_pinned_at_the_wall_pushes_the_guard_in_front_back"]
+    "paths": ["crates/core/src/crowd.rs", "crates/core/src/masonry.rs", "crates/core/src/wall_pose.rs", "crates/core/src/shields.rs", "crates/render/src/scene.rs", "crates/core/tests/kick.rs", "crates/core/tests/tumble.rs"],
+    "checks": ["tumble/a_swing_gives_at_the_wall", "tumble/the_room_stops_a_limb_at_the_door_leaf_as_it_swings", "kick/a_rushing_guard_pushes_the_rat_it_catches_up_to", "kick/a_guard_pinned_at_the_wall_pushes_the_guard_in_front_back"]
   },
   "kick": {
     "paths": ["crates/core/src/kick.rs", "crates/core/src/shards.rs", "crates/core/src/blow.rs", "crates/core/src/seen.rs", "crates/core/src/sim.rs", "crates/core/src/state.rs", "crates/core/src/tuning.rs", "crates/matter/src/hands.rs", "crates/render/src/camera.rs", "crates/render/src/fx.rs", "crates/render/src/hands.rs", "crates/audio/src/lib.rs", "crates/audio/src/mixer.rs", "crates/audio/src/patches.rs", "crates/audio/src/touch.rs"],
