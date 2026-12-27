@@ -114,7 +114,11 @@ impl Company {
         let bag = item::satchel(f, &pose, bob);
         let using = p.using.filter(|_| !p.climbing() && !p.motion.swim
             && !matches!(p.act, Act::Dead | Act::Hurt))
-            .map(|work| item::Use::pose(work, f, bag, &mut pose, p.eyes()));
+            .map(|work| {
+                let launch = (work.item == gem_core::Item::ThrowingStar)
+                    .then(|| gem_matter::yaw(face).back(w.star_launch(p) - V(x, y, g)));
+                item::Use::pose(work, f, bag, &mut pose, launch)
+            });
         if using.is_none() && offered.is_some() { (pose.does, pose.u) = (moves::Does::Carry, 1.); }
         let busy = melee::claimed(p, active);
         let visible = Hand::ALL.map(|h| p.visible_weapon_in(h));

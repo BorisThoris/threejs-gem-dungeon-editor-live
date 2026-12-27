@@ -7,12 +7,13 @@ use gem_matter::same::Alike;
 use crate::data::Item;
 use crate::ether::Grain;
 use crate::lying::{figure, heft_of, look, posed, side};
-use crate::map::{SOLID, Thing, ThingKind};
+use crate::map::{OPAQUE, SOLID, Thing, ThingKind};
 use crate::nav::clear;
 use crate::shards::G;
 use crate::state::*;
 use crate::tuning::{BOMB_FUSE, DT, EYE_H, shards::FASTEST, tossing::*};
 use gem_matter::{Figure, GRAIN, R, Stuff, V, plan};
+use std::sync::OnceLock;
 
 /// The bomb placed from the belt stands still. A deliberate throw gives it a loose body.
 pub fn thrown_bomb(t: &Thing) -> bool { t.kind == ThingKind::Bomb && t.state == 1 }
@@ -56,10 +57,42 @@ impl World {
     pub(crate) fn looked_at(&self) -> Option<f32> { let down = -self.sim.pitch.tangent(); (down > 0.).then(|| EYE_H / down) }
     /// Whether what leaves the hand now is laid down, and not thrown.
     pub fn lays_it(&self) -> bool { self.looked_at().is_some_and(|d| d < ARM) }
+    /// The centre of a deliberate star cast before the first flight step, in world space.
+    pub fn star_launch(&self, p: &Player) -> V {
+        static REACH: OnceLock<f32> = OnceLock::new();
+        let r = *REACH.get_or_init(|| reach(Figure::ThrowingStar));
+        let z = p.z + p.eyes() - (EYE_H - HIGH);
+        let (s, c) = p.face.sine_cosine();
+        let start = (p.x, p.y, z);
+        let room = |x: f32, y: f32| {
+            let (left, top, right, bottom) = ((x - r).floor() as i32, (y - r).floor() as i32,
+                (x + r).floor() as i32, (y + r).floor() as i32);
+            (top..=bottom).all(|y| (left..=right).all(|x| {
+                if !self.floor.inside(x, y) { return false; }
+                let i = (y * self.floor.w + x) as usize;
+                self.floor.tiles[i].open() && self.floor.flags[i] & (OPAQUE | SOLID) == 0
+            }))
+        };
+        // The visibility walk passes the last tile. The star needs room across its whole face there.
+        (1..=8).rev().find_map(|k| {
+            let far = HAND * k as f32 / 8.;
+            let (x, y) = (p.x + c * far, p.y + s * far);
+            (room(x, y) && crate::nav::sees(&self.floor, start, (x, y, z), false)).then_some(V(x, y, z))
+        }).unwrap_or(V(p.x, p.y, z))
+    }
+
     /// How something made to `f` would leave the hand now.
     fn sends(&self, f: Figure, force: u8) -> Sent {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let (s, c) = face.sine_cosine();
+        if f == Figure::ThrowingStar && force > 0 {
+            let V(x, y, z) = self.star_launch(&self.player);
+            let speed = STAR_SPEED[usize::from(force.min(3) - 1)];
+            let (up, on) = (self.sim.pitch + STAR_LIFT).sine_cosine();
+            // Loose goods take a height relative to the terrain under the launch point.
+            return Sent { at: (x, y), h: z - self.floor.ground_at(x, y),
+                v: V(c * on * speed, s * on * speed, up * speed), spin: V(0., 0., STAR_SPIN), laid: false };
+        }
         let to = self.looked_at();
         let laid = force == 0 && self.lays_it();
         let hand = self.player.z + HIGH;
@@ -71,14 +104,6 @@ impl World {
         let out = open(if laid { to.unwrap_or(ARM).larger(FEET) } else { HAND });
         let at = (x + c * out, y + s * out);
         if laid { return Sent { at, h: LAID, v: V::default(), spin: V::default(), laid }; }
-        if f == Figure::ThrowingStar && force > 0 {
-            let speed = STAR_SPEED[usize::from(force.min(3) - 1)];
-            let (up, on) = (self.sim.pitch + STAR_LIFT).sine_cosine();
-            // Loose goods take a height relative to the terrain under the launch point.
-            let wrist = self.player.z + self.player.eyes() - (EYE_H - HIGH);
-            let h = wrist - self.floor.ground_at(at.0, at.1);
-            return Sent { at, h, v: V(c * on * speed, s * on * speed, up * speed), spin: V(0., 0., STAR_SPIN), laid };
-        }
         let heft = heft_of(f);
         let v = if force > 0 {
             let fast = THROWS * heft * CAST_SPEED[(force.min(3) - 1) as usize];
@@ -220,6 +245,47 @@ mod tests {
         assert!(w.mobs.iter().find(|m| m.id == target).is_none_or(|m| m.hp < health));
         assert!(!w.floor.things[drop].gone);
         assert_eq!(w.floor.things[drop].n, Item::ThrowingStar as i32);
+    }
+
+    #[test]
+    fn a_star_leaves_the_hand_on_the_open_side_of_a_wall() {
+        let mut w = World::lab(7);
+        w.mobs.clear();
+        let face = -std::f32::consts::FRAC_PI_2;
+        for (y, room) in [(6.5, true), (2.24, false)] {
+            w.lab_stand(9.5, y);
+            w.player.face = face;
+            let cast = w.sends(Figure::ThrowingStar, 2);
+            let (_, at) = cast.at;
+            assert!(at - reach(Figure::ThrowingStar) >= 2., "cast at {at} from {y}");
+            if room { assert_eq!(at, y - HAND); }
+            else { assert!(at < y, "the star still moves out of the hand"); }
+        }
+
+        w.player.items = vec![Item::ThrowingStar];
+        let cast = w.sends(Figure::ThrowingStar, 2);
+        w.events.clear();
+        assert_eq!(w.throw_item(0, 2), "");
+        let star = w.lost.iter().find(|l| l.figure == Figure::ThrowingStar).unwrap();
+        let t = &w.floor.things[star.goods().unwrap()];
+        assert_eq!((t.x, t.y), cast.at);
+        assert!(w.floor.tile(t.x, t.y).open());
+        assert_eq!(w.events.iter().filter(|e| e.kind == Ev::Thrown).count(), 1);
+    }
+
+    #[test]
+    fn a_closed_door_draws_the_star_back_from_its_open_launch() {
+        let mut w = World::lab(7);
+        w.lab_stand(9.5, 5.24);
+        w.player.face = -std::f32::consts::FRAC_PI_2;
+        let door = w.floor.idx(9.5, 4.99);
+        let through = w.sends(Figure::ThrowingStar, 2);
+        assert_eq!(through.at.1, w.player.y - HAND);
+        w.floor.flags[door] |= crate::map::OPAQUE;
+        let within = w.sends(Figure::ThrowingStar, 2);
+        assert!(within.at.1 - reach(Figure::ThrowingStar) >= 5., "{:?}", within.at);
+        assert!(within.at.1 < w.player.y);
+        assert_eq!(within.v, through.v);
     }
 
     #[test]

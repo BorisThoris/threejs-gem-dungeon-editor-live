@@ -1,7 +1,7 @@
 //! An observer sees the same slot and grip beat as the delver.
 
-use crate::hands::{Hands, item::Reach};
-use gem_core::{data::Family, item_use::ItemUse, tuning::{EYE_H, item_use::THROW, tossing}};
+use crate::hands::{Hands, item::{Reach, letting_go}};
+use gem_core::{data::Family, item_use::ItemUse};
 use gem_matter::{Figure, R, V, moves::{self, Does, Grip, Moves}, pitch, smooth, yaw};
 
 pub(super) fn satchel(who: Figure, pose: &Moves, bob: f32) -> V {
@@ -14,7 +14,7 @@ pub(super) struct Use {
 }
 
 impl Use {
-    pub(super) fn pose(work: ItemUse, who: Figure, bag: V, pose: &mut Moves, eyes: f32) -> Self {
+    pub(super) fn pose(work: ItemUse, who: Figure, bag: V, pose: &mut Moves, launch: Option<V>) -> Self {
         let reach = Reach::slot(work.slot as usize);
         let lead = reach.side();
         let progress = work.progress().min(1.);
@@ -40,13 +40,7 @@ impl Use {
         let arc = V(-0.08, if lead == 0 { -0.13 } else { 0.13 }, 0.02) * (4. * rise * (1. - rise) * size);
         let turn = rest.turn.blend(gem_matter::aim(through, V(0., 0., 1.)), eased).blend(ready.turn, rise);
         let at = rest.at.lerp(from, eased).lerp(ready.at, rise) + arc;
-        let by = if family == Family::Throw {
-            let release = 1. - (1. / f32::from(THROW.0));
-            let press = smooth(0.77, release, progress) * (1. - smooth(0., 0.28, recovery));
-            // An unblocked cast leaves at the height and distance used by the loose item.
-            let let_go = V(tossing::HAND, 0., eyes - (EYE_H - tossing::HIGH));
-            at.lerp(let_go - V(0.04, 0., 0.06), press)
-        } else { at };
+        let by = launch.map_or(at, |let_go| at.lerp(let_go - V(0.04, 0., 0.06), letting_go(work)));
         pose.reach[lead] = Some(Grip { at: by, turn });
         Self { reach, work }
     }
@@ -72,13 +66,14 @@ impl Use {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gem_core::{Input, Item, World};
+    use gem_core::{Input, Item, World, tuning::item_use::THROW};
 
     #[test]
     fn the_companion_takes_and_releases_the_star_with_the_hand_at_its_slot() {
         for (slot, hand) in [(0, 0), (7, 1)] {
             let mut w = World::lab(5);
             w.mobs.clear();
+            if hand == 1 { w.lab_stand(9.5, 2.24); }
             w.player.slots = 16;
             w.player.items = vec![Item::ThrowingStar];
             w.player.gaps = (1 << slot) - 1;
@@ -88,7 +83,9 @@ mod tests {
                 let work = w.player.using.unwrap();
                 let mut pose = Moves::default();
                 let bag = satchel(who, &pose, 0.);
-                let using = Use::pose(work, who, bag, &mut pose, w.player.eyes());
+                let p = &w.player;
+                let start = yaw(p.face).back(w.star_launch(p) - V(p.x, p.y, p.z));
+                let using = Use::pose(work, who, bag, &mut pose, Some(start));
                 let hands = moves::stand(who, &pose, &mut Vec::new());
                 assert!(pose.reach[hand].is_some() && pose.reach[1 - hand].is_none());
                 (using.held(&hands, &w.lore.tint), pose)
@@ -105,7 +102,8 @@ mod tests {
 
             while w.player.using.unwrap().ticks < THROW.0 - 1 { w.step(&Input::default()); }
             let (_, star) = grip(&w).0.unwrap();
-            let start = V(tossing::HAND, 0., w.player.eyes() - (EYE_H - tossing::HIGH));
+            let p = &w.player;
+            let start = yaw(p.face).back(w.star_launch(p) - V(p.x, p.y, p.z));
             assert!((star.at - start).len() < 0.001, "slot {slot}");
             w.step(&Input::default());
             assert!(grip(&w).0.is_none());

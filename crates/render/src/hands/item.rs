@@ -1,7 +1,7 @@
 //! An item comes out of its place, is used in view, and goes back out of sight.
 
 use super::{Body, Camera, Do, Figure, Fit, Grains, Hands, V, smooth};
-use gem_core::{World, data::Family, item_use::ItemUse, tuning::bags::{BELT, WIDE}};
+use gem_core::{Item, World, data::Family, item_use::ItemUse, tuning::{bags::{BELT, WIDE}, item_use::THROW}};
 use gem_matter::{pitch, plan, pose, roll, yaw, R};
 use std::sync::OnceLock;
 
@@ -50,6 +50,22 @@ impl Reach {
     }
 }
 
+/// The last frame holding a star meets the place from which the world sends it.
+pub(crate) fn letting_go(work: ItemUse) -> f32 {
+    let last = 1. - 1. / f32::from(THROW.0);
+    smooth((work.progress() - 0.77) / (last - 0.77)) * (1. - smooth(work.recovery() / 0.28))
+}
+
+fn star_grip(cam: &Camera, arm: Figure, at: V, centre: V, left: bool, launch: V, send: f32) -> (V, V) {
+    let [right, up, ahead] = cam.local([launch.0, launch.1, launch.2]);
+    let right = if left { -right } else { right };
+    let fit = Fit::of(arm, cam.tan);
+    let star = fit.unput(V(ahead, right, up)) - centre;
+    // Keep the forearm in front of the eye when the star leaves below the near edge.
+    let wrist = if ahead < 0.20 { fit.unput(V(0.20, right, up - (0.20 - ahead) * 0.45)) - centre } else { star };
+    (at.lerp(wrist, send), at.lerp(star, send))
+}
+
 impl Hands {
     pub(crate) fn item_figure(work: ItemUse, tint: &[u8]) -> Figure {
         if work.item.info().family == Family::Scroll && work.progress() > 0.38 { Figure::RCant }
@@ -71,14 +87,19 @@ impl Hands {
             Family::Device => (0.74 + 0.15 * turn, 0.24, -0.27 - 0.12 * turn, 0.30 * turn, 0.48, 0.),
             Family::Bomb => (0.82 + 0.09 * turn, 0.24, -0.30 - 0.09 * turn, -0.13 * turn, 0.52, 1. - smooth((progress - 0.75) / 0.25)),
             Family::Throw => {
-                let ready = smooth((progress - 0.32) / 0.43);
-                let send = smooth((progress - 0.78) / 0.22) * (1. - lower);
-                (0.89 + (0.24 * send - 0.09 * ready) * local, 0.23 + 0.08 * ready - 0.13 * send,
-                    -0.3 + 0.18 * ready + 0.09 * send, -0.66 * ready + 0.53 * send, 0.7, 0.)
+                let ready = smooth((progress - 0.32) / 0.43) * (1. - lower);
+                let send = letting_go(work);
+                (0.82 - 0.55 * ready, 0.23 + 0.03 * ready, -0.31 + 0.13 * ready * local,
+                    -0.66 * ready + 0.53 * send, 0.7, 0.)
             }
         };
         let arm = Figure::ArmSatchelRight;
-        let at = reach.wrist(V(x, y, z), progress, lower);
+        let ready = reach.wrist(V(x, y, z), progress, lower);
+        let star_centre = V(0.06, -0.035, 0.205);
+        let send = letting_go(work);
+        let (at, item_at) = if work.item == Item::ThrowingStar && send > 0. {
+            star_grip(cam, arm, ready, star_centre, reach.left, w.star_launch(p), send)
+        } else { (ready, ready) };
         let shift = reach.reaches(progress) * (1. - smooth((lower - 0.62) / 0.38));
         if shift < 0.97 && let Some(weapon) = p.visible_weapon_in(p.weapon_hand()) {
             let f = p.gear.like(weapon).arm();
@@ -106,7 +127,7 @@ impl Hands {
             let mid = gem_core::lying::side(f).mid;
             pose(f, Do::Idle, 0., &mut parts);
             let neck = if family == Family::Potion { smooth((progress - 0.30) / 0.20) } else { 0. };
-            let center = if family == Family::Throw { V(0.06, -0.035, 0.205) }
+            let center = if family == Family::Throw { star_centre }
                 else { V(0.105, if family == Family::Scroll { -0.14 * turn } else { -0.01 }, 0.09) };
             for q in &mut parts {
                 let cork = if neck > 0. && q.at.2 > 0.445 {
@@ -117,7 +138,7 @@ impl Hands {
             }
             let plain = Body::default();
             let (body, glow) = if f == Figure::RCant { (reading_leaf(), 0.50) } else { (&plain, 0.12) };
-            out.held_as_on(arm, f, body, &parts, at, cam, glow, 0., reach.left);
+            out.held_as_on(arm, f, body, &parts, item_at, cam, glow, 0., reach.left);
         }
         if family == Family::Bomb && progress > 0.62 && !work.spent() {
             let fit = Fit::of(arm, cam.tan);
@@ -160,6 +181,29 @@ fn reading_leaf() -> &'static Body {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_first_person_hands_put_the_star_on_its_world_launch_point() {
+        let arm = Figure::ArmSatchelRight;
+        let centre = V(0.06, -0.035, 0.205);
+        let mut cam = Camera::default();
+        cam.eye = [9.5, 2.24, 1.35];
+        cam.fwd = [0., -1., 0.];
+        cam.right = [1., 0., 0.];
+        cam.up = [0., 0., 1.];
+        for (w, h) in [(1280, 720), (844, 390)] {
+            cam.lens(90., w, h);
+            for left in [false, true] { for distance in [0.07, 0.35] {
+                let launch = V(9.53, 2.24 - distance, 1.15);
+                let (wrist, star) = star_grip(&cam, arm, V::default(), centre, left, launch, 1.);
+                let part = gem_matter::Part { at: centre, turn: R::ID };
+                let drawn = Grains::held_part(arm, part, star, &cam, left);
+                assert!((drawn.at - launch).len() < 0.0001, "{w} {left} {distance}");
+                let wrist = Grains::held_part(arm, part, wrist, &cam, left);
+                assert!(cam.local([wrist.at.0, wrist.at.1, wrist.at.2])[2] >= 0.1999);
+            } }
+        }
+    }
 
     #[test]
     fn the_hand_reaches_the_chosen_loop_or_pocket_before_lifting_the_item() {
