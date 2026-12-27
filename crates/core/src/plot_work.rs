@@ -10,7 +10,7 @@ use crate::state::{Ev, Prompt, World};
 use crate::tuning::{USE_REACH, noise};
 use crate::west::bridge_wood;
 use gem_matter::Stuff;
-use gem_matter::same::Same;
+use gem_matter::same::{Alike, Same};
 
 pub(crate) const SPAN: u16 = 3;
 const HALF_WIDTH: i32 = 4;
@@ -69,7 +69,7 @@ impl World {
             return Work::Wait("Find an open, dry meadow square");
         }
         let top = [(0., 0.), (1., 0.), (0., 1.), (1., 1.)].into_iter()
-            .map(|(u, v)| f.ground_in(tile, u, v)).fold(f.ground_at(x, y), f32::max) + PLANKS;
+            .map(|(u, v)| f.ground_in(tile, u, v)).fold(f.ground_at(x, y), Alike::larger) + PLANKS;
         let from = self.player_place();
         let from_tile = f.tile_of(from);
         let (fx, fy) = self.plot_middle(from_tile);
@@ -79,9 +79,9 @@ impl World {
             f.deck_faces(from - f.tiles.len()).1
         };
         let from_top = if from == from_tile { f.ground[from] } else { rim };
-        if top - THICK > f.bare_at(x, y).min(f.ground[tile]) || (top - rim).abs() > CLIMB
+        if top - THICK > f.bare_at(x, y).smaller(f.ground[tile]) || (top - rim).abs() > CLIMB
             || (top - from_top).abs() > CLIMB || (top - p.z).abs() > CLIMB
-            || f.ceil[tile].min(f.ceil[from_tile]) - top.max(rim) < HEAD
+            || f.ceil[tile].smaller(f.ceil[from_tile]) - top.larger(rim) < HEAD
         {
             return Work::Wait("Boards need firm, level ground and room to walk");
         }
@@ -263,7 +263,12 @@ mod tests {
         assert_eq!(w.props.iter().find(|p| p.thing == id).unwrap().body.left as usize, left);
         let (target, prompt) = w.target().expect("a board within reach");
         assert!(matches!(target, Target::Plot(i) if i == second) && prompt.ok);
-        // Check the transfer at the Use action. The next physics step can carry pieces and loose matter past this square.
+        {
+            let mut used = w.clone();
+            press(&mut used);
+            assert!(used.floor.deck_over(first).is_some() && used.floor.deck_over(second).is_none());
+        }
+        // Check the transfer before physics can carry pieces and loose matter past this square.
         w.use_target(target);
         assert!(w.floor.deck_over(second).is_none());
         assert!(w.floor.deck_over(first).is_some());
