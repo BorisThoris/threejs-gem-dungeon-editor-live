@@ -86,7 +86,9 @@ fn inlay(b: &mut Body, f: Figure, m: Make) {
 fn shape(parts: &mut [gem_matter::Part], w: Weapon, m: Option<Make>, act: Do, t: f32, arm: bool) {
     static ALL: [OnceLock<Vec<bool>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     let f = w.arm();
-    let barrel = (arm && w.info().balls > 0).then(|| gem_matter::hands::limb_anchors(f)[1]).flatten();
+    // The barrel and solid hafts take the parts before the hand, including the weapon's heart.
+    let separate = (arm && (w.info().balls > 0 || crate::weapon_mesh::separate_haft(f)))
+        .then(|| gem_matter::hands::limb_anchors(f)[1]).flatten();
     let held = ALL[f as usize].get_or_init(|| {
         // A part can contain both the grip and the fingers. Leave any such joint at its authored size.
         let mut keep = vec![];
@@ -105,7 +107,7 @@ fn shape(parts: &mut [gem_matter::Part], w: Weapon, m: Option<Make>, act: Do, t:
     };
     let original = if arm && w == Weapon::Bow { crate::weapon_mesh::bow_nock(parts) } else { None };
     for (i, p) in parts.iter_mut().enumerate() {
-        if arm && !barrel.map_or_else(|| held.get(i).copied().unwrap_or(false), |(palm, _)| i < palm) { continue; }
+        if arm && !separate.map_or_else(|| held.get(i).copied().unwrap_or(false), |(palm, _)| i < palm) { continue; }
         p.at = at + resize(p.at - at);
         p.turn = gem_matter::R(resize(p.turn.0), resize(p.turn.1), resize(p.turn.2));
     }
@@ -925,12 +927,13 @@ mod tests {
 
     #[test]
     fn forged_sidearm_grips_read_the_width_of_the_drawn_weapon() {
-        for weapon in [Weapon::Sword, Weapon::Axe, Weapon::Knife] {
+        for weapon in [Weapon::Sword, Weapon::Axe, Weapon::Knife, Weapon::Spear,
+            Weapon::Bill, Weapon::Pick, Weapon::Staff, Weapon::Flail] {
             let f = weapon.arm();
             let make = (0..256).map(|seed| Make::roll(seed, 6, weapon))
                 .find(|&make| (gem_core::make::proportions(weapon, Some(make)).1 - 1.).abs() > 0.04).unwrap();
             let (palm, cuff) = gem_matter::hands::limb_anchors(f)[1].unwrap();
-            for (act, phase) in [(Do::Idle, 0.), (Do::Attack, 3. / 7.), (Do::Open, 4. / 7.)] {
+            for (act, phase) in [(Do::Idle, 0.), (Do::Attack, 3. / 7.), (Do::Charge, 3. / 7.), (Do::Open, 4. / 7.)] {
                 let mut parts = vec![];
                 pose(f, act, phase, &mut parts);
                 let before = (parts[palm], parts[cuff]);

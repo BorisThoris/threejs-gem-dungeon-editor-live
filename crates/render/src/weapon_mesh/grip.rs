@@ -12,12 +12,16 @@ const WIDE: usize = 3;
 type Finish = [f32; 4];
 type Row = (V, f32, f32);
 
-#[derive(Clone, Copy)]
-pub(crate) enum Hold { Light, Sword, Axe, Knife, Greatsword, Maul, Bow, Nock, Trigger, GunSupport, CrossbowTrigger, CrossbowBrace, Shield, Lantern, CrossbowHook, CrossbowPinch }
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Hold { Sword, Axe, Knife, Greatsword, Maul, Bow, Nock, Trigger, GunSupport, CrossbowTrigger, CrossbowBrace, Shield, Lantern, CrossbowHook, CrossbowPinch, Spear, Bill, Pick, Staff, Flail }
 
 pub(crate) fn hold(f: Figure) -> Option<Hold> {
     Some(match f {
-        Figure::ArmSpear | Figure::ArmBill | Figure::ArmPick | Figure::ArmStaff | Figure::ArmFlail => Hold::Light,
+        Figure::ArmSpear => Hold::Spear,
+        Figure::ArmBill => Hold::Bill,
+        Figure::ArmPick => Hold::Pick,
+        Figure::ArmStaff => Hold::Staff,
+        Figure::ArmFlail => Hold::Flail,
         Figure::ArmKnife => Hold::Knife,
         Figure::ArmSword => Hold::Sword,
         Figure::ArmAxe => Hold::Axe,
@@ -45,7 +49,6 @@ impl Hold {
     fn radii(self) -> (f32, f32) {
         // The radius the fist was posed around and the radius to close the visible fingers around.
         match self {
-            Self::Light => (0.034, 0.035),
             Self::Sword => (0.032, 0.034),
             Self::Axe => (0.036, 0.038),
             Self::Knife => (0.034, 0.032),
@@ -59,11 +62,16 @@ impl Hold {
             Self::CrossbowBrace | Self::CrossbowHook | Self::CrossbowPinch => (0.038, 0.038),
             Self::Shield => (0.022, 0.024),
             Self::Lantern => (0.020, 0.013),
+            Self::Spear => (0.030, 0.033),
+            Self::Bill => (0.034, 0.036),
+            Self::Pick => (0.034, 0.035),
+            Self::Staff => (0.034, 0.041),
+            Self::Flail => (0.034, 0.037),
         }
     }
 
     fn hand(self, side: usize, open: bool) -> &'static [Vertex] {
-        const HOLDS: usize = Hold::CrossbowPinch as usize + 1;
+        const HOLDS: usize = Hold::Flail as usize + 1;
         static HANDS: [[[OnceLock<Vec<Vertex>>; 2]; 2]; HOLDS] = [const { [const { [const { OnceLock::new() }; 2] }; 2] }; HOLDS];
         HANDS[self as usize][side][usize::from(open)]
             .get_or_init(|| self.mesh(side, open))
@@ -77,6 +85,11 @@ impl Hold {
             Self::Sword => Shape::Sword,
             Self::Axe => Shape::Axe,
             Self::Knife => Shape::Knife,
+            Self::Spear => Shape::Spear,
+            Self::Bill => Shape::Bill,
+            Self::Pick => Shape::Pick,
+            Self::Staff => Shape::Staff,
+            Self::Flail => Shape::Flail,
             _ => return None,
         })
     }
@@ -388,7 +401,8 @@ mod tests {
 
     #[test]
     fn each_rigged_glove_closes_on_and_releases_the_hilt() {
-        for hold in [Hold::Maul, Hold::Greatsword, Hold::Sword, Hold::Axe, Hold::Knife] {
+        for hold in [Hold::Maul, Hold::Greatsword, Hold::Sword, Hold::Axe, Hold::Knife,
+            Hold::Spear, Hold::Bill, Hold::Pick, Hold::Staff, Hold::Flail] {
             let radius = hold.radii().1;
             let along = hold.glove().unwrap().along();
             for side in 0..2 {
@@ -402,7 +416,7 @@ mod tests {
                         (axial - z).abs() < 0.017 && y * sign < -radius * 0.72
                             && (x.hypot(y) - radius).abs() < 0.010
                     };
-                    assert!(closed.iter().filter(contact).count() >= 4, "side {side}, digit near {z}");
+                    assert!(closed.iter().filter(contact).count() >= 4, "{hold:?} side {side}, digit near {z}");
                     assert!(open.iter().filter(contact).count() == 0, "side {side} never opens");
                 }
             }

@@ -110,7 +110,7 @@ def pack_vertex(at, normal):
 
 
 # The renderer translates the open pose to each grip's radius and takes the
-# knife's shorter handle into account on both ends of the release blend.
+# shorter grips into account on both ends of the release blend.
 poses = [
     ("Open", .046, False),
     ("Maul", .046, True),
@@ -118,6 +118,11 @@ poses = [
     ("Sword", .034, True, (.011, -.011, .075)),
     ("Axe", .038, True, (.018, -.015, .058), .027),
     ("Knife", .032, True, (-.003, -.010, .064), .034),
+    ("Spear", .033, True, (.011, -.009, .080), .029),
+    ("Bill", .036, True, (.014, -.013, .064), .029),
+    ("Pick", .035, True, (.020, -.014, .058), .027),
+    ("Staff", .041, True, (.005, -.008, .076), .027),
+    ("Flail", .037, True, (.014, -.015, .062), .030),
 ]
 meshes = [pose(*settings) for _, *settings in poses]
 reference, triangles = meshes[0]

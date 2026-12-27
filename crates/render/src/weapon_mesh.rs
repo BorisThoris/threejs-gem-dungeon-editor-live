@@ -198,12 +198,18 @@ fn maul() -> &'static [Vertex] {
 pub(crate) use bow::nock as bow_nock;
 pub(crate) use torch::held_grip as torch_grip;
 
+/// These meshes use the posed haft as their base, before the first arm part.
+pub(crate) fn separate_haft(f: Figure) -> bool {
+    matches!(f, Figure::ArmBill | Figure::ArmPick | Figure::ArmStaff | Figure::ArmFlail)
+}
+
 /// The radial scale of the actual hilt after its forged proportions are applied.
 pub(crate) fn grip_width(f: Figure, parts: &[Part]) -> f32 {
     let i = match f {
         Figure::ArmGreatsword => BLADE_PART,
         Figure::ArmMaul => MAUL_HEAD,
-        Figure::ArmSword | Figure::ArmAxe | Figure::ArmKnife => match handheld::model(f) {
+        f if separate_haft(f) => 0,
+        Figure::ArmSword | Figure::ArmAxe | Figure::ArmKnife | Figure::ArmSpear => match handheld::model(f) {
             Some((anchor, ..)) => anchor,
             None => return 1.,
         },
@@ -226,7 +232,7 @@ pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[
     if shaft::draws(figure) {
         return if whole_shaft(figure, skin) { shaft::draw(out, figure, parts) } else { 0 };
     }
-    if matches!(figure, Figure::ArmBill | Figure::ArmPick | Figure::ArmStaff | Figure::ArmFlail) {
+    if separate_haft(figure) {
         return if shows_plain_steel(figure, skin, share) { hafted::draw(out, figure, skin, parts, share) } else { 0 };
     }
     let (anchor, centre, hidden, geometry) = match figure {

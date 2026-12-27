@@ -1,6 +1,6 @@
 # First-person weapon gloves
 
-The first-person Maul, Greatsword, Sword, Axe and Knife use a weighted, connected hand mesh. Each has a separate closed pose. The weapons share an open pose used through equipment transfers. The Knife’s shorter hilt gets a narrower grip and the Axe tucks the thumb farther round the haft. The game blends between those poses and fits their contact surfaces to the weapon’s forged width. Each hand still uses its own authored grip section, wrist, elbow and class sleeve. The renderer mirrors the mesh for left-hand poses.
+The first-person melee weapons use a weighted, connected hand mesh. Each has a separate closed pose. The weapons share an open pose used through equipment transfers. The Knife and Flail have narrower grips along their shorter handles. The Axe and Pick tuck the thumb farther around the haft. The Spear, Bill and Staff each fit their own wrapped section. The game blends between those poses and fits their contact surfaces to the weapon’s forged width. Each hand still uses its own authored grip section, wrist, elbow and class sleeve. The renderer mirrors the mesh for left-hand poses.
 
 ## Source and regeneration
 
@@ -15,4 +15,4 @@ blender --background --threads 2 --python-exit-code 1 --python scripts/bake-view
     "$glove_source/hand_r.gltf" crates/render/src/weapon_mesh/glove.bin
 ```
 
-The asset stores the open, Maul, Greatsword, Sword, Axe and Knife poses in that order. Each vertex consists of three little-endian 16-bit coordinates at 100,000 units per meter and three signed 16-bit normal components at 32,767 units. Two unsigned 16-bit counts precede the vertex blocks. The shared triangle indices follow them.
+The asset stores the open, Maul, Greatsword, Sword, Axe, Knife, Spear, Bill, Pick, Staff and Flail poses in that order. Each vertex consists of three little-endian 16-bit coordinates at 100,000 units per meter and three signed 16-bit normal components at 32,767 units. Two unsigned 16-bit counts precede the vertex blocks. The shared triangle indices follow them.

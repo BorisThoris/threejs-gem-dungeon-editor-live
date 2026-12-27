@@ -13,10 +13,12 @@ fn word(at: usize) -> [u8; 2] {
 
 // Closed pose indices in the baked asset. Pose zero is the common open hand.
 #[derive(Clone, Copy)]
-pub(super) enum Shape { Maul = 1, Greatsword, Sword, Axe, Knife }
+pub(super) enum Shape { Maul = 1, Greatsword, Sword, Axe, Knife, Spear, Bill, Pick, Staff, Flail }
 
 impl Shape {
-    pub(super) fn along(self) -> f32 { if matches!(self, Self::Knife) { 0.84 } else { 1. } }
+    pub(super) fn along(self) -> f32 {
+        match self { Self::Knife => 0.84, Self::Flail => 0.92, _ => 1. }
+    }
 }
 
 pub(super) fn vertices(shape: Shape, side: usize, open: bool, radius: f32) -> Vec<Vertex> {
