@@ -30,7 +30,7 @@ impl Swings {
 
 impl Mob {
     /// Whoever deals a direct blow. A winged one's dive uses its talons and front.
-    fn foe_blows(&self) -> bool {
+    pub(crate) fn foe_blows(&self) -> bool {
         matches!(self.kind, MobKind::Bonehand | MobKind::Husk | MobKind::Warden | MobKind::Keeper | MobKind::Harrier) || crate::beings::made(self.kind)
     }
 
@@ -46,7 +46,8 @@ impl Mob {
     }
 
     fn blow_can_land(&self) -> bool {
-        !self.gone && !self.wits.landed && (self.kind == MobKind::Keeper || self.diving_blow() || self.can_use(self.wits.by))
+        !self.gone && !self.wits.landed && (!self.falling() || self.diving_blow())
+            && (self.kind == MobKind::Keeper || self.diving_blow() || self.can_use(self.wits.by))
     }
 
     fn active_foe_blow(&self) -> bool {
@@ -58,7 +59,7 @@ impl Mob {
     /// The striking grains have their own narrower contact pass. The rest of the pose still meets the crowd normally.
     pub(crate) fn striking_part(&self, part: usize) -> bool {
         if !self.active_foe_blow() { return false; }
-        let (f, zones) = (self.figure(), self.striking_zones());
+        let (f, zones) = (self.figure(), self.striking_zones(self.wits.by));
         if zones == 0 { return false; }
         let p = plan(f);
         clusters(f).get(part).into_iter().flatten().flat_map(|group| &group.slots).any(|&i| {
@@ -66,13 +67,13 @@ impl Mob {
         })
     }
 
-    fn striking_zones(&self) -> u16 {
+    pub(crate) fn striking_zones(&self, by: Move) -> u16 {
         let bit = |z: Zone| 1u16 << z as u8;
         let arms = bit(Zone::ArmL) | bit(Zone::ArmR);
         if self.diving_blow() { return bit(Zone::Head) | bit(Zone::Torso) | bit(Zone::LegL) | bit(Zone::LegR); }
         if self.kind == MobKind::Keeper { return bit(Zone::Held); }
         let organs = |can| anatomy(self.figure()).organs.iter().filter(|o| o.can == can).flat_map(|o| o.of).copied().fold(0, |all, z| all | bit(z));
-        match self.wits.by {
+        match by {
             Move::Blow => organs(Can::Strike),
             Move::Rake => { let claws = organs(Can::Claw); if claws == 0 { arms } else { claws } }
             Move::Ram => bit(Zone::Head) | bit(Zone::Torso),
@@ -202,7 +203,7 @@ impl World {
     }
 
     fn first_foe_contact<'a>(&self, m: &Mob, before: &[Part], peers: impl Iterator<Item = &'a Mob>, room: &Room, foot: f32, reach: f32) -> Option<Target> {
-        let (p, zones) = (plan(m.figure()), m.striking_zones());
+        let (p, zones) = (plan(m.figure()), m.striking_zones(m.wits.by));
         if zones == 0 { return None; }
         let lift = V(0., 0., foot);
         let sweeps: Vec<_> = p.slots.iter().enumerate().filter_map(|(i, slot)| {
@@ -354,7 +355,7 @@ fn through_grain(from: V, to: V, r: f32, closing: bool) -> Option<f32> {
 
 /// First contact between a moving grain and the delver's upright movement cylinder. Both ends are relative to the moving
 /// delver. The height interval rules out crossing the body in plan view while going above the head or below the feet.
-fn through_delver(from: V, to: V, head: f32, radius: f32) -> Option<f32> {
+pub(crate) fn through_delver(from: V, to: V, head: f32, radius: f32) -> Option<f32> {
     let way = to - from;
     let (z0, z1) = if way.2.abs() < f32::EPSILON {
         if from.2 < -radius || from.2 > head + radius { return None; }
@@ -381,6 +382,24 @@ fn through_delver(from: V, to: V, head: f32, radius: f32) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn falling_stops_a_blow_from_the_feet_but_not_a_dive() {
+        let mut world = World::lab(5);
+        let id = world.lab_beast(MobKind::Keeper, 9.5, 6.);
+        let keeper = world.mobs.iter_mut().find(|m| m.id == id).unwrap();
+        keeper.gone = false;
+        keeper.set(Mode::Attack);
+        assert!(keeper.active_foe_blow());
+        keeper.vz = -1.;
+        assert!(!keeper.active_foe_blow());
+
+        let id = world.lab_beast(MobKind::Harrier, 9.5, 5.);
+        let harrier = world.mobs.iter_mut().find(|m| m.id == id).unwrap();
+        (harrier.gone, harrier.flag, harrier.h, harrier.vz) = (false, false, 1.5, -1.);
+        harrier.set(Mode::Attack);
+        assert!(harrier.active_foe_blow());
+    }
 
     #[test]
     fn a_blocked_pick_stays_outside_the_contact_plane() {

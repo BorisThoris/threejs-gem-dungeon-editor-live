@@ -2050,6 +2050,10 @@ impl Mob {
     pub fn fightable(&self) -> bool { !self.gone && self.mode != Mode::Dead && (crate::beings::made(self.kind) || crate::folk::is(self.kind) || matches!(self.kind, MobKind::Warden | MobKind::Bonehand | MobKind::Harrier | MobKind::Cutpurse | MobKind::Rat | MobKind::Keeper | MobKind::Husk | MobKind::Louse | MobKind::Stoat | MobKind::Olm | MobKind::Chiton | MobKind::Crown)) }
     /// Opens doors and blocks doorways.
     pub fn walks(&self) -> bool { crate::beings::made(self.kind) || crate::folk::is(self.kind) || matches!(self.kind, MobKind::Warden | MobKind::Bonehand | MobKind::Cutpurse | MobKind::Rat | MobKind::Husk | MobKind::Louse | MobKind::Stoat | MobKind::Olm | MobKind::Chiton) }
-    /// Has feet on the ground now, for things that bite feet.
-    pub fn grounded(&self) -> bool { !self.gone && !matches!(self.mode, Mode::Dead | Mode::Sleep) && (self.walks() || self.kind == MobKind::Harrier && self.h == 0. && (self.mode == Mode::Down || self.flag)) }
+    /// Can put weight on a surface, for things that bite feet. The floor is asked separately.
+    pub fn grounded(&self) -> bool {
+        !self.gone && !self.falling() && !self.flies() && self.h <= crate::tuning::falls::SETTLES
+            && !matches!(self.mode, Mode::Dead | Mode::Sleep)
+            && (self.walks() || self.kind == MobKind::Harrier && self.h == 0.)
+    }
 }

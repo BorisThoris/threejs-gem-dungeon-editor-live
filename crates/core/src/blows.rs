@@ -3,7 +3,7 @@
 //! goes through it into whatever is underneath. Only a blow that says what it is (`sim.force`) is asked.
 
 mod melee;
-pub(crate) use melee::Swings;
+pub(crate) use melee::{Swings, through_delver};
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;

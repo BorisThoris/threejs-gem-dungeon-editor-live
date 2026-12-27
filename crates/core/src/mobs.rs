@@ -71,14 +71,16 @@ impl World {
         let mut crowd_before = self.crowd_before(&mobs);
         let mut blows = std::mem::take(&mut self.sim.blows);
         blows.clear();
-        for m in &mut mobs {
+        let unborne = self.mobs_unborne(&mobs);
+        for (i, m) in mobs.iter_mut().enumerate() {
             self.turns_to_quarry(m);
             self.living_injuries(m);
             if m.mode == Mode::Dead { self.folk_returns(m); }
             let at = (m.x, m.y);
             let before = (m.px, m.py);
-            if m.mode != Mode::Dead && (m.falling() || self.being_held(m)) || m.stuck > 0. {
-                if m.falling() && matches!(m.mode, Mode::Windup | Mode::Attack) && m.walks() { m.reel(INTERRUPTED); }
+            let falling = m.falling() || unborne.get(i).copied().unwrap_or(false);
+            if m.mode != Mode::Dead && (falling || self.being_held(m)) || m.stuck > 0. {
+                if falling && matches!(m.mode, Mode::Windup | Mode::Attack) && m.walks() { m.reel(INTERRUPTED); }
                 (m.px, m.py, m.moving) = (m.x, m.y, false);
                 continue;
             }

@@ -46,7 +46,7 @@ impl Volume {
 }
 
 impl World {
-    pub(crate) fn crowd_support(&self, mobs: &[Mob], i: usize, lift: f32, down: f32) -> Option<(Bearing, Meeting)> {
+    pub(crate) fn crowd_support(&self, mobs: &[Mob], i: usize, lift: f32, down: f32, unborne: &[bool]) -> Option<(Bearing, Meeting)> {
         let a = &mobs[i];
         let sa = Step::of(i, a);
         let mut pose = Vec::new();
@@ -63,7 +63,7 @@ impl World {
         let mut pose = Vec::new();
         let mut spare = [const { Vec::new() }; 2];
         for (j, b) in mobs.iter().enumerate() {
-            if j == i || !b.fightable() || b.flies() || b.falling() || b.z >= a.z || !sa.close(&Step::of(j, b), a, b, V::default()) { continue; }
+            if j == i || unborne.get(j).copied().unwrap_or(false) || !b.fightable() || b.flies() || b.falling() || b.z >= a.z || !sa.close(&Step::of(j, b), a, b, V::default()) { continue; }
             let b_pose = Standing::of(self, b, &mut pose, &mut spare);
             meet(Bearing::Alive(j), b.id, &b_pose.parts);
         }

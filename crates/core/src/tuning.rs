@@ -1630,10 +1630,6 @@ pub mod fair {
     pub const TURNS: f32 = 1.5;
     /// There, too, nobody but the Warden begins another blow for so long once a single life is left.
     pub const SPARES: f32 = 8.;
-    /// How near anybody as tall as the player's eyes comes, how much further off the tallest stays, and how fast that is made good, a second.
-    pub const APART: f32 = 0.7;
-    pub const APART_MOST: f32 = 1.55;
-    pub const GIVES_WAY: f32 = 30.;
 }
 /// What is put near the way in of the first floor: see `crate::first`.
 pub mod first {
@@ -4279,6 +4275,9 @@ pub mod crowd {
     /// How far a body gives way per step, in tiles, and the added share of the distance a step came into it.
     pub const SEPARATE: f32 = 0.035;
     pub const YIELDS: f32 = 0.9;
+    /// How far a neighbor can be brought into a solved contact, and how many times a chain can settle in one step.
+    pub const CHAIN_MARGIN: f32 = 4. * SEPARATE;
+    pub const CHAIN_PASSES: usize = 3;
     pub const SEAM: f32 = 1e-4;
     /// Extra reach for pairing bodies before they take their steps, in tiles per body.
     pub const TURN_NEAR: f32 = 0.35;

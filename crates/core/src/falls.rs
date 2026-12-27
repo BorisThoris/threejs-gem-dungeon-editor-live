@@ -36,6 +36,13 @@ fn drops(z: &mut f32, vz: &mut f32, ground: f32) -> Option<f32> {
     Some(v)
 }
 
+/// Lower bodies must be heard first, so that somebody standing on them loses support at the same time.
+fn lower_first(mobs: &[Mob]) -> Vec<usize> {
+    let mut order: Vec<_> = (0..mobs.len()).collect();
+    order.sort_by(|&a, &b| mobs[a].z.against(&mobs[b].z).then_with(|| mobs[a].id.cmp(&mobs[b].id)));
+    order
+}
+
 /// Off the side of whatever is higher than its feet, a little at a time, so that nobody hangs on an edge.
 fn off_the_edge(f: &Floor, at: Point, r: f32, blocked: &[bool]) -> (f32, f32) {
     let (x, y, z) = at;
@@ -95,8 +102,23 @@ impl World {
     /// The same for a thing, wherever its foot is.
     pub(crate) fn level_with_thing(&self, t: &Thing) -> bool { !self.floor.tall || (self.floor.foot_of(t) - self.player.z).abs() < REACH_UP }
 
-    /// Whether a creature stands on the very ground there.
-    pub(crate) fn mob_treads(&self, m: &Mob, x: f32, y: f32) -> bool { !self.floor.tall || (m.z - self.floor.ground_at(x, y)).abs() < 0.3 }
+    /// Ground fixtures only feel footsteps on the floor beneath them.
+    pub(crate) fn mob_treads(&self, m: &Mob, x: f32, y: f32) -> bool {
+        m.grounded() && (!self.floor.tall || (m.z - self.floor.ground_at(m.x, m.y)).abs() <= SETTLES && (m.z - self.floor.ground_at(x, y)).abs() < 0.3)
+    }
+
+    /// Check what is still underneath before choosing a step or starting a blow.
+    pub(crate) fn mobs_unborne(&self, mobs: &[Mob]) -> Vec<bool> {
+        let above = |m: &Mob| !m.gone && !m.flies() && !m.falling() && m.mode != Mode::Dead
+            && (m.x - m.stood.0).hypotenuse(m.y - m.stood.1) <= SET_DOWN
+            && m.z - self.floor.bears(m.x, m.y, m.z) > SETTLES;
+        if !self.floor.tall || !mobs.iter().any(above) { return Vec::new(); }
+        let mut unborne = vec![false; mobs.len()];
+        for i in lower_first(mobs) {
+            if above(&mobs[i]) { unborne[i] = self.crowd_support(mobs, i, SETTLES, SETTLES, &unborne).is_none(); }
+        }
+        unborne
+    }
 
     /// By how many tiles less one seems to have fallen, for what one lands on.
     pub(crate) fn soft_at(&self, x: f32, y: f32) -> f32 {
@@ -173,15 +195,15 @@ impl World {
             for i in 0..mobs.len() { self.mob_falls(mobs, i); }
             return;
         }
-        let mut order: Vec<_> = (0..mobs.len()).collect();
-        order.sort_by(|&a, &b| mobs[a].z.against(&mobs[b].z).then_with(|| mobs[a].id.cmp(&mobs[b].id)));
-        for i in order { self.mob_falls(mobs, i); }
+        for i in lower_first(mobs) { self.mob_falls(mobs, i); }
     }
 
     fn mob_falls(&mut self, mobs: &mut [Mob], i: usize) {
         let m = &mut mobs[i];
         m.pz = m.z;
-        let ground = self.floor.bears(m.x, m.y, m.z);
+        // A body already in the air cannot step up through a deck.
+        let feet = if m.falling() { m.z - CLIMB } else { m.z };
+        let ground = self.floor.bears(m.x, m.y, feet);
         if !self.floor.tall || (m.x - m.stood.0).hypotenuse(m.y - m.stood.1) > SET_DOWN { (m.z, m.vz, m.stood) = (ground, 0., (m.x, m.y)); return; }
         m.stood = (m.x, m.y);
         if m.gone { (m.z, m.vz) = (ground, 0.); return; }
@@ -194,7 +216,7 @@ impl World {
         // A body at rest can settle as the pose beneath it rises or lowers a little.
         let reach = (down + lift).smaller(m.z - ground);
         if m.fightable() && m.z > ground && down > 0.
-            && let Some((bearing, met)) = self.crowd_support(mobs, i, lift, reach)
+            && let Some((bearing, met)) = self.crowd_support(mobs, i, lift, reach, &[])
         {
             let m = &mut mobs[i];
             let held = m.z + lift - (reach + lift) * met.time;

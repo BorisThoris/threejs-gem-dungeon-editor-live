@@ -7,6 +7,7 @@ use crate::tuning::{DT, crowd::*};
 use gem_matter::same::{Alike, Same};
 use gem_matter::{Figure, Part, V, Zone, plan};
 
+#[path = "delver_contact.rs"] mod delver_contact;
 #[path = "crowd_support.rs"] mod support;
 pub(crate) use support::Bearing;
 #[path = "crowd_turns.rs"] mod turns;
@@ -130,7 +131,7 @@ impl Volume {
 }
 
 /// The collision volumes follow the fitted pose and the attached grains. A body can be flat or missing a part.
-struct Standing { parts: Vec<Option<Volume>>, center: V }
+struct Standing { parts: Vec<Option<Volume>>, center: V, reach: (f32, f32) }
 impl Standing {
     fn of(world: &World, m: &Mob, pose: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> Self {
         m.stand_in(world, 1., pose, spare);
@@ -138,13 +139,26 @@ impl Standing {
         let base = V(0., 0., if floor.tall { m.z } else { floor.ground_at(m.x, m.y) });
         let f = m.figure();
         let p = plan(f);
-        let parts = pose.iter().zip(edges(f)).map(|(&part, sides)| Volume::of(part, base, &m.body, p, sides)).collect();
-        Self { parts, center: V(m.x, m.y, base.2) }
+        let center = V(m.x, m.y, base.2);
+        let parts: Vec<_> = pose.iter().zip(edges(f)).map(|(&part, sides)| Volume::of(part, base, &m.body, p, sides)).collect();
+        let reach = parts.iter().flatten().fold((0f32, 0f32), |(x, y), v| {
+            let at = v.at - center;
+            let (dx, dy) = v.edges.iter().fold((0., 0.), |(x, y), e| (x + e.0.abs(), y + e.1.abs()));
+            (x.larger(at.0.abs() + dx), y.larger(at.1.abs() + dy))
+        });
+        Self { parts, center, reach }
     }
+
+    fn neighbors(&self, b: &Self, gap: V) -> bool {
+        gap.0.abs() <= self.reach.0 + b.reach.0 + CHAIN_MARGIN && gap.1.abs() <= self.reach.1 + b.reach.1 + CHAIN_MARGIN
+    }
+
     fn meets(&self, b: &Self, a: &Mob, other: &Mob, motion: V, flying: bool, tall: bool) -> Option<Meeting> {
         let a_shift = V(a.x - self.center.0, a.y - self.center.1, 0.);
         let b_shift = V(other.x - b.center.0, other.y - b.center.1, 0.);
         let gap = b.center + b_shift - self.center - a_shift;
+        let may_cross = |at: f32, step: f32, reach: f32| at.smaller(at + step) <= reach + SEAM && at.larger(at + step) >= -reach - SEAM;
+        if !may_cross(gap.0, motion.0, self.reach.0 + b.reach.0) || !may_cross(gap.1, motion.1, self.reach.1 + b.reach.1) { return None; }
         let way = if gap.len() > SEAM { gap } else if motion.len() > SEAM { motion } else { V(if a.id < other.id { 1. } else { -1. }, 0., 0.) };
         self.parts.iter().enumerate().filter(|(i, _)| flying || !a.striking_part(*i)).filter_map(|(_, v)| v.as_ref())
             .flat_map(|x| b.parts.iter().enumerate().filter(move |(j, _)| flying || !other.striking_part(*j))
@@ -167,35 +181,83 @@ impl Step {
     }
 }
 
+/// A pair's last known relative position, including the space it just made.
+struct Link { a: usize, b: usize, gap: V }
+
+fn roots(a: &Mob, b: &Mob) -> V { V(b.x - a.x, b.y - a.y, 0.) }
+
 impl World {
     pub(crate) fn crowd_step(&mut self, mobs: &mut [Mob], before: &mut CrowdBefore) {
         // The throw already carries motion through the same contact test in flung_step.
         let mut people: Vec<_> = mobs.iter().enumerate().filter(|(_, m)| m.fightable() && m.flung == (0., 0.)).map(|(i, m)| Step::of(i, m)).collect();
         let mut pose = std::mem::take(&mut self.sim.pose);
         let mut spare = std::mem::take(&mut self.sim.spare);
+        let mut links = vec![];
+        let has_chain = people.len() > 2;
         for i in 0..people.len() {
             let (left, right) = people.split_at_mut(i + 1);
             let a = &mut left[i];
-            for b in right {
+            for (j, b) in right.iter_mut().enumerate() {
                 let (left, right) = mobs.split_at_mut(b.k);
                 let (one, other) = (&mut left[a.k], &mut right[0]);
                 let motion = a.by - b.by;
                 if !a.close(b, one, other, motion) { continue; }
                 let sa = a.body.get_or_insert_with(|| Standing::of(self, one, &mut pose, &mut spare));
                 let sb = b.body.get_or_insert_with(|| Standing::of(self, other, &mut pose, &mut spare));
-                let Some(met) = sa.meets(sb, one, other, motion, false, self.floor.tall) else { continue };
-                let closing = motion.dot(met.n).larger(0.);
-                if self.crowd_pair(one, other, a.radius, b.radius, closing, met) {
-                    before.remember_resolution(one.id, other.id);
+                if let Some(met) = sa.meets(sb, one, other, motion, false, self.floor.tall) {
+                    let closing = motion.dot(met.n).larger(0.);
+                    if self.crowd_pair(one, other, a.radius, b.radius, closing, met) {
+                        before.remember_resolution(one.id, other.id);
+                    }
                 }
+                let gap = roots(one, other);
+                if has_chain && sa.neighbors(sb, gap) { links.push(Link { a: i, b: i + 1 + j, gap }); }
             }
         }
+        self.crowd_chains(mobs, &people, &mut links, before);
         (self.sim.pose, self.sim.spare) = (pose, spare);
         for b in people {
             let m = &mut mobs[b.k];
             if V(m.x - m.px, m.y - m.py, 0.) == b.by { continue; }
+            let did = m.act();
+            m.moving = (m.x - m.px).hypotenuse(m.y - m.py) > 0.002;
+            if m.act().0 != did.0 { m.leave(did); }
             self.stops_at_the_shop(m);
             m.room = self.floor.room_of(m.x, m.y);
+        }
+    }
+
+    /// A later contact can push a body back into an earlier one. Revisit only the links whose relative position changed.
+    fn crowd_chains(&mut self, mobs: &mut [Mob], people: &[Step], links: &mut [Link], before: &mut CrowdBefore) {
+        let shifted = |link: &Link, a: &Mob, b: &Mob| { let by = roots(a, b) - link.gap; by.dot(by) > SEAM * SEAM };
+        if !links.iter().any(|link| shifted(link, &mobs[people[link.a].k], &mobs[people[link.b].k])) { return; }
+        links.sort_by_key(|link| {
+            let (a, b) = (mobs[people[link.a].k].id, mobs[people[link.b].k].id);
+            (a.smaller(b), a.larger(b))
+        });
+        let mut travel = vec![SEPARATE; people.len()];
+        for _ in 0..CHAIN_PASSES {
+            let mut moved = false;
+            for link in &mut *links {
+                let (a, b) = (&people[link.a], &people[link.b]);
+                let (left, right) = mobs.split_at_mut(b.k);
+                let (one, other) = (&mut left[a.k], &mut right[0]);
+                if !shifted(link, one, other) { continue; }
+                let gap = roots(one, other);
+                link.gap = gap;
+                let (Some(sa), Some(sb)) = (&a.body, &b.body) else { continue };
+                if !sa.neighbors(sb, gap) { continue; }
+                let Some(met) = sa.meets(sb, one, other, V::default(), false, self.floor.tall) else { continue };
+                // This is the space left by a push already accounted for. It cannot strike anyone a second time.
+                let (left, right) = travel.split_at_mut(link.b);
+                let limits = [&mut left[link.a], &mut right[0]];
+                if self.crowd_separates(one, other, [a.radius, b.radius], 0., met, limits) {
+                    before.remember_resolution(one.id, other.id);
+                    link.gap = roots(one, other);
+                    moved |= (link.gap - gap).len() > SEAM;
+                }
+            }
+            if !moved { break; }
         }
     }
 
@@ -223,6 +285,11 @@ impl World {
     fn crowd_clear(&self, a: &Mob, b: &Mob, z: f32) -> bool { crate::nav::sees(&self.floor, (a.x, a.y, z), (b.x, b.y, z), false) }
 
     fn crowd_pair(&mut self, a: &mut Mob, b: &mut Mob, ar: f32, br: f32, closing: f32, met: Meeting) -> bool {
+        let (mut al, mut bl) = (f32::INFINITY, f32::INFINITY);
+        self.crowd_separates(a, b, [ar, br], closing, met, [&mut al, &mut bl])
+    }
+
+    fn crowd_separates(&mut self, a: &mut Mob, b: &mut Mob, [ar, br]: [f32; 2], closing: f32, met: Meeting, [al, bl]: [&mut f32; 2]) -> bool {
         let Meeting { at, n, time, deep } = met;
         if !self.crowd_clear(a, b, at.2) { return false; }
         let (wa, wb) = (self.crowd_weight(a), self.crowd_weight(b));
@@ -230,9 +297,16 @@ impl World {
         let a_takes = wa / (wa + wb);
         let b_takes = 1. - a_takes;
         let room = deep.smaller(SEPARATE + closing * YIELDS);
-        let left = self.crowd_slide(a, -n, ar, room * a_takes);
-        let right = if b_takes > 0. { self.crowd_slide(b, n, br, room * b_takes + left) } else { left };
-        if a_takes > 0. { self.crowd_slide(a, -n, ar, right); }
+        let slide = |m: &mut Mob, dir: V, radius: f32, asked: f32, left: &mut f32| {
+            let can = asked.smaller(*left);
+            let start = V(m.x, m.y, 0.);
+            let still = self.crowd_slide(m, dir, radius, can);
+            if left.is_finite() { *left = (*left - (V(m.x, m.y, 0.) - start).len()).larger(0.); }
+            asked - can + still
+        };
+        let left = slide(a, -n, ar, room * a_takes, al);
+        let right = if b_takes > 0. { slide(b, n, br, room * b_takes + left, bl) } else { left };
+        if a_takes > 0. { slide(a, -n, ar, right, al); }
 
         // A queue pressing against a wall cannot make the same impact on every step.
         if time > 0. {
@@ -267,6 +341,49 @@ impl World {
         } else if !matches!(m.mode, Mode::Down | Mode::Sleep | Mode::Stagger) {
             m.reel(REELS_FOR);
             self.gives_way_at(m, n.1.arctangent2(n.0), speed * REELS_PUSH, at);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::map::MobKind;
+
+    #[test]
+    fn a_later_push_reaches_an_earlier_neighbor_in_the_same_step() {
+        for reverse in [false, true] {
+            let mut world = World::lab(5);
+            world.mobs.clear();
+            let mut row = [9., 8.65, 8.247];
+            if reverse { row.reverse(); }
+            for x in row { world.lab_beast(MobKind::Bonehand, x, 6.5); }
+            let mut mobs = std::mem::take(&mut world.mobs);
+            let people: Vec<_> = mobs.iter().enumerate().map(|(i, m)| {
+                let mut step = Step::of(i, m);
+                let center = V(m.x, m.y, 0.);
+                let part = Part { at: center + V(0., 0., 1.), turn: gem_matter::R::ID };
+                let block = Volume::new(part, V::default(), V(0.2, 0.2, 0.3));
+                step.body = Some(Standing { center, parts: vec![Some(block)], reach: (0.2, 0.2) });
+                step
+            }).collect();
+            // The outer two are 0.4 tiles apart from the middle one when each is first solved. A later correction
+            // has since displaced the middle one toward the front.
+            let (front, rear) = if reverse { (2, 0) } else { (0, 2) };
+            let sign = if reverse { 1. } else { -1. };
+            let closed = sign * 0.4;
+            let at = if reverse { 1 } else { 0 };
+            let mut links = [Link { a: 0, b: 1, gap: roots(&mobs[0], &mobs[1]) },
+                Link { a: 1, b: 2, gap: roots(&mobs[1], &mobs[2]) }];
+            links[at].gap.0 = closed;
+            let mut contacts = CrowdBefore::default();
+            world.crowd_chains(&mut mobs, &people, &mut links, &mut contacts);
+            assert!(mobs[front].x > 9.025, "only the first correction reached the front: {}", mobs[front].x);
+            assert!(mobs[rear].x < 8.237, "the middle body could not pass back the pressure: {}", mobs[rear].x);
+            assert!(mobs[front].x <= 9. + SEPARATE + SEAM && mobs[rear].x >= 8.247 - SEPARATE - SEAM, "the chain exceeded one body's correction budget");
+            assert!((mobs[front].x - mobs[1].x).larger(0.) >= 0.39);
+            assert!((mobs[1].x - mobs[rear].x).larger(0.) >= 0.39);
+            assert!(mobs.iter().all(|m| m.limp.is_none()), "resting pressure became a new impact");
         }
     }
 }

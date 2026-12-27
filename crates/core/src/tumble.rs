@@ -140,6 +140,42 @@ impl Limp {
     pub(crate) fn sane(&self, f: Figure) -> bool { self.limbs.len() == frame(f).bones.len() && self.ends.len() == self.limbs.len() && self.ends.is_sorted() && self.ends.last().is_none_or(|n| *n as usize == self.hull.len()) && self.limbs.iter().enumerate().all(|(k, l)| l.on.is_none_or(|j| (j as usize) < k) && l.mass >= 0. && l.round > 0. && [l.at, l.v, l.spin].iter().all(|a| a.len().is_finite())) }
     pub fn mass(&self) -> f32 { self.limbs.iter().map(|l| l.mass).sum() }
     pub fn middle(&self) -> V { self.limbs.iter().fold(V::default(), |a, l| a + l.at * l.mass) * (1. / self.mass().larger(1e-6)) }
+
+    /// Two bones share a persistent peer contact as their joints pull them onward. The normal points from this body to the other.
+    pub(crate) fn presses_peer(&mut self, peer: &mut Self, figures: [Figure; 2], parts: [usize; 2], at: [V; 2], n: V, depth: f32, was: [&[Limb]; 2]) -> bool {
+        let (a, b) = (frame(figures[0]), frame(figures[1]));
+        let Some((&i, &j)) = a.of.get(parts[0]).zip(b.of.get(parts[1])) else { return false };
+        let (i, j) = (i as usize, j as usize);
+        let Some((x, y)) = self.limbs.get(i).zip(peer.limbs.get(j)) else { return false };
+        if x.mass <= 0. || y.mass <= 0. { return false; }
+        let (pa, pb) = (x.turn.back(at[0] - x.at), y.turn.back(at[1] - y.at));
+        let gap = (at[1] - at[0]).dot(n) + depth;
+        for _ in 0..WALL_PASSES {
+            for k in 0..self.limbs.len() { self.joins(k, a, was[0], DT); }
+            for k in 0..peer.limbs.len() { peer.joins(k, b, was[1], DT); }
+            let (x, y) = (&mut self.limbs[i], &mut peer.limbs[j]);
+            let (ra, rb) = (x.turn.go(pa), y.turn.go(pb));
+            let left = gap - (y.at + rb - x.at - ra).dot(n);
+            if left > 0. {
+                let push = n * (left.smaller(depth) / (x.gives(ra, n) + y.gives(rb, n)));
+                x.shift(ra, -push);
+                y.shift(rb, push);
+                (x.turn, y.turn) = (square(x.turn), square(y.turn));
+            }
+        }
+        let (x, y) = (&mut self.limbs[i], &mut peer.limbs[j]);
+        let (ra, rb) = (x.turn.go(pa), y.turn.go(pb));
+        let closing = (x.v + x.spin.cross(ra) - y.v - y.spin.cross(rb)).dot(n);
+        if closing > 0. {
+            let push = n * (closing / (x.gives(ra, n) + y.gives(rb, n)));
+            x.v = x.v - push * (1. / x.mass);
+            y.v = y.v + push * (1. / y.mass);
+            x.spin = x.spin - ra.cross(push) * (1. / (x.mass * x.round));
+            y.spin = y.spin + rb.cross(push) * (1. / (y.mass * y.round));
+        }
+        true
+    }
+
     /// A push at a place: the bone nearest to it has it, as far as one bone can, and the rest goes to all of them, the more the
     /// higher they are, for the feet are on the floor.
     pub fn struck(&mut self, at: V, push: V) {

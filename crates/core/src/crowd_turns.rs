@@ -45,10 +45,10 @@ impl Posed {
 
 struct Turning<'a> { before: &'a Posed, now: Option<Posed>, step: Step, near: f32 }
 
-struct TurnHit { met: Meeting, clear: f32, closing: f32, local: [V; 2] }
+struct TurnHit { met: Meeting, clear: f32, closing: f32, local: [V; 2], pressure: bool }
 
 #[derive(Clone, Copy)]
-enum SolveAt { Bones, Roots }
+enum SolveAt { Bones, Roots, Pressure }
 
 fn takes_room(m: &Mob) -> bool { m.fightable() && m.mode != Mode::Away && m.flung == (0., 0.) }
 
@@ -92,14 +92,17 @@ impl World {
             let a = &mut left[i];
             for (j, b) in right.iter_mut().enumerate() {
                 let (one, other) = (&mobs[a.step.k], &mobs[b.step.k]);
-                if before.resolved.contains(&(one.id.smaller(other.id), one.id.larger(other.id))) { continue; }
+                let resolved = before.resolved.contains(&(one.id.smaller(other.id), one.id.larger(other.id)));
+                let pressing = one.limp.is_some() && other.limp.is_some();
+                if resolved && !pressing { continue; }
                 if !nearby(one, other, a.near + b.near + (a.step.by - b.step.by).len()) { continue; }
                 let sa = a.now.get_or_insert_with(|| Posed::of(self, one, &mut pose, &mut spare));
                 let sb = b.now.get_or_insert_with(|| Posed::of(self, other, &mut pose, &mut spare));
                 let a = Sweep { before: &a.before.stand, now: &sa.stand };
                 let b = Sweep { before: &b.before.stand, now: &sb.stand };
                 let levels = self.floor.tall && (one.z - other.z).abs() > SEAM;
-                if let Some((part, hit)) = a.meets(&b, one, other, levels, SolveAt::Bones) && self.crowd_clear(one, other, hit.met.at.2) {
+                let solve = if resolved { SolveAt::Pressure } else { SolveAt::Bones };
+                if let Some((part, hit)) = a.meets(&b, one, other, levels, solve) && self.crowd_clear(one, other, hit.met.at.2) {
                     hits.push((i, i + 1 + j, part, hit));
                 }
             }
@@ -113,7 +116,9 @@ impl World {
             let (a, b) = (&people[i], &people[j]);
             let (left, right) = mobs.split_at_mut(b.step.k);
             let (one, other) = (&mut left[a.step.k], &mut right[0]);
-            if self.crowd_holds(one, other, a, b, parts, &hit, &mut pose, &mut spare[0]) { (held[i], held[j]) = (true, true); }
+            let stopped = if hit.pressure { self.crowd_presses(one, other, a, b, parts, &hit, &mut pose, &mut spare) }
+                else { self.crowd_holds(one, other, a, b, parts, &hit, &mut pose, &mut spare[0]) };
+            if stopped { (held[i], held[j]) = (true, true); }
         }
         (self.sim.pose, self.sim.spare) = (pose, spare);
         for p in people {
@@ -122,6 +127,24 @@ impl World {
             self.stops_at_the_shop(m);
             m.room = self.floor.room_of(m.x, m.y);
         }
+    }
+
+    fn crowd_presses(&self, a: &mut Mob, b: &mut Mob, one: &Turning<'_>, other: &Turning<'_>, part: [usize; 2], hit: &TurnHit, pose: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) -> bool {
+        let Some((p, q)) = one.now.as_ref().zip(other.now.as_ref()) else { return false };
+        let Some((x, y)) = p.parts.get(part[0]).zip(q.parts.get(part[1])) else { return false };
+        let f = [a.figure(), b.figure()];
+        let Some((l, r)) = a.limp.as_mut().zip(b.limp.as_mut()) else { return false };
+        let (a_before, b_before) = (l.limbs.clone(), r.limbs.clone());
+        let at = [x.put(hit.local[0]), y.put(hit.local[1])];
+        let deep = hit.met.deep.smaller(2. * TURN_STEP) + SEAM;
+        if !l.presses_peer(r, f, part, at, hit.met.n, deep, [&a_before, &b_before]) { return false; }
+        a.stand(1., pose, spare);
+        let a_fits = self.room_fits_crowd(a, p.stand.center, pose);
+        b.stand(1., pose, spare);
+        if a_fits && self.room_fits_crowd(b, q.stand.center, pose) { return true; }
+        if let Some(l) = &mut a.limp { l.limbs = a_before; }
+        if let Some(r) = &mut b.limp { r.limbs = b_before; }
+        false
     }
 
     fn crowd_holds(&mut self, a: &mut Mob, b: &mut Mob, one: &Turning<'_>, other: &Turning<'_>, part: [usize; 2], hit: &TurnHit, pose: &mut Vec<Part>, second: &mut Vec<Part>) -> bool {
@@ -157,15 +180,20 @@ impl World {
         let now = p.now.as_ref()?;
         let base = V(0., 0., now.stand.center.2);
         now.at(p.before, clear, pose);
+        if !self.room_fits_crowd(m, now.stand.center, pose) { return None; }
+        Some(pose.get(part)?.put(local) + base)
+    }
+
+    fn room_fits_crowd(&self, m: &Mob, center: V, pose: &[Part]) -> bool {
         let f = m.figure();
         let (wide, tall) = plan(f).size;
-        let middle = now.stand.center + V(0., 0., m.h + tall * 0.5);
+        let middle = center + V(0., 0., m.h + tall * 0.5);
         let reach = wide.larger(tall) + m.h + TURN_NEAR;
         if Room::may_meet(&self.floor, middle, reach) {
             let room = Room::around_with(&self.floor, &self.props, &self.building.leaves, self.time, middle, reach);
-            if room.stops_pose(f, &m.body, pose, base, now.stand.center) { return None; }
+            return !room.stops_pose(f, &m.body, pose, V(0., 0., center.2), center);
         }
-        Some(pose.get(part)?.put(local) + base)
+        true
     }
 }
 
@@ -182,8 +210,16 @@ impl<'a> Sweep<'a> {
         // The narrow strike sweep owns the active striking surface for this step.
         let parts: Vec<_> = b.parts().filter(|(i, _)| !other.striking_part(*i)).collect();
         let root_motion = (self.now.center - self.before.center) - (b.now.center - b.before.center);
+        let pressing = one.limp.is_some() && other.limp.is_some();
         self.parts().filter(|(i, _)| !one.striking_part(*i))
-            .flat_map(|(i, x)| parts.iter().filter_map(move |&(j, y)| Some(([i, j], x.meets(y, root_motion, levels, solve)?))))
+            .flat_map(|(i, x)| parts.iter().filter_map(move |&(j, y)| {
+                let hit = match solve {
+                    SolveAt::Roots => x.meets(y, root_motion, levels, solve),
+                    SolveAt::Pressure => x.pressing(y, levels),
+                    SolveAt::Bones => pressing.then(|| x.pressing(y, levels)).flatten().or_else(|| x.meets(y, root_motion, levels, solve)),
+                }?;
+                Some(([i, j], hit))
+            }))
             .min_by(|(_, a), (_, b)| a.met.time.against(&b.met.time).then_with(|| b.met.deep.against(&a.met.deep)))
     }
 }
@@ -213,6 +249,19 @@ impl<'a> PartSweep<'a> {
         Volume::new(part, self.before.local.lerp(self.now.local, t), self.before.half.lerp(self.now.half, t))
     }
 
+    fn pressing(self, b: Self, levels: bool) -> Option<TurnHit> {
+        let way = b.before.at - self.before.at;
+        let now = turn_overlap(self.now, b.now, way, 0.)?;
+        if now.deep <= SEAM || levels && now.n.2.abs() >= BEARS_UP { return None; }
+        let had = turn_overlap(self.before, b.before, way, TURN_STEP)?;
+        // A new face met after sliding free is a fresh contact. Separating faces do not stick.
+        if had.n.dot(now.n) < 0.5 || had.deep > now.deep + SEAM { return None; }
+        let (a_at, a_local) = nearest(self.now, nearest(b.now, self.now.at).0);
+        let (b_at, b_local) = nearest(b.now, a_at);
+        let met = Meeting { at: (a_at + b_at) * 0.5, ..now };
+        Some(TurnHit { met, clear: 0., closing: 0., local: [a_local, b_local], pressure: true })
+    }
+
     fn meets(self, b: Self, root_motion: V, levels: bool, solve: SolveAt) -> Option<TurnHit> {
         let changes = self.changes + b.changes;
         if changes <= SEAM { return None; }
@@ -223,8 +272,9 @@ impl<'a> PartSweep<'a> {
         if next.dot(next) > reach * reach { return None; }
 
         let here = |a: &Volume, b: &Volume| match solve {
-            SolveAt::Bones => turn_overlap(a, b, gap),
+            SolveAt::Bones => turn_overlap(a, b, gap, 0.),
             SolveAt::Roots => a.meets(b, V::default(), V::default(), V::default(), gap, levels),
+            SolveAt::Pressure => None,
         };
         if here(self.before, b.before).is_some() { return None; }
         let probes = (((changes + by.len()) / TURN_STEP) as usize + 1).clamp(2, TURN_PROBES);
@@ -253,16 +303,16 @@ impl<'a> PartSweep<'a> {
             found.at = (a_local.0 + b_local.0) * 0.5;
             found.time = high;
             found.deep = deep.larger(found.deep);
-            return Some(TurnHit { met: found, clear: low, closing, local: [a_local.1, b_local.1] });
+            return Some(TurnHit { met: found, clear: low, closing, local: [a_local.1, b_local.1], pressure: false });
         }
         None
     }
 }
 
 /// A bone takes the whole contact normal, including its vertical component.
-fn turn_overlap(a: &Volume, b: &Volume, way: V) -> Option<Meeting> {
+fn turn_overlap(a: &Volume, b: &Volume, way: V, margin: f32) -> Option<Meeting> {
     let gap = b.at - a.at;
-    let reach = a.reach + b.reach;
+    let reach = a.reach + b.reach + margin;
     if gap.dot(gap) > reach * reach { return None; }
     let directions = |p: &Volume| [p.part.turn.0.norm(), p.part.turn.1.norm(), p.part.turn.2.norm()];
     let b_dirs = directions(b);
@@ -274,7 +324,7 @@ fn turn_overlap(a: &Volume, b: &Volume, way: V) -> Option<Meeting> {
         let dir = axis * (1. / span);
         let from = gap.dot(dir);
         let depth = a.width(dir) + b.width(dir) - from.abs();
-        if depth <= 0. { return None; }
+        if depth <= -margin { return None; }
         if depth < met.deep {
             let sign = if from.abs() > SEAM { from } else { dir.dot(way) };
             met.n = dir * sign.signum();
@@ -314,8 +364,8 @@ mod tests {
         let sweep = PartSweep::new(&before, &now, still);
         let hit = sweep.meets(PartSweep::new(&peer, &peer, still), still, false, SolveAt::Bones).unwrap();
         assert!(hit.clear > 0. && hit.clear < hit.met.time && hit.met.time < 1. && hit.met.n.1 > 0. && hit.closing > 0.);
-        assert!(turn_overlap(&sweep.at(hit.clear), &peer, peer.at).is_none());
-        assert!(turn_overlap(&sweep.at(hit.met.time), &peer, peer.at).is_some());
+        assert!(turn_overlap(&sweep.at(hit.clear), &peer, peer.at, 0.).is_none());
+        assert!(turn_overlap(&sweep.at(hit.met.time), &peer, peer.at, 0.).is_some());
     }
 
     #[test]
@@ -338,7 +388,7 @@ mod tests {
     }
 
     #[test]
-    fn two_crossing_limbs_keep_their_contact_pose() {
+    fn two_crossing_limbs_hold_under_pressure_and_release() {
         let mut world = World::lab(5);
         world.mobs.clear();
         world.lab_guard(9.3, 6.5, false);
@@ -350,11 +400,14 @@ mod tests {
         let frame = gem_matter::bones::frame(f);
         let part = frame.bones.iter().find(|p| p.on.is_some() && !p.leg).unwrap().lead as usize;
         let (mut pose, mut spare) = (vec![], [vec![], vec![]]);
+        let contact_box = |p: &mut Posed| {
+            let at = p.parts[part].at + V(0., 0., p.stand.center.2);
+            p.stand.parts[part] = Some(Volume::new(Part { at, turn: gem_matter::R::ID }, V::default(), V(0.04, 0.04, 0.04)));
+        };
         let mut make = |m: &Mob, y| {
             let mut p = Posed::of(&world, m, &mut pose, &mut spare);
-            let at = V(9.5, y, 0.65);
-            p.parts[part].at = at;
-            p.stand.parts[part] = Some(Volume::new(Part { at: at + V(0., 0., p.stand.center.2), ..p.parts[part] }, V::default(), V(0.04, 0.04, 0.04)));
+            p.parts[part].at = V(9.5, y, 0.65);
+            contact_box(&mut p);
             p
         };
         let (a_was, a_now) = (make(a, 6.1), make(a, 6.9));
@@ -379,5 +432,40 @@ mod tests {
         assert!((y[0] - gem_matter::lerp(6.1, 6.9, hit.clear)).abs() < 0.001, "{y:?}");
         assert!((y[1] - gem_matter::lerp(6.9, 6.1, hit.clear)).abs() < 0.001, "{y:?}");
         assert!(y[0] + 0.079 < y[1]);
+
+        let posed = |m: &Mob, pose: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]| {
+            let mut p = Posed::of(&world, m, pose, spare);
+            contact_box(&mut p);
+            p
+        };
+        let bone = frame.of[part] as usize;
+        let (am, bm) = (a.mode, b.mode);
+        for _ in 0..3 {
+            let (a_was, b_was) = (posed(a, &mut pose, &mut spare), posed(b, &mut pose, &mut spare));
+            let gap = bound(&b_was, part).at.1 - bound(&a_was, part).at.1;
+            let inward = (gap - 0.07) * 0.5;
+            let (x, y) = (&mut a.limp.as_mut().unwrap().limbs[bone], &mut b.limp.as_mut().unwrap().limbs[bone]);
+            x.at.1 += inward;
+            y.at.1 -= inward;
+            (x.v.1, y.v.1) = (0.25, -0.25);
+            let (a_now, b_now) = (posed(a, &mut pose, &mut spare), posed(b, &mut pose, &mut spare));
+            let pressure = PartSweep::new(bound(&a_was, part), bound(&a_now, part), still)
+                .pressing(PartSweep::new(bound(&b_was, part), bound(&b_now, part), still), false)
+                .unwrap_or_else(|| panic!("lost contact between gaps {gap} and {}", bound(&b_now, part).at.1 - bound(&a_now, part).at.1));
+            assert!(pressure.pressure && pressure.closing == 0. && pressure.met.time == 0.);
+            let x = Turning { before: &a_was, now: Some(a_now), step: Step::of(0, a), near: 1. };
+            let y = Turning { before: &b_was, now: Some(b_now), step: Step::of(1, b), near: 1. };
+            assert!(world.crowd_presses(a, b, &x, &y, [part, part], &pressure, &mut pose, &mut spare));
+            let held = show(b, &mut pose, &mut spare) - show(a, &mut pose, &mut spare);
+            assert!(held > 0.075, "the contact left a gap of {held}");
+            assert_eq!((a.mode, b.mode), (am, bm));
+            assert_eq!([(a.x, a.y), (b.x, b.y)], roots);
+        }
+        let (a_was, b_was) = (posed(a, &mut pose, &mut spare), posed(b, &mut pose, &mut spare));
+        b.limp.as_mut().unwrap().limbs[bone].at.1 += 0.05;
+        let b_now = posed(b, &mut pose, &mut spare);
+        let holds = PartSweep::new(bound(&a_was, part), bound(&a_was, part), still)
+            .pressing(PartSweep::new(bound(&b_was, part), bound(&b_now, part), still), false);
+        assert!(holds.is_none(), "a withdrawing limb stayed attached");
     }
 }
