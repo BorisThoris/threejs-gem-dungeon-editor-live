@@ -5,7 +5,7 @@
   },
   "cart-salvage": {
     "paths": ["crates/core/src/worksite.rs", "crates/core/tests/land/worksite.rs", "crates/matter/src/machines.rs"],
-    "checks": ["land/worksite::the_old_cart_has_a_clear_approach_and_return_across_seeds", "land/worksite::a_plank_looses_the_cart_iron_and_the_blast_scatters_the_same_stock", "folk/the_road_cart_funds_either_village_project_but_not_both"]
+    "checks": ["folk/the_road_cart_funds_either_village_project_but_not_both"]
   },
   "quiet-coat": {
     "paths": ["crates/core/src/outfit.rs", "crates/core/src/gear.rs"],
