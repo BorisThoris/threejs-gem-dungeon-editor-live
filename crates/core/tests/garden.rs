@@ -45,15 +45,16 @@ fn the_kitchen_garden_is_whole_and_can_be_walked() {
         let i = (y * w.floor.w + x) as usize;
         w.lab_blocks_out(x, y, w.floor.ground[i] - 0.2, w.floor.ceil[i] + 0.2);
     }
+    let near = |x: f32, y: f32| (x - GATE.0).abs() < 1. && (y - GATE.1).abs() < 1.;
     let mut fell = false;
     let mut released = Vec::new();
     for _ in 0..360 {
         w.step(&Input::default());
         if released.is_empty() && w.floor.under_sky(GATE.0, GATE.1) {
             released.extend(w.lost.iter().filter(|l| l.figure == gem_matter::Figure::RoofTile
-                && (l.at.0 - GATE.0).abs() < 1. && (l.at.1 - GATE.1).abs() < 1.).map(|l| l.id));
+                && near(l.at.0, l.at.1)).map(|l| l.id));
         }
-        fell |= w.events.iter().any(|e| e.kind == Ev::RoofFall && (e.x, e.y) == GATE);
+        fell |= !released.is_empty() && w.events.iter().any(|e| e.kind == Ev::PieceDown && near(e.x, e.y));
         w.events.clear();
         if fell { break; }
     }
@@ -62,8 +63,11 @@ fn the_kitchen_garden_is_whole_and_can_be_walked() {
     assert!(w.floor.stands_at(at).is_none());
     let restored = World::resume(&w.save_exact()).expect("the fallen arch is saved");
     assert!(restored.floor.under_sky(GATE.0, GATE.1));
-    let stone = |world: &World| world.lost.iter().filter(|l| released.contains(&l.id))
-        .flat_map(|l| &l.body.skin).filter(|s| s.held && s.stuff == gem_matter::Stuff::Stone).count();
+    let stone = |world: &World| {
+        let held = world.lost.iter().filter(|l| l.figure == gem_matter::Figure::RoofTile && near(l.at.0, l.at.1))
+            .flat_map(|l| &l.body.skin).filter(|s| s.held && s.stuff == gem_matter::Stuff::Stone).count();
+        held + world.grains.iter().filter(|g| g.stays() && g.stuff == gem_matter::Stuff::Stone && near(g.x, g.y)).count()
+    };
     assert!(stone(&w) > 0, "stone from the arch remains after impact");
     assert_eq!(stone(&restored), stone(&w));
     // The same garden every time.

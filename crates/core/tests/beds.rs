@@ -272,8 +272,13 @@ fn a_prop_with_too_much_on_it_gives_way() {
 /// A roof comes down, and then the ground over it: its stones lie where they fell, under that, and are not carried up on it.
 #[test]
 fn what_falls_later_buries_the_stones_that_fell_before() {
-    // Where it is seen: a slab is one part.
-    let drawn = |l: &gem_core::lost::Lost| l.parts[0].at.2;
+    // A fractured roof keeps the pose of its original slab. Only the held slots tell where the surviving material lies.
+    let drawn = |l: &gem_core::lost::Lost| {
+        let p = gem_matter::plan(l.figure);
+        p.slots.iter().zip(&l.body.skin).filter(|(_, s)| s.held)
+            .map(|(slot, _)| l.parts[slot.part as usize].put(slot.at).2)
+            .min_by(f32::total_cmp).expect("a retained stone has material")
+    };
     for of in [Ground::Sand, Ground::Clay] {
         let mut w = World::lab_beds(5, &[(of, 256), (Ground::Granite, 256)], None);
         w.lab_unroof(3, 3, 13, 11);
@@ -287,7 +292,9 @@ fn what_falls_later_buries_the_stones_that_fell_before() {
         let (deep, up) = (now.iter().filter(|n| n.2 > n.1 + 0.2).count(), now.iter().filter(|n| n.1 > n.0 + 0.3).count());
         println!("{of:?}: {} stones, {deep} under it, {up} carried up; {now:.1?}", now.len());
         assert!(now.len() > 10 && up * 10 <= now.len());
-        assert!(now.iter().all(|n| n.1 > w.floor.ground[w.floor.idx(9.5, 7.5)] - 0.1), "none has gone through the floor");
+        let floor = w.floor.ground[w.floor.idx(9.5, 7.5)];
+        assert!(now.iter().all(|n| n.1 > floor - 0.1), "{of:?}: no stone should go through the floor at {floor}, lowest grain {:?}",
+            now.iter().map(|n| n.1).min_by(f32::total_cmp));
         if of == Ground::Sand { assert!(deep * 3 > now.len() * 2); }
     }
 }

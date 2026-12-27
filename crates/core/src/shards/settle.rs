@@ -384,6 +384,68 @@ mod tests {
     }
 
     #[test]
+    fn a_generated_roof_hurts_where_its_grains_fall() {
+        use crate::map::ThingKind;
+        let (mut w, tile) = cistern();
+        let (x, y) = w.floor.mid(tile);
+        let (u, v) = [(2., 0.), (-2., 0.), (0., 2.), (0., -2.)].into_iter()
+            .map(|(dx, dy)| (x + dx, y + dy))
+            .find(|&(u, v)| {
+                let i = w.floor.idx(u, v);
+                w.floor.room_at[i] == w.floor.room_at[tile] && w.floor.tiles[i] == Tile::Floor
+                    && w.floor.flags[i] & (SOLID | OPAQUE) == 0 && w.floor.deck_over(i).is_none()
+                    && w.floor.ceil_at(u, v) - w.floor.ground_at(u, v) > 2.5
+            }).expect("room for the slab to fall away from its bay");
+        w.mobs.clear();
+        w.lost.clear();
+        w.lab_unroof(x as i32, y as i32, x as i32 + 1, y as i32 + 1);
+        assert!(w.floor.roof_bare(tile));
+        assert!(w.building.falls.is_empty(), "a released laid roof needs no timed impact");
+        let mut slab = w.lost.swap_remove(w.lost.iter().position(|l| l.figure == Figure::RoofTile).unwrap());
+        let shift = V(u - x, v - y, 1.8 - slab.parts[0].at.2);
+        slab.at = slab.at + shift;
+        for part in &mut slab.parts { part.at = part.at + shift; }
+        slab.v = V(0., 0., -8.);
+        slab.spin = V::default();
+        w.lost = vec![slab];
+        let save = w.save_exact();
+        assert!(!save.is_empty());
+        for (u, v, hit) in [(x, y, false), (u, v, true)] {
+            let mut w = World::resume(&save).expect("a slab in flight has an exact save");
+            w.sets_down(u, v);
+            w.player.safe_until = w.time;
+            let lives = w.player.lives;
+            let mut landed = false;
+            for _ in 0..60 {
+                w.events.clear();
+                w.step(&crate::Input::default());
+                landed |= w.events.iter().any(|e| e.kind == crate::Ev::PieceDown);
+            }
+            assert!(landed, "the moved slab reaches a surface");
+            assert_eq!(lives - w.player.lives, i32::from(hit), "where the roof went relative to the player at ({u}, {v})");
+            w.audit().unwrap();
+        }
+        for kind in [ThingKind::Crate, ThingKind::Spikes] {
+            let mut w = World::resume(&save).expect("a slab in flight has an exact save");
+            let room = w.floor.room_at[tile] as usize;
+            let original = w.floor.add_thing(kind, x, y, room).id;
+            let struck = w.floor.add_thing(kind, u, v, room).id;
+            if kind == ThingKind::Crate {
+                w.floor.things[original].solid = true;
+                w.floor.things[struck].solid = true;
+            }
+            for _ in 0..60 {
+                w.events.clear();
+                w.step(&crate::Input::default());
+            }
+            let damaged = |i: usize| w.floor.things[i].gone || w.prop(i).is_some_and(|p| (p.body.left as usize) < p.body.skin.len());
+            assert!(!damaged(original), "the shed roof is gone from the original {kind:?}");
+            assert!(damaged(struck), "the falling grains hit the {kind:?} at their destination");
+            w.audit().unwrap();
+        }
+    }
+
+    #[test]
     fn a_pick_strikes_the_grains_of_a_fallen_roof() {
         use crate::ether::{Grain, Mind};
         use crate::state::{Input, Phase};

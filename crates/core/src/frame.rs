@@ -407,8 +407,8 @@ impl World {
         self.floor.bares(tile);
     }
     /// It lets go: there is a hole where it was, and it is on its way.
-    pub(crate) fn bay_looses(&mut self, tile: usize, nearby: crate::links::NearbyFloors<'_>) {
-        let slab = self.slab_falls(tile);
+    pub(crate) fn bay_looses(&mut self, tile: usize, nearby: crate::links::NearbyFloors<'_>) -> bool {
+        let (slab, laid) = self.slab_falls(tile);
         self.bay_out(tile);
         self.ground_learnt(tile, nearby);
         self.floor.unroof(tile);
@@ -418,12 +418,21 @@ impl World {
         for r in self.building.rests.clone() {
             if let Load::Hangs(i) = r.load && matches!(r.on, On::Thing(_)) && { let t = &self.floor.things[i]; !t.gone && self.floor.idx(t.x, t.y) == tile } && !self.building.falls.iter().any(|q| q.load == r.load) { self.support_gives(r); }
         }
+        if laid { self.roof_opens(tile); }
+        laid
     }
-    /// And there it is.
+    pub(crate) fn bay_crash(&mut self, x: f32, y: f32, of: Option<Stuff>) {
+        // One crash for all that come down together.
+        if self.time - self.building.crashed > CRASH_EVERY {
+            self.building.crashed = self.time;
+            self.events.push(Event { kind: Ev::RoofFall, x, y, n: 1., cells: of.map_or(0, |s| s as u64 + 1), ..Default::default() });
+            self.noise(x, y, ROOF_HEARD, true);
+        }
+    }
+    /// The landing of a roof with no laid material, or of a bay released in an older save.
     pub(crate) fn bay_lands(&mut self, f: &Fall, tile: usize) {
         let (x, y) = (f.x, f.y);
-        // One crash for all that come down together.
-        if self.time - self.building.crashed > CRASH_EVERY { self.building.crashed = self.time; self.emit(Ev::RoofFall, x, y, 1.); self.noise(x, y, ROOF_HEARD, true); }
+        self.bay_crash(x, y, None);
         self.crushes(x, y, BAY_R, ROOF_HURTS, "a roof you brought down");
         // What lay on it comes after it.
         self.roof_opens(tile);

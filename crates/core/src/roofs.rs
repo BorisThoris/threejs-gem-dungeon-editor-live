@@ -60,7 +60,7 @@ impl Roofs {
     }
 }
 impl Floor {
-    fn mid(&self, tile: usize) -> (f32, f32) { ((tile as i32 % self.w) as f32 + 0.5, (tile as i32 / self.w) as f32 + 0.5) }
+    pub(crate) fn mid(&self, tile: usize) -> (f32, f32) { ((tile as i32 % self.w) as f32 + 0.5, (tile as i32 / self.w) as f32 + 0.5) }
     /// How high the outside of what is over a tile is, if there is anything.
     pub(crate) fn outside(&self, i: usize) -> Option<f32> { if !self.tiles[i].open() { Some(self.ceil[i]) } else if self.ceil[i] < crate::land::SKY { Some(self.over[i]) } else { None } }
     /// How steep the top over a tile is, in tiles down for one along, and which way down. What stands level beside a drop is level.
