@@ -351,6 +351,7 @@ impl World {
             self.clear_landing();
         } else {
             (self.secrets, self.hoard, self.wonder, self.odds.here, self.pair) = (Default::default(), vec![], None, None, None);
+            crate::prospect::weather(self);
             self.folk_settle();
             self.hooks_turn();
             self.house_wants();
