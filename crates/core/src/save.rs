@@ -48,6 +48,7 @@ impl World {
         if let Some((p, s)) = self.slab.took { let _ = write!(o, " took={p:?}:{s:?}"); }
         if self.landing.on { o += " landing=1"; }
         let _ = write!(o, " arms={} loot={}", p.arms.carried(), p.loot.carried());
+        if let Some(clocks) = self.home.courtyard_text(self.time) { let _ = write!(o, " courtyard={clocks}"); }
         if self.home.lockers.written() { let _ = write!(o, " locker={}", self.home.lockers.text()); }
         if let Some(hands) = p.wield_checkpoint() { let _ = write!(o, " wield={hands}"); }
         self.sim.checkpoint = o;
@@ -164,6 +165,7 @@ impl World {
         w.ways = crate::ways::Ways::from_text(get(s, "ways"), get(s, "stays") == Some("1"));
         w.ways.above |= depth == 0;
         (w.home, w.shown) = above.unwrap_or_default();
+        if let Some(clocks) = get(s, "courtyard") { w.home.read_courtyard(clocks, Some(w.time)); }
         if let Some(locker) = get(s, "locker") { w.home.lockers = crate::locker::Lockers::read(locker)?; }
         w.odds = crate::odd::Odds::from_text(get(s, "odd"), get(s, "knew"));
         w.events.clear();

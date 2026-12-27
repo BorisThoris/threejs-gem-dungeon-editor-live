@@ -45,8 +45,10 @@ crate::pack::pack!(Regard { met, told, dealt, sore });
 pub struct Home { /// In the order of `PEOPLE`; written down by their names.
     pub folk: [Regard; PEOPLE.len()], pub last: Option<Last>, /// The oldest first, and no more than there are hooks.
     pub gone: Vec<Gone>, /// What of the walls below has been read.
-    pub read: crate::scrawl::Read, pub lockers: crate::locker::Lockers }
-crate::pack::pack!(Home { folk, last, gone, read } anew { lockers: Default::default() });
+    pub read: crate::scrawl::Read, pub lockers: crate::locker::Lockers,
+    /// The courtyard clocks while nobody is there, in the order of the townsfolk and then the outfitter.
+    pub return_at: [Option<u32>; PEOPLE.len() + 1] }
+crate::pack::pack!(Home { folk, last, gone, read } anew { lockers: Default::default(), return_at: Default::default() });
 
 impl Last {
     /// In words, how far they got.
@@ -96,6 +98,23 @@ impl Home {
         }
         h
     }
+    /// The courtyard clocks at the start of a floor, in the same time as the exact save.
+    pub(crate) fn courtyard_text(&self, time: f32) -> Option<String> {
+        if self.return_at.iter().all(Option::is_none) { return None; }
+        let clocks = self.return_at.map(|n| n.map_or("-".into(), |n| format!("{n:x}")));
+        Some(format!("{:x},{}", time.to_bits(), clocks.join(",")))
+    }
+
+    /// The same clocks, or the time that remains if just the start of the floor was read.
+    pub(crate) fn read_courtyard(&mut self, text: &str, from: Option<f32>) {
+        let Some((then, clocks)) = text.split_once(',') else { return };
+        let Some(then) = u32::from_str_radix(then, 16).ok().map(f32::from_bits).filter(|n| n.is_finite()) else { return };
+        for (clock, word) in self.return_at.iter_mut().zip(clocks.split(',')) {
+            *clock = u32::from_str_radix(word, 16).ok().map(f32::from_bits).filter(|n| n.is_finite())
+                .map(|n| from.map_or(n, |now| now + n - then)).filter(|n| n.is_finite()).map(f32::to_bits);
+        }
+    }
+
     /// Somebody goes down: a little more of what was done to them is forgotten.
     fn dives(&mut self) { for r in &mut self.folk { r.sore = r.sore.saturating_sub(1); } }
 }

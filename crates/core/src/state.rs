@@ -86,6 +86,7 @@ pub struct Mob {
     pub hp: i32, pub max_hp: i32, pub moving: bool, /// World time until which it flashes from a blow.
     pub hurt_until: f32, pub room: i32, pub gone: bool,
     /// Kind-specific. Sentry: beam angle. Toad: 1 when under. Bats: 0 roosting, 0..1 stirring, 1 flying. Reaper: seconds it has been out.
+    /// Courtyard folk: world time until they return if dead, or until their anger wears off if alive.
     pub v: f32, /// It died in its armour, and is in it still. See `Mob::figure`.
     pub clad: bool,
     /// The grains it is holding, and what it was doing before this and how far through that it got. See `ether`.

@@ -105,6 +105,72 @@ fn a_fatal_blow_ends_the_smiths_day_and_is_remembered() {
     assert!(w.prompt.as_ref().is_some_and(|p| !p.ok), "{:?}", w.prompt);
 }
 
+#[test]
+fn the_ether_plane_returns_the_dead_then_their_anger_wears_off() {
+    use gem_core::tuning::folk::{ANGRY_FOR, RETURNS_IN};
+    use gem_matter::Zone;
+
+    let mut w = above();
+    w.sky.fix(Some(gem_core::sky::Weather { hour: 12., warm: 12., ..Default::default() }));
+    let kind = MobKind::Smith;
+    let m = w.mobs.iter_mut().find(|m| m.kind == kind).unwrap();
+    let id = m.id;
+    m.strip(&[Zone::Torso]);
+    idle(&mut w, 1);
+    let at = w.time;
+    assert_eq!(of(&w, kind).mode, Mode::Dead);
+    let mut w = World::resume(&w.save_exact()).unwrap();
+    w.time = at + RETURNS_IN - 1.;
+    idle(&mut w, 1);
+    assert_eq!(of(&w, kind).mode, Mode::Dead, "a save must keep the wait");
+    w.time = at + RETURNS_IN;
+    w.events.clear();
+    idle(&mut w, 1);
+    let m = of(&w, kind);
+    assert_eq!((m.id, m.hp, m.whole()), (id, m.max_hp, true));
+    assert_ne!(m.mode, Mode::Dead);
+    assert_eq!(w.mobs.iter().filter(|m| m.kind == kind).count(), 1);
+    assert!(w.events.iter().any(|e| e.kind == Ev::Knit && e.mob == Some(kind)));
+    let at = w.time;
+    w.audit().unwrap();
+
+    let mut w = World::resume(&w.save_exact()).unwrap();
+    w.time = at + ANGRY_FOR - 1.;
+    before(&mut w, kind);
+    idle(&mut w, 2);
+    assert!(w.prompt.as_ref().is_some_and(|p| !p.ok && p.text.contains("still angry")), "{:?}", w.prompt);
+    w.time = at + ANGRY_FOR;
+    before(&mut w, kind);
+    idle(&mut w, 2);
+    assert!(w.prompt.as_ref().is_some_and(|p| p.ok && p.text.starts_with("Speak to")), "{:?}", w.prompt);
+}
+
+#[test]
+fn a_trip_underground_cannot_skip_the_courtyards_wait() {
+    use gem_core::tuning::folk::{ANGRY_FOR, RETURNS_IN};
+    use gem_matter::Zone;
+
+    let mut w = above();
+    w.sky.fix(Some(gem_core::sky::Weather { hour: 12., warm: 12., ..Default::default() }));
+    let kind = MobKind::Outfitter;
+    w.mobs.iter_mut().find(|m| m.kind == kind).unwrap().strip(&[Zone::Torso]);
+    idle(&mut w, 1);
+    let at = w.time;
+    assert_eq!(of(&w, kind).mode, Mode::Dead);
+    w.lab_under();
+    assert_eq!(w.depth, 1);
+    let mut w = World::resume(&w.save_exact()).unwrap();
+    w.lab_up();
+    assert_eq!(w.depth, 0);
+    assert_eq!(of(&w, kind).mode, Mode::Dead, "a quick trip brought Marek back");
+
+    w.lab_under();
+    w.time = at + RETURNS_IN + ANGRY_FOR + 1.;
+    w.lab_up();
+    let m = of(&w, kind);
+    assert!(m.hp == m.max_hp && m.whole() && m.v <= w.time, "Marek stayed dead or angry underground: {m:?}");
+}
+
 /// Goes down by the front stair.
 fn dive(w: &mut World) {
     let t = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n == 0).unwrap().clone();

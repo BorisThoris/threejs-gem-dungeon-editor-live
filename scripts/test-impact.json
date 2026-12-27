@@ -35,6 +35,10 @@
     "paths": ["crates/matter/src/anatomy.rs", "crates/matter/src/foes.rs", "crates/core/src/ether.rs", "crates/core/src/mobs.rs", "crates/core/src/folk.rs", "crates/core/src/why.rs", "crates/core/src/tuning.rs"],
     "checks": ["lab/a_living_body_needs_its_head_and_torso_to_go_on", "lab/a_living_body_limps_on_one_leg_and_stays_down_without_both", "lab/a_knockdown_leaves_one_alive_but_bleeding_can_end_it", "folk/a_fatal_blow_ends_the_smiths_day_and_is_remembered"]
   },
+  "courtyard-return": {
+    "paths": ["crates/core/src/folk.rs", "crates/core/src/mobs.rs", "crates/core/src/state.rs", "crates/core/src/sim.rs", "crates/core/src/home.rs", "crates/core/src/save.rs", "crates/core/src/whole.rs"],
+    "checks": ["folk/the_ether_plane_returns_the_dead_then_their_anger_wears_off", "folk/a_trip_underground_cannot_skip_the_courtyards_wait"]
+  },
   "creatures": {
     "paths": ["crates/matter/sheets/*.txt", "crates/core/src/beings*.rs", "crates/core/src/bench/*.rs"],
     "checks": ["sheets/a_wrong_sheet_changes_nothing_and_says_which_line", "sheets/fire_is_done_with_a_wick_sooner_than_with_bones"]

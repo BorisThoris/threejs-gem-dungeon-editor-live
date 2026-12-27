@@ -68,9 +68,10 @@ impl World {
         self.each(|w| w.scent_step());
         for m in &mut mobs {
             self.turns_to_quarry(m);
+            self.living_injuries(m);
+            if m.mode == Mode::Dead { self.folk_returns(m); }
             let at = (m.x, m.y);
             let before = (m.px, m.py);
-            self.living_injuries(m);
             if m.mode != Mode::Dead && (m.falling() || self.being_held(m)) || m.stuck > 0. {
                 if m.falling() && matches!(m.mode, Mode::Windup | Mode::Attack) && m.walks() { m.reel(INTERRUPTED); }
                 (m.px, m.py, m.moving) = (m.x, m.y, false);
@@ -935,7 +936,7 @@ impl World {
         self.poison_ends(m);
         m.set(Mode::Dead);
         m.hp = 0;
-        if let Some(p) = crate::folk::person(m.kind) { self.say(format!("{} has died.", p.name)); }
+        if let Some(p) = crate::folk::person(m.kind) { self.folk_died(m, p); }
         else if !self.sim.wild { self.stats.kills += 1; self.spoils(m); self.emit(Ev::Kill, m.x, m.y, 0.); }
         // The bones went down armed, some of them.
         if m.kind == MobKind::Bonehand && self.rng().chance(0.55) { let room = self.floor.room_of(m.x, m.y).max(0) as usize; let n = self.rng().int(1, 3); let t = self.floor.add_thing(ThingKind::Charges, m.x, m.y, room); t.n = n; let i = t.id; self.goods_fall(i, crate::tuning::lying::FROM_BOX, gem_matter::V::default()); }

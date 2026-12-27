@@ -146,7 +146,9 @@ impl World {
         let mut w = w.filter(|w| !start.is_empty() && w.checkpoint_now() == start)?;
         if let Some(a) = above {
             let packed = std::mem::take(&mut w.home.lockers);
+            let clocks = w.home.return_at;
             (w.home, w.shown) = a;
+            w.home.return_at = clocks;
             if packed.written() { w.home.lockers = packed; }
         }
         Some(w)
@@ -168,6 +170,7 @@ impl World {
                 w.lore.charge.extend(current.charge.into_iter().skip(old));
             }
             w.floor.count_things();
+            if let Some(clocks) = crate::save::get(w.checkpoint(), "courtyard").map(str::to_owned) { w.home.read_courtyard(&clocks, None); }
             if let Some(text) = crate::save::get(w.checkpoint(), "locker") { w.home.lockers = crate::locker::Lockers::read(text)?; }
             Some(w)
         });
