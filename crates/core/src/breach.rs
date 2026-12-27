@@ -630,22 +630,18 @@ mod tests {
         }).min_by(|a, b| a.0.against(&b.0)).map(|(_, site)| site)
     }
 
-    #[test]
-    fn one_generated_run_reaches_the_crown_through_four_new_shafts() {
-        let (mut w, surface, first_landing, first_roof) = surface_with_room();
-        let beside = w.floor.beside(surface).find(|&i| w.floor.tiles[i] == Tile::Floor
-            && w.floor.flags[i] & SOLID == 0).unwrap();
-        let first_stand = ((beside as i32 % w.floor.w) as f32 + 0.5, (beside as i32 / w.floor.w) as f32 + 0.5);
-        let mut cuts = Vec::new();
-        for depth in 0..=FLOORS {
+    fn descend_from_first_floor_to_crown(w: &mut World, surface: Hole) {
+        let mut cuts = vec![surface];
+        for depth in 1..=FLOORS {
             assert_eq!(w.depth, depth);
             let from = w.floor.place;
             let to = PlaceId::of(depth + 1, w.cycle);
-            let (tile, stand, landing) = if depth == 0 { (surface, first_stand, first_landing) } else {
-                assert!(w.below_wakes(), "survey beneath floor {depth}");
-                shaft_site(&w, w.shaft_floor(to).unwrap(), w.links().lie(to))
-                    .unwrap_or_else(|| panic!("no reachable roof alignment below floor {depth}, seed {}", w.seed))
-            };
+            assert!(w.below_wakes(), "seed {}: survey beneath floor {depth}", w.seed);
+            let lower = w.shaft_floor(to).expect("the surveyed floor is awake");
+            let (tile, stand, landing) = shaft_site(w, lower, w.links().lie(to)).unwrap_or_else(|| {
+                panic!("seed {}: no reachable alignment from floor {depth} at ({:.2}, {:.2}) to depth {}, survey {:?}",
+                    w.seed, w.player.x, w.player.y, lower.depth, w.links().lie(to))
+            });
             let center = ((tile as i32 % w.floor.w) as f32 + 0.5, (tile as i32 / w.floor.w) as f32 + 0.5);
             let column = w.ground_column(tile).0;
             assert!(!w.links().hole_at(from, center.0, center.1));
@@ -655,26 +651,17 @@ mod tests {
             w.mobs.clear();
             w.player.max_lives = 20;
             w.player.lives = 20;
-            if depth > 0 { w.sets_down(stand.0, stand.1); }
+            w.sets_down(stand.0, stand.1);
             for _ in 0..42 {
                 if w.links().hole_at(from, center.0, center.1) { break; }
-                let refused = if depth == 0 { w.soil_bitten(tile, 0.5, Default::default()) }
-                    else { w.floor_bitten(tile, crate::tuning::picks::AT_MOST, Default::default()) };
+                let refused = w.floor_bitten(tile, crate::tuning::picks::AT_MOST, Default::default());
                 assert!(refused.is_none(), "floor {depth}, tile {tile}: {refused:?}");
-                if depth > 0 { for _ in 0..45 { w.step(&Input::default()); } }
+                for _ in 0..45 { w.step(&Input::default()); }
                 assert_eq!(w.floor.place, from, "the stance remains beside the cut");
             }
             let cut = *w.links().holes.iter().find(|h| (h.over, h.under, h.x, h.y) == (from, to, column.0, column.1))
                 .unwrap_or_else(|| panic!("no new shaft beneath floor {depth}, tile {tile}, seed {}", w.seed));
             cuts.push(cut);
-            if depth == 0 {
-                // Begin above the unpaved aperture with a consistent previous position.
-                // Otherwise the first movement step sets the delver down at the pit's bottom.
-                w.sets_down(center.0, center.1);
-                let plane = w.links().lie(from).local_of([0., 0., cut.at as f32 / CELLS as f32])[2];
-                w.player.z = (first_roof + 0.5).larger(plane + 0.25).larger(w.player.z + 0.5);
-                w.player.pz = w.player.z;
-            }
             for _ in 0..180 {
                 if w.floor.place == to { break; }
                 let walk_to = |offset: f32| if offset.abs() < 0.15 { 0. } else { offset.signum() * 0.65 };
@@ -689,13 +676,14 @@ mod tests {
         }
         let saved = World::resume(&w.save_exact()).expect("exact save after crossing four linked floors");
         assert_eq!(saved.depth, FLOORS + 1);
-        assert!(saved.boss.is_some());
+        assert!(saved.boss.is_some(), "the Crown encounter survives the save");
+        assert_eq!(saved.mobs.iter().filter(|m| m.kind == MobKind::Crown && !m.gone).count(), 1);
         assert_eq!(cuts.len(), (FLOORS + 1) as usize);
         assert!(cuts.iter().all(|cut| saved.links().holes.contains(cut)));
     }
 
     #[test]
-    fn courtyard_flags_give_way_to_a_walkable_shaft_into_the_surveyed_room() {
+    fn paved_courtyard_reaches_crown_through_four_new_shafts() {
         use crate::paving::{CHIP_DEPTH, TILE};
         use gem_matter::{GRAIN, Stuff};
 
@@ -833,6 +821,7 @@ mod tests {
         assert_eq!(w.floor.place, to, "the player walks from the paved rim and falls through");
         assert!(w.player.vz < 0.);
         assert_eq!((w.player.x.floor() as i32, w.player.y.floor() as i32), landing);
+        descend_from_first_floor_to_crown(&mut w, hole);
     }
 
     #[test]
