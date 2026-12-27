@@ -246,3 +246,31 @@ fn nobody_who_is_struck_down_goes_up() {
         }
     } } }
 }
+
+#[test]
+fn a_swing_gives_at_the_wall() {
+    use gem_core::map::{OPAQUE, SOLID, Tile};
+    use gem_matter::Zone;
+
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    w.lab_guard(9.55, 6.5, false);
+    let m = &mut w.mobs[0];
+    m.face = 0.;
+    m.set(Mode::Attack);
+    m.since = 1.;
+    let plan = plan(m.figure());
+    let mut out = vec![];
+    let mut spare = Default::default();
+    let reach = |out: &[Part]| plan.slots.iter().filter(|s| matches!(s.zone, Zone::ArmR | Zone::Held)).map(|s| out[s.part as usize].put(s.at).0).fold(f32::MIN, f32::max);
+    m.stand_on(&w.floor, 1., &mut out, &mut spare);
+    assert!(reach(&out) > 10., "the swing should reach the wall when free: {}", reach(&out));
+
+    for y in 4..9 {
+        let i = w.floor.idx(10.5, y as f32 + 0.5);
+        (w.floor.tiles[i], w.floor.flags[i]) = (Tile::Wall, OPAQUE | SOLID);
+    }
+    let stopped = m.stand_on(&w.floor, 1., &mut out, &mut spare);
+    assert!(stopped & ((1 << Zone::ArmR as u8) | (1 << Zone::Held as u8)) != 0);
+    assert!(reach(&out) < 10., "the weapon ends inside the wall at {}", reach(&out));
+}

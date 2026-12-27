@@ -57,7 +57,7 @@ impl World {
     fn cinder_stands(&mut self, m: &mut Mob) -> Vec<Part> {
         if m.body.skin.is_empty() { m.body = Body::of(m.figure(), true, m.body.rev); }
         let mut pose = std::mem::take(&mut self.sim.pose);
-        m.stand(1., &mut pose, &mut self.sim.spare);
+        m.stand_on(&self.floor, 1., &mut pose, &mut self.sim.spare);
         pose
     }
     /// Counts what has set, and where.

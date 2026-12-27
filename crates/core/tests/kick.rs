@@ -34,6 +34,47 @@ fn kicked(w: &mut World) { step(w, Input { kick: true, ..Default::default() }); 
 fn heard(w: &World, e: Ev) -> bool { w.events.iter().any(|x| x.kind == e) }
 
 #[test]
+fn a_rushing_guard_pushes_the_rat_it_catches_up_to() {
+    let mut w = room();
+    let from = 6.35;
+    let rat = stands(&mut w, MobKind::Rat, false, 9.5, from);
+    let guard = stands(&mut w, MobKind::Bonehand, true, 9.5, 5.55);
+    for m in &mut w.mobs {
+        m.timer = 3.;
+        if m.id == guard { m.set(Mode::Chase); }
+    }
+    for _ in 0..18 {
+        step(&mut w, Input::default());
+        let (g, r) = (of(&w, guard), of(&w, rat));
+        assert!(r.y - g.y > 0.1, "the guard went through the rat at {} and {}", g.y, r.y);
+    }
+    let r = of(&w, rat);
+    assert!(r.y > from + 0.2 && r.hp > 0, "the rat should be pushed out of the way, but stands at {} with {} hp", r.y, r.hp);
+    w.audit().unwrap();
+}
+
+#[test]
+fn a_guard_pinned_at_the_wall_pushes_the_guard_in_front_back() {
+    let (low, high) = gem_core::tuning::crowd::RADIUS;
+    let radius = (gem_matter::plan(gem_matter::Figure::Bonehand).size.0 * 0.5).clamp(low, high);
+    // The north wall of the lab is at y=2. Give the pinned guard less room than half the overlap.
+    let pinned_at = 2. + radius + 0.005;
+    let front_at = pinned_at + 2. * radius - 0.08;
+    for reverse in [false, true] {
+        let mut w = room();
+        let (first, second) = if reverse { (front_at, pinned_at) } else { (pinned_at, front_at) };
+        let first = stands(&mut w, MobKind::Bonehand, false, 9.5, first);
+        let second = stands(&mut w, MobKind::Bonehand, false, 9.5, second);
+        let (pinned, front) = if reverse { (second, first) } else { (first, second) };
+        step(&mut w, Input::default());
+        let (p, f) = (of(&w, pinned), of(&w, front));
+        assert!(p.y >= 2. + radius && p.y <= pinned_at + 0.001, "the pinned guard left the wall clearance at {}", p.y);
+        assert!(f.y > front_at + 0.025, "the front guard should give up the pinned guard's share too, but moved only {}", f.y - front_at);
+        w.audit().unwrap();
+    }
+}
+
+#[test]
 fn the_two_share_a_kick_out_by_what_they_weigh() {
     let (a, b) = shares(10., 3000., 3000.);
     assert_eq!((a, b), (5., 5.));

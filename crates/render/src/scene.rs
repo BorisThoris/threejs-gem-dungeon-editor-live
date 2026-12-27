@@ -351,12 +351,12 @@ impl Scene {
         };
         // Six bats are not one body, and there is nobody in a Reaper's cloak.
         let (close, casts) = (far < FAR && m.kind != Bats, m.kind != Reaper);
-        // As high as it is drawn. Its body knows only how high it is at the end of the step, so the ground is moved by the rest.
+        // The articulated pose supplies the body height, including the contact response.
         let h = s.glide.at(What::Height, m.id, m.h);
-        let at = g + (h - m.h);
+        let at = if s.floor.tall { m.pz + (m.z - m.pz) * s.alpha } else { s.floor.ground_at(x, y) };
         if !s.cam.sees([x, y, g + h + 1.3], 2.6) && far > 3. {
             // Its shadow and its light can be in the picture when it is not.
-            if close { m.stand(s.alpha, &mut self.parts, &mut out.spare); self.near.note(m.id, m.figure(), &m.body, &self.parts, at, casts); }
+            if close { m.stand_on(s.floor, s.alpha, &mut self.parts, &mut out.spare); self.near.note(m.id, m.figure(), &m.body, &self.parts, at, casts); }
             return;
         }
         let dead = m.mode == Mode::Dead;
@@ -374,12 +374,12 @@ impl Scene {
             }
         } else if m.kind == Sentry {
             out.put(Pose { glow: if m.mode == Mode::Idle { 0. } else { 0.1 }, ..still(Figure::Sentry, [x, y, g], s.glide.at(What::Beam, m.id, m.v)) });
-            if close { m.stand(s.alpha, &mut self.parts, &mut out.spare); self.near.note(m.id, m.figure(), &m.body, &self.parts, at, casts); }
+            if close { m.stand_on(s.floor, s.alpha, &mut self.parts, &mut out.spare); self.near.note(m.id, m.figure(), &m.body, &self.parts, at, casts); }
         } else if m.body.skin.is_empty() || m.body.left > 0 {
             if let Some(w) = s.world { out.wet = if m.body.damped() { 0. } else { w.tread.wet(m.id) }; }
             out.sick = m.body.ill;
-            out.body(m.id, m.figure(), &m.body, at, flash, warn, |parts, spare| { m.stand(s.alpha, parts, spare); if close { self.near.note(m.id, m.figure(), &m.body, parts, at, casts); } }); }
-        if let Some(l) = &m.shield { out.body(SHIELDS | m.id, Figure::Shield, &l.body, at, 0., 0., |parts, spare| m.stand_shield(s.alpha, parts, spare)); }
+            out.body(m.id, m.figure(), &m.body, at, flash, warn, |parts, spare| { m.stand_on(s.floor, s.alpha, parts, spare); if close { self.near.note(m.id, m.figure(), &m.body, parts, at, casts); } }); }
+        if let Some(l) = &m.shield { out.body(SHIELDS | m.id, Figure::Shield, &l.body, at, 0., 0., |parts, spare| { m.stand_shield(s.floor, s.alpha, parts, spare); }); }
         let up = (1. - h * 0.2).max(0.3) * if m.body.skin.is_empty() { 1. } else { (m.body.left as f32 / m.body.skin.len() as f32).sqrt() };
         if up > 0.05 { self.shade(x, y, g, r * up * 1.2, 0.6 * up); }
         if dead { return; }

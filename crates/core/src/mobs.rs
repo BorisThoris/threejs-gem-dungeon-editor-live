@@ -123,17 +123,7 @@ impl World {
         self.appetite_ends(&mut mobs);
         // Of what comes apart there is nothing left but its pieces, once they lie. The Warden and the Crown are not done yet.
         mobs.retain(|m| m.mode != Mode::Dead || m.t < DEAD_LEAVE || !crate::ether::parts(m.kind) || m.body.skin.is_empty() || m.body.left > 0 || matches!(m.kind, MobKind::Warden | MobKind::Crown) || crate::folk::is(m.kind));
-        // Bodies do not stack.
-        let stands = |m: &Mob| (crate::beings::made(m.kind) || matches!(m.kind, MobKind::Warden | MobKind::Bonehand | MobKind::Husk)) && !matches!(m.mode, Mode::Dead | Mode::Sleep);
-        let up: Vec<usize> = (0..mobs.len()).filter(|i| stands(&mobs[*i])).collect();
-        for (n, &i) in up.iter().enumerate() { for &j in &up[n + 1..] {
-            let (a, b) = (&mobs[i], &mobs[j]);
-            let (dx, dy) = (b.x - a.x, b.y - a.y);
-            let d = dx.hypotenuse(dy);
-            if d > 0.7 || d < 1e-4 || self.floor.tall && (a.z - b.z).abs() > 1. { continue; }
-            let push = (0.7 - d) * 0.12 / d;
-            for (k, s) in [(i, -1.), (j, 1.)] { self.mob_slides(&mut mobs[k], dx * push * s, dy * push * s, 0.3, true); }
-        } }
+        self.crowd_step(&mut mobs);
         self.haven_turns(&mut mobs);
         // Of more than so many the rest are quick to find their feet.
         for m in mobs.iter_mut().filter(|m| m.limp.is_some()).skip(crate::tuning::tumble::AT_ONCE) { if let Some(l) = &mut m.limp { (l.dazed, l.rises) = (0., 8.); } }
@@ -359,7 +349,7 @@ impl World {
                 self.emit(Ev::WardenSwing, m.x, m.y, 0.);
                 self.noise(m.x, m.y, noise::SWING, false);
                 if m.wits.by.reach().dash > 0. { self.lands(m, "the Warden"); }
-                else if d < reach + 0.25 && angle_gap(dir, m.face) < 1.1 && self.sees_player(m, false) { let had = self.player.lives; self.struck("the Warden", m.x, m.y, m.strikes()); if self.player.lives < had { self.warden_struck(); } }
+                else if d < reach + 0.25 && angle_gap(dir, m.face) < 1.1 && self.sees_player(m, false) && self.strike_has_room(m) { let had = self.player.lives; self.struck("the Warden", m.x, m.y, m.strikes()); if self.player.lives < had { self.warden_struck(); } }
             } return; }
             Mode::Attack => {
                 let dash = m.wits.by.reach().dash > 0.;
@@ -772,7 +762,7 @@ impl World {
         let (d, dir) = self.to_player(m);
         match m.mode {
             Mode::Kneel => if m.t > KEEPER_KNEEL { m.set(Mode::Idle); self.emit(Ev::KeeperRises, m.x, m.y, 0.); if self.news(m.x, m.y) { self.say("The Keeper stands."); } },
-            Mode::Windup => if m.t > 0.65 { m.set(Mode::Attack); self.emit(Ev::KeeperSwing, m.x, m.y, 0.); if d < KEEPER_REACH + 0.15 && angle_gap(dir, m.face) < 1.5 { self.struck("the Keeper", m.x, m.y, crate::wounds::Strike::HALBERD); } },
+            Mode::Windup => if m.t > 0.65 { m.set(Mode::Attack); self.emit(Ev::KeeperSwing, m.x, m.y, 0.); if d < KEEPER_REACH + 0.15 && angle_gap(dir, m.face) < 1.5 && self.sees_player(m, false) && self.strike_has_room(m) { self.struck("the Keeper", m.x, m.y, crate::wounds::Strike::HALBERD); } },
             Mode::Attack => if m.t > 1. { m.set(Mode::Idle); },
             _ => { if d < 6. { m.face = dir; } if d < KEEPER_REACH && self.sees_player(m, false) { m.set(Mode::Windup); } }
         }

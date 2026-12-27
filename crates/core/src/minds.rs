@@ -300,6 +300,19 @@ impl World {
         if m.wits.by.reach().dash > 0. { self.emit(Ev::Gather, m.x, m.y, (m.wits.by == Move::Ram) as u8 as f32); }
         self.drawn_back(m);
     }
+    /// The striking part needs room for its motion, in the same pose that can be seen and hit.
+    pub(crate) fn strike_has_room(&mut self, m: &Mob) -> bool {
+        let shut = m.stand_on(&self.floor, 1., &mut self.sim.pose, &mut self.sim.spare);
+        let open = |zone: Zone| shut & (1 << zone as u8) == 0;
+        match m.wits.by {
+            Move::Blow => open(Zone::Held) && open(Zone::ArmR),
+            Move::Rake => {
+                let claw = anatomy(m.figure()).organs.iter().filter(|o| o.can == Can::Claw).flat_map(|o| o.of.iter().copied());
+                claw.chain([Zone::ArmL, Zone::ArmR]).any(|z| open(z) && m.limb(z) >= crate::tuning::footing::PURCHASE)
+            }
+            Move::Ram | Move::Lunge => open(Zone::Head) && open(Zone::Torso),
+        }
+    }
     /// The blow comes, or whoever deals it does.
     pub(crate) fn lands(&mut self, m: &mut Mob, who: &'static str) {
         if !m.can_use(m.wits.by) { return; }
@@ -307,7 +320,7 @@ impl World {
         let (d, dir) = self.to_player(m);
         let clear = |w: &World, m: &Mob| clear(&w.floor, m.x, m.y, w.player.x, w.player.y, false);
         if r.dash == 0. {
-            if d < r.near + 0.2 && crate::sim::angle_gap(dir, m.face) < 1. && clear(self, m) {
+            if d < r.near + 0.2 && crate::sim::angle_gap(dir, m.face) < 1. && clear(self, m) && self.strike_has_room(m) {
                 self.sim.rung = 0.;
                 if m.wits.by == Move::Blow && self.deflects(m) { return; }
                 if self.struck(who, m.x, m.y, m.strikes()) { self.struck_home(); }
@@ -320,7 +333,7 @@ impl World {
             let step = r.dash * force * DT / long;
             self.mob_slides(m, m.face.cosine() * step, m.face.sine() * step, 0.3, m.wits.by == Move::Lunge);
             let (d, dir) = self.to_player(m);
-            if !m.wits.landed && d < DASH_TOUCH && (d < 0.3 || crate::sim::angle_gap(dir, m.face) < 1.2) && clear(self, m) { m.wits.landed = true; if self.struck(who, m.x, m.y, m.strikes()) { self.struck_home(); } }
+            if !m.wits.landed && d < DASH_TOUCH && (d < 0.3 || crate::sim::angle_gap(dir, m.face) < 1.2) && clear(self, m) && self.strike_has_room(m) { m.wits.landed = true; if self.struck(who, m.x, m.y, m.strikes()) { self.struck_home(); } }
         }
     }
 }

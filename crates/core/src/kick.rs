@@ -41,7 +41,7 @@ pub fn carries(speed: f32) -> f32 { speed * speed / (2. * SLOWS) }
 pub fn stopped(speed: f32) -> (f32, f32) { ((speed - FEELS_IT).larger(0.) * STAGGERS, (speed * speed - TAKES_NONE).larger(0.) / A_HEART) }
 
 /// What it weighs for whoever would push it: what holds on to the ground, or is no more moved than that, without end.
-fn unmoved(m: &Mob) -> f32 { if m.rooted() || matches!(m.kind, MobKind::Keeper | MobKind::Crown) { f32::INFINITY } else { m.heft() } }
+pub(crate) fn unmoved(m: &Mob) -> f32 { if m.rooted() || matches!(m.kind, MobKind::Keeper | MobKind::Crown) { f32::INFINITY } else { m.heft() } }
 
 /// What a kick meets first: somebody, by their place in `mobs`; something that stands, by its place in `floor.things`; or whatever lies
 /// there, a door, a wall or nothing, each of which is asked in turn.
@@ -134,7 +134,7 @@ impl World {
             let (dx, dy) = (m.x - p.x, m.y - p.y);
             if m.posed_contact() {
                 if dx.hypotenuse(dy) > reach + m.contact_radius() { return None; }
-                m.stand(1., &mut parts, &mut spare);
+                m.stand_on(&self.floor, 1., &mut parts, &mut spare);
                 let best = m.contact_slots().filter_map(|s| {
                     let at = parts[s.part as usize].put(s.at) + V(0., 0., m.z);
                     let (dx, dy) = (at.0 - p.x, at.1 - p.y);

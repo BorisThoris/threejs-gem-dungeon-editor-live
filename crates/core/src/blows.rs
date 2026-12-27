@@ -201,7 +201,7 @@ mod tests {
     fn sound_plate_rings_even_when_the_edge_takes_nothing_off() {
         let (mut w, mut m) = guard(true);
         m.strip(&[]);
-        m.stand(1., &mut w.sim.pose, &mut w.sim.spare);
+        m.stand_on(&w.floor, 1., &mut w.sim.pose, &mut w.sim.spare);
         let s = plan(m.figure()).slots.iter().zip(&m.body.skin).find(|(s, k)| plate(s, k)).unwrap().0;
         let at = w.sim.pose[s.part as usize].put(s.at);
         let eye = V(m.x, m.y + 1.2, at.2);
@@ -239,7 +239,7 @@ mod tests {
             let (mut w, mut m) = guard(true);
             m.strip(&[]);
             let (mut pose, mut spare) = (vec![], Default::default());
-            m.stand(1., &mut pose, &mut spare);
+            m.stand_on(&w.floor, 1., &mut pose, &mut spare);
             let p = plan(Figure::Ironhand);
             let at: Vec<V> = p.slots.iter().map(|s| pose[s.part as usize].put(s.at)).collect();
             let (sum, n) = p.slots.iter().zip(&at).filter(|(s, _)| s.zone == Zone::Heart).fold((V::default(), 0.), |a, (_, v)| (a.0 + *v, a.1 + 1.));

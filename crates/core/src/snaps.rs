@@ -207,7 +207,7 @@ impl World {
         let off: Vec<usize> = (0..p.slots.len()).filter(|i| l.at[*i] >= 0. && p.slots[*i].zone == Zone::Held && m.body.skin[*i].held && !l.keeps(Broke::Snapped, *i)).collect();
         if off.len() < 12 { return; }
         let mut parts = vec![];
-        m.stand(1., &mut parts, &mut self.sim.spare);
+        m.stand_on(&self.floor, 1., &mut parts, &mut self.sim.spare);
         let mut body = Body::of(f, false, 0);
         for i in &off { let s = m.body.drop(&p.slots[*i], *i); body.put(p, *i, s); }
         let sum = off.iter().fold(V::default(), |a, i| a + parts[p.slots[*i].part as usize].put(p.slots[*i].at)) * (1. / off.len() as f32);

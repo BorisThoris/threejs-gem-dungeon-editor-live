@@ -92,12 +92,39 @@ impl Mob {
     /// Whether its left arm would hold one.
     pub fn bears(&self) -> bool { !arm(self.figure()).2.is_empty() && (self.body.skin.is_empty() || self.body.share(Zone::ArmL) > HOLDS) }
     /// Where its shield is, in the world, as `stand` says where it is itself.
-    pub fn stand_shield(&self, ahead: f32, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {
+    pub fn stand_shield(&self, floor: &crate::map::Floor, ahead: f32, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {
         let Some(h) = &self.shield else { return out.clear() };
-        self.stand(ahead, out, spare);
+        self.stand_on(floor, ahead, out, spare);
         let hand = out[arm(self.figure()).1 as usize].at;
         let face = self.face - SIDE_TURN * (1. - h.up);
-        set(hand + V(face.cosine(), face.sine(), 0.) * 0.09, face, 0., out);
+        let (x, y) = (self.px + (self.x - self.px) * ahead, self.py + (self.y - self.py) * ahead);
+        let z = if floor.tall { self.pz + (self.z - self.pz) * ahead } else { floor.ground_at(x, y) };
+        let grip = hand + V(0., 0., z);
+        let radius = gem_matter::shields::RADIUS;
+        let room = crate::wall_pose::Room::around(floor, grip, radius + 0.16);
+        let center = |turn: gem_matter::R| turn.go(V(0.09, 0., 0.));
+        let turn = if !room.near_ball(grip, radius + 0.16) { (face, 0.) } else {
+            // Turn on the grip. The boards stay in the hand even when the rim gives.
+            let meets = |face, tip| {
+                let turn = yaw(face).then(pitch(tip));
+                let at = grip + center(turn);
+                if room.shut_with_floor(at, 0.1) { return 13; }
+                (0..12).filter(|k| {
+                    let (s, c) = (*k as f32 * std::f32::consts::TAU / 12.).sine_cosine();
+                    room.shut_with_floor(at + turn.go(V(0., c * radius, s * radius)), 0.065)
+                }).count()
+            };
+            let mut best = ((face, 0.), meets(face, 0.));
+            if best.1 > 0 {
+                'fit: for a in SHIELD_GIVES { for (face, tip) in [(face + a, 0.), (face - a, 0.), (face, a), (face, -a)] {
+                    let n = meets(face, tip);
+                    if n < best.1 { best = ((face, tip), n); }
+                    if n == 0 { break 'fit; }
+                } }
+            }
+            best.0
+        };
+        set(hand + center(yaw(turn.0).then(pitch(turn.1))), turn.0, turn.1, out);
     }
 }
 impl crate::gear::Gear {
@@ -227,7 +254,7 @@ impl World {
         let mut h = m.shield.take()?;
         m.shield = Some(h.clone());
         let mut to = std::mem::take(&mut self.sim.pose);
-        m.stand_shield(1., &mut to, &mut self.sim.spare);
+        m.stand_shield(&self.floor, 1., &mut to, &mut self.sim.spare);
         self.sim.pose = to;
         let met = self.meets_shield(&mut h.body, line, (eye, dir, far), damage as f32, Some(m.kind));
         match met {
@@ -286,7 +313,7 @@ impl World {
             m.shield = Some(h);
             if !burns { continue; }
             let mut at = std::mem::take(&mut self.sim.pose);
-            m.stand_shield(1., &mut at, &mut self.sim.spare);
+            m.stand_shield(&self.floor, 1., &mut at, &mut self.sim.spare);
             if let Some(mut h) = m.shield.take() && self.burns_shield(&mut h.body, &at, (m.x, m.y)) { m.shield = Some(h); }
             self.sim.pose = at;
         }
