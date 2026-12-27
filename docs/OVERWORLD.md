@@ -30,6 +30,10 @@ After buying the signs, open **Village work** from the pause menu to see the two
 
 Orra refits a Watch coat you are already wearing. The finished coat weighs less and carries less noise, with less iron over the arms and legs. The coat is gear. Leave it in the keeper’s locker before risking it. At the hoist, new iron pins hold a basket. From the lower handle, send 12 iron or wood up for a fee of four wood. The bell can wake a nearby guard. The village keeps one parcel for you until it is collected, even if you die.
 
+A trellis on the north side of the kitchen garden takes six loose wood for a bed of herbs. Tend it after the cuttings take root. Frost and standing water stop the growth. Brew one Potion of Healing from the ripe plant if your satchel has room. The plant can be destroyed like the other herbs. Store the potion at the gate if you want to carry it with your next loadout.
+
+The growing bed is part of the current yard. An exact save keeps its remaining time, and a sleeping yard keeps the bed as it was while you are below. A run that redraws the yard starts with a bare bed on return.
+
 ### How to tell if this earns another trip
 
 Give five new players the same invitation to get something out of the dungeon. Leave the lamps and the map out of the instructions. Let them stop whenever they like. Keep a note of each of these moments, in order, and what the player said they were trying to do.
