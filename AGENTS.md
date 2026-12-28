@@ -61,6 +61,7 @@ Codex list them by themselves (Codex through the link `.agents/skills`); anybody
 - `look-at-game`: seeing something without a window, before and after, and reporting in pictures.
 - `add-stuff`, `add-furniture`, `add-creature`, `add-room`: putting something new in, and what the compiler does not ask for.
 - `why-in-lab`: finding out why something happened, or did not.
+- `weapon-feel`: measuring, filming and changing what a weapon does, all of them side by side. `npm run rig` asks everything at once.
 - `judge-balance`: whether the game is still fair and fast enough after a change.
 - `merge-branch`: joining a long-lived branch, and what goes wrong without a word.
 - `check-web`: proving that the web version builds and plays, and how big it is.
