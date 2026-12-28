@@ -21,7 +21,7 @@ pub fn door(k: &mut Kit, t: Touch, down: bool) {
     let iron = Stuff::Iron.ring();
     let (lo, hi) = (iron.pitch * exp2(0.9 - 0.6 * t.size), iron.pitch * 2.4);
     rain(k, Shower { rate: if down { 38. } else { 27. }, end: 26., secs: if down { 0.09 } else { 0.2 }, lo, hi, ring: 0.05, ratio: 1.59, second: 0.6, beat: 0.9, ..S }, 0.22 * g, 0., 0.);
-    if down { touch::lands(&mut k.later(stands), Touch { force: (0.25 + 0.5 * t.size).min(1.), mail: 0., ..t }, 1); }
+    if down { touch::lands(&mut k.later(stands), Touch { force: (0.4 + 0.5 * t.size).min(1.), mail: 0., ..t }, 1); }
     else { touch::strike(k, Touch { by: t.on, on: t.on, size: t.size, force: 0.4, ..t }, 0.42 * g, 0.21); }
 }
 
@@ -40,6 +40,7 @@ pub fn lid(k: &mut Kit, t: Touch) {
 pub fn blow(k: &mut Kit, t: Touch, run: u32) {
     let (on, by) = (touch::as_is(t), t.by.ring());
     let g = (0.3 + 0.7 * t.force) / (1. + 0.12 * run.min(8) as f32).sqrt();
+    if k.strikes(t, (1.3 + 0.25 * on.hard) * g, 0., false) { return; }
     // The weight behind it.
     k.t(Tone { f: 230. - 70. * t.force, to: 78. - 30. * t.force, slide: 0.03 + 0.03 * t.force, d: 0.08 + 0.18 * t.force, amp: (0.62 - 0.25 * on.hard) * g, loose: 0.05, ..T });
     let soft = 1. - on.hard;

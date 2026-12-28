@@ -275,3 +275,22 @@ Every piece in `cast.bank` is cut from one of these recordings by `scripts/cut-c
 | [paper_rustle_2.wav](https://freesound.org/s/426815/) | StarTowerStudio | CC0 1.0 | Moth |
 | [Wind Chimes Raw](https://freesound.org/s/424249/) | mogalini | CC0 1.0 | Wisp |
 | [chimes.wav](https://freesound.org/s/246258/) | Mike888 | CC0 1.0 | Wisp |
+| [mb-melisma 002.aif](https://freesound.org/s/10180/) | batchku | CC0 1.0 | Pell |
+| [mb-melisma 003.aif](https://freesound.org/s/10181/) | batchku | CC0 1.0 | Pell |
+| [mb-melisma 005.aif](https://freesound.org/s/10183/) | batchku | CC0 1.0 | Pell |
+| [mb-melisma 008.aif](https://freesound.org/s/10186/) | batchku | CC0 1.0 | Pell |
+| [mb-melisma 010.aif](https://freesound.org/s/10188/) | batchku | CC0 1.0 | Pell |
+| [mb-melisma 013.aif](https://freesound.org/s/10191/) | batchku | CC0 1.0 | Pell |
+| [mb-oh-le-a-1 008.aif](https://freesound.org/s/10233/) | batchku | CC0 1.0 | Pell |
+| [mb-oh-le-a-1 013.aif](https://freesound.org/s/10238/) | batchku | CC0 1.0 | Pell |
+| [L_mb-beatlessNonesense 004.aif](https://freesound.org/s/10199/) | batchku | CC0 1.0 | Pell |
+| [mb-hoo-hee-2 003.aif](https://freesound.org/s/10149/) | batchku | CC0 1.0 | Pell |
+| [mb-hoo-hee-2 010.aif](https://freesound.org/s/10156/) | batchku | CC0 1.0 | Pell |
+| [mb-hoo-hee-2 012.aif](https://freesound.org/s/10158/) | batchku | CC0 1.0 | Pell |
+| [mb-hoo-hee-2 013.aif](https://freesound.org/s/10159/) | batchku | CC0 1.0 | Pell |
+| [mb-hoo-hee-2 014.aif](https://freesound.org/s/10160/) | batchku | CC0 1.0 | Pell |
+| [mb-hoo-hee-2 017.aif](https://freesound.org/s/10163/) | batchku | CC0 1.0 | Pell |
+| [S_mb-hoo-hee-1 002.aif](https://freesound.org/s/10172/) | batchku | CC0 1.0 | Pell |
+| [Laugh_old_man_4.wav](https://freesound.org/s/166133/) | Adam_N | CC0 1.0 | Pell |
+| [Laugh_old_man_5.wav](https://freesound.org/s/166134/) | Adam_N | CC0 1.0 | Pell |
+| [Laugh_old_man_6.wav](https://freesound.org/s/166150/) | Adam_N | CC0 1.0 | Pell |

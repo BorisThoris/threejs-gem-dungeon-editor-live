@@ -24,7 +24,8 @@ const NINES: usize = 13;
 
 pub struct Sheet {
     pub w: u32, pub h: u32, pub px: Vec<u8>,
-    pub body: Face, pub title: Face, icons: Vec<Cut>, nines: Vec<(Cut, u16)>,
+    pub body: Face, pub title: Face, /// The reading face a row lower, for a whisper and for names, and a good deal larger, for a shout.
+    pub small: Face, pub big: Face, icons: Vec<Cut>, nines: Vec<(Cut, u16)>,
     pub logo: Cut, /// Soft round light, 96 across.
     pub glow: Cut, /// Fades downwards, one texel wide; and rightwards, one texel tall.
     pub fade_v: Cut, pub fade_h: Cut, /// The same, the other way.
@@ -146,9 +147,38 @@ pub fn strokes(c: char) -> (usize, &'static [(u8, u8)]) {
     (*advance, ink)
 }
 
-fn face(pack: &mut Packer, blocks: Blocks, rows: usize, kern: &[(&str, i8)], space: u8, gap: i8, cap: u8, carve: bool) -> Face {
+/// Letters that no row can be taken out of, a row lower by hand: from the top of the small letters down to the line.
+const LOW: &[(char, &str)] = &[('a', ".### #..# #..# .###"), ('s', ".### ##.. ..## ###."), ('x', "#..# .##. .##. #..#"), ('z', "#### ..#. .#.. ####")];
+/// The row that says least, where no two rows beside each other are the same.
+const SPARE: &[(char, usize)] = &[('K', 0), ('Z', 1), ('2', 2), ('3', 2), ('?', 2), ('e', 3), ('é', 3)];
+/// Rows of a capital, and the first of a small letter.
+const CAP: usize = 7;
+const SMALL: usize = 2;
+fn lowered(c: char, p: &Pic) -> Pic {
+    if let Some((_, art)) = LOW.iter().find(|l| l.0 == c) {
+        let rows: Vec<&[u8]> = art.split(' ').map(str::as_bytes).collect();
+        return Pic::from(rows[0].len(), p.h - 1, |x, y| if y >= SMALL && rows.get(y - SMALL).is_some_and(|r| r[x] == b'#') { [255; 4] } else { [0; 4] });
+    }
+    let same = |y: usize| (0..p.w).all(|x| p.on(x as i32, y as i32) == p.on(x as i32, y as i32 + 1));
+    let gone = SPARE.iter().find(|s| s.0 == c).map(|s| s.1).or_else(|| (0..CAP - 1).rev().find(|y| same(*y))).unwrap_or(CAP / 2);
+    Pic::from(p.w, p.h - 1, |x, y| p.at(x as i32, (y + (y >= gone) as usize) as i32))
+}
+/// Two rows higher, and a column wider where two columns in the middle of a letter are alike.
+fn raised(p: &Pic) -> Pic {
+    let row = |y: usize| (0..p.w).map(move |x| p.on(x as i32, y as i32));
+    let col = |x: usize| (0..p.h).map(move |y| p.on(x as i32, y as i32));
+    let twice = (SMALL..CAP - 1).find(|y| row(*y).eq(row(y + 1))).unwrap_or(SMALL + 1);
+    let wide = (1..p.w.saturating_sub(2)).find(|x| col(*x).eq(col(x + 1)));
+    Pic::from(p.w + wide.is_some() as usize, p.h + 2, |x, y| {
+        let y = y - (y > 1) as usize;
+        p.at((x - wide.is_some_and(|w| x > w) as usize) as i32, (y - (y > twice) as usize) as i32)
+    })
+}
+
+fn face(pack: &mut Packer, blocks: Blocks, rows: usize, kern: &[(&str, i8)], space: u8, gap: i8, cap: u8, carve: bool) -> Face { cast(pack, glyph_pics(blocks, rows), kern, space, gap, cap, carve) }
+fn cast(pack: &mut Packer, pics: Vec<(char, Pic)>, kern: &[(&str, i8)], space: u8, gap: i8, cap: u8, carve: bool) -> Face {
     let mut glyphs = vec![Glyph::default(); 95 + EXTRA.chars().count()];
-    for (c, p) in glyph_pics(blocks, rows) {
+    for (c, p) in pics {
         let edge = pack.add(&p.swell([255; 4], true));
         let lit = if carve { bevel(&p) } else { p };
         glyphs[slot(c)] = Glyph { w: lit.w as u8, face: pack.add(&lit), edge };
@@ -292,6 +322,9 @@ fn build() -> Sheet {
     p.add(&Pic::from(3, 3, |_, _| [255; 4]));
     let body = face(&mut p, font_body::GLYPHS, font_body::ROWS, font_body::KERN, font_body::SPACE, 1, 7, false);
     let title = face(&mut p, font_title::GLYPHS, font_title::ROWS, font_title::KERN, font_title::SPACE, 1, 14, true);
+    let letters = glyph_pics(font_body::GLYPHS, font_body::ROWS);
+    let small = cast(&mut p, letters.iter().map(|(c, q)| (*c, lowered(*c, q))).collect(), font_body::KERN, font_body::SPACE, 1, CAP as u8 - 1, false);
+    let big = cast(&mut p, letters.iter().map(|(c, q)| (*c, raised(q))).collect(), font_body::KERN, font_body::SPACE + 1, 1, CAP as u8 + 2, false);
     let icons = icons::ART.iter().map(|art| {
         let rows: Vec<&[u8]> = art.trim().lines().map(str::as_bytes).collect();
         let pic = Pic::from(rows[0].len(), rows.len(), |x, y| ink(rows[y][x]));
@@ -318,7 +351,7 @@ fn build() -> Sheet {
     let blood = p.add(&Pic { w: SIDE, h: SIDE, px: portraits::blood() });
     let h = (p.px.len() / 4 / p.w).next_power_of_two();
     p.px.resize(p.w * h * 4, 0);
-    Sheet { w: p.w as u32, h: h as u32, px: p.px, body, title, icons, nines, logo, glow, fade_v, fade_h, fade_v_back, fade_h_back, disc, ring, disc_big, ring_big, faces, blood }
+    Sheet { w: p.w as u32, h: h as u32, px: p.px, body, title, small, big, icons, nines, logo, glow, fade_v, fade_h, fade_v_back, fade_h_back, disc, ring, disc_big, ring_big, faces, blood }
 }
 
 #[cfg(test)]
@@ -347,5 +380,18 @@ mod tests {
             assert!(!parts.is_empty() && parts.iter().all(|&(x, y)| x < f.glyph(c).w && (y as usize) < font_body::ROWS), "{c:?}");
         }
         assert_eq!(&Sheet::get().px[..4], &[255; 4]);
+    }
+    /// No two letters may come out alike, or a whisper would say something else.
+    #[test]
+    fn a_whisper_and_a_shout_have_every_letter() {
+        let sheet = Sheet::get();
+        let look = |f: &Face, c: char| { let g = f.glyph(c).face; (0..g.h).map(|y| (0..g.w).map(|x| sheet.px[((g.y + y) as usize * sheet.w as usize + (g.x + x) as usize) * 4 + 3] > 0).collect::<Vec<_>>()).collect::<Vec<_>>() };
+        for (f, rows) in [(&sheet.small, font_body::ROWS - 1), (&sheet.big, font_body::ROWS + 2)] {
+            assert_eq!(f.cap as usize, rows - 2);
+            for (i, a) in ('!'..='~').enumerate() {
+                assert!(f.has(a) && f.glyph(a).face.h as usize == rows, "{a:?}");
+                for b in ('!'..='~').skip(i + 1) { assert!(look(f, a) != look(f, b) || look(&sheet.body, a) == look(&sheet.body, b), "{a:?} and {b:?}"); }
+            }
+        }
     }
 }

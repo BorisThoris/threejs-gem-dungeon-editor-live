@@ -138,7 +138,8 @@ fn contrast(at: crate::draw::R, out: &UiFrame, behind: [f32; 3]) -> f32 {
 fn every_line_over_the_room_reads_over_the_sky() {
     let (atlas, _) = stage::atlas();
     let mut bad = vec![];
-    for (w, h) in SIZES { for name in ["hud", "hud_chased", "hud_gloom_pad", "hud_touch"] { for high in [false, true] { for sky in [WHITE_WALL, [63., 141., 240.]] {
+    for (w, h) in SIZES { for name in ["hud", "hud_chased", "hud_gloom_pad", "hud_touch"] { for high in [false, true] { for sky in [WHITE_WALL, [63., 141., 240.]] { for loud in [crate::Loud::Whispered, crate::Loud::Said, crate::Loud::Shouted] {
+        if loud != crate::Loud::Said && sky != WHITE_WALL { continue; }
         let mut sc = scene(name);
         sc.settings.high_contrast = high;
         let mut ui = Ui::new(&atlas);
@@ -146,17 +147,22 @@ fn every_line_over_the_room_reads_over_the_sky() {
         stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
         ui.log = Log::default();
         let said = "Water, Four! Lie down in the water, Four!";
-        ui.frame(&Ctx { speech: Some(crate::Speech { who: "Nine", text: said, near: high }), ..ctx(&sc, w, h) }, &mut sc.settings.clone(), &mut out);
+        let mob = crate::says::tests::beside(sc.world.as_mut().unwrap());
+        ui.frame(&Ctx { speech: Some(crate::Speech { who: "Nine", mob, text: said, spoken: said.len(), left: 1., loud, afraid: high, ..Default::default() }), ..ctx(&sc, w, h) }, &mut sc.settings.clone(), &mut out);
         assert!(ui.log.lines.iter().any(|l| l.2.contains("Nine")), "what is said is not written in {name} at {w}x{h}");
-        let at = ui.log.lines.iter().find(|l| l.2.contains("Nine")).unwrap().0;
-        for l in ui.log.lines.iter().filter(|l| l.0 != at) { assert!(l.0.x >= at.x + at.w || at.x >= l.0.x + l.0.w || l.0.y >= at.bottom() || at.y >= l.0.bottom(), "what is said is on top of \"{}\" in {name} at {w}x{h}", l.2); }
+        // The name and every row of the words, and all of the plate they stand on.
+        let at = ui.says.plates[0].1;
+        let own = |l: &(crate::draw::R, u32, String)| l.0.and(at) == l.0;
+        let words: Vec<&str> = ui.log.lines.iter().filter(|l| own(l)).map(|l| l.2.as_str()).collect();
+        assert_eq!(words.join(" ").replace("  ", " "), format!("Nine {said}"), "{name} at {w}x{h}");
+        for l in ui.log.lines.iter().filter(|l| !own(l)) { assert!(l.0.x >= at.x + at.w || at.x >= l.0.x + l.0.w || l.0.y >= at.bottom() || at.y >= l.0.bottom(), "what is said is on top of \"{}\" in {name} at {w}x{h}", l.2); }
         let keys: Vec<String> = sc.settings.keys.iter().map(|k| stage::key_name(*k)).collect();
         let map = crate::hud::corner(&ctx(&sc, w, h));
         for (at, _, s) in ui.log.lines.iter().filter(|l| l.0.bottom() < h - crate::strip(w) - 12. && !map.has(l.0.mid()) && !keys.contains(&l.2)) {
             let k = contrast(*at, &out, sky);
             if !(4.5..99.).contains(&k) { bad.push(format!("{name} {w}x{h}, high contrast {high}, over {sky:?}: \"{s}\" {k:.2} to 1")); }
         }
-    } } } }
+    } } } } }
     assert!(bad.is_empty(), "{} faults:\n{}", bad.len(), bad.join("\n"));
 }
 

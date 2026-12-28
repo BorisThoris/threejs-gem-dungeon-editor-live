@@ -585,7 +585,8 @@ impl Ui {
         let busy = self.satchel.pick.is_some() || self.satchel.moving.is_some();
         let accept = if self.satchel.moving.is_some() { "Put it here" } else { "Choose" };
         let back = self.footer(ctx, pen, accept, if busy { "Never mind" } else { "Back" });
-        if !busy && ctx.device != Device::Pad {
+        // What somebody says meanwhile is written in its place.
+        if !busy && ctx.device != Device::Pad && !self.says.over_a_menu(s) {
             let hint = if ctx.device == Device::Touch { "Drag items between slots" }
                 else if ctx.w >= 460. { "Drag items · Left / right click a weapon to equip" } else { "Slot key to bind" };
             pen.text(8., ctx.h - FOOT + 5., hint, TEXT, On::Shade);
@@ -737,7 +738,7 @@ impl Ui {
         pen.dy = 0.;
         pen.alpha = 1.;
         // A reminder that rooms can be marked, where there is room to say so.
-        if !tall && ctx.device != Device::Touch {
+        if !tall && ctx.device != Device::Touch && !self.says.over_a_menu(s) {
             let g = bind_glyph(pen, ctx, s, Bind::Mark, 0., 0., false);
             bind_glyph(pen, ctx, s, Bind::Mark, 8., ctx.h - FOOT + 2., true);
             pen.text(12. + g, ctx.h - FOOT + 5., "marks the room you are in", DIM, On::Shade);

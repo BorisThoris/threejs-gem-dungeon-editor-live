@@ -42,12 +42,14 @@ impl Default for Hud {
     fn default() -> Hud { Hud { map: LiveMap::Corner, captions: vec![], clock: 0., met: false, oil: 0., gems: 0, lives: 0, chase: 0., gems_t: 9., lives_t: 9., grin: 9., hurt: 9., hit: 9., kill: 9., hurt_at: (0., 0.), hunter: (0., 0.), hurt_by: None, low: 8., warm: 0., panel_y: 8., ail: None } }
 }
 
+/// What is written of a sound when captions are on.
+pub fn caption_of(e: Ev) -> Option<&'static str> { caption(e).map(|c| c.0) }
 /// What a sound says when captions are on, and how far off it still deserves a line.
 fn caption(e: Ev) -> Option<(&'static str, f32)> {
     use Ev::*;
     Some(match e {
         WardenStep => ("heavy steps", 13.), WardenSpots => ("the Warden roars", 40.), WardenLoses => ("the Warden loses you", 40.), WardenSwing => ("iron swings", 8.), WardenReturns => ("something large stands up", 99.),
-        SentrySees => ("a sentry hums at you", 14.), SentryAlarm => ("a sentry shrieks", 40.), BatsStir => ("wings shifting", 12.), BatsBurst => ("bats, all at once", 30.),
+        SentrySees => ("a sentry hums at you", 14.), SentryAlarm => ("a sentry shrieks", 40.), BatsStir => ("wings shifting, and a squeak", 12.), BatsBurst => ("bats, all at once", 30.),
         ThiefCome => ("small feet, running", 30.), ThiefTakes => ("a gem, taken", 30.), ReaperComes => ("a scythe drags", 99.), HarrierCome => ("wingbeats overhead", 99.), HarrierDive => ("it dives", 20.),
         BoneRise => ("bones getting up", 14.), BoneSwing => ("a pick swings", 8.), Gather => ("something draws itself together", 8.), Hollow => ("a knock, and it is hollow", 8.), Seep => ("something running away behind stone", 6.), KeeperSwing => ("a halberd turns", 10.), KeeperRises => ("the Keeper stands", 20.), RatSqueak => ("a rat squeals", 10.), ToadCroak => ("a toad croaks", 10.),
         WispCalls => ("a voice, calling", 24.), Draft => ("a draft, whistling", 8.), Dart => ("a dart, loosed", 12.), SpikesArm => ("spikes grinding", 6.), FlagCrack => ("the floor cracks", 6.),
@@ -83,6 +85,8 @@ fn caption(e: Ev) -> Option<(&'static str, f32)> {
         Outfit => ("ether threading into gear", 8.),
         BowDraws => ("a bow, drawn in the wall", 10.),
         Toll => ("a great bell", 99.),
+        WardenStagger => ("the Warden, growling", 14.), WardenRout => ("the Warden, crying out as it falls", 40.), BossDead => ("something huge, crying out for the last time", 99.), KeeperKneels => ("a long breath, going out of iron", 20.),
+        HarrierDown => ("a shriek, falling", 30.), ThiefAway => ("a giggle, going away", 30.), ThiefCaught => ("a yelp", 30.), ReaperStrikes => ("a shriek, and a scythe", 40.),
         Hum => ("a crack in the wall, humming", 5.), IronHums => ("iron, humming in the open", 14.), Gulp => ("the wall, swallowing", 9.),
         Flood => ("a gate gives, and something is coming", 30.), Creak => ("wood, straining", 12.),
         _ => return None,
@@ -219,6 +223,7 @@ impl Ui {
     }
 
     pub(crate) fn draw_hud(&mut self, ctx: &Ctx, w: &World, s: &mut Settings, pen: &mut Pen, map: &mut MapImage, acts: &mut Vec<Action>) {
+        self.says.keeps(pen);
         if self.packing() { return self.ground_pack(ctx, w, s, pen, acts); }
         if self.pack_exit > 0. && !ctx.press.pause && !ctx.press.inventory {
             self.status(ctx, w, s, pen, ctx.device == Device::Touch);
@@ -263,6 +268,8 @@ impl Ui {
             self.plot(ctx, w, pen, map, view, (ctx.w / 2. - p.x * k).round(), (ctx.h / 2. - 40. - p.y * k).round(), k);
         }
         self.hunted(ctx, w, s, pen);
+        // From here on nothing that is said may cover what is drawn.
+        self.says.keeps(pen);
         self.sights(ctx, w, s, pen);
         self.underfoot(ctx, w, pen);
         self.power.watch(w, dt);
@@ -421,7 +428,7 @@ impl Ui {
                 if gw > 0. { bind_glyph(pen, ctx, s, b, ((ctx.w - gw) / 2.).round(), top.y, true); top.top(17.); }
             }
             pen.alpha = 1.;
-        } else if !quiet {
+        } else if !quiet && !(s.subtitles && self.says.voiced == Some(w.notice_at)) {
             let nh = pen.height(&w.notice, nw);
             pen.alpha = ease(age / 0.25) * (1. - smooth((age - 5.2) / 0.8));
             pen.para(R { h: nh, ..said }, Al::Mid, &w.notice, TEXT, On::Strip);
@@ -432,7 +439,6 @@ impl Ui {
         if s.captions { self.captions(ctx, w, pen, if tall { y.max(top.y) } else { y }, dt); }
 
         self.status(ctx, w, s, pen, touch);
-        if s.subtitles && let Some(l) = &ctx.speech { subtitle(ctx, pen, l, touch); }
         if touch { self.touch_overlay(ctx, w, pen, s.left_touch); }
         pen.layer();
         if let Some(q) = &w.prompt {
@@ -443,8 +449,8 @@ impl Ui {
                 let chin = w.floor.ground_at(m.x, m.y) + gem_matter::folk::chin(m.figure());
                 ((ctx.to_screen)(m.x, m.y, chin).1 + 4. - ctx.h / 2.).clamp(19., ctx.h * 0.3)
             });
-            // Over an open satchel one chooses with the eyes, so it is said at the lower edge, over the strip and what is spoken there.
-            let low = w.satchel_asks().then(|| ctx.h - crate::strip(ctx.w) - ABOVE - ctx.speech.as_ref().filter(|_| s.subtitles).map_or(0., |l| spoken(ctx, pen, l, touch).2 + 4.));
+            // Over an open satchel one chooses with the eyes, so it is said at the lower edge, over the strip.
+            let low = w.satchel_asks().then(|| ctx.h - crate::strip(ctx.w) - crate::says::ABOVE);
             self.prompt(ctx, s, pen, asks.as_ref().unwrap_or(q), (aside, under, low), w.lift_progress());
         }
     }
@@ -527,23 +533,8 @@ impl Ui {
     }
 }
 
-/// So high over the strip that it is clear of the face and of the crouch and what is set, which stand up from it.
-const ABOVE: f32 = 26.;
-/// What is said, how wide it may be and how high it is then.
-fn spoken(ctx: &Ctx, pen: &Pen, l: &crate::Speech, touch: bool) -> (String, f32, f32) {
-    let text = format!("{}: {}", l.who, l.text);
-    let most = if touch { 210f32 } else { 300. }.min(ctx.w - 24.);
-    let h = pen.height(&text, most);
-    (text, most, h)
-}
-/// What somebody says, low in the middle, over the strip.
-fn subtitle(ctx: &Ctx, pen: &mut Pen, l: &crate::Speech, touch: bool) {
-    let (text, most, h) = spoken(ctx, pen, l, touch);
-    pen.para(r(((ctx.w - most) / 2.).round(), ctx.h - crate::strip(ctx.w) - ABOVE - h, most, h), Al::Mid, &text, if l.near { PALE } else { TEXT }, On::Strip);
-}
-
 /// The arrow for something that lies that way, by `bearing`, and so far off.
-fn side(a: f32, far: f32) -> Icon {
+pub(crate) fn side(a: f32, far: f32) -> Icon {
     if far < UNDERFOOT { Icon::Dot } else if a.sin().abs() > a.cos().abs() { if a.sin() > 0. { Icon::ArrowR } else { Icon::ArrowL } } else if a.cos() > 0. { Icon::ArrowU } else { Icon::ArrowD }
 }
 #[test]
