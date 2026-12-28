@@ -19,7 +19,8 @@ fn sound(b: &[f32]) { assert!(b.iter().all(|x| x.is_finite() && x.abs() <= CEILI
 
 #[test]
 fn every_event_is_heard_and_then_over() {
-    for ev in patches::every() {
+    // A weapon that is laid down is heard as the loose thing that it then is.
+    for ev in patches::every().filter(|e| *e != Ev::WeaponLay) {
         let mut a = Audio::new(SR, 3);
         a.apply(Cmd::Scene(Scene { alarm: 3., ..scene() }));
         hear(&mut a, 0.5);
@@ -459,24 +460,21 @@ fn a_landing_is_heard() {
 }
 
 #[test]
-fn recorded_words_arrive_from_the_side_and_stop_when_cut() {
-    use gem_audio::speech::{Clip, Speech};
-    use gem_core::rng::hash;
-
-    let clip = Clip::find("Nine", hash("That's nine bells.")).expect("Nine's bell count is recorded");
-    assert!(Clip::find("Nine", hash("An unrecorded piece.")).is_none());
+fn spoken_words_arrive_from_the_side_and_stop_when_cut() {
     let take = |cut| {
         let mut a = Audio::new(SR, 3);
         a.apply(Cmd::Scene(Scene { music: 0., ..Scene::empty() }));
         let place = gem_audio::voice::Place { pan: -0.75, late: 0.11, wet: 0., ..HERE };
-        let voice = Speech { clip, starts: 3., elapsed: 0., x: 0., y: 0., over_menu: false };
-        a.apply(Cmd::Speech(Some((voice, place))));
+        a.apply(Cmd::Speech(Some((says("That's nine bells.", false), place))));
         assert!(peak(&hear(&mut a, 0.1)) < 1e-5);
-        let first = hear(&mut a, 0.28);
+        let first = hear(&mut a, 0.4);
         let side = |i| first.iter().skip(i).step_by(2).map(|s| s * s).sum::<f32>();
-        assert!(side(0) > 4. * side(1) && side(0) > 0.1);
+        assert!(side(0) > 4. * side(1) && side(0) > 0.1, "{} {}", side(0), side(1));
         if cut { a.apply(Cmd::Speech(None)); }
-        hear(&mut a, 0.06);
+        let edge = hear(&mut a, 0.06);
+        // It stops within a moment, and without a click: no step between two samples is wider than those of the voice itself.
+        let widest = |s: &[f32]| s.iter().zip(&s[2..]).map(|(a, b)| (a - b).abs()).fold(0., f32::max);
+        if cut { assert!(widest(&edge) <= widest(&first) * 1.05, "{} {}", widest(&edge), widest(&first)); }
         let tail = hear(&mut a, 0.36);
         sound(&tail);
         rms(&tail)
@@ -484,17 +482,14 @@ fn recorded_words_arrive_from_the_side_and_stop_when_cut() {
     let (whole, cut) = (take(false), take(true));
     assert!(whole > 0.005 && cut < whole / 50., "whole {whole}, cut {cut}");
 }
+fn says(text: &str, over_menu: bool) -> gem_audio::speech::Speech { gem_audio::speech::Speech { words: gem_audio::say::Words::new(text), throat: Default::default(), within: f32::MAX, starts: 3., elapsed: 0., x: 0., y: 0., over_menu } }
 
 #[test]
 fn the_outfitter_can_still_be_heard_while_his_menu_is_open() {
-    use gem_audio::speech::{Clip, Speech};
-    use gem_core::{folk::OUTFITTER, rng::hash};
-
-    let clip = Clip::find(OUTFITTER.name, hash(OUTFITTER.hello)).expect("the fitting is voiced");
     let during = |over_menu| {
         let mut a = Audio::new(SR, 3);
         a.apply(Cmd::Scene(Scene { music: 0., paused: true, ..Scene::empty() }));
-        a.apply(Cmd::Speech(Some((Speech { clip, starts: 3., elapsed: 0., x: 0., y: 0., over_menu }, HERE))));
+        a.apply(Cmd::Speech(Some((says(gem_core::folk::OUTFITTER.hello, over_menu), HERE))));
         let heard = hear(&mut a, 0.7);
         sound(&heard);
         peak(&heard)

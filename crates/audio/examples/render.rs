@@ -1,5 +1,5 @@
 //! Renders everything to WAV files, faster than real time and without a loudspeaker.
-//!     cargo run --release -p gem_audio --example render -- <folder> [fx|falls|chops|held|pour|music|run|speed]...
+//!     cargo run --release -p gem_audio --example render -- <folder> [voices|fx|falls|chops|held|pour|music|run|speed]...
 
 use gem_audio::held::{ALL, HUMS, Level, OFF};
 use gem_audio::scene::room;
@@ -95,6 +95,65 @@ fn staged(dir: &Path, name: &str, mut w: World, secs: f32, mut each: impl FnMut(
     println!("    voices: most {most}, mean {:.1}, none free in {full} of {frames} frames; before the limiter {:.1} dB, which acted in {pressed} blocks", sum as f32 / frames as f32, 20. * loud.max(1e-6).log10());
 }
 
+/// Whoever speaks says all there is for them to say, dry, each piece in a file of its own, and `list.tsv` tells which is which;
+/// a few of them again in a room. Whoever only cries goes through all of their cries.
+fn voices(dir: &Path) {
+    use gem_audio::cry::{Sung, alone};
+    use gem_audio::say::{Score, Words};
+    use gem_audio::throat::{Feels, Throat};
+    use gem_audio::{dsp::BLOCK, speech::Speech, tract::Tract};
+    use gem_core::{folk, rng::hash};
+    use gem_matter::{Figure, Zone, plan};
+    let both = |s: &[f32]| s.iter().flat_map(|x| [*x, *x]).collect::<Vec<f32>>();
+    let (mut list, mut said, mut spent) = (String::new(), 0., 0.);
+    let mut score = Box::new(Score::default());
+    let mut speaks = |who: &str, i: usize, text: &str, t: Throat, within: f32| {
+        let from = ticks();
+        score.say(&Words::new(text), t.pace, t.lively, within, t.seed);
+        let (mut v, mut out) = (Tract::new(SR), vec![]);
+        v.begin(0., &t, i as u32);
+        while !v.done(&score) { let mut b = [0.; BLOCK]; v.run(&score, &t, &mut b); out.extend(b); }
+        (said, spent) = (said + out.len() as f32 / SR, spent + (ticks() - from) / cycle_rate());
+        let name = format!("{who}_{i:03}");
+        save(dir, &name, &both(&out));
+        list += &format!("{}\t{text}\t{who}\n", dir.join(format!("{name}.wav")).display());
+    };
+    for who in gem_talk::Who::ALL {
+        let f = match who { gem_talk::Who::Nine | gem_talk::Who::Four => Figure::Bonehand, gem_talk::Who::Shopkeeper => Figure::Shopkeeper, gem_talk::Who::Courier => Figure::Courier, gem_talk::Who::Pell => Figure::Watcher, gem_talk::Who::Orra => Figure::Smith };
+        let t = Throat::of(f, None, hash(who.name()));
+        println!("{} {t:?}", who.name());
+        for (i, p) in gem_talk::pieces::pieces(who).iter().enumerate() {
+            let raised = if p.readings.contains(&gem_talk::rules::Reading::Raised) { 0.8 } else { 0. };
+            speaks(who.name(), i, &p.text, t.feels(Feels { raised, ..Feels::default() }).speaking(), (gem_talk::talk::takes(p.text.chars().count()) - gem_talk::talk::LEAD) as f32);
+        }
+    }
+    for p in folk::PEOPLE.iter().chain([&folk::OUTFITTER]) {
+        let t = Throat::of(gem_core::ether::figure(p.kind), None, hash(p.name)).speaking();
+        println!("{} {t:?}", p.name);
+        for (i, text) in p.voice_lines().collect::<std::collections::BTreeSet<_>>().into_iter().enumerate() { speaks(&format!("Yard{}", p.name), i, text, t, f32::MAX); }
+    }
+    println!("{said:.0} s of speech; one voice costs {:.2} % of a core", spent as f32 / said * 100.);
+    std::fs::write(dir.join("list.tsv"), list).unwrap();
+    // The same cries out of every body that has a head, and of whatever cries without one.
+    let cries = |f: Figure| patches::every().any(|e| (0..5).any(|n| gem_audio::cry::of(e, n as f32).is_some_and(|c| c.2 == f)));
+    for &f in Figure::ALL.iter().filter(|f| plan(**f).slots.iter().any(|s| s.zone == Zone::Head) || cries(**f)) {
+        let t = Throat::of(f, None, 1);
+        let mut out = vec![];
+        for c in Sung::ALL { out.extend(alone(c, &t, SR, 3)); }
+        save(dir, &format!("cries_{f:?}"), &both(&out));
+    }
+    // In a room, whole and hurt, bold and afraid.
+    let bone = Throat::of(Figure::Bonehand, None, hash("Nine"));
+    for (name, t) in [("whole", bone), ("afraid", bone.feels(Feels { afraid: 1., ..Feels::default() })), ("raised", bone.feels(Feels { raised: 1., ..Feels::default() })), ("full_of_holes", Throat { holes: 0.8, ..bone }), ("wet", Throat { wet: 0.5, ..bone }), ("all_ether", Throat { ether: 1., of: Stuff::Ether, ..bone }), ("of_iron", Throat { of: Stuff::Iron, rings: 0.44, ..bone })] {
+        let mut a = Audio::new(SR, 7);
+        a.apply(Cmd::Scene(Scene { live: true, music: 0., room: room(1, 80.), ..Scene::empty() }));
+        let mut out = vec![];
+        a.apply(Cmd::Speech(Some((Speech { words: Words::new("Did you hear that? The count came out wrong. There were nine of us, by the door."), throat: t.speaking(), within: f32::MAX, starts: 1., elapsed: 0., x: 0., y: 0., over_menu: false }, HERE))));
+        seconds(&mut a, &mut out, 7.);
+        save(dir, &format!("room_nine_{name}"), &out);
+    }
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let dir = std::path::PathBuf::from(args.next().expect("a folder to write to"));
@@ -103,6 +162,7 @@ fn main() {
     let on = |k: &str| want.is_empty() || want.iter().any(|w| w == k);
     let base = Scene { live: true, music: 0., room: room(1, 80.), ..Scene::empty() };
 
+    if on("voices") { voices(&dir); }
     if on("fx") {
         let mut variants: Vec<(String, Ev, f32, u8, f32)> = patches::every().map(|e| (format!("fx_{e:?}"), e, usual(e), 1, 1.)).collect();
         for on in [Stuff::Wood, Stuff::Stone, Stuff::Flesh, Stuff::Water, Stuff::Ember, Stuff::Bone, Stuff::Ice, Stuff::Clinker] { for (w, force) in [("walk", 0.35), ("run", 0.7)] { variants.push((format!("step_{on:?}_{w}"), Ev::Step, Touch { on, by: Stuff::Cloth, size: 0.4, force, ..Touch::default() }.pack(), 1, 1.)); } }
@@ -127,7 +187,7 @@ fn main() {
             let mut out = vec![];
             seconds(&mut a, &mut out, 0.6);
             out.clear();
-            for _ in 0..if matches!(ev, Ev::Step) { 4 } else { 1 } { a.apply(Cmd::Play { ev, n, at: Place { ..HERE } }); seconds(&mut a, &mut out, if ev == Ev::Step { 0.35 } else { 3. }); }
+            for _ in 0..if matches!(ev, Ev::Step) { 4 } else { 1 } { if let Some(t) = gem_audio::cry::made(ev, n) { a.apply(Cmd::Throat(t)); } a.apply(Cmd::Play { ev, n, at: Place { ..HERE } }); seconds(&mut a, &mut out, if ev == Ev::Step { 0.35 } else { 3. }); }
             save(&dir, &name, &out);
         }
     }

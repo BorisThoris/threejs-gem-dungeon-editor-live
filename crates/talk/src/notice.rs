@@ -5,8 +5,6 @@
 //! nothing in the run. It goes by the steps of the world and not by frames, so the words are the same on every screen.
 
 use crate::facts::*;
-use crate::murmur;
-use crate::rules::Reading;
 use crate::talk::{Line, Said, Talk};
 use gem_core::life::senses::{Mark, Of, Sense};
 use gem_core::map::{DoorKind, MobKind, OPAQUE, ThingKind};
@@ -39,11 +37,7 @@ impl Was { fn new() -> Was { Was { mode: Mode::Idle, arms: 2, legs: 2, burns: fa
 /// Listens to the two of them for the player. One for a run.
 pub struct Ears { pub talk: Talk, floor: (u32, u32, u32), was: [Was; 2], walk: Field, deaf: Vec<bool>, steps: u32, hears: bool, chat: f64, chats: u32,
     /// What comes to somebody's mind only after a while: when, and until when it is still worth it.
-    later: Vec<(f64, f64, &'static str)>, smelt: Vec<Stuff>,
-    /// The syllables that begin in this step, as a note, a voice and how it is said; and up to when they have been given out.
-    pub voice: Vec<Syllable>, given: f64 }
-#[derive(Clone, Copy, Debug)]
-pub struct Syllable { pub note: f32, pub x: f32, pub y: f32, pub reading: Reading, pub who: Who, pub piece: u32 }
+    later: Vec<(f64, f64, &'static str)>, smelt: Vec<Stuff> }
 
 fn fights(m: &Mob) -> bool { matches!(m.mode, Mode::Chase | Mode::Windup | Mode::Attack | Mode::Stagger | Mode::Rise) }
 fn stuff(s: Stuff) -> Option<&'static str> { Some(match s { Stuff::Water => "water", Stuff::Oil => "oil", Stuff::Slag => "slag", Stuff::Blood => "blood", Stuff::Ice => "ice", _ => return None }) }
@@ -65,26 +59,19 @@ fn by(w: &World, x: f32, y: f32) -> Option<&'static str> {
 impl Ears {
     /// `run` counts the runs of this player, and `said` is what they have heard in the earlier ones.
     pub fn new(seed: u32, run: u32, said: Said) -> Ears {
-        Ears { talk: Talk::new(seed, run, said), floor: (0, u32::MAX, 0), was: [Was::new(); 2], walk: Field::default(), deaf: vec![], steps: 0, hears: false, chat: 0., chats: 0, later: vec![], smelt: vec![], voice: vec![], given: -1. }
+        Ears { talk: Talk::new(seed, run, said), floor: (0, u32::MAX, 0), was: [Was::new(); 2], walk: Field::default(), deaf: vec![], steps: 0, hears: false, chat: 0., chats: 0, later: vec![], smelt: vec![] }
     }
-    /// Whose line it is, and where they are, if somebody is speaking.
-    pub fn now(&self, w: &World) -> Option<(&Line, (f32, f32))> {
+    /// Whose line it is, and who that is, if somebody is speaking.
+    pub fn speaks<'a>(&self, w: &'a World) -> Option<(&Line, &'a Mob)> {
         let l = self.talk.now.as_ref().filter(|l| (w.time as f64) < l.end + 0.9)?;
         let m = w.mobs.iter().find(|m| Some(m.id) == w.pair.map(|p| p[PAIR.iter().position(|q| *q == l.who).unwrap_or(0)]))?;
-        Some((l, (m.x, m.y)))
+        Some((l, m))
     }
+    /// The same, and only where they are.
+    pub fn now(&self, w: &World) -> Option<(&Line, (f32, f32))> { self.speaks(w).map(|(l, m)| (l, (m.x, m.y))) }
 
     /// After each step of the world, before its events are taken away.
-    pub fn step(&mut self, w: &World) {
-        self.voice.clear();
-        self.listens(w);
-        let t = w.time as f64;
-        if let Some((l, (x, y))) = self.now(w) {
-            let new: Vec<Syllable> = murmur::beats(l).into_iter().filter(|b| b.at <= t && b.at > self.given).filter_map(|b| { let (piece, _) = l.piece_at(b.at)?; Some(Syllable { note: b.note, x, y, reading: l.reading, who: l.who, piece: gem_core::rng::hash(piece) }) }).collect();
-            self.voice = new;
-        }
-        self.given = t;
-    }
+    pub fn step(&mut self, w: &World) { self.listens(w); }
     fn listens(&mut self, w: &World) {
         let t = w.time as f64;
         let key = (w.seed, w.depth, w.cycle);

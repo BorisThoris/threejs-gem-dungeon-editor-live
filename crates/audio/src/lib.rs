@@ -1,4 +1,4 @@
-//! The sound of Gem Dungeon: synthesis for the world, by what each thing in it is made of, and recorded words for those who speak.
+//! The sound of Gem Dungeon: synthesis for the world, by what each thing in it is made of, and for the words of those who speak.
 //!
 //! `Sound` is the game's end: give it the world and its events once a frame. `Audio` is the instrument at the other
 //! end of a lock-free queue, and renders just as well into a file. In between, `scene` turns a world into what can be
@@ -8,6 +8,7 @@ pub mod answers;
 pub mod birds;
 mod outside;
 mod asked;
+pub mod cry;
 mod drop;
 pub mod dsp;
 mod hall;
@@ -21,8 +22,11 @@ mod queue;
 mod rate;
 pub mod rings;
 pub mod taps;
+pub mod throat;
 pub mod touch;
+pub mod tract;
 pub mod shower;
+pub mod say;
 pub mod scene;
 pub mod score;
 pub mod speech;
@@ -107,6 +111,8 @@ impl Listener {
             // A nick is not a limb.
             let size = if e.kind == Ev::Shed { 0.55 + 0.45 * (e.cells as f32 / 300.).min(1.) }
                 else if e.charged_swing() { 1.22 } else { 1. };
+            if let Some((_, _, f)) = cry::of(e.kind, e.n) && let Some(w) = world { send(Cmd::Throat(cry::whose(w, e, f))); }
+            if let Some((cry, loud, t)) = world.and_then(|w| cry::struck(w, e)) { send(Cmd::Cry(cry, t, Place { gain: at.gain.min(1.), ..at }, loud)); }
             let n = match e.kind { Ev::Pour => patches::much(e.n, e.cells as f32 / 30.), Ev::Clink => patches::much(e.n, e.cells as f32 / 100.), Ev::Kick => 0., Ev::BowDraws => e.bow_release().map_or(e.n, |(_, draw)| 2.5 + 0.4 * draw), _ => e.n };
             if let Some(b) = world.and_then(|w| w.rung.of(e).copied().or_else(|| touch::figure(w, e).and_then(gem_core::bulk::Bulk::whole))) { send(Cmd::Form(rings::form(&b))); }
             send(Cmd::Play { ev: e.kind, n: touch.unwrap_or(n), at: Place { gain: at.gain.min(1.) * size, ..at } });

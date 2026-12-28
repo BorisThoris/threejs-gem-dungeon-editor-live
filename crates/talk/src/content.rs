@@ -9,7 +9,7 @@ pub const STEPS: &[(Fact, &[(i32, &str)])] = &[
     (Fact::YouIron, &[(0, "A pinch"), (10, "Ten grains"), (20, "Twenty grains"), (40, "Forty grains"), (100, "A hundred grains"), (300, "Too many grains")]),
 ];
 
-/// Whatever a slot may be filled with, so that all of it can be recorded. What is on no list is not said aloud.
+/// Whatever a slot may be filled with, so that all of it can be listed. What is on no list is not said aloud.
 pub enum Fill { Words(&'static [&'static str]), Numbers(i32, i32) }
 pub const FILL: &[(Fact, Fill)] = &[
     (Fact::YouAt, Fill::Words(&["barrel", "door", "pillar", "brazier", "chest", "crate", "arch", "stair"])),

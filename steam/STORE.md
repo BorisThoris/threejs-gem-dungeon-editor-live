@@ -159,9 +159,8 @@ the owner can say. A draft that hides nothing:
 
 To be looked at before it is sent:
 
-1. **Voices.** None are in this build. It has been decided that some who live in the game will speak, with samples made beforehand by a speech model and no real
-   person's voice. On the day that is in the build, the last sentence of the first paragraph is wrong. Put instead: "Spoken lines were generated beforehand with
-   a speech model (NAME, LICENCE); no real person's voice was copied." The model's licence has to allow selling the result.
+1. **Voices.** Some who live in the game speak. Their voices are computed by the game's own code while it runs, from rules and from the body of whoever speaks. No
+   recording and no speech model is in it, and no real person's voice was copied, so the draft stands as it is.
 2. **The trailer's music** (`project-media/music/run.m4a`): where it is from is written down nowhere in this repository.
 3. **The shop's pictures**, once there are any: if a generator had a hand in them, say so here.
 

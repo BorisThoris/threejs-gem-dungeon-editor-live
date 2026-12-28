@@ -17,7 +17,8 @@ use gem_core::Ev;
 #[derive(Clone, Copy)]
 pub enum Cmd { Scene(Scene), Play { ev: Ev, n: f32, at: Place }, /// What the next one to be played is a piece of.
     Form(crate::rings::Form), Ui(u8), /// The screen pours itself into another: which way, and for how many seconds.
-    Pour(u8, f32), Speech(Option<(crate::speech::Speech, Place)>) }
+    Pour(u8, f32), Speech(Option<(crate::speech::Speech, Place)>), /// Whose throat the next event comes out of; and a cry by itself, with how loud.
+    Throat(crate::throat::Throat), Cry(crate::cry::Sung, crate::throat::Throat, Place, f32) }
 
 /// Samples the half-rate path is behind: a block of ours, a block of theirs, and the filter's own delay.
 const LAG: usize = 2 * BLOCK + 15;
@@ -29,7 +30,7 @@ pub const CEILING: f32 = 0.95;
 
 pub struct Audio {
     sr: f32, scene: Scene, awake: bool, form: Option<crate::rings::Form>,
-    fx: Pool, ui: Pool, held: Held, score: Score, voice: crate::speech::SpeechVoice,
+    fx: Pool, ui: Pool, held: Held, score: Score, voice: crate::speech::SpeechVoice, cries: crate::cry::Cries,
     room: Hall, taps: Taps, hall: Hall, echo: Echo, /// Where a pour rings, and for how much longer: it costs nothing between them.
     veil: Hall, veiled: f32,
     world: Bus, front: Bus, music: Bus,
@@ -61,7 +62,7 @@ impl Audio {
         let scene = Scene { volume: 0., music: 0., ..Scene::empty() };
         Audio {
             sr, scene, awake: false, form: None, fx: Pool::new(28, 14, sr, seed ^ 0xf0).halving(), ui: Pool::new(16, 8, sr, seed ^ 0x01), held: Held::new(hsr, seed ^ 0x4e1d), score: Score::new(hsr, seed),
-            voice: Default::default(), room: Hall::new(hsr, 1.), taps: Taps::new(hsr), hall, echo: Echo::new(hsr, STEP * 6.), veil, veiled: 0., world: Bus::world(sr), front: Bus::new(0.), music: Bus::new(0.),
+            voice: crate::speech::SpeechVoice::new(sr), cries: crate::cry::Cries::new(sr, seed ^ 0xc41), room: Hall::new(hsr, 1.), taps: Taps::new(hsr), hall, echo: Echo::new(hsr, STEP * 6.), veil, veiled: 0., world: Bus::world(sr), front: Bus::new(0.), music: Bus::new(0.),
             odd: false, half: Bus::new(0.), low: Bus::world(hsr), wait: [[0.; LAG]; 2], into_room: [0.; 2 * BLOCK], down: Down::default(), up: [Up::default(); 4], from_room: [[0.; 2 * BLOCK]; 2], from_band: [[0.; 2 * BLOCK]; 2], loudest: 0., pressed: 0, clock: 0., runs: [(-9., 0); KINDS], crowd: 0., glue: 1.,
             vol: 0., mus: 0., live: 0., duck: 0., speech: 0., door: 0., wet: 0.5, t60: 1., damp: 4000., low60: 1., muffle: Default::default(), dc: [(0., 0.); 2],
             next: [[0.; BLOCK]; 2], peak: 0., gain: 1., out: [0.; BLOCK * 2], read: BLOCK * 2,
@@ -75,8 +76,12 @@ impl Audio {
             // Nobody is listening, and nobody wants to hear all of it at once later.
             _ if self.scene.volume <= 0. => {}
             Cmd::Form(f) => self.form = Some(f),
+            Cmd::Throat(t) => self.cries.next = Some(t),
+            Cmd::Cry(cry, t, at, gain) => self.cries.add(cry, t, at, gain),
             Cmd::Play { ev, n, at } => {
                 let form = self.form.take();
+                let throat = self.cries.next.take();
+                if let Some((cry, gain, _)) = crate::cry::of(ev, n) { self.cries.add(cry, throat.unwrap_or_default(), at, gain); }
                 // A calm voice that starts on the second of a pair would otherwise be a block early.
                 self.fx.late = if self.odd { BLOCK as f32 / self.sr } else { 0. };
                 let m = patches::manner(ev);
@@ -155,7 +160,7 @@ impl Audio {
             let o = self.odd as usize * BLOCK;
             if self.odd { self.low.clear(); }
             self.fx.run_both(&mut self.world, if self.odd { Some(&mut self.low) } else { None });
-            if !s.paused { self.voice.run(&mut self.world, self.sr, false); }
+            if !s.paused { self.voice.run(&mut self.world, self.sr, false); self.cries.run(&mut self.world, self.sr); }
             lap!(0);
             let w = &mut self.world;
             self.into_room[o..o + BLOCK].copy_from_slice(&w.s);

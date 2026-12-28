@@ -7,7 +7,7 @@ use gem_core::life::senses::Sense;
 use gem_core::rng::{Rng, hash};
 use std::collections::BTreeMap;
 
-/// How long a piece takes, as 333 recordings had it: so long before the voice begins and after it ends, and letters a second.
+/// How long a piece takes, and a voice keeps to it: so long before the voice begins and after it ends, and letters a second.
 /// Then the breath between two pieces, and the pause between two turns.
 pub const LEAD: f64 = 0.12;
 pub const TAIL: f64 = 0.3;
