@@ -1,5 +1,5 @@
 //! Renders everything to WAV files, faster than real time and without a loudspeaker.
-//!     cargo run --release -p gem_audio --example render -- <folder> [fx|falls|held|pour|music|run|speed]...
+//!     cargo run --release -p gem_audio --example render -- <folder> [fx|falls|chops|held|pour|music|run|speed]...
 
 use gem_audio::held::{ALL, HUMS, Level, OFF};
 use gem_audio::scene::room;
@@ -8,7 +8,7 @@ use gem_audio::voice::{HERE, Place};
 use gem_audio::touch::{State, Touch};
 use gem_audio::{Audio, Cmd, Recorder, Scene, patches};
 use gem_core::bot::Bot;
-use gem_core::map::ThingKind;
+use gem_core::map::{MobKind, ThingKind};
 use gem_core::{Delver, Ev, Input, Phase, View, World, tuning::DT};
 use gem_matter::{Stuff};
 use std::path::Path;
@@ -222,6 +222,37 @@ fn main() {
             let mut out = vec![];
             for gone in [0.4, 0.6, 0.8, 0.95] { a.apply(Cmd::Play { ev: Ev::Groan, n: Touch { on: s, by: Stuff::Stone, force: gone, ..Touch::default() }.pack(), at: HERE }); seconds(&mut a, &mut out, 2.); }
             save(&dir, &format!("groan_{s:?}").to_lowercase(), &out);
+        }
+    }
+    if on("chops") {
+        // A beam of each stuff with a hand's breadth less of it at every stroke: what it rings at follows from what is left.
+        for of in [Stuff::Wood, Stuff::Stone, Stuff::Iron, Stuff::Bone, Stuff::Ice, Stuff::Gold] {
+            let (mut a, mut out) = (Audio::new(SR, 7), vec![]);
+            a.apply(Cmd::Scene(base));
+            for k in 0..8 {
+                let f = gem_audio::rings::form(&gem_core::bulk::Bulk { at: 0.08, ..gem_core::bulk::Bulk::block(of, [1.3 - 0.15 * k as f32, 0.17, 0.085]) });
+                println!("    {of:?} {:.2} long: {:.0} Hz, then {:?}", 1.3 - 0.15 * k as f32, f.f, f.parts.iter().filter(|p| p.1 > 0.05).map(|p| (p.0 * f.f) as u32).collect::<Vec<_>>());
+                a.apply(Cmd::Form(f));
+                a.apply(Cmd::Play { ev: Ev::PieceDown, n: Touch { on: of, by: Stuff::Stone, size: 0.4, force: 0.6, ..Touch::default() }.pack(), at: HERE });
+                seconds(&mut a, &mut out, 0.55);
+            }
+            seconds(&mut a, &mut out, 1.);
+            save(&dir, &format!("beam_{of:?}").to_lowercase(), &out);
+        }
+        // Somebody with a sword goes at one of each until nothing is left of it.
+        for kind in [ThingKind::Barrel, ThingKind::Crate, ThingKind::Table, ThingKind::Urn, ThingKind::Statue] {
+            let mut w = World::lab(5);
+            w.mobs.clear();
+            (w.player.x, w.player.y) = (6.5, 7.5);
+            w.lab_rest(kind, 7.4, 7.5);
+            staged(&dir, &format!("chop_{kind:?}").to_lowercase(), w, 9., |_, i| Input { aim: Some(0.), pitch: [-0.1, -0.35, -0.55, 0.1][(i / 45 % 4) as usize], mx: if i % 45 > 34 { 0.4 } else { 0. }, attack: i % 45 == 20, ..Default::default() });
+        }
+        for kind in [MobKind::Bonehand, MobKind::Slime, MobKind::Golem] {
+            let mut w = World::lab(5);
+            w.mobs.clear();
+            (w.player.x, w.player.y) = (6.5, 7.5);
+            w.lab_beast(kind, 7.7, 7.5);
+            staged(&dir, &format!("fight_{kind:?}").to_lowercase(), w, 9., |_, i| Input { aim: Some(0.), pitch: [-0.1, -0.35, -0.55, 0.1][(i / 45 % 4) as usize], mx: if i % 45 > 34 { 0.4 } else { 0. }, attack: i % 45 == 20, ..Default::default() });
         }
     }
     if on("pour") {

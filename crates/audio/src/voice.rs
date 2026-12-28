@@ -8,11 +8,12 @@ use crate::dsp::*;
 /// Strikeable things, as the frequencies they ring at. Ratio, loudness, length relative to the first.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Body { Bell, Crystal, Glass, Wood, Stone, Iron, Bone, Skin }
-const PARTS: usize = 8;
-type Partial = (f32, f32, f32);
+pub const PARTS: usize = 8;
+/// Against the lowest: how high, how loud and how long.
+pub type Partial = (f32, f32, f32);
 impl Body {
     /// The highest partial it has.
-    fn top(self) -> f32 { self.parts().iter().fold(0., |a, p| if p.1 > 0. { a.max(p.0) } else { a }) }
+    fn top(self) -> f32 { top(&self.parts()) }
     fn parts(self) -> [Partial; PARTS] {
         const O: Partial = (0., 0., 1.);
         match self {
@@ -30,6 +31,8 @@ impl Body {
     }
 }
 
+fn top(parts: &[Partial; PARTS]) -> f32 { parts.iter().fold(0., |a, p| if p.1 > 0. { a.max(p.0) } else { a }) }
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Src {
     Sine, Tri, /// Two saws this many semitones apart.
@@ -41,6 +44,8 @@ pub enum Src {
     Pluck(f32),
     /// A struck body: brightness 0..1 tilts the partials.
     Strike(Body, f32),
+    /// The same of a piece whose own partials are known: see `rings`.
+    Shape([Partial; PARTS], f32),
     /// Two saws through three moving formants. 0 is "oo", 1 is "ah".
     Choir(f32),
     /// Random specks per second: crumbs, embers, links of chain.
@@ -194,17 +199,19 @@ impl Voice {
         self.dice = Dice(dice.next() | 1);
         for f in [&mut self.f1, &mut self.f2, &mut self.f3] { f.clear(); }
         match t.src {
-            Src::Strike(body, bright) => for (i, (ratio, loud, long)) in body.parts().into_iter().enumerate() {
+            Src::Strike(_, bright) | Src::Shape(_, bright) => for (i, (ratio, loud, long)) in match t.src { Src::Strike(body, _) => body.parts(), Src::Shape(parts, _) => parts, _ => unreachable!() }.into_iter().enumerate() {
+                // What air makes of its size is in a shape already.
+                let own = matches!(t.src, Src::Shape(..));
                 let f = t.f * ratio * (1. + dice.bi() * t.loose * 0.15);
                 let on = loud > 0. && f < sr * 0.45;
                 // By itself it goes on for so many swings; what holds it takes from every partial alike.
                 let long = if t.own > 0. { 1. / (f / (t.own * 6.9) + 1. / t.d) } else { t.d * long };
                 let fall = fall(long, 1. / sr);
                 // What is quicker than the touch itself is not set going; and what is higher gets out of it better.
-                let loud = if t.tap > 0. { loud * ratio.sqrt() / (1. + (f * t.tap * 1.25).powi(2)) } else { loud };
+                let loud = if t.tap > 0. { loud * if own { 1. } else { ratio.sqrt() } / (1. + (f * t.tap * 1.25).powi(2)) } else { loud };
                 let (s, c) = (f / sr * std::f32::consts::TAU).sin_cos();
                 // Starting on the zero crossing: a strike with no step in it.
-                self.re[i] = if on { loud * (0.25 + 0.75 * bright).powf(i as f32 * 0.6) * dice.jit(t.loose * 3.) } else { 0. };
+                self.re[i] = if on { loud * (0.25 + 0.75 * bright).powf(if own { ratio.max(1.).log2() * 0.9 } else { i as f32 * 0.6 }) * dice.jit(t.loose * 3.) } else { 0. };
                 self.im[i] = 0.;
                 self.co[i] = c * fall;
                 self.si[i] = s * fall;
@@ -238,7 +245,7 @@ impl Voice {
         if age <= 0. { return 0.; }
         if age < t.a { let x = age / t.a; return x * (2. - x); }
         // Struck and plucked things carry their own decay; the envelope only keeps the books.
-        if matches!(t.src, Src::Strike(..) | Src::Pluck(_)) && t.h == 0. { return if age < t.d * 1.3 { 1. } else { (1. - (age - t.d * 1.3) * 20.).max(0.) }; }
+        if matches!(t.src, Src::Strike(..) | Src::Shape(..) | Src::Pluck(_)) && t.h == 0. { return if age < t.d * 1.3 { 1. } else { (1. - (age - t.d * 1.3) * 20.).max(0.) }; }
         if age < t.a + t.h { 1. } else { fall(t.d, age - t.a - t.h) }
     }
 
@@ -276,7 +283,7 @@ impl Voice {
                 let odds = (rate * dt * 4294967296.) as u32;
                 for x in b { *x = if self.dice.next() < odds { self.dice.bi() * 4. } else { 0. }; }
             }
-            Src::Strike(..) | Src::Dust(_) | Src::Shower(_) => {
+            Src::Strike(..) | Src::Shape(..) | Src::Dust(_) | Src::Shower(_) => {
                 match t.src { Src::Dust(c) => self.grain(c, age, sr), Src::Shower(s) => self.shed(s, age, sr), _ => {} }
                 for x in b {
                     // Eight small rotations; kept as whole-array passes so they become vector instructions.
@@ -394,7 +401,7 @@ impl Voice {
         if self.late.is_nan() { self.late = (pan * bus.head).round(); }
         bus.add(&b, &mut self.past, &mut self.late, t.amp * self.at.gain, pan, t.send * self.at.wet);
         // Struck and plucked things keep the books on their own decay; they are done when they can no longer be heard.
-        let faded = matches!(t.src, Src::Strike(..) | Src::Pluck(_)) && self.age > t.a + t.h + 0.03 && b.iter().fold(0f32, |a, x| a.max(x.abs())) * t.amp * self.at.gain < 2e-5;
+        let faded = matches!(t.src, Src::Strike(..) | Src::Shape(..) | Src::Pluck(_)) && self.age > t.a + t.h + 0.03 && b.iter().fold(0f32, |a, x| a.max(x.abs())) * t.amp * self.at.gain < 2e-5;
         if self.life == 0. || self.age > t.a + t.h && env < 3e-4 || faded { self.on = false; }
     }
 }
@@ -414,6 +421,7 @@ fn calm(t: &Tone, at: &Place, sr: f32) -> bool {
         Src::Sine => f,
         Src::Tri => f * 7.,
         Src::Strike(body, _) => f * body.top(),
+        Src::Shape(parts, _) => f * top(&parts),
         Src::Choir(_) => 5500.,
         // The highest grain a cloud can strike, and its glassy partial.
         Src::Dust(c) => midi(rung(&c.chord, c.from.max(c.to) + 1.6) + 12. + c.warp).min(9000.) * 2.32,

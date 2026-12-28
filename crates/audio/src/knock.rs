@@ -49,7 +49,7 @@ pub fn blow(k: &mut Kit, t: Touch, run: u32) {
         rain(k, Shower { rate: 90., end: 20., secs: 0.08 + 0.1 * t.force, lo: 190., hi: 1100., ring: 0.03, up: 0.5, ..S }, 0.4 * g, 0.012, 0.);
     } else {
         // The crack of what is hard has the colour of its own pitch.
-        k.t(Tone { src: Noise, pass: Some(Band), c: on.pitch * 3.2, cto: on.pitch * 1.6, ct: 0.04, q: 1.1, a: 0.0008, d: 0.03 + 0.35 * on.decay.min(0.15), amp: 0.7 * g, drive: 0.3, loose: 0.1, ..T });
+        k.t(Tone { src: Noise, pass: Some(Band), c: on.pitch * 3.2, cto: on.pitch * 1.6, ct: 0.04, q: 1.1, a: 0.0008, d: 0.03 + 0.35 * on.decay.min(0.15), amp: 0.9 * g, drive: 0.3, loose: 0.1, ..T });
         // And it loses a little, by the way it breaks.
         let chips = Shower { lo: on.pitch * 1.8, hi: (on.pitch * 9.).min(9000.), ..S };
         let (chips, amp) = match breaks(t) {
@@ -61,7 +61,7 @@ pub fn blow(k: &mut Kit, t: Touch, run: u32) {
         if amp > 0. { rain(k, chips, amp * g * (0.3 + 0.7 * t.force), 0.008, 0.); }
     }
     // What is hard answers as itself.
-    if on.hard > 0.2 { touch::strike(k, Touch { size: 0.35, ..t }, (1. + 0.25 * on.hard) * g, 0.); }
+    if on.hard > 0.2 { touch::strike(k, Touch { size: k.form.map_or(0.35, |m| m.size), ..t }, (1.06 + 0.25 * on.hard) * g, 0.); }
     else if by.hard > 0.5 { k.t(Tone { src: Strike(body(by.timbre), 0.4), f: by.pitch * 2.1, d: 0.06, amp: 0.12 * g, loose: 0.1, ..T }); }
 }
 

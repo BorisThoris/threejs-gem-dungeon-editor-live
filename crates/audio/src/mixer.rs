@@ -15,7 +15,8 @@ use gem_core::Ev;
 // It goes through a ring that is there already, so its size costs nothing and it may not be on the heap.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy)]
-pub enum Cmd { Scene(Scene), Play { ev: Ev, n: f32, at: Place }, Ui(u8), /// The screen pours itself into another: which way, and for how many seconds.
+pub enum Cmd { Scene(Scene), Play { ev: Ev, n: f32, at: Place }, /// What the next one to be played is a piece of.
+    Form(crate::rings::Form), Ui(u8), /// The screen pours itself into another: which way, and for how many seconds.
     Pour(u8, f32), Speech(Option<(crate::speech::Speech, Place)>) }
 
 /// Samples the half-rate path is behind: a block of ours, a block of theirs, and the filter's own delay.
@@ -27,7 +28,7 @@ const KINDS: usize = Ev::COUNT;
 pub const CEILING: f32 = 0.95;
 
 pub struct Audio {
-    sr: f32, scene: Scene, awake: bool,
+    sr: f32, scene: Scene, awake: bool, form: Option<crate::rings::Form>,
     fx: Pool, ui: Pool, held: Held, score: Score, voice: crate::speech::SpeechVoice,
     room: Hall, taps: Taps, hall: Hall, echo: Echo, /// Where a pour rings, and for how much longer: it costs nothing between them.
     veil: Hall, veiled: f32,
@@ -59,7 +60,7 @@ impl Audio {
         veil.tune(1.6, 7000.);
         let scene = Scene { volume: 0., music: 0., ..Scene::empty() };
         Audio {
-            sr, scene, awake: false, fx: Pool::new(28, 14, sr, seed ^ 0xf0).halving(), ui: Pool::new(16, 8, sr, seed ^ 0x01), held: Held::new(hsr, seed ^ 0x4e1d), score: Score::new(hsr, seed),
+            sr, scene, awake: false, form: None, fx: Pool::new(28, 14, sr, seed ^ 0xf0).halving(), ui: Pool::new(16, 8, sr, seed ^ 0x01), held: Held::new(hsr, seed ^ 0x4e1d), score: Score::new(hsr, seed),
             voice: Default::default(), room: Hall::new(hsr, 1.), taps: Taps::new(hsr), hall, echo: Echo::new(hsr, STEP * 6.), veil, veiled: 0., world: Bus::world(sr), front: Bus::new(0.), music: Bus::new(0.),
             odd: false, half: Bus::new(0.), low: Bus::world(hsr), wait: [[0.; LAG]; 2], into_room: [0.; 2 * BLOCK], down: Down::default(), up: [Up::default(); 4], from_room: [[0.; 2 * BLOCK]; 2], from_band: [[0.; 2 * BLOCK]; 2], loudest: 0., pressed: 0, clock: 0., runs: [(-9., 0); KINDS], crowd: 0., glue: 1.,
             vol: 0., mus: 0., live: 0., duck: 0., speech: 0., door: 0., wet: 0.5, t60: 1., damp: 4000., low60: 1., muffle: Default::default(), dc: [(0., 0.); 2],
@@ -73,24 +74,26 @@ impl Audio {
             Cmd::Speech(voice) => self.voice.set(voice.filter(|_| self.scene.volume > 0.)),
             // Nobody is listening, and nobody wants to hear all of it at once later.
             _ if self.scene.volume <= 0. => {}
+            Cmd::Form(f) => self.form = Some(f),
             Cmd::Play { ev, n, at } => {
+                let form = self.form.take();
                 // A calm voice that starts on the second of a pair would otherwise be a block early.
                 self.fx.late = if self.odd { BLOCK as f32 / self.sr } else { 0. };
                 let m = patches::manner(ev);
                 let last = &mut self.runs[ev as usize];
                 *last = (self.clock, if self.clock - last.0 < patches::run_of(ev) { last.1.saturating_add(1) } else { 0 });
                 let run = last.1;
-                patches::play(ev, Moment { n, biome: self.scene.biome, alarm: self.scene.alarm, tail: self.scene.room.t60, chord: ladder(self.score.now), ether: self.scene.ether, run }, &mut Kit { pool: &mut self.fx, at, prio: m.prio, late: 0. });
+                patches::play(ev, Moment { n, biome: self.scene.biome, alarm: self.scene.alarm, tail: self.scene.room.t60, chord: ladder(self.score.now), ether: self.scene.ether, run }, &mut Kit { pool: &mut self.fx, form, at, prio: m.prio, late: 0. });
                 self.duck = self.duck.max(m.duck * at.gain.min(1.));
                 if ev == Ev::BossStrike { self.score.strike(); }
             }
-            Cmd::Ui(kind) => patches::ui(kind, &mut Kit { pool: &mut self.ui, at: HERE, prio: 5, late: 0. }),
+            Cmd::Ui(kind) => patches::ui(kind, &mut Kit { pool: &mut self.ui, form: None, at: HERE, prio: 5, late: 0. }),
             Cmd::Pour(kind, seconds) => {
                 let s = if seconds.is_finite() { seconds.clamp(0.05, 4.) } else { 0.3 };
                 // Another pour takes the substance over from the last.
                 self.ui.hush(POUR, 0.12);
                 // The door tells a pause beginning from one ending, whichever side of the scene this arrives on.
-                patches::pour(kind, s, ladder(self.score.now), self.door > 0.5, &mut Kit { pool: &mut self.ui, at: HERE, prio: POUR, late: 0. });
+                patches::pour(kind, s, ladder(self.score.now), self.door > 0.5, &mut Kit { pool: &mut self.ui, form: None, at: HERE, prio: POUR, late: 0. });
                 self.veiled = s + 3.;
             }
         }

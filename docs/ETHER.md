@@ -207,6 +207,14 @@ and frost in the pools' cells; char stays as long as the floor does, and a room 
 `strains()`. The renderer only reads: traces share the blue byte of the ground picture with the charge, growth has alpha, and smoke is
 the red of open tiles.
 
+**A piece rings by its own grains.** What a blow meets is a piece: a board of a crate, a plate of a suit, a bone. `core/src/bulk.rs`
+measures it at that moment, grain by grain: its longest way, and in ten slices along it how heavy and how stiff it is, how much each swing
+loses, and where it was met. `World::rung` holds that beside the event; no rule follows from it. `audio/src/rings.rs` works out how such a
+bar bends, shears and twists, and those are its overtones. So a board with a hole in it is lower, a short end is higher, iron straps go on
+ringing after the wood is quiet, and a blow in the middle leaves out what has its still place there. What breaks is heard whole for as
+long as it is whole, and then each stuff in it goes its own way. A new thing needs nothing for this. An event whose piece nobody measured
+goes by the two rings alone, as above.
+
 What is struck off keeps the heat it had, unless it was alight: the blow puts that out. A thief that is shaken by Set, or that
 loses its grip, lets go of what it took. Mending a clockwork guard winds it up again. A door that falls in takes its ice with it, and
 only what is solid holds a tile shut, so a banner that burns opens nothing.
