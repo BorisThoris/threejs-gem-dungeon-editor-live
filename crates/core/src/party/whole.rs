@@ -63,7 +63,7 @@ impl World {
     pub fn party_unpack(packed: &[u8]) -> Option<World> { World::party_unpack_version(packed, false) }
     fn party_unpack_version(packed: &[u8], placed: bool) -> Option<World> {
         let mut i = In::new(packed);
-        i.before_pairs = placed;
+        (i.before_pairs, i.before_mob_rejoin) = (placed, placed);
         let lives = i32::get(&mut i)?;
         let mut w = World::get(&mut i)?;
         let n = usize::get(&mut i).filter(|n| *n <= PARTY_MAX && *n != 1)?;

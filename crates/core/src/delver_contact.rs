@@ -54,6 +54,24 @@ impl World {
         }
     }
 
+    /// Whoever is as tall as the player's eyes keeps out of them. It gives way itself, and where it cannot, the player does.
+    pub(crate) fn keeps_from_face(&mut self, m: &mut Mob) {
+        use crate::tuning::{EYE_H, fair::*};
+        if !m.fightable() || matches!(m.mode, Mode::Sleep | Mode::Down) || m.h > 0.4 || m.kind == crate::map::MobKind::Crown { return; }
+        // What throws itself at somebody means to arrive.
+        if m.mode == Mode::Attack && m.wits.by.reach().dash > 0. { return; }
+        let size = plan(m.figure()).size;
+        let want = if self.player.moving { WALKED_INTO } else { APART * (size.1 / EYE_H).smaller(APART_MOST) };
+        let (dx, dy) = (m.x - self.player.x, m.y - self.player.y);
+        let d = dx.hypotenuse(dy);
+        if size.1 < EYE_H * 0.75 || d >= want || d < 1e-4 || self.mob_above(m).abs() > 1. { return; }
+        let n = V(dx / d, dy / d, 0.);
+        let left = self.crowd_slide(m, n, (size.0 * 0.5).clamp(RADIUS.0, RADIUS.1), (want - d) * (GIVES_WAY * DT).smaller(1.));
+        if !self.player.climbing() { self.delver_slides(-n, left); }
+        self.stops_at_the_shop(m);
+        m.room = self.floor.room_of(m.x, m.y);
+    }
+
     fn rakes_on_contact(&mut self, m: &mut Mob) {
         let seat = self.seated();
         self.turns_to_quarry(m);

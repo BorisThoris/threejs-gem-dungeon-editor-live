@@ -1,6 +1,8 @@
 //! What a blade made two of flows back into one, when it is left alone. The pieces of one whole make for each other as long as nobody is
 //! within their reach and no blow has gone into them for a while, and once they have touched for long enough the smaller goes into the larger.
 
+use gem_matter::same::Same;
+use gem_matter::same::Alike;
 use super::*;
 use crate::mobs::open_line;
 use crate::tries::MOBS;

@@ -226,13 +226,18 @@ mod tests {
         let y = panel_y + 0.58;
         w.sets_down(x, y);
 
+        let staged = w.streams.clone();
         let mut clear = w.clone();
         clear.floor.doors[0].open = 0.;
         for world in [&mut w, &mut clear] {
             world.step(&Input::default());
             assert!(world.player.y < y, "seed 5, step 1: the current moved the delver");
             assert_eq!(world.drawn_delver_xy(0, 0.), (x, y), "seed 5, step 1: the push records its starting place");
-            for _ in 1..25 { world.step(&Input::default()); }
+            for _ in 1..25 {
+                // The bed has no spring to feed it, so the staged reach is put back before each step.
+                world.streams = staged.clone();
+                world.step(&Input::default());
+            }
         }
         assert!(clear.player.y < panel_y + 0.28, "seed 5, step 25: the current carries the delver along the clear lane");
         assert!(w.player.y > panel_y + 0.28 && w.player.y < y - 0.08, "seed 5, step 25: the current carries the delver up to the leaf at {}", w.player.y);

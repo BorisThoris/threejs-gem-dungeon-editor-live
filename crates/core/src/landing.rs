@@ -112,7 +112,7 @@ impl Floor {
             let (x, y) = fit.tile(from, b);
             let n = self.doors.len();
             for a in from..from + 2 { self.door_at[id(fit.tile(a, b))] = n as i16; }
-            self.doors.push(Door { kind: DoorKind::Door, x, y, across: fit.d.0 != 0, room, other, open: 0., locked, barred: false, grate_until: 0., jammed: false, seen: true, hits: 0, broken: false, wide: 2 });
+            self.doors.push(Door { kind: DoorKind::Door, x, y, across: fit.d.0 != 0, room, other, open: 0., locked, barred: false, grate_until: 0., jammed: false, seen: true, hits: 0, broken: false, wide: 2, away: false });
             n
         };
         let (below, above) = (hang(fit.lane, -fit.long, home, false), hang(LANE, DEEP, room, true));

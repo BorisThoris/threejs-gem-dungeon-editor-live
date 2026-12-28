@@ -119,7 +119,7 @@ fn nobody_stands_in_the_players_face() {
             let a = (m.y - w.player.y).atan2(m.x - w.player.x);
             w.step(&if walks { Input { aim: Some(a), mx: a.cos(), my: a.sin(), ..Input::default() } } else { Input::default() });
             let d = (w.mobs[0].x - w.player.x).hypot(w.mobs[0].y - w.player.y);
-            assert!(k < 40 || d > if walks { 0.45 } else { 0.45 }, "{kind:?}, walked into {walks}: {d}");
+            assert!(k < 40 || d > if walks { 0.45 } else { APART - 0.05 }, "{kind:?}, walked into {walks}: {d}");
         }
     } }
 }

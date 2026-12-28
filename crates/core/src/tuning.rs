@@ -1782,6 +1782,12 @@ pub mod fair {
     pub const TURNS: f32 = 1.5;
     /// There, too, nobody but the Warden begins another blow for so long once a single life is left.
     pub const SPARES: f32 = 8.;
+    /// How near anybody as tall as the player's eyes comes, how much further off the tallest stays, and how fast that is made good, a second.
+    pub const APART: f32 = 0.7;
+    pub const APART_MOST: f32 = 1.55;
+    pub const GIVES_WAY: f32 = 30.;
+    /// How near a player who walks into them gets, in tiles: what is less is left to the parts that touch.
+    pub const WALKED_INTO: f32 = 0.55;
 }
 /// What is put near the way in of the first floor: see `crate::first`.
 pub mod first {

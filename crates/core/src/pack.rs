@@ -129,7 +129,7 @@ const UNWROUGHT: usize = Figure::Creel as usize + 1;
 pub(crate) struct Shape { hash: u64, seen: Vec<&'static str>, before_item_use: bool, before_traversal: bool, before_ranged_arms: bool, figures: usize, linked_shafts: bool, before_mob_drive: bool, before_pairs: bool, before_mob_rejoin: bool }
 impl Shape {
     pub fn of<T: Pack>() -> u64 { Self::layout::<T>(false, false, false, Figure::ALL.len(), true, false, false, false) }
-    /// The shape before a piece of a creature knew which other it makes for, with everything else as it is.
+    /// The shape before a piece of a creature knew which other it makes for and a door opened either way, with everything else as it is.
     pub fn unjoined<T: Pack>() -> u64 { Self::layout::<T>(false, false, false, Figure::ALL.len(), true, false, false, true) }
     /// The shape before weapons could be put together. What is written has not changed for that: there is a figure more.
     pub fn unwrought<T: Pack>() -> u64 { Self::layout::<T>(false, false, false, UNWROUGHT, true, false, false, true) }
@@ -189,23 +189,24 @@ pub(crate) trait Parts {
 }
 /// A struct, field by field. See the top of this file.
 macro_rules! pack {
-    ($t:ident { $($f:ident),* $(,)? } $(item_use { $new:ident })? $(traversal { $motion:ident })? $(linked_shafts { $flights:ident })? $(anew { $($g:ident: $e:expr),* $(,)? })?) => {
+    ($t:ident { $($f:ident),* $(,)? } $(item_use { $new:ident })? $(traversal { $motion:ident })? $(linked_shafts { $flights:ident })? $(both_ways { $away:ident })? $(anew { $($g:ident: $e:expr),* $(,)? })?) => {
         impl $crate::pack::Parts for $t {
-            fn names(&self) -> &'static [&'static str] { &[$(stringify!($f),)* $(stringify!($new),)? $(stringify!($motion),)? $(stringify!($flights),)?] }
+            fn names(&self) -> &'static [&'static str] { &[$(stringify!($f),)* $(stringify!($new),)? $(stringify!($motion),)? $(stringify!($flights),)? $(stringify!($away),)?] }
             #[allow(unused)]
-            fn part(&self, k: usize, o: &mut $crate::pack::Out) { let mut n = 0; $(if n == k { return $crate::pack::Pack::put(&self.$f, o); } n += 1;)* $(if n == k { return $crate::pack::Pack::put(&self.$new, o); } n += 1;)? $(if n == k { return $crate::pack::Pack::put(&self.$motion, o); } n += 1;)? $(if n == k { $crate::pack::Pack::put(&self.$flights, o); })? }
+            fn part(&self, k: usize, o: &mut $crate::pack::Out) { let mut n = 0; $(if n == k { return $crate::pack::Pack::put(&self.$f, o); } n += 1;)* $(if n == k { return $crate::pack::Pack::put(&self.$new, o); } n += 1;)? $(if n == k { return $crate::pack::Pack::put(&self.$motion, o); } n += 1;)? $(if n == k { return $crate::pack::Pack::put(&self.$flights, o); } n += 1;)? $(if n == k { $crate::pack::Pack::put(&self.$away, o); })? }
         }
         #[allow(unused_variables)]
         impl $crate::pack::Pack for $t {
             fn put(&self, o: &mut $crate::pack::Out) {
-                let $t { $($f,)* $($new,)? $($motion,)? $($flights,)? $($($g: _,)*)? } = self;
+                let $t { $($f,)* $($new,)? $($motion,)? $($flights,)? $($away,)? $($($g: _,)*)? } = self;
                 $(o.mark(stringify!($t.$f)); $crate::pack::Pack::put($f, o);)*
                 $(o.mark(stringify!($t.$new)); $crate::pack::Pack::put($new, o);)?
                 $(o.mark(stringify!($t.$motion)); $crate::pack::Pack::put($motion, o);)?
                 $(o.mark(stringify!($t.$flights)); $crate::pack::Pack::put($flights, o);)?
+                $(o.mark(stringify!($t.$away)); $crate::pack::Pack::put($away, o);)?
             }
             fn get(i: &mut $crate::pack::In) -> Option<$t> {
-                Some($t { $($f: $crate::pack::Pack::get(i)?,)* $($new: if i.before_item_use { Default::default() } else { $crate::pack::Pack::get(i)? },)? $($motion: if i.before_traversal { Default::default() } else { $crate::pack::Pack::get(i)? },)? $($flights: if i.before_linked_shafts { Default::default() } else { $crate::pack::Pack::get(i)? },)? $($($g: $e,)*)? })
+                Some($t { $($f: $crate::pack::Pack::get(i)?,)* $($new: if i.before_item_use { Default::default() } else { $crate::pack::Pack::get(i)? },)? $($motion: if i.before_traversal { Default::default() } else { $crate::pack::Pack::get(i)? },)? $($flights: if i.before_linked_shafts { Default::default() } else { $crate::pack::Pack::get(i)? },)? $($away: if i.before_mob_rejoin { Default::default() } else { $crate::pack::Pack::get(i)? },)? $($($g: $e,)*)? })
             }
             fn shape(s: &mut $crate::pack::Shape) {
                 s.named(concat!(module_path!(), "::", stringify!($t $($f)*)), |s| {
@@ -213,6 +214,7 @@ macro_rules! pack {
                     $(if s.has_item_use() { s.say(stringify!($new)); s.field(|t: &$t| &t.$new); })?
                     $(if s.has_traversal() { s.say(stringify!($motion)); s.field(|t: &$t| &t.$motion); })?
                     $(if s.has_linked_shafts() { s.say(stringify!($flights)); s.field(|t: &$t| &t.$flights); })?
+                    $(if s.has_mob_rejoin() { s.say(stringify!($away)); s.field(|t: &$t| &t.$away); })?
                 });
             }
             // Each field of all of them, and then the next field.
@@ -221,13 +223,15 @@ macro_rules! pack {
                 $(o.mark(stringify!($t.$new)); $crate::pack::column(all.iter().map(|t| &t.$new), o);)?
                 $(o.mark(stringify!($t.$motion)); $crate::pack::column(all.iter().map(|t| &t.$motion), o);)?
                 $(o.mark(stringify!($t.$flights)); $crate::pack::column(all.iter().map(|t| &t.$flights), o);)?
+                $(o.mark(stringify!($t.$away)); $crate::pack::column(all.iter().map(|t| &t.$away), o);)?
             }
             fn get_all(n: usize, i: &mut $crate::pack::In) -> Option<Vec<$t>> {
                 $(let mut $f = $crate::pack::columns(n, i)?.into_iter();)*
                 $(let mut $new = if i.before_item_use { (0..n).map(|_| Default::default()).collect::<Vec<_>>() } else { $crate::pack::columns(n, i)? }.into_iter();)?
                 $(let mut $motion = if i.before_traversal { (0..n).map(|_| Default::default()).collect::<Vec<_>>() } else { $crate::pack::columns(n, i)? }.into_iter();)?
                 $(let mut $flights = if i.before_linked_shafts { (0..n).map(|_| Default::default()).collect::<Vec<_>>() } else { $crate::pack::columns(n, i)? }.into_iter();)?
-                (0..n).map(|_| Some($t { $($f: $f.next()?,)* $($new: $new.next()?,)? $($motion: $motion.next()?,)? $($flights: $flights.next()?,)? $($($g: $e,)*)? })).collect()
+                $(let mut $away = if i.before_mob_rejoin { (0..n).map(|_| Default::default()).collect::<Vec<_>>() } else { $crate::pack::columns(n, i)? }.into_iter();)?
+                (0..n).map(|_| Some($t { $($f: $f.next()?,)* $($new: $new.next()?,)? $($motion: $motion.next()?,)? $($flights: $flights.next()?,)? $($away: $away.next()?,)? $($($g: $e,)*)? })).collect()
             }
         }
     };

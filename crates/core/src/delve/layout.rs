@@ -281,7 +281,7 @@ impl Plot {
         for (r, o, u) in [(a, b, p), (b, a, q)] {
             for v in v..v + wide { let (x, y) = tile(u, v); let i = self.at(x, y); self.f.door_at[i] = self.f.doors.len() as i16; }
             let (x, y) = tile(u, v);
-            self.f.doors.push(Door { kind: DoorKind::Arch, x, y, across, room: r, other: o, open: 1., locked: false, barred: false, grate_until: 0., jammed: false, seen: false, hits: 0, broken: true, wide });
+            self.f.doors.push(Door { kind: DoorKind::Arch, x, y, across, room: r, other: o, open: 1., locked: false, barred: false, grate_until: 0., jammed: false, seen: false, hits: 0, broken: true, wide, away: false });
         }
         self.f.rooms[l.a].links.push(l.b);
         self.f.rooms[l.b].links.push(l.a);
@@ -405,7 +405,7 @@ impl Plot {
             let stops = l.hidden && r == l.a && self.f.rooms[o].kind != RoomKind::Secret;
             let kind = if l.hidden && !stops { DoorKind::Crack } else if self.f.rooms[r].kind == RoomKind::Vault { DoorKind::Vault } else { DoorKind::Door };
             for (x, y) in two(s) { let i = self.at(x, y); self.f.door_at[i] = self.f.doors.len() as i16; }
-            self.f.doors.push(Door { kind, x: s.x, y: s.y, across: s.side % 2 == 0, room: r, other: o, open: 0., locked: kind == DoorKind::Vault, barred: false, grate_until: 0., jammed: false, seen: false, hits: 0, broken: false, wide: 2 });
+            self.f.doors.push(Door { kind, x: s.x, y: s.y, across: s.side % 2 == 0, room: r, other: o, open: 0., locked: kind == DoorKind::Vault, barred: false, grate_until: 0., jammed: false, seen: false, hits: 0, broken: false, wide: 2, away: false });
         }
         if !l.hidden { self.f.rooms[l.a].links.push(l.b); self.f.rooms[l.b].links.push(l.a); }
         self.ways.push(Way { a: l.a, b: l.b, hidden: l.hidden, core: tiles.len(), tiles, nooks: vec![], gate: false, dug });

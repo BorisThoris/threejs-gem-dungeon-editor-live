@@ -22,6 +22,8 @@ impl World {
             m.limb(arm) * m.crawl_traction() * m.limp.as_ref().map_or(1., |l| l.holds)
         }));
         if capacity <= 0. { return Footing::default(); }
+        // Where weight goes aside, the soles bear only what still pulls down.
+        let bears = if crate::adrift::leans(&self.drift, &self.floor, m.x, m.y).is_some() { crate::tuning::adrift::DOWN } else { 1. };
         let [left, right] = m.leg_support();
         let legs = body.slots.iter().any(|s| matches!(s.zone, Zone::LegL | Zone::LegR));
         let base = m.pose_root(&self.floor, 1.);
@@ -62,13 +64,13 @@ impl World {
         let mut footing = Footing::default();
         for (at, radius, limb) in soles {
             let Some(point) = self.brace_point(at, radius, margin, (base, reach + margin), &mut room) else { continue; };
-            let hold = capacity * limb * self.grips(point.0, point.1);
+            let hold = capacity * bears * limb * self.grips(point.0, point.1);
             let arm = point - middle;
             let out = arm.dot(along).larger(0.);
             let high = (-arm.2).larger(0.);
             let rise = (high.hypotenuse(out) - high).larger(0.);
             // How much speed would lift the centre of mass around this point of support.
-            footing.brace = footing.brace.larger(hold * HOLDS_OUT * (2. * crate::shards::G * rise).sqrt());
+            footing.brace = footing.brace.larger(hold * HOLDS_OUT * (2. * crate::shards::G * bears * rise).sqrt());
             footing.hold = footing.hold.larger(hold);
         }
         footing

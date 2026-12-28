@@ -190,3 +190,15 @@ fn the_drawn_delver_finishes_the_step_before_a_nearby_leaf_moves() {
     let opening = w.drawn_door_open(0, 0.75);
     assert!(before < opening && opening < after);
 }
+
+/// A leaf that opened onto whoever pushed it would stop against them, and they would be shut in.
+#[test]
+fn a_leaf_opens_away_from_a_delver_who_stands_against_it() {
+    for side in [-1., 1.] {
+        let mut w = leaf(Biome::Timber, 0.);
+        let (cx, cy) = w.floor.doors[0].center();
+        puts_delver(&mut w, cx + side * 0.8, cy);
+        for _ in 0..90 { w.step(&Input { mx: -side, ..Input::default() }); }
+        assert!((w.player.x - cx) * side < -0.7, "from side {side} they stop at {} by the doorway at {cx}, open {}", w.player.x, w.floor.doors[0].open);
+    }
+}

@@ -106,7 +106,7 @@ pub fn placement(f: &Floor, d: &Door, open: f32) -> (V, f32) {
         Motion::Swing => {
             let r = &f.rooms[d.room];
             let inward = if d.across { r.cx as f32 - x } else { r.cy as f32 - y };
-            let swung = face + FRAC_PI_2 * open * if inward < 0. { -1. } else { 1. };
+            let swung = face + FRAC_PI_2 * open * if (inward < 0.) != d.away { -1. } else { 1. };
             let local_pin = V(0., DOOR_W / 2., 0.);
             (at + pin(d) - yaw(swung).go(local_pin), swung)
         }
@@ -114,6 +114,13 @@ pub fn placement(f: &Floor, d: &Door, open: f32) -> (V, f32) {
         Motion::Lift => (at + V(0., 0., open * DOOR_LIFTS), face),
         Motion::DrawAside => (at, face),
     }
+}
+
+/// Whether somebody there stands on the side of the doorway that its room is on, where the leaf would open onto them.
+pub(crate) fn from_its_room(f: &Floor, d: &Door, x: f32, y: f32) -> bool {
+    let (r, (cx, cy)) = (&f.rooms[d.room], d.center());
+    let (inward, off) = if d.across { (r.cx as f32 - cx, x - cx) } else { (r.cy as f32 - cy, y - cy) };
+    (inward < 0.) == (off < 0.)
 }
 
 /// A delver approaching the swing side needs room for the leaf to open ahead of their step.

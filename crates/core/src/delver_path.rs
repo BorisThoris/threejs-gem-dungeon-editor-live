@@ -153,7 +153,9 @@ impl World {
         let at = (p.x, p.y, p.z);
         let path = &self.sim.delver_motion;
         let t = &path.tracks[seat];
-        if !self.delver_path_is_current() || !t.ends_at(at) { return (p.x, p.y, None); }
+        if !self.delver_path_is_current() { return (p.x, p.y, None); }
+        // Whoever fell from one place into another has no legs that join, but both ends of the step are told in the place they are in.
+        if !t.ends_at(at) { return (gem_matter::lerp(p.px, p.x, alpha), gem_matter::lerp(p.py, p.y, alpha), None); }
         let last = t.points.len() - 1;
         let (pre, post) = path.door_window;
         let (x, y, z) = if alpha >= 1. { at }
