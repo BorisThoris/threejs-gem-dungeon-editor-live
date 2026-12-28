@@ -86,15 +86,15 @@ const ROCK: (f32, f32, f32, f32) = (1.1, 12., 0.5, 500.);
 const TURNS: f32 = 0.35;
 
 /// The corner, in Hz, of the voices' two soft poles that take as much more of each band than of the one below it as the way
-/// here has. In sight, only the edge goes.
+/// here has. In sight, only the edge goes, and half as much of it: what comes straight does not meet floor and roof on its way
+/// as what is thrown about does.
 fn dulled(left: &Bands, straight: bool) -> f32 {
     let of = |low: f32, high: f32, hz: f32| {
         let r = (high / low.max(1e-6)).clamp(0., 1.).sqrt();
         // (1 + u) / (1 + 16 u) = r, where u is the square of the lower band over the corner.
         if r >= 0.999 { 20000. } else { hz / ((1. - r) / (16. * r - 1.).max(1e-3)).sqrt() }
     };
-    let edge = of(left[1], left[2], 1000.);
-    if straight { edge } else { edge.min(of(left[0], left[1], 250.)) }.clamp(300., 20000.)
+    if straight { of(left[1].sqrt(), left[2].sqrt(), 1000.) } else { of(left[1], left[2], 1000.).min(of(left[0], left[1], 250.)) }.clamp(300., 20000.)
 }
 
 impl Ears {
