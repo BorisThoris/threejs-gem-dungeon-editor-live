@@ -1,9 +1,8 @@
 //! A visitor hears each resident once on coming close, and hears answers whenever they speak to one.
 
-use gem_audio::say::Words;
-use gem_audio::speech::{Speech, seconds};
-use gem_audio::throat::Throat;
+use gem_audio::speech::{Clip, Speech};
 use gem_core::folk::{OUTFITTER, Person, person, voice};
+use gem_core::rng::hash;
 use gem_core::{Ev, Event, Mob, Mode, Phase, World};
 
 const BESIDE: f32 = 6.;
@@ -18,13 +17,11 @@ pub(crate) struct YardVoice {
     after: f64,
 }
 
-struct Line { who: &'static Person, text: &'static str, at: f64, end: f64, over_menu: bool }
+struct Line { who: &'static Person, text: &'static str, clip: Clip, at: f64, end: f64, over_menu: bool }
 
 fn can_speak(m: &Mob) -> bool {
     !m.gone && !matches!(m.mode, Mode::Sleep | Mode::Flee | Mode::Stagger | Mode::Down | Mode::Dead)
 }
-
-fn throat(who: &Person, m: &Mob) -> Throat { Throat::mob(m, Some(who.name)).speaking() }
 
 impl YardVoice {
     pub fn tick(&mut self, world: Option<&World>, events: &[Event], now: f64, paused: bool, fitting: bool) {
@@ -36,7 +33,7 @@ impl YardVoice {
             else { voice::heard(w, e) }
         });
         if let Some((who, text)) = reply {
-            self.say(w, who, text, now, fitting);
+            self.say(who, text, now, fitting);
             return;
         }
         if paused || self.after > now { return; }
@@ -48,15 +45,15 @@ impl YardVoice {
             // Marek calls across the entrance, even if the player is still looking up the road.
             (d <= BESIDE && (who.kind == OUTFITTER.kind || gem_core::nav::clear(&w.floor, p.x, p.y, m.x, m.y, false))).then_some((who, d))
         }).min_by(|a, b| a.1.total_cmp(&b.1)) {
-            self.say(w, who, who.greeting(returning), now, false);
+            self.say(who, who.greeting(returning), now, false);
         }
     }
 
-    fn say(&mut self, w: &World, who: &'static Person, text: &'static str, now: f64, over_menu: bool) {
+    fn say(&mut self, who: &'static Person, text: &'static str, now: f64, over_menu: bool) {
         if self.line.as_ref().is_some_and(|l| l.who.kind == who.kind && l.text == text && l.end > now) { return; }
-        let Some(m) = w.mobs.iter().find(|m| m.kind == who.kind) else { return; };
-        let end = now + seconds(text, &throat(who, m)) + 0.24;
-        self.line = Some(Line { who, text, at: now, end, over_menu });
+        let Some(clip) = Clip::find(who.name, hash(text)) else { return; };
+        let end = now + clip.seconds() + 0.24;
+        self.line = Some(Line { who, text, clip, at: now, end, over_menu });
         self.after = end + WAIT;
         if !self.greeted.contains(&who.kind) { self.greeted.push(who.kind); }
     }
@@ -70,7 +67,7 @@ impl YardVoice {
 
     pub fn audio(&self, w: &World, now: f64) -> Option<Speech> {
         let (l, m, _) = self.current(w, now)?;
-        Some(Speech { words: Words::new(l.text), throat: throat(l.who, m), within: f32::MAX, starts: l.at, elapsed: now - l.at, x: m.x, y: m.y, over_menu: l.over_menu })
+        Some(Speech { clip: l.clip, starts: l.at, elapsed: now - l.at, x: m.x, y: m.y, over_menu: l.over_menu })
     }
 
     pub fn subtitle(&self, w: &World, now: f64) -> Option<gem_ui::Speech<'_>> {

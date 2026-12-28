@@ -24,7 +24,6 @@ prof = []
 
 [dev-dependencies]
 gem_asked = { workspace = true }
-gem_talk = { workspace = true }
 
 [lints]
 workspace = true

@@ -14,7 +14,7 @@ pub struct Row {
     /// What they must believe, all of it: `fact`, `!fact`, `fact=word`, `fact>=3`, `fact<=1`. The more it asks, the sooner it is said.
     pub when: &'static str,
     /// Ways to put it. `{fact}` is a value as it is spoken, `#table#` or `#table.fact#` a pick from `PARTS`, `|` a breath,
-    /// where two pieces are joined.
+    /// where two recordings are joined.
     pub say: &'static [&'static str],
     /// What this asks of whoever else is there.
     pub asks: &'static str, /// 0 is small talk; from 1 it cannot wait, from 2 it is shouted, and it cuts off whatever is less.
@@ -70,7 +70,7 @@ impl Rule {
     }
     /// A way of putting it by a name of its own, so that a new one moves no other.
     pub fn wording(&self, way: usize) -> u32 { hash(&format!("{}/{}", self.id, self.row.say[way])) }
-    /// The readings its pieces are said in. What is shouted is never whispered, and the other way about.
+    /// The readings its pieces are recorded in. What is shouted is never whispered, and the other way about.
     pub fn readings(&self) -> &'static [Reading] { if self.row.haste >= 2. { &[Reading::Raised] } else if self.row.haste >= 1. { &[Reading::Low, Reading::Raised] } else { &[Reading::Calm, Reading::Low] } }
     pub fn reading(&self, m: Mood) -> Reading {
         let want = if m == Mood::Hurt || self.row.haste >= 2. { Reading::Raised } else if m > Mood::Easy { Reading::Low } else { Reading::Calm };

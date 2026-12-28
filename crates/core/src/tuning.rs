@@ -5418,22 +5418,6 @@ pub mod shelter_sewing {
     pub const LOOK_LEVEL: f32 = 0.35;
 }
 
-/// What rings when something is struck: see `bulk`.
-pub mod bulk {
-    /// The note of stone, against which every other stuff's stiffness is told.
-    pub const STONE: f32 = 300.;
-    /// How stiff what was quenched still is.
-    pub const BRITTLE: f32 = 0.6;
-    /// So few grains are no piece by themselves: they ring with what is round them.
-    pub const LEAST: usize = 12;
-    /// What is no harder than this takes the ring out of what it holds.
-    pub const SOFT: f32 = 0.2;
-    /// How far along it a piece comes down on: near an end of it.
-    pub const LANDS: f32 = 0.08;
-    /// So many are remembered until they are heard.
-    pub const KEPT: usize = 64;
-}
-
 /// How much purchase a creature needs to turn, go, or commit its weight to a blow.
 pub mod footing {
     /// A body that has fallen must have this much strength back before it can act.

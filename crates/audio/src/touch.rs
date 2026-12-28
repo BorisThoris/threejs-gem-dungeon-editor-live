@@ -56,18 +56,6 @@ fn weight(tall: f32) -> f32 { ((tall / 1.7).log2() * 0.9 + 0.45).clamp(0., 1.) }
 
 /// What the ear makes of how far over rest, dried out and frozen something is. None: it is as it always was.
 fn damp([wet, dry, cold]: [f32; 3]) -> Option<State> { if cold > 0.4 { Some(State::Frozen) } else if wet > 0.35 { Some(State::Soaked) } else if dry > 0.4 { Some(State::Parched) } else { None } }
-/// The figure an event is about, for those that say one: what it was made as is known, if nobody saw which piece of it was met.
-pub fn figure(w: &World, e: &Event) -> Option<Figure> {
-    match e.kind {
-        Ev::Chip | Ev::BarsGive | Ev::TrapBreaks => Figure::ALL.get(e.n as usize).copied(),
-        Ev::Smash => Figure::ALL.get((e.cells as usize).checked_sub(1)?).copied(),
-        Ev::DoorFall => w.floor.doors.iter().find(|d| { let c = d.center(); (c.0 - e.x).hypot(c.1 - e.y) < 1. }).map(|d| gem_core::doors::figure(&w.floor, d)),
-        Ev::Parried => gem_core::Weapon::from_index((e.cells & 255) as usize).map(gem_core::seen::weapon),
-        Ev::Swing => gem_core::Weapon::from_index(e.n as usize).map(gem_core::seen::weapon),
-        Ev::Kill | Ev::BoneDown => w.mobs.iter().filter(|m| (m.x - e.x).hypot(m.y - e.y) < 0.5).map(|m| m.figure()).next(),
-        _ => None,
-    }
-}
 /// What an event says of what touched what, for those that go by this rule: the number `play` is given.
 pub fn heard(w: &World, e: &Event) -> Option<f32> {
     let here = || { let g = w.underfoot(e.x, e.y); Touch { on: g.wet.unwrap_or(g.stuff), state: if g.cracked { State::Cracked } else if g.hollow { State::Hollow } else { State::Whole }, ..Touch::default() } };
@@ -142,12 +130,6 @@ pub fn heard(w: &World, e: &Event) -> Option<f32> {
             let by = w.lost.iter().find(|l| (l.at.0 - e.x).hypot(l.at.1 - e.y) < 0.3).map_or(Stuff::Iron, |l| l.body.mostly(l.figure));
             Touch { by, size: 0.35, force: 0.5, ..here() }
         }
-        // Of what is under it, or of the wall a shot goes into. How much of it goes is the event's own number.
-        Ev::FlagCrack | Ev::FlagFall | Ev::GroundCracks => { let at = here(); Touch { state: State::Hollow, size: 0.7, force: if e.kind == Ev::FlagCrack { 0.3 } else if e.kind == Ev::FlagFall { 0.8 } else { e.n }, ..at } }
-        Ev::WallOpen => Touch { on: w.floor.faced(w.floor.idx(e.x, e.y)), by: Stuff::Stone, size: 0.9, force: 0.8, ..Touch::default() },
-        Ev::Puff => Touch { on: if e.h > 0.06 { w.floor.faced(w.floor.idx(e.x, e.y)) } else { here().on }, by: Stuff::Iron, size: 0.4, force: (e.n / 1.7).clamp(0.3, 1.), ..Touch::default() },
-        Ev::EdgeGoes => Touch { on: *Stuff::ALL.get(e.n as usize)?, by: Stuff::Iron, size: 0.2, force: 0.5, ..Touch::default() },
-        Ev::IceBreaks => Touch { on: Stuff::Ice, by: here().on, size: crate::heap::weighs(e.n * 12.), force: 0.4 + (e.n / 60.).clamp(0., 0.6), ..Touch::default() },
         Ev::Idle => Touch { by: *Stuff::ALL.get(e.n as usize)?, on: *Stuff::ALL.get(e.cells as usize)?, ..Touch::default() },
         Ev::Drip => return Some(crate::drop::heard(e)),
         Ev::Sings => return Some(crate::birds::heard(e)),
@@ -185,35 +167,13 @@ pub(crate) fn as_is(t: Touch) -> Ring {
         _ => r,
     }
 }
-impl State {
-    /// How much higher it is and how much longer it goes on by itself than as it was made.
-    fn bends(self) -> (f32, f32) {
-        match self { State::Whole | State::Dragged => (1., 1.), State::Cracked => (0.94, 0.35), State::Hollow => (0.86, 1.), State::Soaked => (0.8, 0.3), State::Parched => (1.16, 0.8), State::Frozen => (1.35, 1.6) }
-    }
-}
-/// Seconds two are against each other: longer the softer, the heavier and the slower they are.
-fn meets(a: Ring, b: Ring, size: f32, force: f32) -> f32 {
-    let pair = 2. / (1. / a.hard + 1. / b.hard);
-    0.0006 * (0.12 + 1.2 * size) * (1. + 7. * (1. - pair).powi(2)) * (0.25 / (0.05 + force)).powf(0.2)
-}
-/// The ring of what is struck: of the very piece if that is known, and otherwise of any of its stuff and size, at `f`.
-fn rings(k: &mut Kit, t: Touch, (f, d): (f32, f32), bright: f32, g: f32, at: f32) {
-    let on = t.on.ring();
-    let Some(m) = k.form else { return k.hit(body(on.timbre), f, bright, d, g, at) };
-    let (up, long) = t.state.bends();
-    // A hand, a floor or a body against it takes the ring out of it, and out of a light thing sooner.
-    k.t(Tone { src: Shape(m.parts, bright.min(1.)), f: m.f * up, d: (d * 1.6).max(0.03), tap: meets(on, t.by.ring(), m.size, t.force), own: (m.own * long).max(1.), amp: g * 1.15, at, loose: 0.03, ..T });
-}
-/// What was struck there, as far as its piece tells, by that and so hard. None if nobody knows what piece it was.
-pub fn piece(k: &Kit, by: Stuff, force: f32) -> Option<Touch> { k.form.map(|m| Touch { on: m.of[0].0, by, size: m.size, force, ..Touch::default() }) }
-
 /// One knock, `g` loud, `at` seconds from now.
 pub fn strike(k: &mut Kit, t: Touch, g: f32, at: f32) {
     let (on, by) = (t.on.ring(), t.by.ring());
     if runs(t.on) { return splash(k, t.on, g, at); }
     let (f, d) = bend(on, by, t.state, t.size);
     let bright = (0.25 + 0.65 * by.hard) * match t.state { State::Cracked => 0.7, State::Soaked => 0.35, State::Frozen => 1.25, _ => 1. };
-    rings(k, t, (f, d), bright, g, at);
+    k.hit(body(on.timbre), f, bright, d, g, at);
     // The other half of it, or the same one again a shade off, which beats.
     if t.state == State::Cracked { k.hit(body(on.timbre), f * 1.09, bright, d * 0.8, g * 0.6, at + 0.004); }
     if by.hard > 0.5 { let (f, d) = bend(by, on, State::Whole, 0.35); k.hit(body(by.timbre), f, 0.4 + 0.4 * on.hard, d, 0.35 * g, at + 0.002); }
@@ -292,9 +252,6 @@ pub fn tumble(k: &mut Kit, t: Touch, n: usize, secs: f32, g: f32) {
     }
 }
 
-/// Two hard faces do not meet once: they chatter for a hundredth of a second.
-pub(crate) fn chatters(k: &mut Kit, f: f32, g: f32) { rain(k, Shower { rate: 420., end: 90., secs: 0.014, lo: (f * 3.).min(5000.), hi: (f * 14.).min(11000.), ring: (1.5 / f).min(0.004), second: 0., tilt: 1.2, ..S }, 0.8 * g, 0., 0.); }
-
 /// A piece of something comes down on something: its weight, its own ring, what the ground says to that, and what comes off.
 /// `run`: how many came just before it.
 pub fn lands(k: &mut Kit, t: Touch, run: u32) {
@@ -316,16 +273,16 @@ pub fn lands(k: &mut Kit, t: Touch, run: u32) {
     let f = on.pitch * exp2(1.1 - 1.1 * t.size);
     let d = on.decay * (0.7 + 0.8 * t.size) * (0.35 + 0.65 * with.hard) * (1. + 2.2 * on.own / (on.own + 40.));
     // The softer of the two has the say in how long they are against each other, and so in what is set ringing.
-    let tap = meets(on, with, t.size, t.force);
-    let (src, f, own, other) = match k.form { Some(m) => (Shape(m.parts, 1.), m.f, m.own, 1.), None => (Strike(body(on.timbre), 1.), f, on.own, 1.26) };
-    k.t(Tone { src, f, d, tap, own, amp: 1.5 * g * ring, loose: 0.07, ..T });
+    let pair = 2. / (1. / on.hard + 1. / with.hard);
+    let tap = 0.0006 * (0.12 + 1.2 * t.size) * (1. + 7. * (1. - pair).powi(2)) * (0.25 / (0.05 + t.force)).powf(0.2);
+    let own = on.own;
+    k.t(Tone { src: Strike(body(on.timbre), 1.), f, d, tap, own, amp: 1.5 * g * ring, loose: 0.07, ..T });
     if on.hard < 0.2 { k.t(Tone { src: Noise, pass: Some(Low), c: 420., cto: 180., ct: 0.05, a: 0.003, d: 0.07 + 0.08 * t.size, amp: 0.6 * g, loose: 0.1, ..T }); }
     if wet { return; }
-    if on.hard.min(by.hard) > 0.6 && !clatter { chatters(k, f, g); }
     if t.state == State::Hollow { k.t(Tone { f: 128. - 44. * t.size, to: 84. - 30. * t.size, slide: 0.04, d: 0.1 + 0.16 * t.size, amp: 0.55 * g, send: 0.8, loose: 0.05, ..T }); }
     if !clatter { crate::shower::bends(k, t, g); }
     // It comes down on one end and then on the other. In a heap of them nobody can tell.
-    if t.size > 0.3 && !clatter { let at = 0.05 + 0.13 * t.size; k.t(Tone { src, f: f * other, d: d * 0.8, tap, own, amp: 0.8 * g * ring, at, loose: 0.12, ..T }); }
+    if t.size > 0.3 && !clatter { let at = 0.05 + 0.13 * t.size; k.t(Tone { src: Strike(body(on.timbre), 1.), f: f * 1.26, d: d * 0.8, tap, own, amp: 0.8 * g * ring, at, loose: 0.12, ..T }); }
     // The flat of something big: a slap, well over what a small speaker leaves out.
     if heavy > 0.3 { k.t(Tone { src: Noise, pass: Some(Low), c: (on.pitch * 4.5).clamp(500., 4000.), cto: on.pitch * 0.9, ct: 0.06, a: 0.002, d: 0.1 + 0.12 * heavy, amp: 0.95 * g * heavy, send: 0.5, loose: 0.1, ..T }); }
     if on.grit > 0.08 && !clatter { k.grit(80. + 240. * on.grit, 1000. + 1500. * on.hard * (1.2 - t.size), 0.02 + 0.1 * t.size, 0.08 + 0.3 * t.size, 0.6 * g * on.grit.sqrt(), 0.01); }

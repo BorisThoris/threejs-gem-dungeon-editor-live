@@ -14,7 +14,7 @@ pub fn stage() -> (World, View) {
     floor.walls.plots = gem_core::bond::plots(&floor);
     let lamp = floor.add_thing(ThingKind::Brazier, 10.5, 8.5, 0);
     (lamp.on, lamp.state) = (true, TENDED);
-    floor.springs.push(Spring { x: 10, y: 7, wide: 1, high: None, deep: gem_core::tuning::torrent::STANDS });
+    floor.springs.push(Spring { x: 10, y: 7, wide: 1, high: None, deep: gem_core::tuning::stream::STANDS });
     let mut world = World::lab_on(floor);
     world.mobs.clear();
     world.lab_beast(MobKind::Rat, START.0, START.1);

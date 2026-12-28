@@ -248,7 +248,7 @@ impl Game {
         self.party = Some(p);
         if returned { self.write_courtyard(); }
         if moved && let Some(w) = &self.world {
-            if let Some(e) = &mut self.ears { e.step(w); }
+            if let Some(e) = &mut self.ears { e.step(w); self.events.extend(voiced(e)); }
             if self.records.learnt.watch(w) | self.records.odd.watch(w) { self.store.put("records", &self.records.to_text()); }
         }
         self.ends();
@@ -417,7 +417,7 @@ mod tests {
     fn a_blow_holds_neither_machine_back_nor_does_it_wait_for_the_line_to_come_back() {
         let plays = |holds: bool| {
             let (mut all, mut now) = two([30., 144.], true);
-            let mut given = |all: &mut [Seat; 2], now: &mut f64, s: f64| run(all, now, s, |k, s| { if holds && k == 0 { s.g.held = 0.09; } Input::default() });
+            let given = |all: &mut [Seat; 2], now: &mut f64, s: f64| run(all, now, s, |k, s| { if holds && k == 0 { s.g.held = 0.09; } Input::default() });
             given(&mut all, &mut now, 10.);
             // One is away for a moment, and the other has to wait.
             all[1].off = true;

@@ -231,8 +231,6 @@ pub struct World {
     pub deeds: Vec<Deed>,
     /// Drained by the shell every frame.
     pub events: Vec<Event>,
-    /// What rang of what those tell of, for ears only.
-    pub rung: crate::bulk::Rung,
     /// What feet and fire and water have left behind them, and the smoke under the ceiling: for eyes and ears only.
     pub tread: crate::tread::Treads,
     pub traces: crate::traces::Traces,
@@ -285,7 +283,7 @@ pack!(World {
     seed, cycle, delver, floor, depth, phase, phase_t, time, dwell, grains, fires, pair, pools, caldera, icehouse, flesh, drift, lost, lying, bowled, stores, met, codex, home, shown,
     growth, hems, secrets, tread, traces, mire, smoke, ways, fallen, roots, life, hoard, wonder, odds, fate, sky, clouds, stars, gathered, green, snow, lake, leaves, litter, haven, landing, slab, flies, streams,
     player, mobs, lights, alarm, heat, warden_says, toll, prompt, notice, notice_at, mapped, lore, arena, boss, memory, stats, ended_by, deeds, sim,
-} on floor { building, props } anew { events: vec![], rung: Default::default(), asleep: Default::default(), party: Default::default(), jobs: Default::default() });
+} on floor { building, props } anew { events: vec![], asleep: Default::default(), party: Default::default(), jobs: Default::default() });
 
 /// Something that happened, somewhere. `n` is a size, count or index where one makes sense.
 #[derive(Clone, Copy, Debug, Default)]
