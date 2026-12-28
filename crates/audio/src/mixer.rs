@@ -52,6 +52,8 @@ pub struct Audio {
 }
 impl Audio {
     pub fn new(sample_rate: f32, seed: u32) -> Audio {
+        // Nothing may be unpacked once the sound runs.
+        crate::cast::load();
         let sr = sample_rate.clamp(8000., 192_000.);
         let hsr = sr * 0.5;
         let mut hall = Hall::new(hsr, 1.18);

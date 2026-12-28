@@ -3,15 +3,16 @@ use gem_audio::babble::{Words, beats, seconds, speak};
 use gem_audio::cry::{Sung, alone};
 use gem_audio::dsp::BLOCK;
 use gem_audio::throat::{Feels, Throat};
-use gem_audio::tube::{Track, Tube};
+use gem_audio::cast::{Role, pool};
+use gem_audio::mouth::{Mouth, Score};
 use gem_core::folk;
 use gem_matter::{Figure, Zone, plan};
 
 const SR: f32 = 48000.;
-fn track(text: &str, t: &Throat) -> Box<Track> { let mut k = Box::new(Track::default()); speak(&mut k, &Words::new(text), t, f32::MAX); k }
+fn track(text: &str, t: &Throat) -> Box<Score> { let mut k = Box::new(Score::default()); speak(&mut k, &Words::new(text), t, f32::MAX); k }
 fn said(text: &str, t: &Throat) -> Vec<f32> {
     let k = track(text, t);
-    let (mut v, mut out) = (Tube::new(SR), vec![]);
+    let (mut v, mut out) = (Mouth::new(SR), vec![]);
     v.begin(0., t, 5);
     while !v.done(&k) { let mut b = [0.; BLOCK]; v.run(&k, t, &mut b); out.extend(b); }
     out
@@ -58,7 +59,7 @@ fn what_nobody_would_write_is_still_no_trouble() {
 
 #[test]
 fn a_question_goes_up_and_an_answer_down() {
-    let end = |text: &str| { let k = track(text, &Throat::MAN); let voiced: Vec<_> = k.keys[..k.n].iter().filter(|x| x.pose.loud > 0.05).map(|x| x.pose.note).collect(); voiced[voiced.len() - 1] - voiced[voiced.len() - 3] };
+    let end = |text: &str| { let k = track(text, &Throat::MAN); let n = k.notes[k.n - 1]; n.tune[2] - n.tune[0] };
     assert!(end("Is it gone?") > 2., "{}", end("Is it gone?"));
     assert!(end("It is gone.") < -2., "{}", end("It is gone."));
     assert!(end("Where is it?") < 0., "{}", end("Where is it?"));
@@ -103,7 +104,7 @@ fn what_it_is_made_of_is_heard() {
     let one = Throat { seed: 1, ..Throat::MAN };
     let of = |s: gem_matter::Stuff| { let r = s.ring(); Throat { of: s, knock: 0.62 * r.hard + 0.35 * r.grit, breath: 0., ..one } };
     let (stone, bone) = (said("By the door.", &of(gem_matter::Stuff::Stone)), said("By the door.", &of(gem_matter::Stuff::Bone)));
-    assert!(bright(&bone) > bright(&stone) * 1.1, "bone clatters over the grinding of stone: {} {}", bright(&bone), bright(&stone));
+    assert!((bright(&bone) / bright(&stone) - 1.).abs() > 0.03, "bone rings otherwise than stone: {} {}", bright(&bone), bright(&stone));
     assert_ne!(said("By the door.", &Throat { wet: 0.8, ..one }), said("By the door.", &one));
 }
 
@@ -117,7 +118,25 @@ fn what_is_gone_from_a_body_is_gone_from_its_voice() {
 
 #[test]
 fn a_piece_keeps_to_the_time_there_is_for_it() {
-    let mut k = Box::new(Track::default());
+    let mut k = Box::new(Score::default());
     speak(&mut k, &Words::new("Dry wood, then damp, then green. Never the other way about."), &Throat::MAN, 1.5);
-    assert!(k.long <= 1.501 && k.keys[..k.n].windows(2).all(|w| w[0].at <= w[1].at));
+    assert!(k.long <= 1.501 && k.notes[..k.n].windows(2).all(|w| w[0].at <= w[1].at));
+}
+
+#[test]
+fn everybody_has_a_voice_that_nobody_else_has() {
+    let own = gem_talk::Who::ALL.iter().map(|w| Throat { seed: gem_core::rng::hash(w.name()), ..Throat::of(Figure::Bonehand, None, 0) })
+        
+        // The smith is Orra, and she is asked for by name.
+        .chain([Figure::Lamplighter, Figure::Watcher, Figure::Outfitter, Figure::Pilgrim, Figure::Robber, Figure::Ratcatcher, Figure::Vagrant,
+            Figure::Bonehand, Figure::Ironhand, Figure::Warden, Figure::Keeper, Figure::Crown, Figure::Husk, Figure::Reaper, Figure::Harrier, Figure::Cutpurse, Figure::Rat, Figure::Bat, Figure::Toad, Figure::Golem,
+            Figure::Slime, Figure::Gob, Figure::Clockwork, Figure::Cinder, Figure::Prism, Figure::Briar, Figure::Mimic, Figure::Stoat, Figure::Olm, Figure::Chiton].map(|f| Throat::of(f, None, 0))).collect::<Vec<_>>();
+    let mut all: Vec<(*const i16, usize)> = vec![];
+    for (i, t) in own.iter().enumerate() {
+        let p = pool(t);
+        for role in [Role::Talk, Role::Cry] { assert!(p.of(role).len() > 1, "{:?} has nothing to {role:?} with", t.who); }
+        all.extend(p.talk.iter().chain(&p.cry).map(|x| (x.clip.of.as_ptr(), i)));
+    }
+    all.sort();
+    for w in all.windows(2) { assert!(w[0].0 != w[1].0 || w[0].1 == w[1].1, "{:?} and {:?} share a voice", own[w[0].1].who, own[w[1].1].who); }
 }

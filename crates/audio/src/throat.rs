@@ -30,9 +30,10 @@ pub struct Throat {
     pub mask: f32, pub wet: f32, pub holes: f32, pub ether: f32,
     /// Which of its kind it is.
     pub seed: u32,
-}
+    /// Whose body it is, and how many semitones over what is usual for one like that.
+    pub who: Figure, pub up: f32 }
 impl Throat {
-    pub const MAN: Throat = Throat { pitch: 112., mouth: 1., pace: 1., lively: 1., push: 0.5, breath: 0.12, knock: 0., rough: 0., shakes: 0., of: Stuff::Flesh, rings: 0.12, size: 1., damps: 1., floor: 50., mask: 0., wet: 0., holes: 0., ether: 0.12, seed: 0 };
+    pub const MAN: Throat = Throat { who: Figure::Smith, up: 0., pitch: 112., mouth: 1., pace: 1., lively: 1., push: 0.5, breath: 0.12, knock: 0., rough: 0., shakes: 0., of: Stuff::Flesh, rings: 0.12, size: 1., damps: 1., floor: 50., mask: 0., wet: 0., holes: 0., ether: 0.12, seed: 0 };
 }
 impl Default for Throat { fn default() -> Self { Self::MAN } }
 
@@ -102,6 +103,7 @@ impl Throat {
         // What has no life of its own and walks is moved by nothing else.
         let bright = Stuff::ALL.iter().map(|s| n[*s as usize] * sings(*s).min(1.)).sum::<f32>() / n.iter().sum::<f32>().max(1.);
         Throat {
+            who: f, up: lie * 0.45,
             pitch: 134. * size.powf(-1.3) * (weight / MAN.2).clamp(0.3, 6.).powf(-0.18) * (1. - 0.5 * (r.grit - 0.3).max(0.) * r.hard) * (lie / 12.).exp2(),
             mouth: (lie * LONGER / 12.).exp2() / size,
             pace: (1.06 - 0.06 * size).clamp(0.8, 1.1), lively: if lives { 1.25 } else { 1.1 }, push: 0.5,
@@ -118,7 +120,7 @@ impl Throat {
     pub fn feels(self, f: Feels) -> Throat {
         let up = 2.6 * f.afraid + 1.2 * f.hurt - 1.2 * f.tired + if f.raised > 0. { 3.6 * f.raised } else { 1.2 * f.raised };
         Throat {
-            pitch: self.pitch * (up / 12.).exp2(), pace: self.pace * (1. + 0.10 * f.afraid - 0.12 * f.tired - 0.05 * f.hurt),
+            up: self.up + up, pitch: self.pitch * (up / 12.).exp2(), pace: self.pace * (1. + 0.10 * f.afraid - 0.12 * f.tired - 0.05 * f.hurt),
             lively: self.lively * (1. + 0.25 * f.afraid + 0.3 * f.raised.max(0.) - 0.4 * f.tired - 0.25 * (-f.raised).max(0.)),
             push: (self.push + 0.36 * f.raised - 0.16 * f.tired - 0.06 * f.afraid).clamp(0.05, 1.),
             breath: if self.breath > 0. { (self.breath + 0.3 * f.afraid + 0.25 * f.tired + 0.2 * f.hurt + 0.2 * (-f.raised).max(0.)).min(1.) } else { 0. },
