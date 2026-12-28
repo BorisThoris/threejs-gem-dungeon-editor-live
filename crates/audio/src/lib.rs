@@ -6,6 +6,7 @@
 
 pub mod answers;
 pub mod birds;
+pub mod clips;
 mod outside;
 mod asked;
 pub mod babble;
