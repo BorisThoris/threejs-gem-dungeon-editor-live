@@ -4,6 +4,7 @@
 use crate::camera::Camera;
 use bytemuck::{Pod, Zeroable};
 use crate::grains::Grains;
+use crate::weapon_mesh::Strike;
 use gem_matter::{Act as Do, Figure, R, V, aim, plan, pose, span};
 use gem_core::ether::Body;
 use gem_core::make::Make;
@@ -198,6 +199,13 @@ fn live_share(act: Do, u: f32) -> f32 {
     let (from, to) = gem_matter::hands::live_span(act);
     let home = (to + 1. / 7.).min(1.);
     smooth(u / from * 2. - 1.) * (1. - smooth((u - to) / (home - to)))
+}
+/// How far the blow of a weapon reaches, as the rules have it: one in the hand that leads goes as far as the stroke it is in.
+fn blow_reach(p: &gem_core::Player, w: Weapon) -> f32 {
+    if w != p.weapon { return p.gear.info(w).reach * p.loot.get(w).map_or(1., |m| m.stats(w).reach); }
+    if p.arms.charged() { p.working_arm().reach * arms::CHARGE_REACH }
+    else if p.arms.heavy() { arms::stroke(w).2 * p.handling().reach }
+    else { p.working_arm().reach }
 }
 /// Bring the point onto the blow's line at extension, then ease the grip back
 /// through the authored recovery. The advance and the weapon's proportions stay in the pose.
@@ -737,6 +745,10 @@ impl Hands {
         let mut string = None;
         let mut carried = None;
         out.fit = Some(fit);
+        // One that is only held back is at rest. The less room there is, the more it stays in front of the wall.
+        let deep = if p.act == Act::Charge && weapon == p.weapon { 0. } else { live * (1. - main_tight) };
+        out.strike = Strike::of(f, act, grip.unwrap_or_else(|| gem_matter::hands::grip(f, act, u)),
+            gem_core::make::proportions(weapon, made).0, blow_reach(p, weapon), deep);
         if present && !planted && !stowed {
             if guard > 0. && events.iter().any(|e| e.parry() == Some((w.seated(), draw_hand, weapon))) {
                 self.parry_contact = parry::contact(f, weapon, u, shift, cam, left, side, made);
@@ -821,7 +833,7 @@ impl Hands {
             }
             out.spare[0] = parts;
         }
-        out.fit = None;
+        (out.fit, out.strike) = (None, None);
         let working = self.worked.filter(|_| !reaching).and_then(|(verb, at)| power::bare(p, verb, time - at))
             .filter(|(side, _)| !placing_hand[side.index()] && !putting[side.index()]);
         if let Some((side, bare)) = working {
@@ -869,6 +881,8 @@ impl Hands {
                 } else { place::Seen::new(w.seated(), other, drawn, cam, made) });
             }
             out.fit = Some(fit);
+            out.strike = Strike::of(f, motion, aligned.unwrap_or_else(|| gem_matter::hands::grip(f, motion, u)),
+                gem_core::make::proportions(other, made).0, blow_reach(p, other), live * (1. - self.tight[off_hand.index()]));
             let b = self.arm(f, Some(other), p, bled);
             if made.is_some() || aligned.is_some() {
                 let mut parts = std::mem::take(&mut out.spare[0]);
@@ -893,7 +907,7 @@ impl Hands {
                 out.held_as_on(f, head, self.arm(head, None, p, 0), &parts, shift, cam, 0., 0., off_left);
             }
             out.spare[0] = parts;
-            out.fit = None;
+            (out.fit, out.strike) = (None, None);
         }
         // A support item follows its own hand and stays clear of the lead weapon's swing.
         let cam = view;

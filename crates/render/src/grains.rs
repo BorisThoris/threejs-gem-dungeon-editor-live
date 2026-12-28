@@ -129,6 +129,8 @@ pub struct Grains {
     pub(crate) weapon_mesh: Vec<crate::weapon_mesh::Vertex>,
     /// How what is held next is fitted into the view, while a blow asks for another fit than its arm has at rest.
     pub(crate) fit: Option<Fit>,
+    /// The blow that what is held next is in the middle of: its edge is drawn as deep as it reaches.
+    pub(crate) strike: Option<crate::weapon_mesh::Strike>,
     eyes: Option<Eyes>,
     one: Vec<Part>, rest: Rest, pub spare: [Vec<Part>; 2], blows: Vec<(V, f32)>,
     figs: Vec<Option<Fig>>, slots: Vec<[u32; 4]>, sent: usize,
@@ -465,9 +467,14 @@ impl Grains {
         let from = self.parts.len() as u32;
         self.parts.extend(one.iter().map(|p| Part { at: e + go(p.at + shift), turn: gem_matter::R(go(p.turn.0), go(p.turn.1), go(p.turn.2)) }));
         let fire = plan(f).flame.and_then(|(k, v)| one.get(k as usize).map(|p| p.put(v) + shift)).filter(|v| v.0 > 0.05).map(|v| { let at = fit.seen(v); (at.0 * side, at.1) });
+        let solid = self.weapon_mesh.len();
         let hidden = if self.lens == Lens::Off {
             crate::weapon_mesh::draw(&mut self.weapon_mesh, f, body, &self.parts[from as usize..], glow, hot)
         } else { 0 };
+        // The weapon alone: hands and sleeves have been drawn before it, and what is fitted to it is no edge.
+        if let Some(strike) = self.strike.filter(|_| arm == f) {
+            strike.placed(|v| e + go(v + shift), &go).sink(&mut self.weapon_mesh[solid..], cam);
+        }
         let snuffed = f == Figure::Torch && glow == 0.;
         let flags = HAND | if snuffed { DEAD } else { 0 };
         let skin = self.skin(HELD | (left as u32) << 26 | skin_key | f as u32, f, body);

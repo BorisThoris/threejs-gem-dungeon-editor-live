@@ -185,6 +185,90 @@ fn a_left_draw_is_cancelled_by_a_right_attack_without_sending_the_knife() {
     assert!(w.events.iter().all(|e| e.kind != Ev::Swing || e.n as usize != Weapon::Knife as usize));
 }
 
+/// A sword and a knife, both ready, with nothing in reach that would stop a blow.
+fn pair() -> World {
+    let mut w = bare();
+    (w.player.x, w.player.y, w.player.px, w.player.py) = (9.5, 8.5, 9.5, 8.5);
+    ready_knife(&mut w);
+    w
+}
+
+#[test]
+fn a_cut_with_each_hand_goes_on_with_the_chain() {
+    let button = |hand: Hand, drawn: bool| Input { attack: hand == Hand::Right, combat: drawn && hand == Hand::Right,
+        offhand: hand == Hand::Left, offhand_draw: drawn && hand == Hand::Left, ..Default::default() };
+    for drawn in [false, true] {
+        let mut w = pair();
+        let mut right_ready = 0.;
+        for (n, hand) in [Hand::Right, Hand::Left, Hand::Right].into_iter().enumerate() {
+            while w.player.act == Act::Attack || hand == Hand::Right && w.time < right_ready { step(&mut w, Input::default()); }
+            step(&mut w, button(hand, drawn));
+            if drawn { step(&mut w, Input::default()); }
+            assert_eq!((w.player.act, w.player.weapon_hand(), w.player.arms.beat), (Act::Attack, hand, n as u8 + 1), "blow {n}, drawn {drawn}");
+            if hand == Hand::Right { right_ready = w.player.ready_at; }
+        }
+
+        // Too long a pause ends it, whichever hand comes next.
+        let mut w = pair();
+        step(&mut w, button(Hand::Right, drawn));
+        if drawn { step(&mut w, Input::default()); }
+        let late = w.player.ready_at + gem_core::tuning::arms::LINK;
+        while w.time <= late { step(&mut w, Input::default()); }
+        step(&mut w, button(Hand::Left, drawn));
+        if drawn { step(&mut w, Input::default()); }
+        assert_eq!((w.player.act, w.player.weapon_hand(), w.player.arms.beat), (Act::Attack, Hand::Left, 1), "after a pause, drawn {drawn}");
+    }
+}
+
+#[test]
+fn both_hands_drawn_strike_one_after_the_other() {
+    let right = Input { attack: true, combat: true, ..Default::default() };
+    let left = Input { offhand: true, offhand_draw: true, ..Default::default() };
+    let both = Input { offhand: true, offhand_draw: true, ..right };
+    // Which hand begins alone, and which one is let go a little before the other.
+    for (first, last, lead) in [(both, both, Hand::Right), (right, both, Hand::Right), (left, both, Hand::Left),
+        (both, right, Hand::Right), (both, left, Hand::Right)] {
+        for whole in [false, true] {
+            let mut w = pair();
+            step(&mut w, first);
+            assert_eq!((w.player.act, w.player.weapon_hand()), (Act::Charge, lead));
+            for _ in 0..if whole { 60 } else { 2 } { step(&mut w, both); }
+            assert!(w.player.act == Act::Charge && w.events.iter().all(|e| e.kind != Ev::Swing), "a hand struck while both were held");
+            let mut resumed = World::save_unpack(&w.save_pack()).0.expect("two drawn hands survive a save");
+            for w in [&mut w, &mut resumed] {
+                w.events.clear();
+                for _ in 0..2 { step(w, last); }
+                let mut blows = vec![];
+                for n in 0..180 {
+                    let had = w.events.len();
+                    step(w, Input::default());
+                    if n == 0 && whole && lead == Hand::Right { assert_eq!(w.player.blow_motion(Weapon::Sword), gem_matter::Act::Reap, "the right hand comes from the right"); }
+                    blows.extend(w.events[had.min(w.events.len())..].iter().filter(|e| e.kind == Ev::Swing).map(|e| (n, e.n as usize, e.charged_swing())));
+                }
+                let mut order = [Weapon::Sword as usize, Weapon::Knife as usize];
+                if lead == Hand::Left { order.reverse(); }
+                assert_eq!(blows.iter().map(|b| (b.1, b.2)).collect::<Vec<_>>(), order.map(|weapon| (weapon, whole)), "{lead:?} leads, drawn the whole way {whole}: {blows:?}");
+                assert!(blows[0].0 < blows[1].0, "both blows landed in step {}", blows[0].0);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_gun_in_the_other_hand_still_calls_a_drawn_blow_off() {
+    let mut w = bare();
+    w.player.weapons.push(Weapon::Pistol);
+    assert!(w.equip_in(Hand::Left, Weapon::Pistol).is_empty());
+    for _ in 0..60 { step(&mut w, Input::default()); }
+    let right = Input { attack: true, combat: true, ..Default::default() };
+    for _ in 0..4 { step(&mut w, right); }
+    assert_eq!(w.player.act, Act::Charge);
+    w.events.clear();
+    step(&mut w, Input { offhand: true, offhand_draw: true, ..right });
+    for _ in 0..90 { step(&mut w, Input::default()); }
+    assert!(w.events.iter().all(|e| e.kind != Ev::Swing), "the sword struck after it was called off");
+}
+
 #[test]
 fn a_long_weapon_lowers_the_lantern_and_takes_back_its_support_hand_for_a_blow() {
     for hand in Hand::ALL {

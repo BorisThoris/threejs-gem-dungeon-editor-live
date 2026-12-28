@@ -413,6 +413,8 @@ impl World {
         self.party_lands();
         self.party_lights();
         self.commission();
+        // Last of all: what it is made of and the number it gets are nothing to anybody else.
+        self.wrought_lays();
         self.write_checkpoint();
     }
 
@@ -1051,7 +1053,7 @@ impl World {
         if p.weapon == Weapon::Crossbow && !p.crossbow_loaded() { return; }
         if p.weapon.uses_shafts() { return self.loose_shaft(false); }
         if p.arms.casting { self.cast_spell(); return; }
-        if self.special_stroke() || p.weapon == Weapon::Spear && p.gear.blades[p.weapon as usize].broke == crate::snaps::Broke::No { return self.weapon_stroke(); }
+        if self.special_stroke() || p.found().is_some_and(|k| k.thrusts()) || p.weapon == Weapon::Spear && p.gear.blades[p.weapon as usize].broke == crate::snaps::Broke::No { return self.weapon_stroke(); }
         if p.weapon.info().balls > 0 { return self.shoot(); }
         let (x, y, face, w) = (p.x, p.y, p.face, p.working_arm());
         let arc = w.arc;

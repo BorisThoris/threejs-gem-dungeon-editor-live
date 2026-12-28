@@ -337,7 +337,7 @@ impl World {
         for (x, y) in at { self.lies_found(Figure::WPick, (0., 1.), x, y); }
     }
     /// Open, dry and empty, with a wall beside it to have been leant on.
-    fn pick_fits(&self, x: i32, y: i32) -> bool {
+    pub(crate) fn pick_fits(&self, x: i32, y: i32) -> bool {
         let f = &self.floor;
         let i = (y * f.w + x) as usize;
         let shut = matches!(f.rooms[f.room_at[i] as usize].kind, RoomKind::Vault | RoomKind::Secret | RoomKind::Arena | RoomKind::Trap | RoomKind::Boss | RoomKind::Shop);

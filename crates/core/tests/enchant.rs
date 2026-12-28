@@ -20,7 +20,7 @@ fn of(w: &mut World, weapon: Weapon, n: u8, is: impl Fn(&Make) -> bool) {
 fn takes(w: &mut World) -> Option<f32> {
     w.lab_pour(Stuff::Water, 9.5, 6.5);
     let had = w.player.ether;
-    w.rune_hit(9.5, 6.5).then(|| had - w.player.ether)
+    w.rune_hit(9.5, 6.5).then_some(had - w.player.ether)
 }
 fn bay(weapon: Weapon, n: u8) -> World {
     let mut w = World::lab(7);

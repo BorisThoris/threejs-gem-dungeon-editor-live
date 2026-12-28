@@ -130,7 +130,7 @@ impl World {
     pub fn at_last_weapon(&self, back: bool) -> bool {
         let (p, grounded) = (&self.player, self.arm_on_floor());
         let mut row = p.weapons.iter().copied().filter(|&w| Some(w) != grounded);
-        let end = if back { row.next() } else { row.last() };
+        let end = if back { row.next() } else { row.next_back() };
         end.is_some() && end == p.visible_weapon_in(p.weapon_hand()) && self.parks_all().is_ok()
     }
 

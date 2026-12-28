@@ -111,7 +111,7 @@ pub struct Session<W> {
     seats: [Option<Seat>; SEATS], streams: [Stream; SEATS],
     now: u64, was: u64, turns: u32, no: u32, /// Steps taken, and the one this world was read after.
     cur: u32, base: u32,
-    delay: u32, hold: Input, combat_held: Option<bool>, todo: VecDeque<Between>, gauge: Gauge, /// How much lies ready with everybody, by the host's word.
+    delay: u32, hold: Input, combat_held: Option<bool>, offhand_held: bool, todo: VecDeque<Between>, gauge: Gauge, /// How much lies ready with everybody, by the host's word.
     usual: Option<f32>, calm: u32, calm_for: u32, grown: u32, shrunk: Option<u32>,
     since: u32, lost: bool, load: Option<Load>, got: Got, fails: u32, /// How far the host is.
     far: u32, /// The last step of this machine's own that the host has.
@@ -124,7 +124,7 @@ pub struct Session<W> {
 impl<W: Party> Session<W> {
     fn begin(who: Me, me: usize, stage: Stage) -> Session<W> {
         Session { me, host: 0, reign: 0, secret: 0, who, stage, to: Peer::default(), opens: Opens::default(), rests: false, ready: false, seats: [const { None }; SEATS], streams: Default::default(), now: 0, was: 0, turns: 0, no: 0, cur: 0, base: 0,
-            delay: DELAY, hold: Input::default(), combat_held: None, todo: VecDeque::new(), gauge: Gauge::default(), usual: None, calm: 0, calm_for: CALM, grown: 0, shrunk: None, since: 0, lost: false, load: None, got: Got::default(), fails: 0, far: 0, acked: 0, came_at: 0, bye: false, rolls: 0, saves: 0,
+            delay: DELAY, hold: Input::default(), combat_held: None, offhand_held: false, todo: VecDeque::new(), gauge: Gauge::default(), usual: None, calm: 0, calm_for: CALM, grown: 0, shrunk: None, since: 0, lost: false, load: None, got: Got::default(), fails: 0, far: 0, acked: 0, came_at: 0, bye: false, rolls: 0, saves: 0,
             marks: VecDeque::new(), waits: None, told: vec![], room: vec![], wrong: None, events: vec![],
             door: Door::default(), knocking_at: None, waiting_for_host: false }
     }
@@ -172,6 +172,7 @@ impl<W: Party> Session<W> {
         self.turns = self.turns.wrapping_add(1);
         self.hold = merged(&self.hold, given);
         self.combat_held = given.combat.then_some(given.attack);
+        self.offhand_held = given.offhand && given.offhand_draw;
         line.now(self.now);
         if self.reigns() { self.courtyard_door(world.as_ref(), line); }
         let mut went = Went::default();
@@ -249,6 +250,7 @@ impl<W: Party> Session<W> {
             let n = self.todo.len().min(DOES);
             let mut input = self.hold;
             if !input.combat && let Some(attack) = self.combat_held { (input.combat, input.attack) = (true, attack); }
+            if self.offhand_held { (input.offhand, input.offhand_draw) = (true, true); }
             mine.push(Item { held: (&input).into(), does: self.todo.drain(..n).collect(), note: Note::Plays });
             // Presses are consumed once; a button still down is sampled separately each step.
             let Input { mx, my, pitch, aim, sprint, power, use_held, .. } = self.hold;
@@ -423,5 +425,27 @@ mod pending_presses {
         let together = merged(&back, &latest);
         assert_eq!((together.loadout, together.slot), (2, 1));
         assert_eq!(merged(&together, &Input { loadout: 4, ..Default::default() }).loadout, 4);
+    }
+
+    #[test]
+    fn a_left_hand_stays_drawn_when_one_frame_gives_several_steps() {
+        struct Quiet;
+        impl Line for Quiet {
+            fn send(&mut self, _: Peer, _: &[u8]) {}
+            fn hear(&mut self, _: &mut Vec<u8>) -> Option<Peer> { None }
+        }
+        let mut s = Session::<crate::world::Together>::host(Me { name: String::new(), delver: Delver::ALL[0], key: 1, rules: 7, dice: 9 });
+        s.turn(1, &mut Quiet, &mut None, &Input { offhand: true, offhand_draw: true, ..Default::default() });
+        s.gives();
+        let given = s.streams[s.me].last();
+        assert!(given > 1, "one frame gives {given} steps");
+        for n in 1..=given {
+            let input = s.streams[s.me].at(n).unwrap().held.input();
+            assert!(input.offhand && input.offhand_draw, "step {n} of {given} let the hand go");
+        }
+        s.cur += 1;
+        s.turn(2, &mut Quiet, &mut None, &Input::default());
+        s.gives();
+        assert!(!s.streams[s.me].at(given + 1).unwrap().held.input().offhand, "a button let go stays down");
     }
 }

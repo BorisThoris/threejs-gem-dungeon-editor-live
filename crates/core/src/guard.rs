@@ -52,10 +52,16 @@ impl Player {
     fn takes_sides(&self) -> bool { matches!(self.gear.like(self.weapon), Sword | Maul) }
 
     /// How a held blow goes from the side it is drawn back to. The left hand does what the right one does, mirrored.
+    /// With a weapon in each hand, each comes from its own side unless another was chosen.
     pub fn held_motion(&self) -> gem_matter::Act {
         use gem_matter::Act;
         if !self.takes_sides() { return Act::Charge; }
-        let across = match self.arms.drawn.side {
+        let side = match (self.arms.drawn.side, self.weapon_hand()) {
+            (Side::Own, crate::wield::Hand::Right) if self.pair_of_blades() => Side::Right,
+            (Side::Own, crate::wield::Hand::Left) if self.pair_of_blades() => Side::Left,
+            (side, _) => side,
+        };
+        let across = match side {
             Side::Own => return Act::Charge,
             Side::Above => return Act::Fell,
             Side::Left => self.weapon_hand() == crate::wield::Hand::Right,
@@ -73,7 +79,8 @@ impl Player {
 
 impl World {
     /// A right-button tap opens a brief defense. Holding past it commits to the weapon's heavier move.
-    /// With a shield the button brings up its boards. Each weapon hand releases its own drawn blow.
+    /// With a shield the button brings up its boards. Each weapon hand releases its own drawn blow. Two that are drawn together
+    /// strike one after the other, and anything else in the other hand calls the drawn blow off.
     pub(crate) fn combat_input(&mut self, mut input: Input, primary: bool) -> Input {
         if self.player.unarmed() { return self.fists_input(input, primary); }
         if primary && !input.attack { input.combat = false; }
@@ -83,10 +90,13 @@ impl World {
         if self.player.act == Act::Charge {
             let p = &mut self.player;
             let left = p.weapon_hand() == crate::wield::Hand::Left;
-            let cancel = cancel || if left { input.attack || input.offhand && !offhand } else { input.offhand };
-            let held = if left { offhand } else { primary && input.attack };
+            let right_held = primary && input.attack;
+            let (held, other) = if left { (offhand, right_held) } else { (right_held, offhand) };
+            let both = p.pair_of_blades() && (p.wield.owes_blow() || held && other);
+            let cancel = cancel || !(both && other) && if left { input.attack || input.offhand && !offhand } else { input.offhand };
             if held && !cancel && p.can_parry() {
                 if p.takes_sides() { let face = p.face; p.arms.drawn.reads(&input, face); }
+                if both { p.draws_beside(other, self.time); }
                 input.attack = false;
                 return input;
             }
@@ -94,6 +104,7 @@ impl World {
             input.attack = !cancel && !right && p.can_parry();
             input.heavy = input.attack && p.act_t >= p.charge_time();
             input.combat = input.attack;
+            if input.attack && both { p.follows_lead(self.time); } else { p.wield.clear_attack(); }
             p.arms.held = false;
             return input;
         }
@@ -118,6 +129,7 @@ impl World {
             }
         }
         let free = !matches!(self.player.act, Act::Attack | Act::Kick | Act::Hurt | Act::Dead);
+        let beside = offhand && self.player.pair_of_blades();
         if right {
             if free && !cancel && !self.bring_up_shields() {
                 let p = &mut self.player;
@@ -128,11 +140,13 @@ impl World {
                 } else if p.weapon.uses_shafts() || p.weapon.info().balls > 0 { input.heavy = true; }
             }
         } else if input.attack && !input.heavy && !cancel && free
-            && if self.player.weapon_hand() == crate::wield::Hand::Left { offhand } else { primary && !input.offhand } {
+            && if self.player.weapon_hand() == crate::wield::Hand::Left { offhand } else { primary && (!input.offhand || beside) } {
             let p = &mut self.player;
             if p.can_parry() && self.time >= p.ready_at && p.arms.counter <= self.time {
                 (p.act, p.act_t) = (Act::Charge, 0.);
                 p.arms.drawn = Drawn { side: Side::Own, face: input.aim.unwrap_or(p.face), pitch: input.pitch };
+                p.wield.clear_attack();
+                if beside && p.weapon_hand() == crate::wield::Hand::Right { p.draws_beside(true, self.time); }
                 input.attack = false;
             }
         }

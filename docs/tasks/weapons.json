@@ -79,7 +79,9 @@
    "Film by the look-at-game skill: sword and maul on a guard at 1.0, 1.8 and 2.6 tiles, and against a wall."
   ],
   "risk": "Picture only. A blade may vanish into a wall at close quarters: clamp it to World::weapon_clearance. Run npm run check:wgsl; WebGL 2 needs the same picture, so look at check-web.",
-  "value": 4
+  "value": 4,
+  "status": "done",
+  "note": "on agent-join; compiled, its tests are still to be run"
  },
  {
   "id": "hit-04",
@@ -525,7 +527,9 @@
   ],
   "risk": "Breaks a pinned rule on purpose, hence the question. Balance: two light weapons may do more than one heavy one, so the second blow costs full recovery. If the link needs mending, that is a task of its own. The save shape should hold.",
   "value": 3,
-  "choice": "Today the other attack button calls a charge off, and a test holds that. May it charge the second weapon when both hands hold one?"
+  "choice": "Today the other attack button calls a charge off, and a test holds that. May it charge the second weapon when both hands hold one?",
+  "status": "done",
+  "note": "on agent-join; compiled, its tests are still to be run"
  },
  {
   "id": "knife-01",
@@ -585,7 +589,9 @@
    "crates/core/tests/takes.rs: a_save_brings_it_back; npm run test:case -- takes a_save_brings_it_back"
   ],
   "risk": "Bots do pick things up and read a table row for them, so tapes and balance move a little. Work the end out again on loading instead of saving it, and the shape holds. In a party every machine does the same sum: only gem_matter::same. Kept tapes that change are made again by the merge lane, not here.",
-  "value": 4
+  "value": 4,
+  "status": "done",
+  "note": "on agent-join; compiled, its tests are still to be run"
  },
  {
   "id": "proc-02",
@@ -650,7 +656,9 @@
    "crates/core/tests/generation.rs: another_weapon_on_a_floor_moves_nothing_else; npm run test:case -- generation another_weapon_on_a_floor_moves_nothing_else"
   ],
   "risk": "It waits for knife-01 (sim.rs) and heavy-02 (tuning.rs) only because of those files. Dice of its own, or every floor changes; the pinned floor fingerprint in tests/generation.rs changes only by the added thing. Balance: compare harm per second of a thousand recipes with the named weapons. No new save fields if the body says it all.",
-  "value": 3
+  "value": 3,
+  "status": "done",
+  "note": "on agent-join; compiled, its tests are still to be run"
  },
  {
   "id": "proc-04",

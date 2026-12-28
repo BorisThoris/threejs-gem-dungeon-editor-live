@@ -101,7 +101,8 @@ pub struct Piece { pub figure: Figure, pub body: Body, pub is: WeaponInfo, /// T
     pub stuff: Stuff, /// Where the hand is in the figure as it stands, and which way the thing goes from there: its flat, its thickness, its length.
     pub grip: (V, R), force: Force, /// Where each place is, from the butt at 0 to the tip at 1; below 0 it is not there.
     at: Vec<f32>, iron: (f32, f32), fist: f32, haft: bool, /// Its end from the hand that swings it, in the ways of the arm.
-    pub(crate) strikes: V, /// What is in it, if it is nothing but a bag of that: see `glands`.
+    pub(crate) strikes: V, /// How hard it is to swing, in swords.
+    pub swings: f32, /// What is in it, if it is nothing but a bag of that: see `glands`.
     pub holds: Option<Stuff> }
 
 /// What it is follows from its body, so that is all there is to write.
@@ -176,6 +177,7 @@ impl Piece {
             Figure::Sinker => ("A weight on its wheel", "It draws a bow, if it hangs beside one."),
             Figure::Snowball => ("A snowball", "Pressed hard. It will not keep in the warm."),
             _ if holds.is_some() => ("A full gland", "It is warm, and stretched tight. It would not stand being thrown."),
+            Figure::Wrought => wrought::called(words(iron, haft, ends, long, k, thrust, hook), k, of.iter().filter(|i| at[**i] > KNOB).map(|i| body.skin[*i].stuff)),
             _ => words(iron, haft, ends, long, k, thrust, hook),
         };
         let pace = swings.larger(LIGHTEST).power_of(PACE);
@@ -186,7 +188,7 @@ impl Piece {
             reach: ARM + (1. - fist) * long, arc: if thrust { Weapon::Spear.info().arc } else if like == Weapon::Axe { Weapon::Axe.info().arc } else { Weapon::Sword.info().arc },
             windup: Weapon::Sword.info().windup * pace, recovery: Weapon::Sword.info().recovery * pace,
         };
-        Some(Piece { figure, body, is, like, stuff, grip, force: k, at, iron: ends, fist, haft, strikes, holds })
+        Some(Piece { figure, body, is, like, stuff, grip, force: k, at, iron: ends, fist, haft, strikes, swings, holds })
     }
     /// Which place of a fire along it every slot is at: along its iron, or along the far half of what has none.
     pub(crate) fn along(&self) -> Vec<u8> {
@@ -197,6 +199,13 @@ impl Piece {
     /// Whether it goes end first.
     pub fn thrusts(&self) -> bool { self.like == Weapon::Spear }
     pub fn force(&self) -> Force { self.force }
+    /// Whether it is so heavy that a second hand on it helps.
+    pub fn wants_both_hands(&self) -> bool { self.swings > BOTH_HANDS }
+    /// The share of its time that a blow takes with both hands on it. It gets no quicker than what one hand still manages.
+    pub(crate) fn eased(&self) -> f32 {
+        if !self.wants_both_hands() { return 1.; }
+        ((self.swings * HELPED).larger(BOTH_HANDS) / self.swings).power_of(PACE)
+    }
     /// What all of it weighs, in grains of stone, and what it strikes with.
     pub(crate) fn weighs(&self) -> (f32, Stuff) { (self.body.skin.iter().filter(|s| s.held).map(|s| s.stuff.weighs()).sum(), self.stuff) }
     /// Whether there is wood in it to burn through.

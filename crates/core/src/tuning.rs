@@ -1721,6 +1721,9 @@ pub mod takes {
     pub const SWORD_SWINGS: f32 = 118.;
     pub const LIGHTEST: f32 = 0.12;
     pub const PACE: f32 = 0.5;
+    /// From how many swords on a second hand helps to swing it, and the share of that which is left for each hand.
+    pub const BOTH_HANDS: f32 = 5.;
+    pub const HELPED: f32 = 0.5;
     /// The harm a sword's weight does, and how much of it is lost to whoever is not cut.
     pub const HARM: f32 = 1.6;
     pub const BLUNTER: f32 = 0.3;
@@ -1737,6 +1740,17 @@ pub mod takes {
     /// How far down one looks to look at the floor, and how near the middle of the view a thing is that is looked at. Radians.
     pub const LOOKS_DOWN: f32 = -0.2;
     pub const LOOKS_AT: f32 = 0.45;
+    /// On how many floors, of 0 to 1, lies a weapon that somebody put together, and how often one is thought of anew before it is a plain one.
+    pub const WROUGHT_ON: f32 = 0.3;
+    pub const TRIES: u32 = 12;
+    /// How often it has a head at its end, at its front and at its back, and a knob at the butt, of 0 to 1.
+    pub const TOPPED: f32 = 0.5;
+    pub const FRONTED: f32 = 0.75;
+    pub const BACKED: f32 = 0.4;
+    pub const KNOBBED: f32 = 0.5;
+    /// The least harm that is worth taking it up for, and the most it may be to swing, in swords.
+    pub const HARMS: i32 = 2;
+    pub const HEAVIEST: f32 = 7.;
 }
 
 /// What the ground is like: see `crate::nature`. Lengths are in cells of the mission's grid, a room to each.

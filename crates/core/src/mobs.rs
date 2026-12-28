@@ -427,7 +427,6 @@ impl World {
     fn warden(&mut self, m: &mut Mob) {
         let (d, dir) = self.to_player(m);
         let time = self.time;
-        use crate::minds::Move;
         let by = m.best();
         let reach = m.comes_within(by);
         let lured = time < self.sim.warden.lured_until;

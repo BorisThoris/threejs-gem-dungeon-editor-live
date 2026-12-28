@@ -529,7 +529,7 @@ fn every_way_down_finds_its_floor_ready() {
             // They fell off the walls as those were built. The old tears came after, and what lies before them is their own.
             let mut built = other.floor.clone();
             built.walls = Default::default();
-            built.walls.may = masonry::may_open(&built).into();
+            built.walls.may = masonry::may_open(&built);
             built.walls.plots = bond::plots(&built);
             let anew: Vec<_> = crumbs::Crumbs::of(&built).lie.into_iter().filter(|c| !real.contains(&c.tile)).collect();
             assert!(!anew.is_empty() && other.floor.crumbs.lie == anew, "seed {s} depth {}: {} lie, and anew it is {}", d + 1, other.floor.crumbs.lie.len(), anew.len());
@@ -619,4 +619,25 @@ fn it_is_seen_from_where_somebody_is_which_way_they_will_go() {
         goes("another dungeon", w, &|w| w.continue_cycle());
     }
     assert_eq!(tried, 20);
+}
+
+/// What somebody put together lies there after all else is settled, so whatever is there has the place and the number it had without it.
+#[test]
+fn another_weapon_on_a_floor_moves_nothing_else() {
+    use gem_core::*;
+    let (mut floors, mut lie) = (0, 0);
+    for s in gem_asked::seeds(160) { for d in 1..=FLOORS {
+        let mut w = World::new(seed(s), Delver::ALL[0]);
+        if d > 1 { w.lab_goes(d); }
+        floors += 1;
+        let made: Vec<usize> = (0..w.lost.len()).filter(|k| w.lost[*k].figure == gem_matter::Figure::Wrought).collect();
+        assert!(made.len() <= 1, "seed {s} depth {d}: {} of them", made.len());
+        let Some(&k) = made.first() else { continue };
+        lie += 1;
+        let l = &w.lost[k];
+        assert!(k + 1 == w.lost.len() && w.lost[..k].iter().all(|o| o.id < l.id) && w.mobs.iter().all(|m| m.id < l.id), "seed {s} depth {d}: something came after it");
+        let at = w.floor.idx(l.at.0, l.at.1);
+        assert!(w.floor.tiles[at].open() && w.floor.flags[at] & SOLID == 0, "seed {s} depth {d}: it lies in something");
+    } }
+    assert!(lie > 0 && lie < floors, "on {lie} of {floors} floors");
 }

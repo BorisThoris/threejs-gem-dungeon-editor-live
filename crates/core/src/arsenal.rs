@@ -77,6 +77,7 @@ impl Player {
         if self.arms.charged() { return charge(self.gear.like(w)).point; }
         if follow(w, self.arms.beat).is_some() { return self.arms.beat == 3 && matches!(w, Knife | Spear | Pick); }
         matches!(w, Knife | Spear | Pick) || w == Sword && self.arms.special() || w == Greatsword && (!self.arms.special() || self.arms.quick)
+            || !self.arms.special() && self.found().is_some_and(|p| p.thrusts())
     }
     /// How far a held blow reaches and how wide its full cut goes, which is what gives it its force from whichever side it comes.
     pub(crate) fn held_sweep(&self) -> (f32, f32) {

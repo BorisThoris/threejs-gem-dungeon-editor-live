@@ -197,12 +197,14 @@ impl crate::Player {
         match (weapon, act) {
             (Weapon::Spear, Act::Attack | Act::Open | Act::Charge)
             | (Weapon::Greatsword | Weapon::Knife, Act::Attack | Act::Charge)
-            | (Weapon::Pick, Act::Attack) | (Weapon::Sword, Act::Open) => {}
+            | (Weapon::Pick, Act::Attack) | (Weapon::Sword, Act::Open) | (Weapon::Found, Act::Attack | Act::Charge) => {}
             _ => return None,
         }
         let figure = self.gear.like(weapon).arm();
         let (length, width) = crate::make::proportions(weapon, self.loot.get(weapon));
-        Some(Thrust { figure, act, end: path(figure, act).end, length, width })
+        // What was taken up has an end of its own, and is thrust with that.
+        let end = self.found().map_or_else(|| path(figure, act).end, |p| p.strikes);
+        Some(Thrust { figure, act, end, length, width })
     }
 
     pub fn thrust_tip(&self, u: f32) -> Option<V> { Some(self.thrust_shape()?.tip(u)) }

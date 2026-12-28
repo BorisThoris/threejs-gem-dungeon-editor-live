@@ -541,3 +541,112 @@ fn a_wrought_weapon_is_the_same_after_a_save() {
     assert_eq!((is.is.name, is.is.reach, is.is.recovery, is.force()), (was.is.name, was.is.reach, was.is.recovery, was.force()));
     assert_eq!((is.figure, grains(&is.body)), (was.figure, grains(&body(&r))));
 }
+
+/// That one in the hand, from open floor.
+fn holding(r: &Recipe) -> World {
+    let mut w = floor();
+    w.lab_wrought(r, 9.5, 6.5).expect("a weapon");
+    wait(&mut w, 1.);
+    take(&mut w);
+    assert_eq!(w.player.weapon, Weapon::Found, "{r:?}: {}", says(&w));
+    wait(&mut w, 0.6);
+    w
+}
+/// A blade on a haft of that length, to be thrust.
+fn pike(long: usize) -> Recipe { Recipe { top: Some((Top::Blade, Stuff::Iron)), ..haft(long) } }
+
+#[test]
+fn what_is_taken_up_strikes_where_it_is_seen() {
+    use gem_core::tuning::contact::{END, NEARER};
+    use gem_matter::{Act, V, hands};
+    for w in [with(Figure::WSpear, WHOLE), holding(&pike(3)), holding(&pike(LONG.len() - 1))] {
+        let k = mine(&w);
+        let tip = w.player.thrust_tip(hands::BLOW_LANDS).unwrap_or_else(|| panic!("{} has no point to thrust with", k.is.name));
+        // As the renderer puts it into the fist.
+        let (hand, turn) = hands::grip(Figure::ArmSpear, Act::Attack, hands::BLOW_LANDS);
+        let parts = gem_core::takes::in_grip(k.figure, k.grip, hand, turn, NEARER);
+        let seen: Vec<V> = gem_matter::plan(k.figure).slots.iter().zip(&k.body.skin).filter(|(_, s)| s.held).map(|(s, _)| parts[s.part as usize].put(s.at)).collect();
+        let along = |v: &V| (*v - hand).dot(turn.2);
+        let far = seen.iter().map(along).fold(0., f32::max);
+        let end: Vec<V> = seen.into_iter().filter(|v| along(v) > far - END).collect();
+        let mean = end.iter().fold(V::default(), |a, v| a + *v) * (1. / end.len() as f32);
+        assert!((mean - tip).len() < 0.02, "{} is seen to end at {mean:?} and strikes at {tip:?}", k.is.name);
+    }
+}
+
+#[test]
+fn a_longer_piece_meets_a_guard_that_a_shorter_one_misses() {
+    let hurts = |held: &World, far: f32, pitch: f32| {
+        let mut w = held.clone();
+        let (x, y) = (w.player.x, w.player.y - far);
+        w.lab_guard(x, y, false);
+        (w.mobs[0].hp, w.mobs[0].max_hp, w.player.safe_until) = (40, 40, f32::MAX);
+        for k in 0..90 {
+            let m = &mut w.mobs[0];
+            (m.x, m.y) = (x, y);
+            m.set(Mode::Idle);
+            step(&mut w, Input { attack: k == 0, pitch, ..Default::default() });
+        }
+        w.mobs[0].hp < 40
+    };
+    let (short, long) = (holding(&pike(3)), holding(&pike(LONG.len() - 1)));
+    let furthest = |w: &World| (10..34).map(|k| k as f32 * 0.1).filter(|far| hurts(w, *far, 0.)).fold(0., f32::max);
+    let (a, b) = (furthest(&short), furthest(&long));
+    assert!(a > 1. && b > a + 0.15, "the short one gets as far as {a}, the long one {b}");
+    // It goes where it is pointed: over his head it meets nobody.
+    assert!(hurts(&long, 1.6, 0.) && !hurts(&long, 1.6, 0.9), "a thrust over his head");
+}
+
+#[test]
+fn a_heavy_piece_comes_round_sooner_with_both_hands_on_it() {
+    let block = Some((Side::Block, Stuff::Iron));
+    let times = |r: &Recipe| {
+        let mut w = holding(r);
+        w.player.gear.shield = None;
+        [true, false].map(|lamp| { w.player.lamp_up = lamp; let (a, b) = w.player.swing_times(); a + b })
+    };
+    let heavy = Recipe { top: Some((Top::Ball, Stuff::Gold)), front: block, back: block, ..haft(LONG.len() - 1) };
+    let [one, both] = times(&heavy);
+    assert!(both < one * 0.95 && both > one * 0.5, "with a lamp in the other hand {one}, with both on it {both}");
+    let [one, both] = times(&pike(0));
+    assert_eq!(one, both, "a light one needs no second hand");
+}
+
+/// What some seeds make, of the stuffs of every kind of place.
+fn rolled(n: u32) -> Vec<Recipe> {
+    gem_asked::seeds(n).flat_map(|s| map::Biome::ALL.into_iter().map(move |b| gem_core::takes::wrought::roll(s, 1 + s % 3, b))).collect()
+}
+
+#[test]
+fn what_a_seed_makes_is_always_fit_to_use() {
+    use gem_core::tuning::takes::{HARMS, HEAVIEST};
+    let all = rolled(200);
+    for r in &all {
+        assert!(gem_core::takes::wrought::fit(r), "{r:?}");
+        let k = Piece::of(Figure::Wrought, body(r)).unwrap();
+        assert!(k.is.damage >= HARMS && k.swings <= HEAVIEST && k.is.reach > 1.2, "{r:?}: {:?}, {} swords", k.is, k.swings);
+    }
+    assert!(all == rolled(200), "the same seed makes another one");
+    // It is not the plain one every time, and what the place is made of is in some of them.
+    assert!(all.iter().filter(|r| **r == all[0]).count() * 2 < all.len(), "they are all alike");
+    let has = |of: Stuff| all.iter().any(|r| [r.top.map(|h| h.1), r.front.map(|h| h.1), r.back.map(|h| h.1)].contains(&Some(of)));
+    assert!(has(Stuff::Stone) && has(Stuff::Iron));
+}
+
+/// A name says what it is made of, and iron goes without saying.
+#[test]
+fn a_wrought_weapon_is_called_by_its_shape_and_its_stuff() {
+    let name = |of| Piece::of(Figure::Wrought, body(&Recipe { front: Some((Side::Block, of)), ..haft(3) })).unwrap().is.name;
+    assert_eq!((name(Stuff::Iron), name(Stuff::Stone)), ("A maul", "A stone maul"));
+}
+
+#[test]
+fn no_wrought_weapon_beats_every_other_at_everything() {
+    let named: Vec<&data::WeaponInfo> = Weapon::ALL.iter().filter(|w| **w != Weapon::Found && !w.uses_shafts()).map(|w| w.info()).filter(|i| i.balls == 0).collect();
+    let often = |i: &data::WeaponInfo| i.damage as f32 / (i.windup + i.recovery);
+    for r in rolled(1000) {
+        let i = Piece::of(Figure::Wrought, body(&r)).unwrap().is;
+        // There is one that reaches further, or does more harm in the same time.
+        assert!(named.iter().any(|o| o.reach > i.reach || often(o) > often(&i)), "{r:?}: {i:?}");
+    }
+}
