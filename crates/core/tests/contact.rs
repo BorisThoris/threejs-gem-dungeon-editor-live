@@ -637,3 +637,55 @@ fn the_spin_pivots_and_steps_through_a_mirrored_arc() {
         assert!((arcs[0].0 + arcs[1].0).abs() < 0.05 && (arcs[0].1 + arcs[1].1).abs() < 0.02, "{weapon:?} {arcs:?}");
     }
 }
+
+/// The arm goes along with an edge, so it lands a little past the length of the weapon. Whoever it goes over there is struck.
+#[test]
+fn an_edge_lands_on_whoever_the_arm_brings_it_to() {
+    for (weapon, charged) in [(Weapon::Sword, false), (Weapon::Sword, true), (Weapon::Flail, false)] {
+        let struck = |far: f32| {
+            let mut w = before(far, 0., guard(false));
+            w.player.weapon = weapon;
+            if !w.player.weapons.contains(&weapon) { w.player.weapons.push(weapon); }
+            wait_for_grip(&mut w);
+            let hp = w.mobs[0].hp;
+            if charged { charges(&mut w, -0.1); }
+            strikes_on(&mut w, !charged, -0.1);
+            w.mobs[0].hp < hp
+        };
+        let reach = weapon.info().reach;
+        // Further off than the old measure to the middle of a body, and within what its grains allow.
+        assert!(struck(reach + 0.4), "{weapon:?}, charged {charged}, goes over somebody and leaves them whole");
+        assert!(!struck(reach + 1.2), "{weapon:?}, charged {charged}, strikes somebody it is too short for");
+    }
+}
+/// From above, a maul meets the tall one behind before the small one in front. Whoever it strikes alone, it strikes with somebody behind them.
+#[test]
+fn whoever_only_the_arm_reaches_is_no_shield_for_whoever_is_nearer() {
+    for weapon in [Weapon::Maul, Weapon::Sword, Weapon::Greatsword] {
+        let struck = |far: f32, behind: bool| {
+            let mut w = before(far, 0., |w| { w.lab_beast(MobKind::Gob, 9.5, 6.); if behind { w.lab_guard(8.75, 6., false); } });
+            w.player.weapon = weapon;
+            if !w.player.weapons.contains(&weapon) { w.player.weapons.push(weapon); }
+            wait_for_grip(&mut w);
+            let (id, hp) = (w.mobs[0].id, w.mobs[0].hp);
+            for n in 0..60 {
+                for m in &mut w.mobs { if m.mode != Mode::Dead { (m.mode, m.timer, m.face) = (Mode::Idle, 1., 0.); } }
+                w.step(&Input { attack: n == 0, aim: Some(w.player.face), pitch: -0.35, ..Input::default() });
+            }
+            w.mobs.iter().find(|m| m.id == id).is_none_or(|m| m.hp < hp)
+        };
+        let mut alone = 0;
+        // From where the one behind is further off than the weapon is long.
+        let least = weapon.info().reach - 0.4;
+        for far in (0..=10).map(|n| least + n as f32 * 0.05) {
+            if !struck(far, false) { continue; }
+            alone += 1;
+            assert!(struck(far, true), "{weapon:?} at {far:.2} passes over the one in front for the one behind");
+        }
+        assert!(alone > 3, "{weapon:?} strikes a small one at only {alone} distances");
+    }
+}
+fn strikes_on(w: &mut World, press: bool, pitch: f32) {
+    let aim = Some(w.player.face);
+    for n in 0..60 { w.step(&Input { attack: press && n == 0, aim, pitch, ..Input::default() }); }
+}

@@ -4297,6 +4297,8 @@ pub mod guard {
 pub mod contact {
     /// Moments the swing is looked at in, and how much of a weapon's length its end is.
     pub const STEPS: usize = 24; pub const END: f32 = 0.16;
+    /// How much larger a thing off the floor is in the fist, where the five are drawn as large.
+    pub const NEARER: f32 = 1.3;
     /// How much larger than it is made an arm is seen, at 90 degrees across: `Fit` in the renderer. The rules ask no window, or two players would
     /// not have the same blow.
     pub const SEEN: f32 = 1.34375;

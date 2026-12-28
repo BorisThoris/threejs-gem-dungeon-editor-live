@@ -121,7 +121,9 @@ impl World {
     /// Sample the actual blade at each modeled body or prop. A farther edge of the same sweep can land first.
     fn sweep_hits(&mut self, reach: f32, arc: f32) -> Vec<Contact> {
         let (x, y) = (self.player.x, self.player.y);
-        let mut hits = self.reaches(reach, arc);
+        // The arm goes along with the edge. Whoever stands in that last stretch is asked grain by grain, and nothing else is.
+        let mut hits = self.reaches(reach + crate::tuning::contact::GIVES, arc);
+        hits.retain(|(d, hit, _)| *d <= reach || matches!(hit, Hit::Body(id) if self.mobs.iter().any(|m| m.id == *id && World::met_by_grain(m))));
         let exact = |hit, touch: crate::contact::Touch| {
             let (dx, dy) = (touch.at.0 - x, touch.at.1 - y);
             (dx.hypotenuse(dy), hit, dy.arctangent2(dx), Some(touch))
@@ -140,10 +142,10 @@ impl World {
                 let m = mobs.iter().find(|m| m.id == id)?;
                 if let Some(touch) = self.touch_of(m, reach) {
                     let t = touch?;
-                    return (!self.behind_cover(m, Some(&t))).then(|| exact(hit, t));
+                    return (!self.behind_cover(m, Some(&t))).then(|| (d > reach, exact(hit, t)));
                 }
             }
-            Some((d, hit, a, None))
+            Some((false, (d, hit, a, None)))
         }).collect();
         hits.extend(posed.into_iter().filter_map(|m| {
             if !self.in_reach(m, reach, arc.to_degrees()) { return None; }
@@ -151,10 +153,11 @@ impl World {
             (!self.behind_cover(m, Some(&t))).then(|| exact(Hit::Body(m.id), t))
         }));
         self.mobs = mobs;
-        hits.extend(props.into_iter().map(|(i, t)| exact(Hit::Prop(i), t)));
+        hits.extend(props.into_iter().map(|(i, t)| (false, exact(Hit::Prop(i), t))));
         let when = |hit: &Contact| hit.3.map_or(crate::contact::LANDS, |t| t.when);
-        hits.sort_by(|a, b| when(a).against(&when(b)).then(a.0.against(&b.0)).then(a.1.cmp(&b.1)));
-        hits
+        // A tall one behind is met first by what comes from above, but the blow was for the one in front.
+        hits.sort_by(|(p, a), (q, b)| p.cmp(q).then(when(a).against(&when(b))).then(a.0.against(&b.0)).then(a.1.cmp(&b.1)));
+        hits.into_iter().map(|(_, hit)| hit).collect()
     }
 
     pub(crate) fn weapon_stroke(&mut self) {

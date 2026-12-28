@@ -392,8 +392,9 @@ impl World {
         if self.player.weapon_hand() == crate::wield::Hand::Left { e.right = e.right * -1.; }
         if motion == Act::Dive { return turned_spots(spots, e, (reach, length, width), (from, to), path); }
         let shaped;
-        let line = if (length, width) == (1., 1.) { &path.lines } else {
-            shaped = path.grips.map(|grip| line(grip, path.end, length, width));
+        let found = self.player.found().map(|p| p.strikes);
+        let line = if (length, width) == (1., 1.) && found.is_none() { &path.lines } else {
+            shaped = path.grips.map(|grip| line(grip, found.unwrap_or(path.end), length, width));
             &shaped
         };
         let k = |u: f32| ((u - FROM) / (TO - FROM) * STEPS as f32).clamp(0., STEPS as f32);
@@ -506,6 +507,7 @@ impl World {
     /// Whether the weapon comes down already, before the moment it lands in if there is nobody in its way.
     pub(crate) fn blade_comes(&self) -> bool { self.sweeps().is_some_and(|(_, motion)| self.swung(self.player.act_t) >= stroke_span(motion).0) }
     /// Whether anybody is near enough for the blow at all.
+    fn long_enough(&self, m: &Mob, reach: f32) -> bool { (m.x - self.player.x).hypotenuse(m.y - self.player.y) - m.girth() <= reach }
     pub(crate) fn in_reach(&self, m: &Mob, reach: f32, arc: f32) -> bool {
         if !m.fightable() { return false; }
         let (dx, dy) = (m.x - self.player.x, m.y - self.player.y);
@@ -518,7 +520,9 @@ impl World {
         let near = crate::tuning::falls::STRIKES;
         if m.h > 1.2 || !(near.0..=near.1).contains(&(self.mob_above(m) + if self.floor.tall { m.h } else { 0. })) { return false; }
         let d = dx.hypotenuse(dy) - m.girth();
-        d <= reach && (arc >= 180. || d <= 0.3 || crate::sim::angle_gap(dy.arctangent2(dx), self.player.face) <= arc.to_radians() + m.girth() - 0.35) && crate::nav::clear(&self.floor, self.player.x, self.player.y, m.x, m.y, false)
+        // The arm goes along with an edge, and the grains say what it is long enough for. This only leaves out who is well away.
+        let far = if self.sweeps().is_some() && Self::met_by_grain(m) { reach + GIVES } else { reach };
+        d <= far && (arc >= 180. || d <= 0.3 || crate::sim::angle_gap(dy.arctangent2(dx), self.player.face) <= arc.to_radians() + m.girth() - 0.35) && crate::nav::clear(&self.floor, self.player.x, self.player.y, m.x, m.y, false)
     }
     /// A step of a blow that has begun: the arm goes to whoever it is meant for. Says whether it is time: when it touches somebody, when it is
     /// through, or when there is nobody to touch.
@@ -533,14 +537,19 @@ impl World {
         let (reach, arc, damage) = self.player.stroke_span();
         let (reach, _) = self.with_what_is_left(reach, damage + self.cuts());
         let mobs = std::mem::take(&mut self.mobs);
-        let there: Vec<usize> = (0..mobs.len()).filter(|i| self.in_reach(&mobs[*i], reach, arc)).collect();
+        let mut there: Vec<usize> = (0..mobs.len()).filter(|i| self.in_reach(&mobs[*i], reach, arc)).collect();
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
-        let meant = there.iter().copied().min_by(|a, b| { let v = |i: &usize| crate::sim::angle_gap((mobs[*i].y - y).arctangent2(mobs[*i].x - x), face); v(a).against(&v(b)) });
+        // Whoever is within the weapon's own length comes before whoever only the arm reaches.
+        let meant = there.iter().copied().min_by(|a, b| { let v = |i: &usize| (!self.long_enough(&mobs[*i], reach), crate::sim::angle_gap((mobs[*i].y - y).arctangent2(mobs[*i].x - x), face)); let (a, b) = (v(a), v(b)); a.0.cmp(&b.0).then(a.1.against(&b.1)) });
         let now = self.swung(self.player.act_t).smaller(span.1);
         // Once it lands it goes where it goes.
         if motion == Act::Dive { self.player.swing.lean = (0., 0.); }
         else if now <= FROM + 0.02 || !landing { self.player.swing.lean = meant.map_or((0., 0.), |i| if gem_matter::bulky(mobs[i].figure()) { (0., 0.) } else { self.arm_finds(&mobs[i], reach) }); }
         let lean = self.player.swing.lean;
+        if there.iter().any(|i| !self.long_enough(&mobs[*i], reach)) {
+            let near: Vec<usize> = there.iter().copied().filter(|i| self.long_enough(&mobs[*i], reach)).collect();
+            if near.iter().any(|i| !Self::met_by_grain(&mobs[*i]) || self.touches(&mobs[*i], reach, lean, span).is_some()) { there = near; }
+        }
         let (wind, back) = self.player.swing_times();
         let landed = self.player.act_t >= wind;
         let (first, hit, prop) = if landing && light {

@@ -17,6 +17,7 @@ use crate::pack::{In, Out, Pack, Shape};
 use crate::sim::angle_gap;
 use crate::snaps::{Blade, length};
 use crate::state::*;
+use crate::tuning::contact::NEARER;
 use crate::tuning::snaps::{FRAIL, STUMP};
 use crate::tuning::takes::*;
 use crate::tuning::{EYE_H, USE_REACH};
@@ -97,7 +98,8 @@ pub struct Piece { pub figure: Figure, pub body: Body, pub is: WeaponInfo, /// T
     pub like: Weapon, /// Most of what it hits with.
     pub stuff: Stuff, /// Where the hand is in the figure as it stands, and which way the thing goes from there: its flat, its thickness, its length.
     pub grip: (V, R), force: Force, /// Where each place is, from the butt at 0 to the tip at 1; below 0 it is not there.
-    at: Vec<f32>, iron: (f32, f32), fist: f32, haft: bool, /// What is in it, if it is nothing but a bag of that: see `glands`.
+    at: Vec<f32>, iron: (f32, f32), fist: f32, haft: bool, /// Its end from the hand that swings it, in the ways of the arm.
+    pub(crate) strikes: V, /// What is in it, if it is nothing but a bag of that: see `glands`.
     pub holds: Option<Stuff> }
 
 /// What it is follows from its body, so that is all there is to write.
@@ -149,6 +151,11 @@ impl Piece {
         let wide = spots.iter().map(|s| off(*s) - if haft { V::default() } else { mid }).max_by(|a, b| a.len().against(&b.len())).filter(|w| w.len() > 1e-3).unwrap_or(d.cross(V(0., 1., 0.)));
         let grip = (butt + d * (fist * long) + if haft { V::default() } else { mid }, gem_matter::aim(d, wide));
 
+        // It strikes with the end that is seen in the fist: the mean of what is furthest along it, as for an arm.
+        let shown: Vec<V> = spots.iter().map(|s| grip.1.back(*s - grip.0) * NEARER).collect();
+        let furthest = shown.iter().map(|v| v.2).fold(0., Alike::larger);
+        let strikes = mean(&mut shown.iter().copied().filter(|v| v.2 > furthest - crate::tuning::contact::END));
+
         let mass = |i: usize| body.skin[i].stuff.weighs() / Stuff::Iron.weighs() * (p.grain / gem_matter::GRAIN).raised(2);
         let swings: f32 = of.iter().map(|i| mass(*i) * ((at[*i] - fist) * long + WRIST).raised(2)).sum::<f32>() / SWORD_SWINGS;
         let held = |i: usize| body.skin.get(i).filter(|s| s.held).map(|s| s.stuff);
@@ -174,7 +181,7 @@ impl Piece {
             reach: ARM + (1. - fist) * long, arc: if thrust { Weapon::Spear.info().arc } else if like == Weapon::Axe { Weapon::Axe.info().arc } else { Weapon::Sword.info().arc },
             windup: Weapon::Sword.info().windup * pace, recovery: Weapon::Sword.info().recovery * pace,
         };
-        Some(Piece { figure, body, is, like, stuff, grip, force: k, at, iron: ends, fist, haft, holds })
+        Some(Piece { figure, body, is, like, stuff, grip, force: k, at, iron: ends, fist, haft, strikes, holds })
     }
     /// Which place of a fire along it every slot is at: along its iron, or along the far half of what has none.
     pub(crate) fn along(&self) -> Vec<u8> {

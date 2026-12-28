@@ -441,3 +441,30 @@ fn two_players_reaching_for_one_laid_spear_only_recover_one() {
     assert!((0..2).all(|seat| !w.seat(seat).weapons.contains(&Weapon::Found)));
     w.audit().unwrap();
 }
+
+/// Broken short, it goes over less of what stands before it than the whole blade does, though the hand moves as before.
+#[test]
+fn a_stub_strikes_only_where_the_stub_is_seen_to_go() {
+    let struck = |part: (f32, f32)| {
+        let held = with(Figure::WSword, part);
+        let mut hits = 0;
+        for turned in -12..=12 { for up in -5..=5 {
+            let mut w = held.clone();
+            // Small, and within what either is long enough for, so that only the line of it tells them apart.
+            let id = w.lab_beast(gem_core::map::MobKind::Rat, w.player.x, w.player.y - 0.8);
+            let (x, y) = (w.mobs[0].x, w.mobs[0].y);
+            (w.mobs[0].hp, w.mobs[0].max_hp, w.player.safe_until) = (40, 40, f32::MAX);
+            let aim = Some(UP + turned as f32 * 0.12);
+            for k in 0..60 {
+                if let Some(m) = w.mobs.iter_mut().find(|m| m.id == id) { (m.x, m.y) = (x, y); if m.mode != Mode::Idle { m.set(Mode::Idle); } }
+                w.step(&Input { attack: k == 0, aim, pitch: up as f32 * 0.25, ..Input::default() });
+            }
+            hits += w.mobs.iter().find(|m| m.id == id).is_none_or(|m| m.hp < 40) as u32;
+        } }
+        hits
+    };
+    let (whole, stub) = (struck(WHOLE), struck((0., 0.45)));
+    assert!(stub > 0, "the stub strikes nobody");
+    // With the whole blade's line it would still be three quarters of it, by its shorter reach alone.
+    assert!(stub * 3 < whole * 2, "the stub goes over as much as the whole blade: {stub} and {whole} of 275");
+}

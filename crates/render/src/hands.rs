@@ -13,6 +13,7 @@ use gem_core::takes::{in_grip, in_hand};
 use gem_core::wounds::Ail;
 use gem_core::wield::{Hand, Support};
 use gem_core::{Act, Ev, Event, Weapon, World, tuning::*};
+use gem_core::tuning::contact::NEARER;
 use crate::flame::{Flames, Source};
 use gem_core::burning::Fuel;
 use std::f32::consts::TAU;
@@ -159,8 +160,6 @@ pub(crate) fn charge_pose(p: &gem_core::Player, age: f32) -> (Do, f32) {
 const LENS: f32 = 430.;
 /// Half of the view they were framed in, in those pixels.
 const VIEW: (f32, f32) = (320., 180.);
-/// How much larger a thing off the floor is in the fist, where the five are drawn as large.
-const NEARER: f32 = 1.3;
 
 /// How a figure in the hand is fitted into a view of another shape: as large both ways as the view is on the whole, its middle
 /// as far across as it was framed, and its foot on the lower edge, which is where an arm comes in.
