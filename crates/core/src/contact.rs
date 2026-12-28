@@ -7,7 +7,7 @@ use gem_matter::same::Alike;
 use crate::{Weapon, ether::Cut, wield::Hand};
 use crate::state::{Mob, World};
 use crate::tuning::contact::*;
-use gem_matter::{Act, Figure, Part, R, V, Zone, plan, pose};
+use gem_matter::{Act, Figure, Part, R, Slot, V, Zone, plan, pose};
 use std::{f32::consts::TAU, sync::OnceLock};
 
 /// What a blow of the player's own is doing, from the moment they begin it. `lean`: how far the arm goes out of its way to the right and up, to
@@ -144,6 +144,34 @@ impl Point {
 }
 fn hand_side(hand: Hand) -> f32 { if hand == Hand::Left { -1. } else { 1. } }
 
+
+impl Mob {
+    /// Whose outline depends on the pose or the parts it has left at this moment.
+    pub(crate) fn posed_contact(&self) -> bool {
+        if !crate::ether::parts(self.kind) { return false; }
+        if matches!(self.mode, crate::Mode::Sleep | crate::Mode::Down | crate::Mode::Rise | crate::Mode::Kneel)
+            || !self.flies() && gem_matter::has(self.figure(), gem_matter::Can::Fly)
+            || self.limp.as_ref().is_some_and(|l| l.holds < crate::tuning::footing::CONTROL) { return true; }
+        !self.whole() && [Zone::Head, Zone::ArmL, Zone::ArmR, Zone::LegL, Zone::LegR].into_iter()
+            .any(|z| self.body.share(z) < crate::tuning::footing::OUTLINE)
+    }
+
+    /// A fallen body can lie as far to the side as it stood high.
+    pub(crate) fn contact_radius(&self) -> f32 {
+        if self.posed_contact() {
+            let (width, height) = plan(self.figure()).size;
+            self.girth().larger(width.hypotenuse(height))
+        } else { self.girth() }
+    }
+
+    pub(crate) fn contact_slots(&self) -> impl Iterator<Item = &Slot> { self.contact_grains().map(|(_, slot)| slot) }
+
+    pub(crate) fn contact_grains(&self) -> impl Iterator<Item = (usize, &Slot)> {
+        let posed = self.posed_contact();
+        plan(self.figure()).slots.iter().enumerate().filter(move |&(i, s)|
+            self.body.skin.get(i).is_none_or(|k| k.held) && s.zone != Zone::Held && (s.zone != Zone::Loose || posed && s.worn))
+    }
+}
 
 fn off(l: &Line, p: (f32, f32)) -> f32 { (l.tip.0 - l.hand.0) * (p.1 - l.hand.1) - (l.tip.1 - l.hand.1) * (p.0 - l.hand.0) }
 fn along(l: &Line, p: (f32, f32)) -> f32 {
@@ -291,7 +319,7 @@ impl World {
 
     pub(crate) fn thrust_body(&mut self, point: Point, m: &Mob, reach: f32, padding: f32) -> Option<Touch> {
         let (x, y) = (self.player.x, self.player.y);
-        if (m.x - x).hypotenuse(m.y - y) > reach + m.girth() + END { return None; }
+        if (m.x - x).hypotenuse(m.y - y) > reach + m.contact_radius() + END { return None; }
         self.line_meets_body(point, m, padding, if self.floor.tall { m.z } else { 0. }, |_, _| true)
     }
 
@@ -322,11 +350,9 @@ impl World {
     }
     /// Which places of it are to be met, in the world, and whether that is one of its limbs.
     fn bones_of(&mut self, m: &Mob, to: &mut Vec<(V, bool)>) {
-        let f = m.figure();
-        m.stand(1., &mut self.sim.pose, &mut self.sim.spare);
-        let p = plan(f);
+        m.stand_with(&self.floor, &self.props, &self.building.leaves, self.time, 1., &mut self.sim.pose, &mut self.sim.spare);
         to.clear();
-        to.extend(p.slots.iter().enumerate().filter(|(i, s)| m.body.skin.get(*i).is_none_or(|k| k.held) && !matches!(s.zone, Zone::Held | Zone::Loose)).map(|(_, s)| (self.sim.pose[s.part as usize].put(s.at), matches!(s.zone, Zone::ArmL | Zone::ArmR | Zone::LegL | Zone::LegR))));
+        to.extend(m.contact_slots().map(|s| (self.sim.pose[s.part as usize].put(s.at), matches!(s.zone, Zone::ArmL | Zone::ArmR | Zone::LegL | Zone::LegR))));
     }
     /// How far the arm goes out of its way for `m`: not at all if one looks at some of it already.
     pub(crate) fn leans_to(&mut self, m: &Mob) -> (f32, f32) {
@@ -480,10 +506,17 @@ impl World {
     /// Whether the weapon comes down already, before the moment it lands in if there is nobody in its way.
     pub(crate) fn blade_comes(&self) -> bool { self.sweeps().is_some_and(|(_, motion)| self.swung(self.player.act_t) >= stroke_span(motion).0) }
     /// Whether anybody is near enough for the blow at all.
-    fn in_reach(&self, m: &Mob, reach: f32, arc: f32) -> bool {
-        let near = crate::tuning::falls::STRIKES;
-        if !m.fightable() || m.h > 1.2 || !(near.0..=near.1).contains(&(self.mob_above(m) + if self.floor.tall { m.h } else { 0. })) { return false; }
+    pub(crate) fn in_reach(&self, m: &Mob, reach: f32, arc: f32) -> bool {
+        if !m.fightable() { return false; }
         let (dx, dy) = (m.x - self.player.x, m.y - self.player.y);
+        if Self::met_by_grain(m) && m.posed_contact() && self.sweeps().is_some() {
+            let d = dx.hypotenuse(dy);
+            let r = m.contact_radius();
+            return d.hypotenuse(self.mob_above(m) + m.h - self.player.eyes()) <= reach + r + GIVES
+                && (d <= r || crate::sim::angle_gap(dy.arctangent2(dx), self.player.face) <= arc.to_radians() + (r / d).arcsine());
+        }
+        let near = crate::tuning::falls::STRIKES;
+        if m.h > 1.2 || !(near.0..=near.1).contains(&(self.mob_above(m) + if self.floor.tall { m.h } else { 0. })) { return false; }
         let d = dx.hypotenuse(dy) - m.girth();
         d <= reach && (arc >= 180. || d <= 0.3 || crate::sim::angle_gap(dy.arctangent2(dx), self.player.face) <= arc.to_radians() + m.girth() - 0.35) && crate::nav::clear(&self.floor, self.player.x, self.player.y, m.x, m.y, false)
     }
@@ -535,7 +568,7 @@ impl World {
         due.then_some(hit)
     }
     /// Whether it has grains an edge can be asked about. What does not come apart, and what no blow goes through, is struck as a whole.
-    pub(crate) fn met_by_grain(m: &Mob) -> bool { crate::ether::parts(m.kind) && !gem_matter::bulky(m.figure()) && !gem_matter::anatomy(m.figure()).sets }
+    pub(crate) fn met_by_grain(m: &Mob) -> bool { crate::ether::parts(m.kind) && (!gem_matter::bulky(m.figure()) || m.posed_contact()) && !gem_matter::anatomy(m.figure()).sets }
     /// Everybody the blow touches on its whole way, and where. None: it is not that kind of blow, or not that kind of body.
     pub(crate) fn touch_of(&mut self, m: &Mob, reach: f32) -> Option<Option<Touch>> {
         let (_, motion) = self.sweeps()?;
@@ -558,6 +591,7 @@ impl World {
         let width = V(way.0, way.1, 0.);
         let far = way.len();
         if far < ARM { return false; }
+        if touch.is_some() && m.posed_contact() && !crate::nav::sees(&self.floor, (shoulder.0, shoulder.1, shoulder.2), (at.0, at.1, at.2), false) { return true; }
         let dir = way * (1. / far);
         let mut pose = std::mem::take(&mut self.sim.pose);
         let blocked = self.floor.things.iter().filter(|t| t.solid && !t.gone).any(|t| {

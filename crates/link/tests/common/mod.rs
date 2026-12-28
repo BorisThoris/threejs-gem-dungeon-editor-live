@@ -40,6 +40,12 @@ impl Party for Toy {
         (fill.len() == t.fill).then_some(t)
     }
     fn landing(&self) -> bool { self.steps % 1200 < 180 }
+    fn courtyard_open(&self) -> bool { !self.lamps.iter().any(|(seat, _)| *seat == 0) }
+    fn crosses(&mut self, seat: usize, delver: Delver) -> bool {
+        if !self.courtyard_open() { return false; }
+        self.comes(seat, delver);
+        true
+    }
 }
 
 pub fn me(n: u16) -> Me { Me { name: format!("Player {n}"), delver: Delver::ALL[n as usize % Delver::ALL.len()], key: 1000 + n as u64, rules: 7, dice: 99 + n as u64 } }

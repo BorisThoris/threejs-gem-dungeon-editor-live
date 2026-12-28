@@ -104,13 +104,15 @@ pub struct Mob {
     pub lungs: crate::smoke::Lungs,
     /// How far a push still takes it, in tiles; and how it holds itself after a blow, until it is up again. See `tumble`.
     pub slips: (f32, f32), /// How fast it flies, tiles a second, off its feet. See `kick`.
-    pub flung: (f32, f32), pub limp: Option<Box<crate::tumble::Limp>>, /// For how long a blow still sticks in it.
+    pub flung: (f32, f32),
+    /// Speed earned by the last deliberate step after room and crowd constraints, in tiles a second.
+    pub drive: (f32, f32), pub limp: Option<Box<crate::tumble::Limp>>, /// For how long a blow still sticks in it.
     pub stuck: f32,
 }
 pack!(Mob {
     id, kind, x, y, px, py, h, z, pz, vz, stood, face, mode, t, hp, max_hp, moving, hurt_until, room, gone, v, clad, was, since, tx, ty, timer, wounds, flag, wits,
     maw, fed, soul, shield, lungs, slips, flung, limp, stuck,
-} body { body: Some(if *clad { gem_matter::Figure::Ironhand } else { crate::ether::figure(*kind) }) });
+} body { body: Some(if *clad { gem_matter::Figure::Ironhand } else { crate::ether::figure(*kind) }) } mob_drive { drive });
 
 /// One burning tile. Heat 0..1 is how tall the flame stands.
 #[derive(Clone, Copy, Debug, Default)]
@@ -292,6 +294,16 @@ pub struct Event { pub kind: Ev, pub x: f32, pub y: f32, pub n: f32,
     /// for `Smash`, one more than the `Figure` that broke, and its n two more than what that was of), and whose they were.
     pub h: f32, pub cells: u64, pub mob: Option<MobKind> }
 impl Event {
+    /// A delver took shape at a courtyard stone on this step of the party.
+    pub fn crossed(step: u32, seat: usize, x: f32, y: f32) -> Self {
+        Self { kind: Ev::Crossed, x, y, h: 0.9, cells: (u64::from(step) << 32) | seat as u64, ..Default::default() }
+    }
+
+    /// The step and seat of a courtyard crossing, together as it was witnessed.
+    pub fn crossing(self) -> Option<(u32, usize)> {
+        (self.kind == Ev::Crossed).then_some(((self.cells >> 32) as u32, self.cells as u32 as usize))
+    }
+
     /// The seat and hand whose shield stopped the blow. Seat zero keeps the original hand markers.
     pub fn shield_block(self) -> Option<(usize, crate::wield::Hand)> {
         if self.kind != Ev::Blocked || self.mob.is_some() { return None; }
@@ -572,11 +584,13 @@ pub enum Ev {
     IronHums,
     /// A carried torch or shield passes to the other hand.
     SupportPass,
+    /// A courtyard stone gathers a delver from Ether. cells: the party step and seat.
+    Crossed,
 }
 
 impl Ev {
     /// The number of event kinds, for tables indexed by the event.
-    pub const COUNT: usize = Self::SupportPass as usize + 1;
+    pub const COUNT: usize = Self::Crossed as usize + 1;
 }
 
 /// One step's worth of intent, filled in by the shell. The booleans past `sprint` are true for one step per press.

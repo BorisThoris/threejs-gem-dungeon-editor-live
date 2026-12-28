@@ -453,6 +453,21 @@ pub(crate) fn told_by(fell: &str, k: usize) -> String {
         p.join(";")
     }).collect::<Vec<_>>().join(",")
 }
+/// What fell while another seat's satchel was being sent ahead.
+pub(crate) fn keep_bag_text(fell: &mut String, who: impl Fn(usize) -> bool) {
+    if fell.is_empty() { return; }
+    let mut going = false;
+    *fell = fell.split(',').filter(|one| {
+        let mut words = one.split(';');
+        if words.next() != Some("thing") { return true; }
+        let kind = words.nth(2).and_then(|k| KEPT.get(k.parse::<usize>().ok()?));
+        let n = words.next().and_then(|n| n.parse().ok());
+        match (kind, n) {
+            (Some(kind), Some(n)) => crate::bags::keep_bag_item(*kind, n, &mut going, &who),
+            _ => true,
+        }
+    }).collect::<Vec<_>>().join(",");
+}
 fn figure(kind: MobKind, clad: bool) -> gem_matter::Figure { if clad { gem_matter::Figure::Ironhand } else { crate::ether::figure(kind) } }
 /// What does not make sense is passed over.
 pub(crate) fn from_text(s: &str, depth: u32) -> Vec<Fallen> {

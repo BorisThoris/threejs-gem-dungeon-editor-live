@@ -812,7 +812,7 @@ impl crate::World {
     pub(crate) fn chip_roof_shot(&mut self, hit: crate::pieces::RoofHit, way: gem_matter::V, damage: i32) -> bool {
         use crate::ether::{Grain, Mind};
         use gem_matter::GRAIN;
-        if damage <= 0 { return false; }
+        if damage <= 0 || self.floor.courtyard_ward_tile(hit.tile) { return false; }
         let [u, v, h] = hit.grain;
         let [x, y, z] = [(u as f32 + 0.5) * GRAIN, (v as f32 + 0.5) * GRAIN,
             self.floor.roof_was(hit.tile) + (h as f32 + 0.5) * GRAIN];
@@ -925,6 +925,7 @@ impl crate::World {
         let f = &self.floor;
         if !f.inside(x, y) { return removed; }
         let i = (y * f.w + x) as usize;
+        if f.courtyard_ward_tile(i) { return removed; }
         let yard = !roof && f.yard_paving(i);
         let loose = !roof && f.heaps.on(i);
         if f.steps_in(i).is_some() || f.lining_at(i).is_some()

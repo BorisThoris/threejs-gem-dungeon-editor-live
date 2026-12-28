@@ -6,7 +6,7 @@ use gem_core::places::PlaceId;
 use gem_core::tape::sums;
 use gem_core::*;
 
-const REST: Input = Input { heavy: false, bench: 0, mx: 0., my: 0., sprint: false, aim: None, pitch: 0., attack: false, offhand: false, kick: false, use_: false, lamp: false, bar: false, drop_key: false, bag: false, mark: false, next: false, prev: false, slot: 0, toss: false, toss_force: 0, throw_arm: false, power: false, combat: false, offhand_draw: false, jump: false, low: false, use_held: false };
+const REST: Input = Input { heavy: false, bench: 0, mx: 0., my: 0., sprint: false, aim: None, pitch: 0., attack: false, offhand: false, kick: false, use_: false, lamp: false, bar: false, drop_key: false, bag: false, mark: false, next: false, prev: false, slot: 0, toss: false, toss_force: 0, throw_arm: false, power: false, combat: false, offhand_draw: false, jump: false, low: false, use_held: false, loadout: 0 };
 const UNDER: PlaceId = PlaceId(2);
 const OVER: PlaceId = PlaceId(1);
 

@@ -8,7 +8,7 @@ use gem_core::party::PARTY_MAX;
 use gem_core::tape::sums;
 use gem_core::*;
 
-const REST: Input = Input { mx: 0., my: 0., sprint: false, aim: None, pitch: 0., attack: false, offhand: false, kick: false, use_: false, lamp: false, bar: false, drop_key: false, bag: false, mark: false, next: false, prev: false, slot: 0, toss: false, toss_force: 0, throw_arm: false, power: false, heavy: false, bench: 0, combat: false, offhand_draw: false, jump: false, low: false, use_held: false };
+const REST: Input = Input { mx: 0., my: 0., sprint: false, aim: None, pitch: 0., attack: false, offhand: false, kick: false, use_: false, lamp: false, bar: false, drop_key: false, bag: false, mark: false, next: false, prev: false, slot: 0, toss: false, toss_force: 0, throw_arm: false, power: false, heavy: false, bench: 0, combat: false, offhand_draw: false, jump: false, low: false, use_held: false, loadout: 0 };
 /// The lab, with nobody in it but so many players.
 fn lab(n: usize) -> World {
     let mut w = World::lab(7);
@@ -169,6 +169,81 @@ fn a_seat_keeps_its_number_when_somebody_leaves() {
     assert_eq!(w.joins(Delver::ALL[0]), None);
     let all: Vec<_> = (0..4).map(|k| at(&w, k)).collect();
     for a in 0..4 { for b in 0..a { assert!((all[a].0 - all[b].0).hypot(all[a].1 - all[b].1) > 0.4, "{all:?}"); } }
+}
+
+#[test]
+fn a_courtyard_guest_takes_a_free_stone_while_the_owner_is_elsewhere() {
+    use gem_core::courtyard_ward::{COURTYARD_SOCKET, LANDING_PADS};
+    let mut w = World::above(7, Delver::ALL[0]);
+    let start = at(&w, 0);
+    assert!(!w.at_courtyard_socket(), "the crystal is out of reach from the entrance");
+    puts(&mut w, 0, COURTYARD_SOCKET.0, COURTYARD_SOCKET.1);
+    assert!(w.at_courtyard_socket(), "the courtyard socket can be reached");
+    let stones = w.courtyard_arrival().expect("a clear landing stone");
+    puts(&mut w, 0, stones.0, stones.1);
+    let next = w.courtyard_arrival().expect("a second landing stone");
+    assert_ne!(stones, next);
+    puts(&mut w, 0, start.0, start.1);
+    let gems = w.player.gems;
+    assert!(w.joins_courtyard(1, Delver::ALL[1]));
+    assert_eq!(at(&w, 1), stones);
+    assert_eq!((at(&w, 0), w.player.gems), (start, gems));
+    assert_eq!(w.seat(1).z, w.floor.ground_at(stones.0, stones.1));
+    assert_eq!(w.courtyard_arrival(), Some(next));
+    assert!(LANDING_PADS.contains(&stones) && LANDING_PADS.contains(&next));
+    let below = &mut World::new(7, Delver::ALL[0]);
+    assert!(!below.joins_courtyard(1, Delver::ALL[1]));
+    assert_eq!(below.seats(), 1);
+}
+
+#[test]
+fn a_new_courtyard_guest_cannot_open_an_earlier_guests_locker() {
+    use gem_core::locker::Locker;
+    let mut w = World::above(7, Delver::ALL[0]);
+    let start = at(&w, 0);
+    assert!(w.joins_courtyard(1, Delver::ALL[1]));
+    puts(&mut w, 1, start.0, start.1);
+    for seat in 0..=1 {
+        w.by(seat, |w| {
+            (w.player.items, w.player.gaps) = (vec![Item::Bomb], 0);
+            let slot = w.player.find(Item::Bomb).expect("a bomb in the bag");
+            assert!(w.use_locker(Locker::Supply(slot, Item::Bomb)), "seat {seat} has a locker at the entrance");
+        });
+    }
+    assert!(!w.close_courtyard_party(), "the guest is still here");
+    w.quits(1);
+    assert!(w.joins_courtyard(1, Delver::ALL[2]));
+    assert!(w.by(1, |w| w.locker_contents().is_empty()));
+    assert_eq!(w.locker_contents().len(), 1);
+    w.quits(1);
+    assert!(w.close_courtyard_party());
+    let home = World::resume(&w.save_exact()).expect("the owner's solo courtyard can be resumed");
+    assert_eq!((home.seats(), home.locker_contents()), (1, w.locker_contents()));
+}
+
+#[test]
+fn a_courtyard_owner_copy_keeps_their_yard_and_leaves_the_visit_intact() {
+    let mut w = World::above(7, Delver::ALL[0]);
+    assert!(w.joins_courtyard(1, Delver::ALL[1]));
+    let crate_id = w.floor.things.iter().find(|t| t.kind == ThingKind::Crate).unwrap().id;
+    w.floor.things[crate_id].gone = true;
+    let bags = [(55.5, 50.5), (57.5, 50.5)].into_iter().enumerate().map(|(seat, (x, y))| {
+        let room = w.floor.room_of(x, y) as usize;
+        let bag = w.floor.add_thing(ThingKind::Satchel, x, y, room);
+        (bag.state, bag.n) = (seat as u8, 8);
+        let id = bag.id;
+        let (x, y) = w.satchel_spot(id, 0).expect("a place in the bag");
+        let item = w.floor.add_thing(ThingKind::Drop, x, y, room);
+        item.n = Item::Bomb as i32;
+        (id, item.id)
+    }).collect::<Vec<_>>();
+    for (bag, item) in &bags { assert_eq!(w.satchel_holds(*bag), vec![(*item, 0)]); }
+    let home = w.courtyard_owner_copy().expect("the yard can be saved while hosting");
+    assert_eq!((home.seats(), home.delver, at(&home, 0)), (1, w.delver, at(&w, 0)));
+    assert!(home.floor.things[crate_id].gone);
+    assert!(!home.floor.things[bags[0].0].gone && !home.floor.things[bags[0].1].gone);
+    assert!(home.floor.things[bags[1].0].gone && home.floor.things[bags[1].1].gone);
+    assert!(w.stands(1) && !w.floor.things[bags[1].0].gone && !w.floor.things[bags[1].1].gone);
 }
 
 #[test]
@@ -670,6 +745,8 @@ fn a_kick_by_the_one_is_seen_by_the_other_and_sends_the_same_guard() {
     puts(&mut w, 0, 5.5, 9.5);
     puts(&mut w, 1, 8.3, 7.5);
     w.lab_guard(9.5, 7.5, false);
+    // A level kick reaches the standing guard. Asleep, it is folded into a heap.
+    w.mobs[0].set(Mode::Idle);
     let from = w.mobs[0].x;
     let (mut seen, mut lands) = (vec![], false);
     for n in 0..60 {
@@ -683,6 +760,28 @@ fn a_kick_by_the_one_is_seen_by_the_other_and_sends_the_same_guard() {
     }
     assert!(seen.len() > 20 && seen.windows(2).all(|s| s[1] >= s[0]) && seen.iter().any(|u| (0.45..0.6).contains(u)), "{seen:?}");
     assert!(lands, "the guard is where he was");
+}
+
+#[test]
+fn a_friend_takes_only_the_kicks_closing_speed() {
+    let mut w = lab(2);
+    let from = (8.3, 7.5);
+    let at = (9.5, 7.5);
+    puts(&mut w, 0, from.0, from.1);
+    puts(&mut w, 1, at.0, at.1);
+    let kick = |vx: f32| {
+        let mut w = w.clone();
+        (w.player.face, w.player.vz) = (0., 0.1);
+        w.by(1, |w| w.player.vx = vx);
+        assert_eq!(w.kick_meets(), gem_core::kick::Meets::Friend(1));
+        w.lab_strikes(from, at, 0., true);
+        (w.seat(0).vx, w.seat(1).vx - vx, w.seat(1).sent_by_friend)
+    };
+    let (toward, away) = (kick(-2.), kick(2.));
+    assert!(toward.0 < away.0 - 0.5 && toward.1 > away.1 + 0.5 && toward.2 && away.2,
+        "same contact, approaching={toward:?}, retreating={away:?}");
+    let separates = kick(2. * gem_core::tuning::kick::LEG);
+    assert_eq!(separates, (0., 0., false));
 }
 
 #[test]
@@ -711,5 +810,22 @@ fn a_friend_can_kick_you_off_the_gallery_but_the_fall_leaves_one_heart() {
         assert!(p.y > 5. && p.z == w.floor.ground_at(p.x, p.y) && p.z <= 0. && p.vz == 0., "still at {} on {}", p.y, p.z);
         assert_eq!(p.lives, 1);
         assert!(!p.sent_by_friend);
+    }
+}
+
+#[test]
+fn the_picture_follows_each_seats_share_of_a_crowd_correction() {
+    let mut w = lab(2);
+    let from = [(8., 7.5), (8.2, 7.5)];
+    for (seat, &(x, y)) in from.iter().enumerate() { puts(&mut w, seat, x, y); }
+
+    w.step_party(&[REST, REST]);
+    assert!(at(&w, 0).0 < from[0].0 && at(&w, 1).0 > from[1].0, "the seats make room for each other");
+    for (seat, &start) in from.iter().enumerate() {
+        let end = at(&w, seat);
+        assert_eq!(w.drawn_delver_xy(seat, 0.), start);
+        assert_eq!(w.drawn_delver_xy(seat, 1.), end);
+        let middle = w.drawn_delver_xy(seat, 0.5);
+        assert!((middle.0 - (start.0 + end.0) * 0.5).abs() < 1e-6 && middle.1 == start.1);
     }
 }

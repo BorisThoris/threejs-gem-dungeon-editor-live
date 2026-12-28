@@ -217,17 +217,26 @@ impl World {
             // One that was put somewhere else did not walk there.
             if m.h > 0.2 || !(1e-4..0.5).contains(&far) { continue; }
             self.soaks_sole(m.id + 1, m.x, m.y);
-            let whole = |z: Zone| (m.body.share(z) / 0.8).smaller(1.);
-            let (l, r) = if m.body.skin.is_empty() { (1., 1.) } else { (whole(Zone::LegL), whole(Zone::LegR)) };
+            let [l, r] = m.leg_support();
             let size = plan(m.figure()).size.1;
             let w = self.tread.walker(m.id + 1);
             w.gone += far;
-            let (next, drags) = (if w.left { r } else { l }, l + r < 0.4);
+            let drags = m.crawl_low() > 0. || !m.has_control();
+            let next = if w.left { r } else { l };
             let stride = if drags { DRAGS } else { size * STRIDE * (1. - (1. - next) * HOBBLES) };
             if w.gone < stride { continue; }
             w.gone = 0.;
             let (x, y) = (m.x, m.y);
-            self.press(m.id + 1, x, y, (y - m.py).arctangent2(x - m.px), size * 0.19, |left| feet(m.figure())[!left as usize].sole(&m.body));
+            if !drags {
+                // The sound of a limp still alternates, but only the foot that is there leaves a mark.
+                let other = if w.left { l } else { r };
+                if next < crate::tuning::footing::PURCHASE && other >= crate::tuning::footing::PURCHASE {
+                    let was = w.left;
+                    w.left = !was;
+                    self.press(m.id + 1, x, y, (y - m.py).arctangent2(x - m.px), size * 0.19, |left| feet(m.figure())[!left as usize].sole(&m.body));
+                    self.tread.walker(m.id + 1).left = !was;
+                } else if next >= crate::tuning::footing::PURCHASE { self.press(m.id + 1, x, y, (y - m.py).arctangent2(x - m.px), size * 0.19, |left| feet(m.figure())[!left as usize].sole(&m.body)); }
+            }
             let (kind, n) = if size >= HEAVY { (Ev::WardenStep, if drags { -1. } else { (m.mode == Mode::Chase) as u8 as f32 }) } else { (Ev::Tread, if drags { -1. } else { next }) };
             self.events.push(Event { kind, x, y, n, h: 0., cells: m.id as u64, mob: Some(m.kind) });
         }

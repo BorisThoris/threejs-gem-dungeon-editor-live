@@ -9,7 +9,8 @@ use gem_matter::same::Alike;
 use crate::data::Item;
 use crate::ground::{Fallen, What};
 use crate::lying::Lies;
-use crate::map::{SOLID, Thing, ThingKind, Tile};
+use crate::lost::Lost;
+use crate::map::{Floor, SOLID, Thing, ThingKind, Tile};
 use crate::nav::clear;
 use crate::state::*;
 use crate::tuning::{EYE_H, FLOORS, bags::*};
@@ -54,6 +55,49 @@ pub(crate) const LEFT: i32 = 1 << 8;
 pub(crate) const WHOSE: i32 = 1 << 5;
 /// Above the satchel flag, owner, and slot count. This leaves room below the dug-out item flag.
 pub(crate) const STRAP_BITS: u32 = 12;
+
+fn stands_open(t: &Thing, lying: &[Lies], lost: &[Lost]) -> Option<(V, R)> {
+    if t.kind != ThingKind::Satchel { return None; }
+    let (at, turn) = crate::lying::at_rest(t, Figure::Satchel, lying, lost)?;
+    if turn.go(V(0., 0., 1.)).2 < 0.95 { return None; }
+    Some((at - turn.go(crate::lying::side(Figure::Satchel).mid), turn))
+}
+
+fn place_in((foot, turn): (V, R), x: f32, y: f32) -> Option<usize> {
+    let q = turn.back(V(x - foot.0, y - foot.1, 0.));
+    let (a, b) = (q.0 / EACH + DEEP as f32 * 0.5, q.1 / EACH + WIDE as f32 * 0.5);
+    (a >= 0. && b >= 0. && a < DEEP as f32 && b < WIDE as f32).then_some(a as usize * WIDE + b as usize)
+}
+
+fn bags_go(floor: &mut Floor, lying: &mut Vec<Lies>, lost: &mut Vec<Lost>, who: impl Fn(usize) -> bool) {
+    let bags: Vec<_> = floor.things.iter().filter(|t| t.kind == ThingKind::Satchel && !t.gone)
+        .map(|t| (t.id, who(t.state as usize), stands_open(t, lying, lost))).collect();
+    if !bags.iter().any(|b| b.1) { return; }
+    let gone: Vec<_> = floor.things.iter().filter(|t| !t.gone && match t.kind {
+        ThingKind::Satchel => who(t.state as usize),
+        ThingKind::Drop if !lost.iter().any(|l| l.goods() == Some(t.id)) => bags.iter()
+            .find(|b| b.2.and_then(|put| place_in(put, t.x, t.y)).is_some()).is_some_and(|b| b.1),
+        _ => false,
+    }).map(|t| t.id).collect();
+    for &i in &gone { floor.things[i].gone = true; }
+    lying.retain(|l| gone.binary_search(&l.thing).is_err());
+    lost.retain(|l| l.goods().is_none_or(|i| gone.binary_search(&i).is_err()));
+}
+
+/// A satchel carried down the stairs is followed by the items it held.
+pub(crate) fn keep_bag_item(kind: ThingKind, n: i32, going: &mut bool, who: impl Fn(usize) -> bool) -> bool {
+    if !(LEFT..crate::ground::DUG).contains(&n) { return true; }
+    if kind == ThingKind::Satchel { *going = who((n % LEFT / WHOSE) as usize); }
+    !*going
+}
+
+fn keep_bag_falls(who: impl Fn(usize) -> bool) -> impl FnMut(&Fallen) -> bool {
+    let mut going = false;
+    move |f| match &f.what {
+        What::Thing(kind, n) => keep_bag_item(*kind, *n, &mut going, &who),
+        _ => true,
+    }
+}
 
 impl Player {
     /// Whether there is a satchel on their back.
@@ -105,18 +149,11 @@ impl crate::Weapon {
 impl World {
     /// The middle of a satchel's bottom and how it is turned, if it stands open there.
     fn satchel_stands(&self, i: usize) -> Option<(V, R)> {
-        if self.floor.things[i].kind != ThingKind::Satchel { return None; }
-        let (_, at, turn) = self.goods_lie(i)?;
-        if turn.go(V(0., 0., 1.)).2 < 0.95 { return None; }
-        let foot = at - turn.go(crate::lying::side(Figure::Satchel).mid);
-        Some((foot, turn))
+        stands_open(&self.floor.things[i], &self.lying, &self.lost)
     }
     /// Which place of that satchel a point is over, counted from 0, row by row.
     fn satchel_place(&self, i: usize, x: f32, y: f32) -> Option<usize> {
-        let (foot, turn) = self.satchel_stands(i)?;
-        let q = turn.back(V(x - foot.0, y - foot.1, 0.));
-        let (a, b) = (q.0 / EACH + DEEP as f32 * 0.5, q.1 / EACH + WIDE as f32 * 0.5);
-        (a >= 0. && b >= 0. && a < DEEP as f32 && b < WIDE as f32).then_some(a as usize * WIDE + b as usize)
+        place_in(self.satchel_stands(i)?, x, y)
     }
     /// Where that place is.
     pub fn satchel_spot(&self, i: usize, place: usize) -> Option<(f32, f32)> {
@@ -328,6 +365,23 @@ impl World {
                 let t = &mut self.floor.things[k];
                 t.gone = true;
                 self.fallen.push(Fallen { depth: to, x: t.x, y: t.y, what: What::Thing(t.kind, t.n + n) });
+            }
+        }
+    }
+    /// What a visitor set aside goes with them, even if it is in a place that sleeps.
+    pub(crate) fn bags_go_with(&mut self, who: impl Fn(usize) -> bool + Copy) {
+        bags_go(&mut self.floor, &mut self.lying, &mut self.lost, who);
+        self.fallen.retain(keep_bag_falls(who));
+        crate::ground::keep_bag_text(&mut self.sim.fell, who);
+        for place in &mut self.asleep.0 {
+            let has = place.floor.things.iter().any(|t| t.kind == ThingKind::Satchel && !t.gone && who(t.state as usize));
+            let mut text = place.sim.fell.clone();
+            crate::ground::keep_bag_text(&mut text, who);
+            if has || text != place.sim.fell {
+                let l = std::sync::Arc::make_mut(place);
+                bags_go(&mut l.floor, &mut l.lying, &mut l.lost, who);
+                l.sim.fell = text;
+                l.text = Default::default();
             }
         }
     }

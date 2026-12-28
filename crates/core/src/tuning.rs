@@ -70,7 +70,10 @@ pub mod kick {
     pub const FINDS_FEET_MAX: f32 = 0.66;
     /// How far under the line of sight it lands, and no higher than this over the ground.
     pub const DROPS: f32 = 0.3;
+    pub const LOWEST: f32 = 0.1;
     pub const HIGHEST: f32 = 1.3;
+    /// Radius of the boot's contact envelope, in tiles.
+    pub const SOLE: f32 = 0.18;
     /// How much of what it sends somebody with bends them where it landed.
     pub const BENDS: f32 = 0.35;
     /// How far to the side something that stands there may be, in radians; and what lies loose: how far about a place so far ahead, how
@@ -87,10 +90,17 @@ pub mod kick {
     pub const CHIPS: u32 = 60;
     /// Nearer than this a wall is kicked, and kicks back.
     pub const AT_A_WALL: f32 = 0.9;
-    /// How much of its speed a body loses on plain ground, a second; slower than this it lies still. How near two of them meet.
+    /// How much of its speed a body loses on plain ground, a second; slower than this it lies still.
     pub const SLOWS: f32 = 9.;
     pub const STOPS: f32 = 1.;
-    pub const MEETS: f32 = 0.6;
+    /// The share of the inward impulse that two bodies can spend on rubbing along their contact.
+    pub const BODY_GRIP: f32 = 0.45;
+    /// A launched body's grid clearance. Attached parts also sweep through the room.
+    pub const FORCED_RADIUS: f32 = 0.3;
+    /// Maximum contact intervals taken in the shared launch pass of one step.
+    pub const FLIGHT_EVENTS: usize = 16;
+    /// Bisections to bracket a room stop within the time left in this step.
+    pub const FLIGHT_SPLIT: usize = 12;
     /// Being stopped by a wall or by somebody: what is not felt, and seconds of stagger for each unit over it. It is met with the
     /// back and the head, not with the feet, so it takes less than a fall does: the square of the speed that costs nothing yet, and
     /// how much more of it costs a heart.
@@ -156,7 +166,10 @@ pub const WARDEN_HUNT: f32 = 30.;
 pub const WARDEN_TURNS: f32 = 25.;
 pub const HARRIER_HP: i32 = 6;
 pub const HARRIER_SPEED: f32 = 7.;
-pub const HARRIER_TOUCH: f32 = 0.8;
+/// Flight clearance of the Harrier's torso. Its wings and talons keep their own articulated clearance.
+pub const HARRIER_CORE: (f32, f32) = (0.18, 0.35);
+/// How far away it enters and leaves the space of the fight.
+pub const HARRIER_REACH: f32 = 7.;
 pub const BONE_HP: i32 = 4;
 pub const BONE_SPEED: f32 = 3.6;
 pub const BONE_REACH: f32 = 1.15;
@@ -279,10 +292,26 @@ pub mod ether {
     pub const FETCHES: f32 = 9.;
     pub const PICKS_UP: f32 = 0.55;
     pub const STOOPS: f32 = 0.45;
-    /// Whoever has lost a leg: how far it leans, how far it pitches forward with neither, and how far down it comes.
-    pub const LIMP_LEANS: f32 = 0.26;
-    pub const CRAWL_LEANS: f32 = 0.9;
-    pub const LEG_SINKS: f32 = 0.42;
+    /// Radians of lean over the sound leg, and forward at full loss of support.
+    pub const LIMP_LEANS: f32 = 0.33;
+    pub const CRAWL_LEANS: f32 = 1.38;
+    /// A share of the figure's height by which its centre comes back as it goes down.
+    pub const CRAWL_CENTRE: f32 = 0.44;
+    /// A share of maximum crawl effort, in tiles a step, and the length of one pull in seconds.
+    pub const CRAWL_STEP: f32 = 0.018;
+    pub const CRAWL_CYCLE: f32 = 0.72;
+    /// Radians through which a sound arm reaches for a hold.
+    pub const CRAWL_REACH: f32 = 0.48;
+    /// Radians a crawling creature raises its face if it still sees.
+    pub const CRAWL_LOOK: f32 = 1.08;
+    /// How much the chest follows the reach as it lies low, and how much pull continues between arm strokes.
+    pub const CRAWL_TIPS: f32 = 0.3;
+    pub const CRAWL_TRACTION: f32 = 0.58;
+    /// A loss of this share of a leg in one cut takes its weight off it.
+    pub const LOSES_FOOTING: f32 = 0.22;
+    /// Seconds before a fallen body tries to catch itself, and strength it regains per second.
+    pub const CRAWL_DAZED: f32 = 0.1;
+    pub const CRAWL_RECOVERS: f32 = 3.4;
     /// Drops for every grain cut away, the most that can be waiting to come out, and how fast they do: so many, every so many steps.
     pub const DRIPS: f32 = 0.12;
     pub const LEAK_MAX: f32 = 160.;
@@ -456,6 +485,7 @@ pub mod building {
     pub const DOOR_FALLS_HEARD: f32 = 18.;
     /// How far up a door goes when it is open.
     pub const DOOR_LIFTS: f32 = crate::map::DOOR_H - 0.12;
+    pub const DOOR_OPEN_SPEED: f32 = 6.;
     /// How far a sliding leaf goes into its jamb, in tiles.
     pub const DOOR_SLIDES: f32 = gem_matter::doors::DOOR_W + 0.12;
     /// The share of a leaf a kick can take off at the latch.
@@ -950,9 +980,17 @@ pub mod minds {
     pub const LUNGE_TELL: f32 = 0.65;
     pub const LUNGE_NEAR: f32 = 1.3;
     pub const LUNGE_GOES: f32 = 0.9;
-    /// Those that carry it along: for how long, how near is a hit, and how long it lies open after.
+    /// The part of a swing that can wound, in seconds from when it starts to fall.
+    pub const SWING_TOUCH: f32 = 0.15;
+    /// How long a Harrier waits before it falls, and seconds of the fall.
+    pub const DIVE_TELL: f32 = 1.5;
+    pub const DIVE_TOUCH: f32 = 0.32;
+    /// How many tiles a striking grain has to move in one step to hit.
+    pub const MIN_SWING_STEP: f32 = 0.001;
+    /// How long the Keeper takes to raise its weapon, in seconds.
+    pub const KEEPER_TELL: f32 = 0.65;
+    /// Those that carry it along: for how long, and how long it lies open after.
     pub const DASH_S: f32 = 0.22;
-    pub const DASH_TOUCH: f32 = 0.6;
     pub const DASH_SPENT: f32 = 1.2;
     /// With one arm a blow is so much slower to raise, and leaves it open so long.
     pub const ONE_ARM_SLOWER: f32 = 1.2;
@@ -1495,6 +1533,8 @@ pub mod torches {
 
 /// What is held in front. See `crate::shields`.
 pub mod shields {
+    /// How far a shield turns about the hand if the boards catch on the room.
+    pub const SHIELD_GIVES: [f32; 4] = [0.26, 0.52, 0.82, 1.17];
     pub const SHOVES: f32 = 0.9;
     pub const SHOVES_FOR: f32 = 0.6;
     /// One in so many of those in armour has one.
@@ -1674,10 +1714,6 @@ pub mod fair {
     pub const TURNS: f32 = 1.5;
     /// There, too, nobody but the Warden begins another blow for so long once a single life is left.
     pub const SPARES: f32 = 8.;
-    /// How near anybody as tall as the player's eyes comes, how much further off the tallest stays, and how fast that is made good, a second.
-    pub const APART: f32 = 0.7;
-    pub const APART_MOST: f32 = 1.55;
-    pub const GIVES_WAY: f32 = 30.;
 }
 /// What is put near the way in of the first floor: see `crate::first`.
 pub mod first {
@@ -3498,6 +3534,9 @@ pub mod falls {
     pub const POOL_TAKES: f32 = 0.5;
     pub const GROWTH_TAKES: f32 = 0.8;
     pub const BODY_TAKES: f32 = 1.;
+    /// How far a body can rise with the pose beneath it, and how steep a part can be and still hold it up.
+    pub const SETTLES: f32 = gem_matter::GRAIN / 2.;
+    pub const BEARS_UP: f32 = 0.5;
     /// How far landing is heard, by speed.
     pub const LOUD: f32 = 0.9;
     /// How much slower a staggered delver goes, and how little anybody steers in the air.
@@ -4312,6 +4351,16 @@ pub mod contact {
     pub const ASIDE: f32 = 0.6;
 }
 pub mod tumble {
+    /// How many rounds can add new surface contacts, and how many times the constraints share their load each round.
+    pub const WALL_CHECKS: usize = 2;
+    pub const WALL_PASSES: usize = 3;
+    /// Length of one recovery probe and the skin of free space left outside a surface, in tiles.
+    pub const SWEEP: f32 = 0.09;
+    pub const WALL_GAP: f32 = 0.002;
+    /// Side of a bin of nearby contact grains, in tiles.
+    pub const WALL_CELL: f32 = 0.25;
+    /// Grounded limbs take up their weight onto the surrounding floor within this many tiles of their usual stance.
+    pub const CONTACT_MARGIN: f32 = 0.35;
     /// How fast anybody on their feet turns about, radians a second.
     pub const HEELS: f32 = 18.;
     /// How fast they fall, tiles a second squared: as everything that lies about does. A step is taken in so many parts.
@@ -4600,10 +4649,16 @@ pub mod seen {
 }
 /// Several players in one world.
 pub mod party {
+    /// How far from the courtyard socket its crystal can be reached, in tiles.
+    pub const SOCKET_REACH: f32 = 2.;
     /// Reach for asking for a find or handing it to somebody, in tiles.
     pub const SHARE_AT: f32 = 2.45;
     /// How long a hand stays out, in seconds.
     pub const SHARE_FOR: f32 = 12.;
+    /// How near each delver must stand to the tally stone, in tiles.
+    pub const BARTER_AT: f32 = 1.65;
+    /// Seconds to read an offer before it falls away.
+    pub const BARTER_FOR: f32 = 25.;
     /// How near the stair everybody who stands has to be before the party goes down.
     pub const WAITS: f32 = 4.;
     /// Steps between two looks round for somebody else to be after.
@@ -5375,4 +5430,94 @@ pub mod bulk {
     pub const LANDS: f32 = 0.08;
     /// So many are remembered until they are heard.
     pub const KEPT: usize = 64;
+}
+
+/// How much purchase a creature needs to turn, go, or commit its weight to a blow.
+pub mod footing {
+    /// A body that has fallen must have this much strength back before it can act.
+    pub const CONTROL: f32 = 0.55;
+    /// Below this share of an appendage, the ordinary outline can no longer be used to find the body.
+    pub const OUTLINE: f32 = 0.8;
+    /// Seconds to recover after losing the ground in the middle of a blow.
+    pub const INTERRUPTED: f32 = 0.4;
+    /// The least usable contact, as a share of a sound limb or head.
+    pub const PURCHASE: f32 = 0.15;
+    /// Maximum turn in radians a second, on the ground or on sound feet.
+    pub const CRAWL_TURN: f32 = 2.4;
+    pub const FOOT_TURN: f32 = 11.;
+    /// The weakest a hold on the surface may be when steering or driving.
+    pub const LEAST_GRIP: f32 = 0.16;
+    /// A crawler's greatest speed in tiles a second, with both supports.
+    pub const CRAWL_SPEED: f32 = 1.2;
+    /// Acceleration in tiles a second squared, from a drag to a sound step.
+    pub const DRAG_ACCEL: f32 = 3.5;
+    pub const FOOT_ACCEL: f32 = 18.;
+    /// A blow starts within this many radians of its intended direction.
+    pub const FACES: f32 = 0.28;
+    /// A low lunge takes this many seconds to cover its reach.
+    pub const LOW_DASH: f32 = 0.55;
+    /// Seconds to find footing after a Harrier hits the floor.
+    pub const LANDED: f32 = 1.6;
+    /// Air resistance on a falling Harrier's horizontal movement, per second.
+    pub const AIR_DRAG: f32 = 4.5;
+}
+
+/// What creatures on foot can do to one another when there is too little room.
+pub mod crowd {
+    /// Clearance around the center when a body gives way, in tiles.
+    pub const RADIUS: (f32, f32) = (0.13, 0.72);
+    /// How far a body gives way per step, in tiles, and the added share of the distance a step came into it.
+    pub const SEPARATE: f32 = 0.035;
+    pub const YIELDS: f32 = 0.9;
+    /// How far a neighbor can be brought into a solved contact, and how many times a chain can settle in one step.
+    pub const CHAIN_MARGIN: f32 = 4. * SEPARATE;
+    pub const CHAIN_PASSES: usize = 3;
+    pub const COUPLED_PASSES: usize = 32;
+    pub const SEAM: f32 = 1e-4;
+    /// Extra reach for pairing bodies before they take their steps, in tiles per body.
+    pub const TURN_NEAR: f32 = 0.35;
+    /// Probe spacing for a moving part, bounded so a crowded room cannot make it arbitrarily expensive.
+    pub const TURN_STEP: f32 = gem_matter::GRAIN / 4.;
+    pub const TURN_PROBES: usize = 12;
+    /// Budget for proving clearance of a fitted turn between its accepted endpoints.
+    pub const REFIT_DEPTH: usize = 12;
+    pub const REFIT_PROBES: usize = 64;
+    pub const TURN_REFINE: usize = 4;
+    /// Persistent pressure keeps distinct contact planes and shares a bounded correction over a few passes.
+    pub const PRESS_FACES: usize = 3;
+    pub const PRESS_PASSES: usize = 3;
+    pub const SAME_FACE: f32 = 0.875;
+    /// How much more a body holds its place when it has its feet under it.
+    pub const BRACES: f32 = 1.5;
+    /// Speed received that can take its balance, tiles a second, how long it reels, and the share used to drive a joint reaction.
+    pub const REELS_AT: f32 = 2.7;
+    pub const REELS_FOR: f32 = 0.25;
+    pub const REELS_PUSH: f32 = 0.21;
+}
+
+/// How much room the actual grains of a creature need when it moves by a wall.
+pub mod wall_pose {
+    /// The largest room window whose tile faces are prepared for reuse, in tiles.
+    pub const TILE_CACHE: i32 = 256;
+    /// The share of a grain's width on one side of its center.
+    pub const SKIN: f32 = 0.5;
+    /// How far feet can settle into the floor without moving the whole pose.
+    pub const SOLE: f32 = 0.05;
+    /// Height and radius of the ordinary solid furniture proxy, in tiles.
+    pub const FURNITURE: f32 = 0.8;
+    pub const FURNITURE_W: f32 = 0.46;
+    /// How far to look from the leaf for its doorway, in tiles.
+    pub const DOOR_REACH: f32 = 3.4;
+    /// How far an ordinary solid fixture can stretch out from its place, in tiles.
+    pub const PROP_REACH: f32 = 2.5;
+    /// The distance of a bar or grate from the doorway's middle, in tiles.
+    pub const BAR_FACE: f32 = 0.2;
+    /// The greatest distance between probes along a moving grain's path, in tiles.
+    pub const SWEEP_STEP: f32 = gem_matter::GRAIN / 4.;
+    pub const SWEEP_SPLIT: usize = 5;
+    /// Room kept in view around a pose while it gives, and room left after giving.
+    pub const FIT_MARGIN: f32 = 1.;
+    pub const GAP: f32 = 0.001;
+    pub const FITS: usize = 4;
+    pub const BENDS: [f32; 5] = [0.12, 0.25, 0.5, 0.85, 1.25];
 }

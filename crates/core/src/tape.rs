@@ -110,6 +110,7 @@ impl Between {
                 crate::share::Share::Offer(to, slot, item) => write!(o, "do offer {to} {slot} {}", *item as usize),
                 crate::share::Share::Request(bag, place, item) => write!(o, "do ask {bag} {place} {}", *item as usize),
                 crate::share::Share::Answer(id, yes) => write!(o, "do answer {id} {}", *yes as u8),
+                crate::share::Share::Barter(a) => write!(o, "do barter {}", a.text()),
             },
             Between::ChooseFind(w, mark) => write!(o, "do find {} {mark}", *w as usize),
             Between::Equip(k) => write!(o, "do equip {}", *k as usize),
@@ -157,6 +158,7 @@ impl Between {
                 Between::Share(if what == "offer" { crate::share::Share::Offer(to, place, item) } else { crate::share::Share::Request(to, place, item) })
             }
             "answer" => { let (id, yes) = of.split_once(' ')?; Between::Share(crate::share::Share::Answer(id.parse().ok()?, yes == "1")) }
+            "barter" => Between::Share(crate::share::Share::Barter(crate::barter::Barter::read(of)?)),
             "find" => { let (w, mark) = of.split_once(' ')?; Between::ChooseFind(Weapon::from_index(w.parse().ok()?)?, mark.parse().ok()?) }
             "equip" => Between::Equip(Weapon::from_index(of.parse().ok()?)?),
             "grip" | "assign" => {
@@ -604,6 +606,7 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
             h.i(&[m.id as i32, m.kind as i32, m.mode as i32, m.hp, m.max_hp, m.room, m.wounds]);
             h.f(&[m.x, m.y, m.h, m.face, m.t, m.hurt_until, m.v, m.since, m.tx, m.ty, m.timer, m.fed]);
             h.b(&[m.moving, m.gone, m.clad, m.flag]);
+            if m.drive != (0., 0.) { h.f(&[m.drive.0, m.drive.1]); }
             let k = &m.wits;
             h.t(&(k.by, k.want, k.sap));
             h.t(&(k.heard, k.wants));

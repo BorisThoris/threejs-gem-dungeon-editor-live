@@ -36,11 +36,14 @@ impl World {
     /// Says whether it is about that.
     pub(crate) fn arms_itself(&mut self, m: &mut Mob, d: f32, speed: f32) -> bool {
         let made_to = gem_matter::wields(m.figure());
-        if !made_to || !m.disarmed() || m.can(Can::Grip) <= 0. || d <= BONE_CLAWS + 0.3 || self.untold(m.x, m.y) { return false; }
+        if !made_to || m.ground_support() < crate::tuning::minds::CRAWLS || !m.disarmed() || m.can(Can::Grip) <= 0. || d <= BONE_CLAWS + 0.3 || self.untold(m.x, m.y) { return false; }
         let feels = if m.blind() { 1.2 } else { FETCHES };
         if let Some((i, far)) = self.mislaid(m).filter(|(_, far)| *far < feels) {
             let to = (self.lost[i].at.0, self.lost[i].at.1);
-            if far < PICKS_UP { m.face = (to.1 - m.y).arctangent2(to.0 - m.x); m.wits.wants = None; m.set(Mode::Kneel); return true; }
+            if far < PICKS_UP {
+                if self.turn_toward(m, (to.1 - m.y).arctangent2(to.0 - m.x)) { m.wits.wants = None; m.set(Mode::Kneel); }
+                return true;
+            }
             if crate::mobs::open_line(&self.floor, (m.x, m.y, m.z), to, 0.3, &self.sim.walk) { self.go(m, to, speed, 0.3); return true; }
         }
         if m.blind() { return false; }
@@ -54,7 +57,10 @@ impl World {
         let t = &self.floor.things[i];
         if t.gone { m.wits.wants = None; return false; }
         let to = (t.x, t.y);
-        if (to.0 - m.x).hypotenuse(to.1 - m.y) < CLUB_REACH { m.face = (to.1 - m.y).arctangent2(to.0 - m.x); m.set(Mode::Kneel); self.emit(Ev::Gather, m.x, m.y, 0.); return true; }
+        if (to.0 - m.x).hypotenuse(to.1 - m.y) < CLUB_REACH {
+            if self.turn_toward(m, (to.1 - m.y).arctangent2(to.0 - m.x)) { m.set(Mode::Kneel); self.emit(Ev::Gather, m.x, m.y, 0.); }
+            return true;
+        }
         self.go(m, to, speed, 0.3);
         true
     }
@@ -65,6 +71,7 @@ impl World {
     }
     /// Down for it, and up again with it, unless somebody has it off the floor first.
     pub(crate) fn stoops(&mut self, m: &mut Mob) {
+        if m.ground_support() < crate::tuning::minds::CRAWLS { m.wits.wants = None; m.set(Mode::Chase); return; }
         if m.t <= if m.wits.wants.is_some() { WRENCHES } else { STOOPS } { return; }
         // One who has a weapon came for a shield, and somebody may have been quicker.
         if self.takes_shield(m) || m.wits.wants.is_none() && !m.disarmed() { m.set(Mode::Chase); m.timer = 6.; return; }

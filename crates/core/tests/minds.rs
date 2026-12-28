@@ -136,6 +136,38 @@ fn every_blow_is_drawn_back_for() {
 }
 
 #[test]
+fn a_crawling_guard_has_to_turn_before_it_can_lunge() {
+    let mut w = meet(MobKind::Bonehand, false, 1.1);
+    lose(&mut w, &[Zone::LegL, Zone::LegR]);
+    w.mobs[0].face = UP;
+    step(&mut w);
+    let m = &w.mobs[0];
+    let turned = gem_core::sim::angle_gap(m.face, UP);
+    assert!(turned > 0. && turned <= tuning::footing::CRAWL_TURN * tuning::DT + 0.001, "turned {turned} rad in one step");
+    assert_eq!(m.mode, Mode::Chase, "it must bring its body around first");
+    for _ in 0..15 {
+        step(&mut w);
+        assert_eq!(w.mobs[0].mode, Mode::Chase, "it cannot come around halfway in a quarter second");
+    }
+    until(&mut w, 2., |w| w.mobs[0].mode == Mode::Windup).expect("it can lunge once it has turned");
+    assert_eq!(w.mobs[0].wits.by, Move::Lunge);
+}
+
+#[test]
+fn a_guard_cannot_finish_the_swing_of_a_hand_it_lost() {
+    let mut w = meet(MobKind::Bonehand, false, 1.1);
+    until(&mut w, 3., |w| w.mobs[0].mode == Mode::Windup).expect("a sword blow is drawn back");
+    assert_eq!(w.mobs[0].wits.by, Move::Blow);
+    lose(&mut w, &[Zone::ArmR, Zone::Held]);
+    w.mobs[0].t = 2.;
+    step(&mut w);
+    assert_eq!(w.mobs[0].mode, Mode::Chase);
+    assert!(!saw(&w, Ev::Hurt) && !saw(&w, Ev::BoneSwing));
+    until(&mut w, 3., |w| w.mobs[0].mode == Mode::Windup).expect("it can still try with the other hand");
+    assert_eq!(w.mobs[0].wits.by, Move::Rake);
+}
+
+#[test]
 fn one_arm_is_slower_and_leaves_it_open() {
     let took = |gone: &[Zone]| { let mut w = meet(MobKind::Bonehand, false, 1.1); lose(&mut w, gone); until(&mut w, 3., |w| w.mobs[0].mode == Mode::Windup).unwrap(); (until(&mut w, 3., |w| w.mobs[0].mode == Mode::Attack).unwrap(), until(&mut w, 3., |w| w.mobs[0].mode == Mode::Chase).unwrap()) };
     let (whole, one) = (took(&[]), took(&[Zone::ArmL]));
@@ -340,6 +372,25 @@ fn a_harrier_with_no_wings_fights_on_from_the_ground() {
 }
 
 #[test]
+fn losing_the_wings_in_a_dive_turns_it_into_a_fall() {
+    let mut w = meet(MobKind::Harrier, false, 0.65);
+    let m = &mut w.mobs[0];
+    m.gone = false;
+    m.h = 2.;
+    m.set(Mode::Attack);
+    m.t = 0.31;
+    m.py = m.y - 0.04;
+    let from = m.y;
+    lose(&mut w, &[Zone::ArmL, Zone::ArmR]);
+    step(&mut w);
+    let m = &w.mobs[0];
+    assert_eq!(m.mode, Mode::Down);
+    assert!(m.h > 0. && m.h < 2. && m.y > from, "the dive carries into the fall: height {}, y {}", m.h, m.y);
+    until(&mut w, 2., |w| w.mobs[0].h == 0.).expect("it falls to the floor");
+    assert!(!saw(&w, Ev::Hurt) && !saw(&w, Ev::HarrierDive), "the interrupted dive cannot land a blow");
+}
+
+#[test]
 fn a_thief_with_no_hands_runs() {
     let mut w = meet(MobKind::Cutpurse, false, 4.);
     lose(&mut w, &[Zone::ArmR]);
@@ -409,15 +460,16 @@ fn whoever_has_no_room_for_them_does_not_keep_them_from_each_other() {
 fn the_warden_gets_his_cleaver_back() {
     let mut w = meet(MobKind::Warden, false, 6.);
     (w.mobs[0].hp, w.mobs[0].max_hp) = (12, 12);
-    // Struck off, all of it: it is his, and comes home.
+    // Stand to the side and aim at the cleaver in his right hand as he reels.
     let mut n = 0;
     while !w.mobs[0].disarmed() && n < 8 {
         n += 1;
-        place(&mut w, 9.5, 6.6);
+        place(&mut w, 9., 6.6);
         w.player.ready_at = 0.;
-        for k in 0..50 { w.player.lives = 9; let m = &mut w.mobs[0]; m.hp = 12; m.set(Mode::Stagger); (m.timer, m.x, m.y, m.face) = (9., 9.5, 5., -UP); w.step(&Input { aim: Some(UP), pitch: 0., attack: k == 0, ..Default::default() }); }
+        for k in 0..50 { w.player.lives = 9; let m = &mut w.mobs[0]; m.hp = 12; m.set(Mode::Stagger); (m.timer, m.x, m.y, m.face) = (9., 9.5, 5., -UP); w.step(&Input { aim: Some(UP - 0.3), pitch: 0., attack: k == 0, ..Default::default() }); }
     }
     assert!(w.mobs[0].disarmed(), "it can be taken from him");
+    assert_eq!(w.mobs[0].body.share(Zone::Held), 0., "the cleaver itself came off");
     place(&mut w, 15.5, 10.5);
     let t = until(&mut w, 60., |w| { let m = &w.mobs[0]; !m.disarmed() }).expect("but not for good");
     println!("disarmed for {t:.1}");
@@ -464,4 +516,64 @@ fn bats_turn_back_at_the_rim() {
         assert!(lab.mobs.iter().all(|m| m.id != id || m.gone), "seed {seed}: they go, as before");
     } }
     if gem_asked::all("how many there are of all the seeds") { assert!(near > 0, "none of them ever got to the rim"); }
+}
+
+#[test]
+fn the_guard_can_only_wound_where_its_pick_goes() {
+    let blows = |side: f32, above: f32| {
+        let mut w = meet(MobKind::Bonehand, false, 1.08);
+        let x = w.player.x + side;
+        let y = w.player.y - side * 0.3;
+        place(&mut w, x, y);
+        if above > 0. { (w.player.z, w.player.pz, w.player.vz, w.player.stood) = (above, above, -0.01, (x, y)); }
+        let m = &mut w.mobs[0];
+        m.set(Mode::Windup);
+        (m.t, m.since) = (9., 9.);
+        let mut blows = 0;
+        for _ in 0..15 {
+            w.events.clear();
+            step(&mut w);
+            assert!(above == 0. || w.player.z > 2.3, "the jump must still be above the pick");
+            blows += w.events.iter().filter(|e| e.kind == Ev::Hurt).count();
+        }
+        blows
+    };
+    assert_eq!(blows(0., 0.), 1, "the pick makes one contact in front");
+    assert_eq!(blows(1.02, 0.), 0, "the pick never reaches the player off the weapon's side");
+    assert_eq!(blows(0., 3.2), 0, "the pick goes underneath an airborne player");
+}
+
+#[test]
+fn another_body_can_stop_a_guard_pick_once() {
+    let blow = |x: f32| {
+        let mut w = meet(MobKind::Bonehand, false, 1.08);
+        let id = w.lab_beast(MobKind::Rat, x, 6.04);
+        let peer = w.mobs.iter_mut().find(|m| m.id == id).unwrap();
+        // Keep the rat at the height of the pick for this one swing.
+        peer.set(Mode::Stagger);
+        (peer.timer, peer.face, peer.h, peer.stuck) = (9., UP, 1., 3.);
+        let m = &mut w.mobs[0];
+        m.set(Mode::Windup);
+        (m.t, m.since) = (9., 9.);
+        let (mut delver, mut creature) = (0, 0);
+        for _ in 0..15 {
+            w.events.clear();
+            step(&mut w);
+            delver += w.events.iter().filter(|e| e.kind == Ev::Hurt).count();
+            let hits = w.events.iter().filter(|e| e.kind == Ev::Hit).count();
+            if hits > 0 {
+                let guard = &w.mobs[0];
+                assert_eq!(guard.mode, Mode::Stagger, "the guard has to recover after striking the rat");
+                let limp = guard.limp.as_ref().expect("the guard keeps the stopped arm in its active rig");
+                let f = guard.figure();
+                let bones = gem_matter::bones::frame(f);
+                assert!(plan(f).slots.iter().any(|s| s.zone == Zone::Held && bones.of[s.part as usize] == limp.met),
+                    "the stopped bone is one carrying the pick");
+            }
+            creature += hits;
+        }
+        (delver, creature)
+    };
+    assert_eq!(blow(9.1), (0, 1), "one hit on the body across the pick's path");
+    assert_eq!(blow(10.52), (1, 0), "the delver is hit with the same swing when the peer is to the side");
 }

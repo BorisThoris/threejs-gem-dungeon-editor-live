@@ -1,0 +1,192 @@
+//! The delver and a moving leaf make room for what is really there.
+
+use gem_core::doors::{hang_at, placement};
+use gem_core::map::{Biome, OPAQUE};
+use gem_core::tuning::{PLAYER_R, traversal::FOLD};
+use gem_core::{Input, World};
+use gem_matter::plan;
+
+fn leaf(biome: Biome, open: f32) -> World {
+    let mut setup = World::lab(5);
+    setup.floor.rooms[0].biome = biome;
+    setup.lab_leaf(9., 7.);
+    setup.floor.doors[0].barred = false;
+    let mut w = World::lab_on(setup.floor);
+    w.mobs.clear();
+    w.floor.doors[0].open = open;
+    if open > 0.5 {
+        for (x, y) in w.floor.doors[0].tiles() {
+            w.floor.flags[(y * w.floor.w + x) as usize] &= !OPAQUE;
+        }
+    }
+    w
+}
+
+fn puts_delver(w: &mut World, x: f32, y: f32) {
+    let p = &mut w.player;
+    (p.x, p.y, p.px, p.py, p.vx, p.vy, p.stood) = (x, y, x, y, 0., 0., (x, y));
+}
+
+fn steps(w: &mut World, input: &Input, ticks: usize) {
+    for _ in 0..ticks { w.step(input); }
+}
+
+#[test]
+fn the_open_leaf_blocks_a_lane_outside_its_doorway_tiles() {
+    let mut w = leaf(Biome::Timber, 1.);
+    w.floor.doors[0].locked = true;
+    let (panel, _) = placement(&w.floor, &w.floor.doors[0], 1.);
+    assert!(w.floor.door_at[w.floor.idx(panel.0, panel.1)] < 0, "this lane crosses the leaf outside the doorway");
+    puts_delver(&mut w, panel.0, panel.1 + 0.9);
+    let north = Input { my: -1., ..Input::default() };
+
+    let mut clear = w.clone();
+    clear.floor.doors[0].open = 0.;
+    steps(&mut clear, &north, 30);
+    assert!(clear.player.y < panel.1 - 0.55, "the clear lane crosses the panel's path, at {}", clear.player.y);
+
+    steps(&mut w, &north, 30);
+    assert!((panel.1 + 0.15..panel.1 + 0.65).contains(&w.player.y), "the delver walks up to the open leaf, at {}", w.player.y);
+}
+
+#[test]
+fn a_leaf_opens_the_rest_of_the_way_when_the_delver_steps_clear() {
+    let mut w = leaf(Biome::Timber, 0.1);
+    let (panel, _) = placement(&w.floor, &w.floor.doors[0], 0.52);
+    let (cx, cy) = w.floor.doors[0].center();
+    assert!((panel.0 - cx).hypot(panel.1 - cy) < 1.3, "the delver still asks the leaf to open");
+    puts_delver(&mut w, panel.0, panel.1);
+
+    steps(&mut w, &Input::default(), 24);
+    let held = w.floor.doors[0].open;
+    assert!((0.11..0.52).contains(&held), "the leaf moves toward the delver and holds, open {held}");
+
+    puts_delver(&mut w, cx + 1., cy);
+    steps(&mut w, &Input::default(), 24);
+    assert_eq!(w.floor.doors[0].open, 1., "the leaf continues opening after the delver clears its path");
+}
+
+#[test]
+fn the_delver_can_crouch_under_a_lifting_leaf_that_stops_them_standing() {
+    let mut w = leaf(Biome::Cistern, 0.);
+    let (cx, cy) = w.floor.doors[0].center();
+    let lift = placement(&w.floor, &w.floor.doors[0], 1.).0.2;
+    let head = w.player.headroom();
+    let aperture = (head - FOLD * 0.5) / lift;
+    puts_delver(&mut w, cx - 1., cy);
+
+    let mut parts = vec![];
+    let figure = hang_at(&w.floor, &w.floor.doors[0], aperture, &mut parts);
+    let face = plan(figure).slots.iter().map(|s| parts[s.part as usize].put(s.at))
+        .filter(|s| (s.1 - cy).abs() < 0.12 && s.2 < head).map(|s| s.0).fold(f32::MAX, f32::min);
+    assert!(face.is_finite(), "the leaf has grains in this standing lane");
+
+    let crosses = |w: &mut World, low| {
+        // Present the same aperture to each movement step. Locking a door also blocks its tiles.
+        for n in 0..50 {
+            w.floor.doors[0].open = aperture;
+            w.step(&Input { mx: 1., low: low && n == 0, ..Input::default() });
+        }
+    };
+    let mut standing = w.clone();
+    crosses(&mut standing, false);
+    let contact = face - PLAYER_R;
+    assert!((standing.player.x - contact).abs() < 0.12, "the standing delver stopped at {}, contact near {contact}", standing.player.x);
+
+    crosses(&mut w, true);
+    assert!(w.player.x > cx + 0.5, "the lowered delver gets all the way through, at {}", w.player.x);
+}
+
+#[test]
+fn the_delver_can_walk_straight_through_a_door_from_either_side() {
+    for approach in [-1., 1.] {
+        let mut w = leaf(Biome::Timber, 0.);
+        let (cx, cy) = w.floor.doors[0].center();
+        puts_delver(&mut w, cx - approach * 2.4, cy);
+        let walks = Input { mx: approach, ..Input::default() };
+        let mut widest = 0f32;
+        for _ in 0..72 {
+            w.step(&walks);
+            widest = widest.max(w.floor.doors[0].open);
+            if (w.player.x - cx) * approach > 0.75 { break; }
+        }
+        assert!(widest > 0.5, "approach {approach}: the leaf only opened {widest}");
+        assert!((w.player.x - cx) * approach > 0.75, "approach {approach}: the delver stopped at {}, opening {widest}", w.player.x);
+    }
+}
+
+#[test]
+fn a_delver_left_inside_an_open_leaf_can_step_out_but_cannot_walk_back_in() {
+    let mut w = leaf(Biome::Timber, 1.);
+    w.floor.doors[0].locked = true;
+    let (panel, _) = placement(&w.floor, &w.floor.doors[0], 1.);
+    // A delver placed by the older movement rules can already be in the wood.
+    puts_delver(&mut w, panel.0, panel.1 + 0.04);
+
+    steps(&mut w, &Input { my: 1., ..Input::default() }, 15);
+    assert!(w.player.y > panel.1 + 0.7, "the delver can leave the overlap, at {}", w.player.y);
+
+    steps(&mut w, &Input { my: -1., ..Input::default() }, 30);
+    assert!((panel.1 + 0.15..panel.1 + 0.65).contains(&w.player.y), "the leaf stops the delver from reentering it, at {}", w.player.y);
+}
+
+#[test]
+fn the_delver_cannot_stand_up_into_a_raised_leaf() {
+    let mut w = leaf(Biome::Cistern, 0.);
+    let (cx, cy) = w.floor.doors[0].center();
+    let lift = placement(&w.floor, &w.floor.doors[0], 1.).0.2;
+    let standing = w.player.headroom();
+    let aperture = (standing - FOLD * 0.5) / lift;
+    w.player.motion.low = true;
+    w.player.motion.bend = 1.;
+    puts_delver(&mut w, cx, cy);
+    for n in 0..15 {
+        w.floor.doors[0].open = aperture;
+        w.step(&Input { low: n == 0, ..Input::default() });
+    }
+    assert!(!w.player.motion.low, "the delver asked to stand");
+    assert!(w.player.headroom() < standing - FOLD * 0.5, "the leaf keeps the delver low, headroom {}", w.player.headroom());
+
+    for _ in 0..30 {
+        w.floor.doors[0].open = aperture;
+        w.step(&Input { mx: 1., ..Input::default() });
+    }
+    assert!(w.player.x > cx + 0.7 && w.player.headroom() > standing - 0.02, "the delver stands after walking clear");
+}
+
+#[test]
+fn a_guest_can_hold_a_leaf_the_host_is_opening() {
+    let mut w = leaf(Biome::Timber, 0.1);
+    let (panel, _) = placement(&w.floor, &w.floor.doors[0], 0.52);
+    let (cx, cy) = w.floor.doors[0].center();
+    assert_eq!(w.joins(gem_core::Delver::ALL[1]), Some(1));
+    puts_delver(&mut w, cx + 0.5, cy);
+    w.by(1, |w| puts_delver(w, panel.0, panel.1));
+    for _ in 0..24 { w.step_party(&[Input::default(); 2]); }
+    let held = w.floor.doors[0].open;
+    assert!((0.11..0.52).contains(&held), "the guest holds the leaf, open {held}");
+
+    w.by(1, |w| puts_delver(w, cx - 3., cy + 2.));
+    for _ in 0..24 { w.step_party(&[Input::default(); 2]); }
+    assert_eq!(w.floor.doors[0].open, 1., "the host can open the door once the guest is clear");
+}
+
+#[test]
+fn the_drawn_delver_finishes_the_step_before_a_nearby_leaf_moves() {
+    let mut w = leaf(Biome::Timber, 0.3);
+    let (cx, cy) = w.floor.doors[0].center();
+    let start = (cx + 0.95, cy);
+    puts_delver(&mut w, start.0, start.1);
+    let before = w.floor.doors[0].open;
+    w.step(&Input { my: 1., ..Input::default() });
+    let end = (w.player.x, w.player.y);
+    let after = w.floor.doors[0].open;
+    assert!(end.1 > start.1 && after > before);
+
+    let quarter = w.drawn_delver_xy(0, 0.25);
+    assert!(start.1 < quarter.1 && quarter.1 < end.1);
+    assert_eq!(w.drawn_door_open(0, 0.25), before);
+    assert_eq!(w.drawn_delver_xy(0, 0.75), end);
+    let opening = w.drawn_door_open(0, 0.75);
+    assert!(before < opening && opening < after);
+}

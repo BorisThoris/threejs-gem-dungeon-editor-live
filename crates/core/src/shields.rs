@@ -22,7 +22,8 @@ use crate::pack::{In, Out, Pack, Shape};
 impl World {
     pub(crate) fn shield_shoves(&mut self, m: &mut Mob, angle: f32) {
         if !self.player.guards() || m.mode == Mode::Dead || m.kind == crate::map::MobKind::Keeper || m.rooted() { return; }
-        (m.x, m.y, _) = crate::nav::slide(&self.floor, m.x, m.y, angle.cosine() * SHOVES, angle.sine() * SHOVES, 0.3, &self.sim.walk);
+        let by = SHOVES * self.mire_slows(m);
+        self.slide_mob_body(m, angle.cosine() * by, angle.sine() * by, 0.3, false);
         if m.mode == Mode::Stagger { m.timer += SHOVES_FOR; }
     }
 }
@@ -92,12 +93,69 @@ impl Mob {
     /// Whether its left arm would hold one.
     pub fn bears(&self) -> bool { !arm(self.figure()).2.is_empty() && (self.body.skin.is_empty() || self.body.share(Zone::ArmL) > HOLDS) }
     /// Where its shield is, in the world, as `stand` says where it is itself.
-    pub fn stand_shield(&self, ahead: f32, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {
+    pub fn stand_shield(&self, world: &World, ahead: f32, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {
+        if self.shield.is_none() { return out.clear(); }
+        self.stand_in(world, ahead, out, spare);
+        self.fit_shield(world, ahead, out);
+    }
+
+    /// Fit a drawn shield and its grip against the doors drawn in the same frame.
+    pub fn stand_shield_at_doors(&self, world: &World, ahead: f32, doors: &dyn Fn(usize) -> crate::doors::DoorPose, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {
+        if self.shield.is_none() { return out.clear(); }
+        self.stand_at_doors(world, ahead, doors, out, spare);
+        self.fit_shield_doors(world, ahead, Some(doors), out);
+    }
+
+    /// Set the shield onto a creature pose already fitted to the room.
+    pub(crate) fn fit_shield(&self, world: &World, ahead: f32, out: &mut Vec<Part>) {
+        self.fit_shield_doors(world, ahead, None, out);
+    }
+
+    /// The shield from the same accepted movement as the displayed body.
+    pub fn stand_shield_drawn(&self, world: &World, drawn: crate::DrawnMob<'_>, doors: &dyn Fn(usize) -> crate::doors::DoorPose, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {
+        if self.shield.is_none() { return out.clear(); }
+        if drawn.fitted_parts(true, out) { return; }
+        self.stand_drawn(world, drawn, doors, out, spare);
+        self.fit_shield_at(world, drawn.at.2, Some(doors), out);
+    }
+
+    fn fit_shield_doors(&self, world: &World, ahead: f32, doors: Option<&dyn Fn(usize) -> crate::doors::DoorPose>, out: &mut Vec<Part>) {
+        self.fit_shield_at(world, self.pose_root(&world.floor, ahead).2, doors, out);
+    }
+
+    pub(crate) fn shield_hand_part(&self) -> usize { arm(self.figure()).1 as usize }
+    pub(crate) fn shield_grip(&self, parts: &[Part]) -> V { parts[self.shield_hand_part()].at }
+
+    fn fit_shield_at(&self, world: &World, z: f32, doors: Option<&dyn Fn(usize) -> crate::doors::DoorPose>, out: &mut Vec<Part>) {
         let Some(h) = &self.shield else { return out.clear() };
-        self.stand(ahead, out, spare);
-        let hand = out[arm(self.figure()).1 as usize].at;
+        let hand = self.shield_grip(out);
         let face = self.face - SIDE_TURN * (1. - h.up);
-        set(hand + V(face.cosine(), face.sine(), 0.) * 0.09, face, 0., out);
+        let grip = hand + V(0., 0., z);
+        let radius = gem_matter::shields::RADIUS;
+        let room = crate::wall_pose::Room::around_world_doors(world, grip, radius + 0.16, doors);
+        let center = |turn: gem_matter::R| turn.go(V(0.09, 0., 0.));
+        let turn = if !room.near_ball(grip, radius + 0.16) { (face, 0.) } else {
+            // Turn on the grip. The boards stay in the hand even when the rim gives.
+            let meets = |face, tip| {
+                let turn = yaw(face).then(pitch(tip));
+                let at = grip + center(turn);
+                if room.shut_with_floor(at, 0.1) { return 13; }
+                (0..12).filter(|k| {
+                    let (s, c) = (*k as f32 * std::f32::consts::TAU / 12.).sine_cosine();
+                    room.shut_with_floor(at + turn.go(V(0., c * radius, s * radius)), 0.065)
+                }).count()
+            };
+            let mut best = ((face, 0.), meets(face, 0.));
+            if best.1 > 0 {
+                'fit: for a in SHIELD_GIVES { for (face, tip) in [(face + a, 0.), (face - a, 0.), (face, a), (face, -a)] {
+                    let n = meets(face, tip);
+                    if n < best.1 { best = ((face, tip), n); }
+                    if n == 0 { break 'fit; }
+                } }
+            }
+            best.0
+        };
+        set(hand + center(yaw(turn.0).then(pitch(turn.1))), turn.0, turn.1, out);
     }
 }
 impl crate::gear::Gear {
@@ -156,10 +214,26 @@ impl World {
         let (eye, dir, far) = line;
         let (all, held) = on_line(b, &self.sim.pose, eye, dir, far);
         if all < LEAST || (held as f32) < all as f32 * HOLE { return None; }
+        Some(self.bites_shield(b, cut, eye + dir * far, dir, worth, whose))
+    }
+
+    /// The moving grain has already met a board while it was still held.
+    pub(crate) fn shield_met(&mut self, m: &mut Mob, damage: i32, cut: Cut, at: V, way: V) {
+        let mut pose = std::mem::take(&mut self.sim.pose);
+        let mut spare = std::mem::take(&mut self.sim.spare);
+        m.stand_shield(self, 1., &mut pose, &mut spare);
+        (self.sim.pose, self.sim.spare) = (pose, spare);
+        let Some(mut held) = m.shield.take() else { return };
+        if !self.bites_shield(&mut held.body, cut, at, way, damage as f32, Some(m.kind)) {
+            held.took = self.time;
+            m.shield = Some(held);
+        }
+    }
+
+    fn bites_shield(&mut self, b: &mut Body, cut: Cut, at: V, dir: V, worth: f32, whose: Option<crate::map::MobKind>) -> bool {
         let whole = plan(F).slots.len() as f32;
         let share = worth * BITE * whole / b.left.max(1) as f32;
         let flat = V(dir.0, dir.1, 0.).norm();
-        let at = eye + dir * far;
         let blow = Blow { share: share.smaller(0.999), cut, push: (flat.0, flat.1), at, iron: false, built: true, apart: false, weight: 0, who: None };
         let ring = crate::bulk::Bulk::of_figure(F, Some(b));
         self.carve(F, b, &blow, |_| false);
@@ -169,7 +243,7 @@ impl World {
         if let Some(r) = ring { self.rung.tell(if ends { Ev::Splits } else { Ev::Blocked }, at.0, at.1, r); }
         self.events.push(Event { kind: if ends { Ev::Splits } else { Ev::Blocked }, x: at.0, y: at.1, h: at.2, n: left(b), mob: whose, ..Default::default() });
         self.noise(at.0, at.1, crate::tuning::noise::HIT, false);
-        Some(ends)
+        ends
     }
 
     /// Something is about to hit the player from (fx, fy). Whether what they hold in front has stopped all of it.
@@ -229,7 +303,9 @@ impl World {
         let mut h = m.shield.take()?;
         m.shield = Some(h.clone());
         let mut to = std::mem::take(&mut self.sim.pose);
-        m.stand_shield(1., &mut to, &mut self.sim.spare);
+        let mut spare = std::mem::take(&mut self.sim.spare);
+        m.stand_shield(self, 1., &mut to, &mut spare);
+        self.sim.spare = spare;
         self.sim.pose = to;
         let met = self.meets_shield(&mut h.body, line, (eye, dir, far), damage as f32, Some(m.kind));
         match met {
@@ -244,6 +320,15 @@ impl World {
             }
         }
     }
+    /// The boot has already found a retained board along its path.
+    pub(crate) fn shield_kicked(&mut self, m: &mut Mob, grain: usize, damage: i32, cut: Cut, at: V, way: V, lit: bool) {
+        if damage > 0 { self.shield_met(m, damage, cut, at, way); }
+        if lit && let Some(h) = &mut m.shield && h.body.skin.get(grain).is_some_and(|s| s.held && s.stuff.row().tinder > 0.) {
+            h.body.light(grain);
+        }
+        self.drives_aside(m, ASIDE);
+    }
+
     fn drives_aside(&mut self, m: &mut Mob, secs: f32) { let t = self.time; if let Some(h) = &mut m.shield { (h.aside, h.up) = (t + secs, 0.); } }
     /// Fire that comes with a blow goes to what stopped it. Says whether anything did.
     pub(crate) fn shield_catches(&mut self, m: &mut Mob) -> bool {
@@ -288,7 +373,9 @@ impl World {
             m.shield = Some(h);
             if !burns { continue; }
             let mut at = std::mem::take(&mut self.sim.pose);
-            m.stand_shield(1., &mut at, &mut self.sim.spare);
+            let mut spare = std::mem::take(&mut self.sim.spare);
+            m.stand_shield(self, 1., &mut at, &mut spare);
+            self.sim.spare = spare;
             if let Some(mut h) = m.shield.take() && self.burns_shield(&mut h.body, &at, (m.x, m.y)) { m.shield = Some(h); }
             self.sim.pose = at;
         }
@@ -325,18 +412,21 @@ impl World {
     }
     /// It has a left hand and nothing in it, and there is a shield. Says whether it is about that.
     pub(crate) fn shield_errand(&mut self, m: &mut Mob, d: f32, speed: f32) -> bool {
-        if m.shield.is_some() || d <= BONE_CLAWS + 0.3 || m.blind() || self.lost.iter().all(|l| l.figure != F) { return false; }
+        if m.shield.is_some() || m.ground_support() < crate::tuning::minds::CRAWLS || d <= BONE_CLAWS + 0.3 || m.blind() || self.lost.iter().all(|l| l.figure != F) { return false; }
         if !gem_matter::anatomy(m.figure()).organs.iter().any(|o| o.can == Can::Strike) || !m.bears() { return false; }
         let Some((i, far)) = self.shield_near(m.x, m.y) else { return false };
         let to = (self.lost[i].at.0, self.lost[i].at.1);
-        if far < PICKS_UP { m.face = (to.1 - m.y).arctangent2(to.0 - m.x); m.wits.wants = None; m.set(Mode::Kneel); return true; }
+        if far < PICKS_UP {
+            if self.turn_toward(m, (to.1 - m.y).arctangent2(to.0 - m.x)) { m.wits.wants = None; m.set(Mode::Kneel); }
+            return true;
+        }
         if !crate::mobs::open_line(&self.floor, m.feet_at(), to, 0.3, &self.sim.walk) { return false; }
         self.go(m, to, speed, 0.3);
         true
     }
     /// Down on its knees by one, with nothing else it came for. Says whether it has it.
     pub(crate) fn takes_shield(&mut self, m: &mut Mob) -> bool {
-        if m.shield.is_some() || m.wits.wants.is_some() || !m.bears() || m.disarmed() && self.mislaid(m).is_some_and(|(_, far)| far < PICKS_UP + 0.3) { return false; }
+        if m.shield.is_some() || m.ground_support() < crate::tuning::minds::CRAWLS || m.wits.wants.is_some() || !m.bears() || m.disarmed() && self.mislaid(m).is_some_and(|(_, far)| far < PICKS_UP + 0.3) { return false; }
         let Some((i, _)) = self.shield_near(m.x, m.y).filter(|(_, far)| *far < PICKS_UP + 0.3) else { return false };
         let l = self.lost.swap_remove(i);
         self.events.push(Event { kind: Ev::Rearm, x: m.x, y: m.y, h: m.h + 0.8, n: 1., cells: l.body.left as u64, mob: Some(m.kind) });
@@ -428,6 +518,8 @@ pub(crate) fn from_text(s: &str) -> Option<Body> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::map::Biome;
+    use crate::wall_pose::Room;
     use crate::wounds::{Ail, Bites};
 
     /// What flies at whoever holds one up stays on the boards, and so does what it would have done to them.
@@ -462,6 +554,83 @@ mod tests {
         });
         assert_eq!(world.seated(), 0);
         assert!(world.events.iter().any(|e| e.shield_block() == Some((seat, Hand::Right))));
+    }
+
+    #[test]
+    fn a_guarded_shove_meets_the_carried_shield_before_the_guard() {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        w.floor.rooms[0].biome = Biome::Ember;
+        w.lab_leaf(9., 7.);
+        let d = &mut w.floor.doors[0];
+        (d.barred, d.open) = (false, 0.6);
+        let (cx, cy) = d.center();
+        let mut door = vec![];
+        let f = crate::doors::hang_at(&w.floor, &w.floor.doors[0], 0.6, &mut door);
+        let edge = |f: Figure, part: &[Part], body: Option<&Body>, side: f32| {
+            let p = plan(f);
+            p.slots.iter().enumerate().filter(|(i, _)| body.is_none_or(|b| b.skin[*i].held)).map(|(_, s)| {
+                let part = &part[s.part as usize];
+                let wide = p.grain * s.big * crate::wall_pose::breadth(part) * crate::tuning::wall_pose::SKIN;
+                side * part.put(s.at).0 + wide
+            }).fold(f32::NEG_INFINITY, Alike::larger)
+        };
+        let left = -edge(f, &door, None, -1.);
+        w.equip(crate::Weapon::Sword);
+        w.lab_shield(None);
+        assert!(w.player.guards());
+
+        let id = w.lab_guard(cx - 2., cy + 2.5, false);
+        w.lab_shield(Some(id));
+        let mut m = w.mobs.pop().unwrap();
+        m.strip(&[Zone::Held]);
+        m.set(Mode::Idle);
+        m.since = 1.;
+        m.reel(1.);
+        let north = -std::f32::consts::FRAC_PI_2;
+        let by = V(north.cosine() * SHOVES, north.sine() * SHOVES, 0.);
+        let room = Room::around_world(&w, V(cx - 0.5, cy + 1.8, 1.), 3.);
+        let (mut body, mut shield, mut spare) = (vec![], vec![], Default::default());
+        let mut contact = None;
+        'poses: for face in [-0.5, -0.25, 0., 0.25, 0.5] {
+            let (x, y) = (cx - 2., cy + 3.);
+            (m.x, m.y, m.px, m.py, m.face) = (x, y, x, y, face);
+            m.stand(1., &mut body, &mut spare);
+            let shoulder = edge(m.figure(), &body, Some(&m.body), 1.) - x;
+            for gap in [0.025, 0.05, 0.075, 0.01] {
+                let x = left - shoulder - gap;
+                for n in 0..23 {
+                    let y = cy + 2.15 + n as f32 * 0.055;
+                    (m.x, m.y, m.px, m.py) = (x, y, x, y);
+                    let base = V(0., 0., w.floor.ground_at(x, y));
+                    m.stand_in(&w, 1., &mut body, &mut spare);
+                    if room.pushed_body(m.figure(), &m.body, &body, base, by).0 < 1. { continue; }
+                    m.stand_shield(&w, 1., &mut shield, &mut spare);
+                    let clear = room.pushed_body(F, &m.shield.as_ref().unwrap().body, &shield, base, by).0;
+                    if !(0.03..0.9).contains(&clear) { continue; }
+                    let mut bare = m.clone();
+                    bare.shield = None;
+                    bare.stand_in(&w, 1., &mut body, &mut spare);
+                    if room.pushed_body(bare.figure(), &bare.body, &body, base, by).0 == 1. { contact = Some(clear); break 'poses; }
+                }
+            }
+        }
+        let contact = contact.expect("the shield can meet the parked leaf before the body does");
+        let (start, timer, hp) = (m.y, m.timer, m.hp);
+        let held = m.shield.as_ref().unwrap().clone();
+        let mut bare = m.clone();
+        bare.shield = None;
+        w.shield_shoves(&mut bare, north);
+        assert!((bare.y - (start + by.1)).abs() < 0.01, "the body alone gets through the lane, at {}", bare.y);
+
+        w.shield_shoves(&mut m, north);
+        assert!(m.y < start && m.y >= start + by.1 * contact - 0.01, "the shield stops the shove at {}", m.y);
+        assert_eq!((m.timer, bare.timer), (timer + SHOVES_FOR, timer + SHOVES_FOR));
+        assert_eq!((m.hp, bare.hp), (hp, hp));
+        let now = m.shield.as_ref().unwrap();
+        assert_eq!((now.up, now.aside, now.took, now.body.left, now.body.rev), (held.up, held.aside, held.took, held.body.left, held.body.rev));
+        assert_eq!(now.body.skin.len(), held.body.skin.len());
+        assert!(now.body.skin.iter().zip(&held.body.skin).all(|(a, b)| a.held == b.held && a.stuff == b.stuff));
     }
 }
 

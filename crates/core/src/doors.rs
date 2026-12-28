@@ -18,6 +18,61 @@ pub struct Leaf { pub door: usize, pub body: Body, lit: bool }
 crate::pack::pack_on!(Leaf on floor { door, lit } body { body: hung(floor, door) });
 fn hung(f: &Floor, door: &usize) -> Option<Figure> { f.doors.get(*door).filter(|d| d.room < f.rooms.len()).map(|d| figure(f, d)) }
 
+/// The position of a doorway's moving parts in a picture.
+#[derive(Clone, Copy)]
+pub struct DoorPose { pub open: f32, pub ground: f32, pub grate: f32 }
+
+/// The accepted leaf travel in the last completed simulation step. Used only for drawing.
+#[derive(Clone, Default)]
+pub(crate) struct DoorMotion {
+    step: Option<(crate::places::Which, f32)>,
+    moved: Vec<(usize, f32, Door)>,
+}
+
+impl DoorMotion {
+    pub(crate) fn clear(&mut self) { self.step = None; self.moved.clear(); }
+
+    pub(crate) fn records(&mut self, i: usize, before: f32, door: &Door) {
+        if before != door.open { self.moved.push((i, before, door.clone())); }
+    }
+
+    pub(crate) fn ends(&mut self, which: crate::places::Which, time: f32) { self.step = Some((which, time)); }
+
+    pub(crate) fn moving<'a>(&'a self, floor: &'a Floor) -> impl Iterator<Item = (usize, (f32, f32))> + 'a {
+        self.moved.iter().filter_map(|(i, _, after)| {
+            let now = floor.doors.get(*i)?;
+            same_leaf(now, after).then(|| (*i, now.center()))
+        })
+    }
+}
+
+fn same_leaf(now: &Door, after: &Door) -> bool {
+    now.open == after.open && now.center() == after.center() && now.across == after.across
+        && now.room == after.room && now.kind == after.kind && now.broken == after.broken
+}
+
+impl World {
+    /// Where this leaf actually began its last accepted movement. A newly placed, repaired
+    /// or detached leaf without such a movement belongs at its current opening.
+    pub fn door_open_before_step(&self, i: usize) -> Option<f32> {
+        let motion = &self.sim.door_motion;
+        if self.phase != Phase::Play || motion.step != Some((self.floor.which(), self.time)) { return None; }
+        let (_, before, after) = &motion.moved[motion.moved.binary_search_by_key(&i, |entry| entry.0).ok()?];
+        let now = self.floor.doors.get(i)?;
+        same_leaf(now, after).then_some(*before)
+    }
+
+    /// The last accepted hinge travel, timed with any nearby delver paths.
+    pub fn drawn_door_open(&self, i: usize, alpha: f32) -> f32 {
+        let now = self.floor.doors[i].open;
+        if alpha >= 1. { return now; }
+        let Some(before) = self.door_open_before_step(i) else { return now; };
+        let alpha = self.door_phase_for_delvers(i, self.before_mob_motion_alpha(alpha));
+        if alpha <= 0. { return before; }
+        now - (now - before) * (1. - alpha)
+    }
+}
+
 /// What fills this doorway.
 pub fn figure(f: &Floor, d: &Door) -> Figure { if crate::gullet::living(f, d) { return Figure::DoorFlesh; } if d.kind == DoorKind::Vault { Figure::DoorVault } else { Figure::DoorTimber.look(f.rooms[d.room].biome as usize) } }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -30,6 +85,13 @@ fn motion(f: Figure) -> Motion {
         Figure::DoorCistern => Motion::Lift,
         _ => Motion::Slide,
     }
+}
+
+fn pin(d: &Door) -> V { if d.across { V(0., DOOR_W / 2., 0.) } else { V(-DOOR_W / 2., 0., 0.) } }
+
+pub(crate) fn swing_hinge(f: &Floor, d: &Door) -> Option<V> {
+    let (x, y) = d.center();
+    (motion(figure(f, d)) == Motion::Swing).then(|| V(x, y, f.ground_at(x, y)) + pin(d))
 }
 
 /// The leaf's origin and facing at this point in its travel.
@@ -45,13 +107,35 @@ pub fn placement(f: &Floor, d: &Door, open: f32) -> (V, f32) {
             let r = &f.rooms[d.room];
             let inward = if d.across { r.cx as f32 - x } else { r.cy as f32 - y };
             let swung = face + FRAC_PI_2 * open * if inward < 0. { -1. } else { 1. };
-            let pin = V(0., DOOR_W / 2., 0.);
-            (at + side * pin.1 - yaw(swung).go(pin), swung)
+            let local_pin = V(0., DOOR_W / 2., 0.);
+            (at + pin(d) - yaw(swung).go(local_pin), swung)
         }
         Motion::Slide => (at + side * (open * DOOR_SLIDES), face),
         Motion::Lift => (at + V(0., 0., open * DOOR_LIFTS), face),
         Motion::DrawAside => (at, face),
     }
+}
+
+/// A delver approaching the swing side needs room for the leaf to open ahead of their step.
+pub(crate) fn opens_ahead(f: &Floor, d: &Door, p: &Player) -> bool {
+    if d.broken || d.open == 1. { return false; }
+    let speed = if p.sprinting { crate::tuning::DASH } else { crate::tuning::WALK };
+    let reach = DOOR_W + crate::tuning::PLAYER_R + speed * ((1. - d.open) / DOOR_OPEN_SPEED + crate::tuning::DT);
+    let (x, y) = d.center();
+    if (p.x - x).abs() > reach || (p.y - y).abs() > reach || motion(figure(f, d)) != Motion::Swing { return false; }
+    let (at, face) = placement(f, d, 0.);
+    let ground = f.ground_at(x, y);
+    if p.z >= ground + DOOR_H || p.z + p.headroom() <= ground { return false; }
+    let turn = yaw(face);
+    let offset = turn.back(V(p.x, p.y, 0.) - at);
+    let swing = turn.back(placement(f, d, 1.).0 - at);
+    if offset.0 * swing.0 <= 0. { return false; }
+    let move_by = turn.back(V(p.vx, p.vy, 0.));
+    if offset.0 * move_by.0 >= 0. { return false; }
+    let across = offset.1 - offset.0 / move_by.0 * move_by.1;
+    if offset.0.abs() > reach || across.abs() >= DOOR_W / 2. { return false; }
+    let near = at + turn.go(V(offset.0.signum() * 0.65, across, 0.));
+    nav::clear(f, p.x, p.y, near.0, near.1, false)
 }
 
 /// Poses the leaf at the same place for grain damage and for drawing.

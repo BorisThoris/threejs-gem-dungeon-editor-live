@@ -89,7 +89,7 @@ impl World {
     pub(crate) fn hand_strike(&mut self, blow: Blow) {
         let p = &self.player;
         let hand = if blow == Blow::Shove { p.fist_hand() } else { p.striking_fist() };
-        if !hand.is_some_and(|hand| p.free_fist(hand)) { return; }
+        if !hand.is_some_and(|hand| p.free_fist(hand)) || self.under_courtyard_ward() { return; }
         let (_, _, reach, damage, speed) = blow.measures();
         let (x, y) = (self.player.x, self.player.y);
         let mine = self.weight_behind();
@@ -101,7 +101,7 @@ impl World {
                 let mut mobs = std::mem::take(&mut self.mobs);
                 let m = &mut mobs[i];
                 let aim = (m.y - y).arctangent2(m.x - x);
-                let push = self.shared(speed, mine, m).0;
+                let push = self.shared(speed, mine, m, aim).0;
                 let cut = if damage > 0 { self.punches(aim, m.z) } else { Cut::None };
                 self.sends_off(m, damage, aim, push, cut, true);
                 mobs.append(&mut self.mobs);

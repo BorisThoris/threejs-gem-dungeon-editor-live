@@ -167,7 +167,7 @@ impl World {
     /// What is left of what the Crown wears over a zone, as near its middle as there is any.
     pub fn lab_plate(&self, m: &Mob, z: gem_matter::Zone) -> gem_matter::V {
         let (mut pose, mut spare) = (vec![], Default::default());
-        m.stand(1., &mut pose, &mut spare);
+        m.stand_with(&self.floor, &self.props, &self.building.leaves, self.time, 1., &mut pose, &mut spare);
         let on = gem_matter::plan(m.figure()).slots.iter().enumerate().filter(|(i, s)| s.worn && s.over == z && m.body.skin.get(*i).is_none_or(|k| k.held)).map(|(_, s)| pose[s.part as usize].put(s.at));
         let on: Vec<_> = on.collect();
         let mid = on.iter().fold(gem_matter::V::default(), |a, v| a + *v) * (1. / Alike::larger(on.len() as f32, 1.));
@@ -239,6 +239,13 @@ impl World {
         let mut h = crate::shields::Held::whole();
         h.up = 1.;
         match id { None => { (self.player.gear.shield, self.player.gear.raise) = (Some(h.body), 1.); (self.player.lamp_up, self.player.raise) = (false, 0.); } Some(id) => if let Some(m) = self.mobs.iter_mut().find(|m| m.id == id) { m.shield = Some(h); } }
+    }
+    /// Takes selected grains out of a creature's held shield.
+    pub fn lab_shield_lacks(&mut self, id: u32, of: impl Fn(usize) -> bool) {
+        let Some(h) = self.mobs.iter_mut().find(|m| m.id == id).and_then(|m| m.shield.as_mut()) else { return; };
+        for (i, slot) in gem_matter::plan(gem_matter::Figure::Shield).slots.iter().enumerate() {
+            if of(i) { h.body.drop(slot, i); }
+        }
     }
     /// Makes the blade in hand go at the next knock on iron.
     pub fn lab_worn_out(&mut self) { let w = self.player.weapon; self.player.gear.dull[w as usize] = 1.; }

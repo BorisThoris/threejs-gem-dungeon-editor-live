@@ -102,6 +102,8 @@ impl Lockers {
         if let Some(i) = at { self.seals[i] = seal; }
         else { self.seals.push(seal); }
     }
+    pub(crate) fn clear_seat(&mut self, seat: usize) { self.seals.retain(|(k, _, _)| *k != seat); }
+    pub(crate) fn keep_owner(&mut self) { self.seals.retain(|(k, _, _)| *k == 0); }
 }
 
 pub(crate) fn is_locker(t: &Thing) -> bool { t.kind == ThingKind::Chest && t.n == MARK }

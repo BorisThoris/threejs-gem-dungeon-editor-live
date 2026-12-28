@@ -1,7 +1,7 @@
 //! What is held in front, and what breaks in the hand.
 
 use gem_core::snaps::{Blade, Broke};
-use gem_core::map::{MobKind, ThingKind};
+use gem_core::map::{Floor, MobKind, ThingKind};
 use gem_core::*;
 use gem_matter::{Figure, Stuff, Zone, plan};
 
@@ -126,6 +126,119 @@ fn kicked_aside(clad: bool) {
 }
 
 #[test]
+fn a_kick_below_the_shield_leaves_it_raised() {
+    use gem_core::tuning::{kick::{DROPS, HIGHEST, LOWEST, SOLE}, wall_pose::SKIN};
+
+    let setup = meet(false, true, 1.2);
+    let pitch = -1.2_f32;
+    let guard = &setup.mobs[0];
+    let mut parts = Vec::new();
+    let mut spare = Default::default();
+    guard.stand_shield(&setup, 1., &mut parts, &mut spare);
+    let shield = plan(Figure::Shield);
+    let boot = |at: gem_matter::V| {
+        let d = (at.0 - setup.player.x).hypot(at.1 - setup.player.y);
+        (setup.player.eyes() + pitch.tan() * d - DROPS).clamp(LOWEST, HIGHEST)
+    };
+    let clearance = shield.slots.iter().map(|slot| {
+        let at = parts[slot.part as usize].put(slot.at);
+        at.2 - shield.grain * slot.big * SKIN - boot(at) - SOLE
+    }).fold(f32::INFINITY, f32::min);
+    assert!(clearance > 0., "the low kick clears the held shield by {clearance}");
+    guard.stand_in(&setup, 1., &mut parts, &mut spare);
+    assert!(plan(guard.figure()).slots.iter().filter(|s| matches!(s.zone, Zone::LegL | Zone::LegR)).any(|slot| {
+        let at = parts[slot.part as usize].put(slot.at);
+        (at.0 - setup.player.x).hypot(at.2 - boot(at)) < SOLE
+            && (at.0 - setup.player.x).hypot(at.1 - setup.player.y) < gem_core::tuning::kick::REACH
+    }), "the same low boot can reach a leg behind the shield");
+
+    kick_at_raised_guard(setup.clone(), pitch, false);
+    kick_at_raised_guard(setup, 0., true);
+}
+
+#[test]
+fn a_level_kick_can_pass_through_an_opening_in_a_raised_shield() {
+    use gem_core::tuning::{kick::{DROPS, SOLE}, wall_pose::SKIN};
+
+    let setup = meet(false, true, 1.2);
+    let guard = &setup.mobs[0];
+    let mut parts = Vec::new();
+    guard.stand_shield(&setup, 1., &mut parts, &mut Default::default());
+    let shape = plan(Figure::Shield);
+    let boot = (setup.player.x, setup.player.eyes() - DROPS);
+    let distance = |slot: &gem_matter::Slot| {
+        let part = &parts[slot.part as usize];
+        let at = part.put(slot.at);
+        let scale = part.turn.0.len().max(part.turn.1.len()).max(part.turn.2.len());
+        (at.0 - boot.0).hypot(at.2 - boot.1) - shape.grain * slot.big * scale * SKIN
+    };
+    assert!(shape.slots.iter().any(|slot| distance(slot) < SOLE), "the level path meets the intact shield");
+    let mut cut = setup.clone();
+    cut.lab_shield_lacks(guard.id, |i| distance(&shape.slots[i]) < SOLE + 0.1);
+    let body = &cut.mobs[0].shield.as_ref().unwrap().body;
+    assert!(body.left > whole() / 2 && body.left < whole(), "plenty of the frame and boards remain");
+    assert!(shape.slots.iter().zip(&body.skin).all(|(slot, skin)| !skin.held || distance(slot) > SOLE));
+
+    kick_at_raised_guard(cut, 0., false);
+    kick_at_raised_guard(setup, 0., true);
+}
+
+#[test]
+fn a_hard_kick_damages_the_surface_it_reaches() {
+    let mut setup = meet(false, true, 1.2);
+    setup.lab_limb(gem_core::limbs::Place::Legs, Stuff::Iron, 1.);
+    assert!(setup.stamp().is_some_and(|harm| harm > 0));
+    let (hp, held) = (setup.mobs[0].hp, boards(&setup));
+
+    let shield = kick_at_raised_guard(setup.clone(), 0., true);
+    assert!(saw(&shield, Ev::Blocked) && boards(&shield) < held,
+        "the board contact damages the shield, leaving {} of {held} grains", boards(&shield));
+    assert_eq!(shield.mobs[0].hp, hp, "the boards take the hard kick");
+
+    let leg = kick_at_raised_guard(setup, -1.2, false);
+    assert!(leg.mobs[0].hp < hp, "the hard kick reaches the leg below the boards");
+    assert_eq!(boards(&leg), held);
+}
+
+#[test]
+fn an_iron_boot_needs_closing_speed_to_break_the_boards() {
+    let mut w = meet(false, true, 1.2);
+    w.lab_limb(gem_core::limbs::Place::Legs, Stuff::Iron, 1.);
+    let held = boards(&w);
+    let from = (w.player.x, w.player.y);
+    let at = (w.mobs[0].x, w.mobs[0].y);
+    let hits = |vy: f32| {
+        let mut w = w.clone();
+        w.mobs[0].flung = (0., vy);
+        w.lab_strikes(from, at, 0., true);
+        let hit = w.events.iter().find(|e| e.kind == Ev::Kick).expect("the boot swung");
+        let (x, y, h) = (hit.x, hit.y, hit.h);
+        let met = gem_core::blow::Met::of(hit.cells).expect("the boot caught the boards");
+        ((x, y, h, met.on), boards(&w))
+    };
+    let (brush, blow) = (hits(1. - gem_core::tuning::kick::LEG), hits(0.));
+    assert_eq!(brush.0, blow.0);
+    assert!(brush.1 == held && blow.1 < held, "the same iron boot reaches the same board: brush={brush:?}, blow={blow:?}, held={held}");
+}
+
+fn kick_at_raised_guard(mut w: World, pitch: f32, intercepted: bool) -> World {
+    assert!(w.mobs[0].guards());
+    for k in 0..30 {
+        w.events.clear();
+        hold(&mut w, Input { pitch, kick: k == 0, ..Default::default() });
+        let Some(hit) = w.events.iter().find(|e| e.kind == Ev::Kick) else { continue };
+        let contact = gem_core::blow::Met::of(hit.cells).expect("the boot makes contact");
+        let guard = &w.mobs[0];
+        let shield = guard.shield.as_ref().expect("the guard still carries the boards");
+        assert!(guard.flung.1 < 0., "the boot launched the guard at pitch {pitch}");
+        assert_eq!(shield.aside > w.time, intercepted, "contact with {:?} at pitch {pitch}", contact.on);
+        assert_eq!(guard.guards(), !intercepted, "shield position after contact at pitch {pitch}");
+        return w;
+    }
+    panic!("the kick at pitch {pitch} did not land");
+}
+
+#[test]
 fn it_burns() {
     let mut w = meet(false, true, 1.2);
     w.lab_blade();
@@ -214,13 +327,65 @@ fn the_player_takes_it_up_and_it_is_in_front_while_the_lantern_is_down() {
 
 #[test]
 fn a_kick_with_it_up_is_a_harder_one() {
-    let far = |up: bool| {
-        let mut w = meet(false, false, 1.2);
-        if up { w.lab_shield(None); }
-        for k in 0..50 { step(&mut w, Input { kick: k == 0, ..Default::default() }); }
-        w.player.y - w.mobs[0].y
+    #[derive(Debug)]
+    struct Kick {
+        launch_speed: f32,
+        distance: f32,
+        wall_speed: f32,
+    }
+
+    let kick = |x: f32, up: bool| {
+        let mut floor = Floor::lab(5);
+        floor.things.clear();
+        floor.spawns.clear();
+        floor.ground.fill(0.);
+        for (tile, flags) in floor.tiles.iter().zip(&mut floor.flags) {
+            if tile.open() { *flags = 0; }
+        }
+        let mut w = World::lab_on(floor);
+        let y = 7.5;
+        let aim = std::f32::consts::PI;
+        place(&mut w, x + 1.2, y);
+        w.player.face = aim;
+        w.player.weapons = Weapon::MADE.to_vec();
+        w.lab_shield(None);
+        if !up { (w.player.lamp_up, w.player.gear.raise) = (true, 0.); }
+        w.lab_guard(x, y, false);
+        let guard = &mut w.mobs[0];
+        guard.set(Mode::Idle);
+        (guard.face, guard.since, guard.hp, guard.max_hp) = (0., 1., 40, 40);
+        let mut result = Kick { launch_speed: 0., distance: 0., wall_speed: 0. };
+        for k in 0..80 {
+            w.events.clear();
+            step(&mut w, Input { aim: Some(aim), kick: k == 0, ..Default::default() });
+            let guard = &w.mobs[0];
+            if saw(&w, Ev::Kick) {
+                assert_eq!(w.player.guards(), up, "shield position on impact");
+                result.launch_speed = -guard.flung.0;
+            }
+            result.distance = result.distance.max(x - guard.x);
+            for hit in w.events.iter().filter(|e| e.kind == Ev::Land && (2. ..3.).contains(&e.x)) {
+                result.wall_speed = result.wall_speed.max(hit.n);
+            }
+        }
+        assert!(result.launch_speed > 0., "the boot launched the guard from {x}: {result:?}");
+        (w.player.heft(w.delver), result)
     };
-    assert!(far(true) > far(false) + 0.5, "{} {}", far(true), far(false));
+
+    let (mass_down, down) = kick(13.5, false);
+    let (mass_up, up) = kick(13.5, true);
+    assert_eq!(mass_up, mass_down, "both delvers carry the same shield");
+    assert!(up.launch_speed > down.launch_speed, "open lane launch: {up:?} vs {down:?}");
+    assert!(up.distance > down.distance + 0.5, "open lane travel: {up:?} vs {down:?}");
+    assert_eq!((up.wall_speed, down.wall_speed), (0., 0.));
+
+    let (_, short_down) = kick(4.5, false);
+    let (_, short_up) = kick(4.5, true);
+    assert!(short_up.launch_speed > short_down.launch_speed, "short lane launch: {short_up:?} vs {short_down:?}");
+    assert!(short_up.wall_speed > short_down.wall_speed && short_down.wall_speed > 0.,
+        "both guards hit the wall, with more speed from the harder kick: {short_up:?} vs {short_down:?}");
+    assert!((short_up.distance - short_down.distance).abs() < 0.25,
+        "the wall takes the extra speed with little difference in travel: {short_up:?} vs {short_down:?}");
 }
 
 /// Blows at a guard in iron until the blade goes, or not.

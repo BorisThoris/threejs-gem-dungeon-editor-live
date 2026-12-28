@@ -223,6 +223,116 @@ fn at_a_stair_and_not_before() {
 }
 
 #[test]
+fn closing_the_crystal_turns_away_a_guest_still_on_the_way() {
+    let mut r = Rig::new(1, FAIR, Toy::new(8000), 1);
+    r.all[0].s.opens = Opens::Courtyard;
+    let mut give = |_, _, _: Option<&Toy>| Input::default();
+    assert!(r.until(5., &mut give, |r| r.all[0].was_told(&Told::Knocked(1))));
+    r.all[0].s.opens = Opens::Never;
+    assert!(r.until(5., &mut give, |r| r.all[1].s.is_out()));
+    assert!(r.all[1].was_told(&Told::Out(Why::Shut)), "{:?}", r.all[1].told);
+    assert!(r.all[0].s.alone());
+    assert!(!r.all[0].world.as_ref().unwrap().here[1]);
+}
+
+#[test]
+fn the_courtyard_must_still_be_safe_when_the_guest_takes_shape() {
+    let mut r = Rig::new(2, FAIR, Toy::new(8000), 1);
+    r.all[0].s.opens = Opens::Courtyard;
+    let mut give = |_, _, _: Option<&Toy>| Input::default();
+    assert!(r.until(10., &mut give, |r| r.all[0].s.who(1).is_some_and(|who| who.2 == State::Plays)));
+    assert!(!r.all[0].world.as_ref().unwrap().here[1], "the crossing was agreed for a later step");
+    let mut closes = |n, _, _: Option<&Toy>| Input { lamp: n == 0, ..Default::default() };
+    assert!(r.until(5., &mut closes, |r| r.all[1].s.is_out()));
+    assert!(r.all[1].was_told(&Told::Out(Why::Courtyard)), "{:?}", r.all[1].told);
+    assert!(r.all[0].s.alone());
+    assert!(!r.all[0].world.as_ref().unwrap().here[1] && !r.all[0].was_told(&Told::Came(1)));
+    let was = r.all[0].s.at();
+    r.run(0.5, &mut give);
+    assert!(r.all[0].s.at() > was, "the party can carry on");
+}
+
+fn knock(r: &mut Rig<Toy>, n: u16, dice: u64) -> usize {
+    let mut m = Machine::new(n, Session::courtyard_guest(gem_link::session::Me { dice, ..me(n) }, Net::peer(0)), None, r.net.end(n));
+    m.due += r.now;
+    r.all.push(m);
+    r.all.len() - 1
+}
+
+fn quiet(_: u16, _: u32, _: Option<&Toy>) -> Input { Input::default() }
+
+#[test]
+fn a_public_knock_needs_the_owners_word_before_any_world_is_shared() {
+    let mut r = Rig::new(1, FAIR, Toy::new(8000), 0);
+    r.all[0].s.opens = Opens::CourtyardKnock;
+    let guest = knock(&mut r, 1, 200);
+    assert!(r.until(5., &mut quiet, |r| r.all[guest].was_told(&Told::WaitingForHost)));
+    let request = r.all[0].s.courtyard_knocks().next().unwrap().clone();
+    assert_eq!(request.peer, Net::peer(1));
+    r.run(0.8, &mut quiet);
+    assert_eq!(r.all[0].s.courtyard_knocks().collect::<Vec<_>>(), [&request]);
+    assert_eq!(r.all[guest].told.iter().filter(|t| **t == Told::WaitingForHost).count(), 1);
+    assert!(r.all[0].s.alone() && r.all[guest].world.is_none());
+    assert!(!r.all[0].s.answer_courtyard(request.id + 1, true));
+    assert!(r.all[0].s.answer_courtyard(request.id, true));
+    assert!(!r.all[0].s.answer_courtyard(request.id, true));
+    assert!(r.until(10., &mut quiet, |r| r.all[0].world.as_ref().unwrap().here[1]));
+    assert!(r.until(10., &mut quiet, |r| r.all[guest].world.as_ref().is_some_and(|w| w.here[1])));
+    like_after_public_knock(&mut r, guest);
+}
+
+fn like_after_public_knock(r: &mut Rig<Toy>, guest: usize) {
+    let seat = r.all[guest].s.seat();
+    r.all[0].s.opens = Opens::Never;
+    r.all.remove(guest);
+    r.run(4., &mut quiet);
+    let again = knock(r, 1, 299);
+    assert!(r.until(10., &mut quiet, |r| r.all[again].s.plays() && r.all[0].was_told(&Told::Back(seat))));
+    assert_eq!(r.all[again].s.seat(), seat);
+    assert!(!r.all[again].was_told(&Told::WaitingForHost));
+    assert_eq!(r.all[0].s.courtyard_knocks().count(), 0);
+    same(r);
+}
+
+#[test]
+fn a_denied_knock_or_a_closed_crystal_gives_no_guest_a_seat() {
+    for (deny, why) in [(true, Why::Declined), (false, Why::Shut)] {
+        let mut r = Rig::new(4, FAIR, Toy::new(8000), 0);
+        r.all[0].s.opens = Opens::CourtyardKnock;
+        let guest = knock(&mut r, 1, 200);
+        assert!(r.until(5., &mut quiet, |r| r.all[guest].was_told(&Told::WaitingForHost)));
+        let id = r.all[0].s.courtyard_knocks().next().unwrap().id;
+        if deny { assert!(r.all[0].s.answer_courtyard(id, false)); }
+        else { r.all[0].s.opens = Opens::Never; }
+        assert!(r.until(5., &mut quiet, |r| r.all[guest].was_told(&Told::Out(why))));
+        assert!(r.all[0].s.alone() && r.all[guest].world.is_none());
+        r.all[0].s.opens = Opens::CourtyardKnock;
+        assert!(!r.all[0].s.answer_courtyard(id, true));
+    }
+}
+
+#[test]
+fn a_new_knock_from_the_same_player_cannot_spend_an_older_answer() {
+    let mut r = Rig::new(5, FAIR, Toy::new(8000), 0);
+    r.all[0].s.opens = Opens::CourtyardKnock;
+    let guest = knock(&mut r, 1, 200);
+    assert!(r.until(5., &mut quiet, |r| r.all[guest].was_told(&Told::WaitingForHost)));
+    let id = r.all[0].s.courtyard_knocks().next().unwrap().id;
+    r.all.remove(guest);
+    let again = knock(&mut r, 1, 201);
+    assert!(r.until(5., &mut quiet, |r| r.all[again].was_told(&Told::Out(Why::KnockBusy))));
+    assert_eq!(r.all[0].s.courtyard_knocks().map(|r| r.id).collect::<Vec<_>>(), [id]);
+    r.all.remove(again);
+    r.run(4., &mut quiet);
+    assert!(!r.all[0].s.answer_courtyard(id, true));
+    let fresh = knock(&mut r, 1, 202);
+    assert!(r.until(5., &mut quiet, |r| r.all[fresh].was_told(&Told::WaitingForHost)));
+    let new = r.all[0].s.courtyard_knocks().next().unwrap().id;
+    assert_ne!(id, new);
+    assert!(r.all[0].s.alone() && r.all[fresh].world.is_none());
+}
+
+#[test]
 fn a_slow_machine_does_not_hold_the_rest_for_ever_and_a_quick_clock_does_not_run_away() {
     let mut r = Rig::new(2, FAIR, Toy::new(1000), 1);
     r.all[1].slow = 0.99;

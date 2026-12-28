@@ -253,7 +253,7 @@ fn damps(k: usize) -> bool { crate::wet::douses(HANGS[k]) }
 
 impl World {
     /// Whether air goes through a tile now: through a hole in a wall too.
-    pub(crate) fn airy(&self, i: usize) -> bool { let (n, w) = (self.floor.flags.len(), self.floor.w as usize); i >= w && i < n - w && self.floor.flags[i] & OPAQUE == 0 }
+    pub(crate) fn airy(&self, i: usize) -> bool { let (n, w) = (self.floor.flags.len(), self.floor.w as usize); i >= w && i < n - w && self.floor.flags[i] & OPAQUE == 0 && !self.floor.courtyard_ward_tile(i) }
     /// Full volumes of air are in rooms, with narrow ways through cuts in the walls.
     fn gas_room(&self, i: usize) -> bool {
         self.airy(i) && (self.floor.tiles[i] != Tile::Wall || self.floor.walls.kept(i).is_none())
@@ -696,7 +696,7 @@ impl World {
                     let (px, py) = (w.player.x, w.player.y);
                     let a = away(px, py);
                     w.sear(match f.by { Spark::You => "the air, that you set off", _ => "the air, going off" }, px - a.cosine(), py - a.sine());
-                    (w.player.x, w.player.y, _) = crate::nav::slide(&w.floor, px, py, a.cosine() * FLASH_THROWS, a.sine() * FLASH_THROWS, 0.3, &w.sim.walk);
+                    w.slide_player(w.player.z, a.cosine() * FLASH_THROWS, a.sine() * FLASH_THROWS, false);
                 }
             });
             if !self.mobs.iter().any(|m| in_it(m.x, m.y)) { continue; }
@@ -740,6 +740,38 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gas_flash_pushes_the_delver_up_to_an_open_leaf() {
+        use crate::doors::placement;
+
+        let mut setup = World::lab(5);
+        setup.floor.rooms[0].biome = Biome::Timber;
+        setup.lab_leaf(9., 7.);
+        let door = &mut setup.floor.doors[0];
+        (door.open, door.barred, door.locked) = (1., false, true);
+        let (panel, _) = placement(&setup.floor, &setup.floor.doors[0], 1.);
+        let (x, y) = (panel.0, panel.1 + 0.58);
+        let mut w = World::lab_on(setup.floor);
+        w.mobs.clear();
+        w.sets_down(x, y);
+        (w.player.lives, w.player.safe_until) = (9, 0.);
+        let at = w.floor.idx(x, y);
+        assert!(w.floor.door_at[at] < 0, "seed 5, step 0: the blast is outside the doorway grid");
+        w.smoke.front.push(Front { at, due: w.time, fuel: 0.6, by: Spark::Stray, from: (x, y + 1.) });
+
+        let mut clear = w.clone();
+        clear.floor.doors[0].open = 0.;
+        for world in [&mut w, &mut clear] {
+            world.step(&Input::default());
+            assert!(world.events.iter().any(|e| e.kind == Ev::Hurt), "seed 5, step 1: the flash reaches the delver");
+            assert_eq!(world.drawn_delver_xy(0, 0.), (x, y), "seed 5, step 1: the blast records where it started");
+            let mid = world.drawn_delver_xy(0, 0.5).1;
+            assert!((world.player.y..y).contains(&mid) && mid > world.player.y, "seed 5, step 1: the blast records its travel through {mid}");
+        }
+        assert!(clear.player.y < panel.1 + 0.25, "seed 5, step 1: the full blast push travels along the clear lane");
+        assert!(w.player.y > panel.1 + 0.28 && w.player.y < y - 0.08, "seed 5, step 1: the gas carries the delver up to the leaf at {}", w.player.y);
+    }
 
     #[test]
     fn smoke_gathers_spreads_and_goes() {

@@ -10,6 +10,7 @@ use crate::lost::Lost;
 use crate::takes::{Piece, apart, firm, holdable};
 use gem_matter::{Figure, Stuff, arms::Force, bank::{sparks, turns}, breaks::Breaks};
 
+const WARDED: &str = "The ward holds the paving.";
 const LINING: &str = "The point rings on iron. Somebody below has built against this.";
 
 /// As far as it is a point, and by its weight.
@@ -135,6 +136,7 @@ impl World {
             || self.floor.roof_bare(i) && !self.floor.bed_roof(i));
         if open { return false; }
         if top - eye > OVERHEAD || (top - eye).hypotenuse(far) > reach + OVERHEAD / 2. { if up > 1.5 { self.say("The roof is out of reach."); } return false; }
+        if self.floor.courtyard_ward(tx, ty) { self.say("The ward holds the roof."); return true; }
         let laid = self.floor.paving_stuff(tx, ty, true);
         let cave = if laid.is_none() { self.cave_roof_stuff(i, Default::default()) } else { None };
         if cave.is_none() && self.floor.roof_bare(i) && laid.is_none() { return false; }
@@ -166,6 +168,7 @@ impl World {
     }
     /// The floor thins where a blow has met material that it can break.
     pub(crate) fn floor_hewn(&mut self, x: f32, y: f32, damage: i32) -> bool {
+        if self.floor.courtyard_ward(x, y) { self.say(WARDED); return true; }
         let g = self.underfoot(x, y);
         let at = self.floor.idx(x, y);
         let of = self.floor_impact_stuff(x, y, g.stuff);
@@ -215,6 +218,7 @@ impl World {
     /// Moves a heap off the floor or takes a share of the floor's thickness. A lining limits how far the rock thins.
     pub(crate) fn floor_bitten(&mut self, at: usize, by: f32, nearby: crate::links::NearbyFloors<'_>) -> Option<&'static str> {
         if by <= 0. || self.floor.floor_hole(at) { return None; }
+        if self.floor.courtyard_ward_tile(at) { return Some(WARDED); }
         if self.floor.is_land() { return self.soil_bitten(at, by, nearby); }
         let crown = self.crown_roof(at);
         if self.depth == FLOORS && !crown && self.floor.soil.get(at) == Some(&crate::land::Soil::Rock) && !self.built_to_stay(at) {

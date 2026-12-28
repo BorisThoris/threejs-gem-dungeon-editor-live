@@ -674,13 +674,13 @@ impl World {
         for (_, target) in targets {
             match target {
                 Push::Body(id) => {
-                    let Some(m) = mobs.iter_mut().find(|m| m.id == id) else { continue };
+                    let Some(k) = mobs.iter().position(|m| m.id == id) else { continue };
+                    let m = &mobs[k];
                     let mass = if m.body.skin.is_empty() { crate::shards::whole(m.figure()) } else { crate::shards::weight(m.figure(), &m.body) };
                     let grip = self.grips(m.x, m.y);
                     let d = SWEEP * (crate::tuning::shards::WHOLE / mass.larger(1.)).sqrt().smaller(1.) * share / grip.larger(MIN_GRIP);
-                    let (x, y, r) = (m.x, m.y, m.girth());
-                    self.mob_slides(m, sx * d, sy * d, r, false);
-                    done |= (m.x, m.y) != (x, y);
+                    let radius = m.girth();
+                    done |= self.push_creature(&mut mobs, k, V(sx * d, sy * d, 0.), radius);
                 }
                 Push::Piece(i) => {
                     let l = &mut self.lost[i];

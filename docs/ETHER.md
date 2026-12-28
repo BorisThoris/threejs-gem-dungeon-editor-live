@@ -64,8 +64,23 @@ whether it is held, its heat, its worth. Who it belongs to is a third thing, and
 whole game was made in those. What is worn, and what somebody built, costs its row's `edge` or `ball`. So armour is not a
 number on a creature: it is iron in the way. When it is gone it is gone, on that side.
 
-**An ability** is a share of some places: `Mob::can(Can::Walk)`. The rules and the creatures' minds ask only that. Nothing
-in `mobs.rs` names a leg.
+**An ability** comes from the attached grains in the places that do it. Each leg bears its own share of the weight
+(`stance.rs`). A creature leans over the one it has and comes down onto its body and arms as they lose support. A cut
+that takes away its footing starts the fall from the pose and speed it had. The joints take the weight, meet the ground
+and pull towards the stance the remaining parts can hold (`tumble.rs`). The material under it determines how quickly
+it can turn and gain speed. A crawler pulls itself in the direction it faces. A Harrier that loses lift in a dive falls
+with the motion it already had and can scrabble on its surviving legs or wings once it lands.
+
+A creature needs the right limb, grip and footing when it starts a blow and when it releases it. Losing them can break
+the windup. A sword, shaft, shot or boot aimed at a changed body looks for grains still attached in the same pose that
+is drawn. The ground and cover can come between. A powder shot still has some help along the sight against an intact,
+upright foe.
+
+The room stops the parts that reach it, including a hand or weapon on its way out. A joint gives before the trunk does,
+and a blocked striking part cannot finish its blow. The same contact pose serves the eye and the tools that hit it.
+Creatures meeting on foot make room according to their breadth, weight and the footing they have left. A hard meeting
+takes balance and begins a recoil. The room and the edge of the ground decide where that shove can go.
+The [creature contact guide](CREATURE-CONTACT.md) covers the research, contact model and verification cases.
 
 **A meeting** is one row in `MEETINGS`: two stuffs and one of quench, light, set, eat. A new stuff needs an entry in `props::holds` before a barrel can hold it. One with a `flow` and a row
 there works in barrels, wounds, pools and fire at once, and that is the test of any further rule: it goes in the bank or
@@ -638,6 +653,12 @@ Press **G**, hold **L3** and press **X**, or tap **Throw** to send the held weap
 An oversized weapon takes a deliberate hold of Interact to pick up. The prompt names what will be put away and what a swap will leave on the ground. The hip loop and the strap on the satchel each have one place. A weapon attached to the satchel stays with it when the satchel is set down. The independent shoulder strap remains on the delver. **H** puts away what the hand slots and shoulder can hold and reports when a mount is blocked. Tap either free hand’s action for a punch, or hold and release for a power punch. Guard brings up a ready shield or shoves with a free hand. Shoves move bodies and loose props according to their weight. **Finds** keeps compatible duplicate compact weapons for comparison and salvage. Worn armour, carried weapons and supplies count toward light, medium and heavy carry loads.
 
 In co-op, look at a friend's open satchel to request a pocket item, or hold a belt shortcut facing them and release to offer it. Each handoff needs the other player's consent. The keeper's courtyard locker stores extracted gear by party seat. Open it with **Use**, then select gear to leave or take. Marek works in a covered stall on the west side of the courtyard. Speak to him with **Use** while a starting outfit is available. The fitting window shows each kit's equipment before you accept. When you accept, Marek draws the weapon and armour out of Ether on his counter, then the equipment comes into your hands. A delver can take one outfit.
+
+**The courtyard crossing.** A socket on the eastern paving takes a house crystal. With the crystal seated, the keeper can make the existing yard visible to Steam friends, invite named guests, or take public knocks. A knock needs the keeper's word before a delver receives the world. Use the socket to see your delver break into Ether and step through into a place of stone causeways and floating signs. You can visit the plane offline. Look up or down as you move to change height. Follow the galleries for Steam friends and open calls. Face a golden sign and use it to visit, knock, or watch for a party to come back from below. At the keeper’s stone you can set access, invite friends, answer knocks and send guests home. Read the directory from either gallery or open it with the map control. The Tally Board has its own station. Use the home arch or Back to return to the courtyard. A seated guest takes shape in mint grains at the first free marked stone, with a gold thread from the socket. Close the crystal to turn away new crossings. A separate action sends guests home. The permanent ward on this paving keeps ordinary blows, fire, spills and fumes from carrying harm through it.
+
+**The tally stone.** Two delvers within reach of the warded stone can propose one exact handful of a material for another. The recipient reads the fixed offer and accepts or declines it. Both stores change in the same step, and an offer falls away if either person leaves. It spends the holdings of the present company. The visitor's home keeps its own purse.
+
+**The warded inn.** The hearth and benches stand beneath a roof next to the crossing stones. Use the hearth to see who is under the roof with you. When the Tally Board is available, open it from the tally stone to post an offer, take its exact terms, or collect a parcel. These orders use a Steam-linked market pouch. The tally stone still handles barter from the courtyard's own supplies.
 
 **Voices in the courtyard.** Marek calls from his stall when a delver arrives. Orra, Bram and Ilse greet a delver who comes near, wherever their day's work has taken them. Each greets once in a visit and has different words for a delver who has already been below. **Use** gets a spoken answer even after the greeting. They may give a name, make an offer, remember a past dive, or say the work is done. A notice still gives the exact price or tally. Marek talks through the fitting window and speaks again when the outfit is ready. An answer takes the place of a greeting already in progress.
 

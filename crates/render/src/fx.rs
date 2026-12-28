@@ -128,6 +128,10 @@ impl Fx {
                 self.fittings.retain(|f| f.seat != e.cells as usize);
                 self.fittings.push(fitting::Fitting { seat: e.cells as usize, kit: e.n as u8, x: e.x, y: e.y, age: 0. });
             }
+            Ev::Crossed => {
+                let to = if cam.calm { 0.31 } else { 0.62 };
+                self.ring(e.x, e.y, 0.31, to, 0.7, [238, 188, 108], 0.7);
+            }
             Ev::Swing if own => {
                 // Let the view follow the weight of the weapon only for the player moving it.
                 let k: f32 = match Weapon::from_index(n as usize) {

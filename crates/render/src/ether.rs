@@ -58,6 +58,7 @@ fn manner(a: Shown, b: Shown, calm: bool) -> Option<Manner> {
         (_, Won) => Manner::Rise,
         // A run begins, from the title or from the end of the last one.
         _ if moved && matches!(a.screen, Lost | Won) || a.floor.is_none() && b.floor.is_some() => Manner::Descend,
+        (Channel, _) | (_, Channel) => Manner::Rise,
         (Floor, _) | (_, Floor) => Manner::Drain,
         _ if moved => Manner::Drain,
         (Play, _) => Manner::Sag,
@@ -75,7 +76,7 @@ pub struct Now<'a> {
     pub fine: u32, pub calm: bool, /// A machine that would rather move blocks of four.
     pub weak: bool, /// Where a charge is running through the wet.
     pub struck: &'a [(f32, f32)], /// What came out of the walls just now.
-    pub broke: &'a [crate::broke::Bit], pub dt: f32,
+    pub broke: &'a [crate::broke::Bit], pub dt: f32, pub alpha: f32,
 }
 
 // ------------------------------------------------------------------ motes
@@ -333,12 +334,13 @@ impl Ether {
                 }
             }
         }
-        for m in w.mobs.iter().filter(|m| !m.gone && m.body.hot > 0 && near(m.x, m.y)) {
+        for m in w.mobs.iter().filter(|m| !m.gone && m.body.hot > 0) {
+            let at = w.drawn_mob_at(m, now.alpha).at;
+            if !near(at.0, at.1) { continue; }
             let size = gem_matter::plan(m.figure()).size;
-            let g = now.level.ground_at(m.x, m.y);
             let n = self.due((m.body.hot as f32).min(150.) * 0.9, dt);
             let up = size.1 * self.unit();
-            self.spray(n, [m.x, m.y, g + m.h + up], size.0 * 0.4, 0.3, 0.3, Kind::Flame, &FIRE, 1., (0.9, 1.8));
+            self.spray(n, [at.0, at.1, at.2 + m.h - w.mire.mob(m) + up], size.0 * 0.4, 0.3, 0.3, Kind::Flame, &FIRE, 1., (0.9, 1.8));
         }
         // Furniture burns where the fire has got to in it.
         for p in w.props.iter().filter(|p| p.body.hot > 0) {
@@ -378,6 +380,12 @@ impl Ether {
         let ahead = |far: f32, right: f32, up: f32| -> V3 { std::array::from_fn(|i| cam.eye[i] + cam.fwd[i] * far + cam.right[i] * right + cam.up[i] * up) };
         let here = End::World([e.x, e.y, g + e.h]);
         match e.kind {
+            Ev::Crossed => {
+                let (x, y) = gem_core::courtyard_ward::COURTYARD_SOCKET;
+                let from = End::World([x, y, now.level.ground_at(x, y) + 0.38]);
+                self.stream(28, from, here, &[[239, 188, 108], ETHER, ETHER], 0.28,
+                    Stuff { glow: 0.72, life: 0.42, size: 2, ..BIT }, Bend { pop: [0.07, 0.07, 0.4], bend: 0.12, turns: Turn::Never });
+            }
             // One grain through the glass: 0 into the vessel, 1 into the purse, 2 out of the vessel to whoever pulls, 3 to the blade it may be bound to. It comes at
             // speed and goes on at speed.
             Ev::Grain => {
@@ -483,6 +491,8 @@ impl Ether {
         let size = match &self.vats { Some(v) if v.size != targets.size => Size::Other, Some(v) if v.div == targets.div => Size::Same, _ => Size::Anew };
         if size != Size::Same { self.vats = Some(self.vats(gpu, targets)); }
 
+        let departing = now.ui.plane.as_ref().is_some_and(|p| p.departure.is_some());
+        let in_plane = now.ui.plane.is_some() && !departing;
         let shown = Shown { screen: now.ui.screen, floor: now.world.map(|w| (w.seed, w.floor.place)) };
         if shown.floor != self.curtain.was.floor { self.world.clear(); self.glass.clear(); }
         // Through a hole one goes with open eyes.
@@ -490,7 +500,13 @@ impl Ether {
             if seed == w.seed && w.links().joins(from, w.floor.place) { self.curtain.was.floor = shown.floor; }
         }
         let was = self.curtain.was;
-        let (how, begun) = self.curtain.on(shown, (now.level.pages.built, now.level.pages.bare), size, now.calm, now.dt);
+        // The delver's own crossing is already drawn in the courtyard. The plane builds none of the floor's usual stones.
+        if departing && !now.calm {
+            self.curtain.was = shown;
+            self.curtain.pour = None;
+            self.curtain.left = 0.;
+        }
+        let (how, begun) = self.curtain.on(shown, (now.level.pages.built, now.level.pages.bare && !in_plane && !departing), size, now.calm || in_plane, now.dt);
         // A fade is heard as what it stands in for.
         if let Some(how) = how { self.begun = Some((manner(was, shown, false).unwrap_or(how).kind(), how.long())); }
         if begun { self.begin(targets.size, now); }

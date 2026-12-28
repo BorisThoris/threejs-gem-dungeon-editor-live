@@ -180,6 +180,14 @@ impl Sky {
     pub fn over(&self, i: usize) -> bool { self.on && self.open.get(i).copied().unwrap_or(false) }
     /// The roof there has gone.
     pub(crate) fn opens(&mut self, i: usize) { if let Some(o) = self.open.get_mut(i) { *o = true; } }
+    /// A roof has been put over a place that was open.
+    pub(crate) fn shelters(&mut self, tile: usize, wide: i32) {
+        if let Some(o) = self.open.get_mut(tile) { *o = false; }
+        let w = wide as u32;
+        let cells = CELLS as u32;
+        let line = w * cells;
+        self.hollows.retain(|c| (c / line / cells * w + c % line / cells) as usize != tile);
+    }
     pub(crate) fn to_text(&self) -> String { format!("sky={},{},{},{},{},{},{},{},{}", self.seed, self.clock, self.soaked, self.lying, self.drift, self.ahead, self.out, self.late, self.lanterns) }
     /// As `to_text` wrote it. A save from before there was a sky says nothing, and gets the first morning.
     pub(crate) fn from_text(s: Option<&str>, seed: u32) -> Sky {

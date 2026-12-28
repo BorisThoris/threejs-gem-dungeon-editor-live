@@ -17,6 +17,12 @@ impl World {
         w
     }
 
+    /// Somebody has come into a yard that was one traveller's. What is left to do on its road is everybody's now.
+    pub(crate) fn shares_road(&mut self) {
+        if !self.has_courtyard() || self.party.road_work.is_some() { return; }
+        self.party.road_work = Some(RoadWork { wood: if self.home.road { WOOD } else { 0 }, founder: true, finished_at: None });
+    }
+
     fn on_the_road(&self) -> bool { self.ways.above && self.floor.is_country() && (self.party.road_work.is_some() || self.seats() == 1) }
     fn tends_road(&self, work: RoadWork) -> bool { work.founder && self.seated() == 0 }
 

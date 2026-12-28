@@ -155,11 +155,11 @@ sorted_hidden! {
         rng, next_id, checkpoint, fell, beat, sink,
         walk, thru, shun, deaf, dirty, rev, to_player, to_target, to_lure, to_nest, ear, to_errand, player_key, target_key, lure_key, nest_rev, errand_key, rounds,
         drips, songs, scent, noises, used, spans_ask, lamp_for, wards, warden, told_pull, told_husk, bought, heat_band, commission, rife, turn_at,
-        draft_at, plate_under, door_shut_at, beat_t, same_side, live, heaps, crowd, spot, view, coming, salvaging, owing, pieces, feet, doused, sparks,
+        draft_at, plate_under, door_shut_at, door_motion, delver_motion, mob_motion, beat_t, same_side, live, heaps, crowd, spot, view, coming, salvaging, owing, pieces, feet, doused, sparks,
         hiss_at, frost_at, felled, buried, stumps, trail, folk, caps, rot, glows, bitten, wild, bursts, gaps, iced, jolts, sprung, rained, darts, flying_shafts,
     }
     run {
-        books_used, lore_seed, trial, lab, draft, room, falls_free, closes, below, answers, pose, spare, cut, links, cries, touch, spots, surface_cuts, surface_openings, cave_openings, bore_cuts, shaft_exits,
+        books_used, lore_seed, trial, lab, draft, room, falls_free, closes, below, answers, pose, spare, blows, cut, links, cries, touch, spots, surface_cuts, surface_openings, cave_openings, bore_cuts, shaft_exits,
     }
     you {
         nobody: bool, had: crate::data::Weapon, stolen: f32, why: Option<Box<crate::why::Why>>, stride: f32, loud_at: f32, struck: bool, still: f32, reels_until: f32, fell_on: f32, pitch: f32, swing_tilt: f32,
@@ -180,6 +180,9 @@ impl World {
     pub(crate) fn place_lays(&mut self, mut l: Lifted) {
         let seen = crate::past::seen(self);
         self.trades(&mut l);
+        self.sim.door_motion.clear();
+        self.sim.delver_motion.clear();
+        self.sim.mob_motion.clear();
         // Growing it later would show.
         self.grains.reserve(crate::tuning::ether::GRAINS_MAX.saturating_sub(self.grains.len()));
         crate::past::goes_on(self, seen);

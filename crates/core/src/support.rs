@@ -40,7 +40,7 @@ pub(crate) fn wall_load(f: &Floor, t: &Thing) -> Rest {
 /// What rests on what, on a floor as it is drawn.
 pub fn rests(f: &Floor) -> Vec<Rest> {
     f.things.iter().filter(|t| !t.gone).filter_map(|t| Some(match t.kind {
-        k if holds_roof(k) => Rest { load: Load::Roof, on: On::Thing(t.id) },
+        k if holds_roof(k) && !f.courtyard_ward(t.x, t.y) => Rest { load: Load::Roof, on: On::Thing(t.id) },
         ThingKind::Cleat | ThingKind::Rope if t.on => return None, // kind: a rope that was let go bears nothing, and only these two are let go
         ThingKind::Cleat | ThingKind::Rope => Rest { load: Load::Hangs(t.n as usize), on: On::Thing(t.id) },
         ThingKind::Boards => Rest { load: Load::Boards(f.idx(t.x, t.y)), on: On::Thing(t.id) },

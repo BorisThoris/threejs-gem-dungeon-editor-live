@@ -154,7 +154,11 @@ impl World {
         let key = (self.floor.opened.len(), self.floor.doors.iter().filter(|d| shuts(d)).count(), self.pools.run.still.len());
         if self.pools.run.key == Some(key) { return; }
         let f = &self.floor;
-        let closed = closed(f);
+        let mut closed = closed(f);
+        if f.has_courtyard_ward() {
+            let ((west, north), (east, south)) = crate::courtyard_ward::WARD_BOUNDS;
+            for y in north..south { for x in west..east { closed[(y * f.w + x) as usize] = true; } }
+        }
         let drinks: Vec<usize> = self.secrets.hollows.iter().filter(|h| h.drinks()).map(|h| f.idx((h.seam.0 + h.out.0) as f32, (h.seam.1 + h.out.1) as f32)).collect();
         let r = &mut self.pools.run;
         (r.to, r.shut, r.key) = (falls(f, &closed, &r.still, &drinks), closed, Some(key));

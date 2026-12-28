@@ -193,6 +193,56 @@ fn drive(name: &str, script: Vec<Press>) -> (Ui, Vec<Action>) {
 }
 
 #[test]
+fn keyboard_and_pad_choose_the_two_handfuls_at_the_tally_stone() {
+    use gem_core::barter::{Barter, Stack};
+    use gem_core::share::Share;
+    use gem_matter::Stuff::{Bone, Wood};
+
+    let (atlas, _) = stage::atlas();
+    let mut sc = scene("pause");
+    let mut world = World::above(7, Delver::Courier);
+    assert!(world.joins_courtyard(1, Delver::Courier));
+    world.lab_stand(59.5, 51.5);
+    world.by(1, |w| w.lab_stand(60.5, 52.5));
+    world.lab_store(Wood, 30);
+    world.by(1, |w| w.lab_store(Bone, 23));
+    (sc.world, sc.paused, sc.device) = (Some(world), true, Device::Keyboard);
+    let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+    ui.open_barter();
+    let (w, h) = (480., 270.);
+    let mut st = sc.settings.clone();
+    let proposed = {
+        let mut go = |ui: &mut Ui, press| ui.frame(&Ctx { press, ..ctx(&sc, w, h) }, &mut st, &mut out);
+        for _ in 0..3 { go(&mut ui, Press::default()); }
+        assert!(ui.barter_open());
+        for id in [23, 34] { ui.nav.focus = id; go(&mut ui, stage::ok()); }
+        ui.nav.focus = 70;
+        go(&mut ui, stage::ok()).into_iter().find(|a| matches!(a, Action::Share(_))).expect("the keyboard selected an offer")
+    };
+    let Action::Share(share) = proposed else { unreachable!() };
+    assert_eq!(share, Share::Barter(Barter::Offer(1, Stack { stuff: Wood, grains: 2 }, Stack { stuff: Bone, grains: 11 })));
+    let world = sc.world.as_mut().unwrap();
+    assert!(world.share(share));
+    assert_eq!(world.seat(0).craft.store.of(Wood), 30, "an offer alone never moves the materials");
+    world.sit(1);
+    sc.device = Device::Pad;
+    let mut ui = Ui::new(&atlas);
+    ui.open_barter();
+    for _ in 0..3 { ui.log = Log::default(); ui.frame(&ctx(&sc, w, h), &mut st, &mut out); }
+    let labels: Vec<_> = ui.log.lines.iter().map(|l| l.2.as_str()).collect();
+    assert!(labels.contains(&"11 grains of bone") && labels.contains(&"2 grains of wood"), "{labels:?}");
+    let bad = faults("tally stone", w, h, &ui.log, &out);
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    ui.nav.focus = 80;
+    ui.frame(&Ctx { press: stage::right(), ..ctx(&sc, w, h) }, &mut st, &mut out);
+    let acts = ui.frame(&Ctx { press: stage::ok(), ..ctx(&sc, w, h) }, &mut st, &mut out);
+    let world = sc.world.as_mut().unwrap();
+    let some = acts.into_iter().any(|a| matches!(a, Action::Share(share @ Share::Barter(Barter::Answer(_, true))) if world.share(share)));
+    assert!(some, "the recipient confirmed with the pad");
+    assert_eq!((world.seat(0).craft.store.of(Bone), world.player.craft.store.of(Wood)), (11, 2));
+}
+
+#[test]
 fn a_run_can_be_started_by_keys_with_a_seed() {
     use stage::*;
     let digit = |d| Press { digit: Some(d), ..Press::default() };
@@ -429,13 +479,13 @@ fn fingers_find_their_buttons_and_only_in_play() {
             assert!(t.x >= -4. && t.y >= 0. && t.x + t.w <= w + 4. && t.y + t.h <= h + 4., "{t:?} at {w}x{h}");
             if !matches!(t.what, Touch::Stick | Touch::Look) { assert_eq!(ui.touch_at(t.x + t.w / 2., t.y + t.h / 2.), Some(t.what), "{w}x{h}"); }
         }
-        // A stick, the view, fourteen actions, the map with three beside it, four belt slots and the key drop.
-        assert_eq!(all.len(), 25);
-        assert!(all.iter().any(|t| t.what == Touch::ThrowArm));
+        let expected = [Touch::Look, Touch::Stick, Touch::Attack, Touch::Use, Touch::Offhand, Touch::Kick, Touch::Run,
+            Touch::Lamp, Touch::Bar, Touch::Heavy, Touch::Next, Touch::Quick, Touch::Power, Touch::Jump, Touch::Low, Touch::ThrowArm,
+            Touch::Map, Touch::Pause, Touch::Bag, Touch::Mark, Touch::DropKey, Touch::Slot(0), Touch::Slot(1), Touch::Slot(2), Touch::Slot(3)];
+        assert_eq!(all.len(), expected.len(), "{w}x{h}: {all:?}");
+        for what in expected { assert_eq!(all.iter().filter(|t| t.what == what).count(), 1, "{what:?} at {w}x{h}"); }
         let stick = all.iter().find(|t| t.what == Touch::Stick).unwrap();
         assert_eq!(stick.x > w / 2., left);
-        assert!(all.iter().any(|t| matches!(t.what, Touch::Guard | Touch::Heavy)));
-        assert!(all.iter().any(|t| t.what == Touch::Quick));
         // No two that are pressed lie over each other, and all of them are on the glass.
         let zone = |t: &TouchRegion| matches!(t.what, Touch::Stick | Touch::Look);
         for (i, a) in all.iter().enumerate().filter(|a| !zone(a.1)) {
@@ -1452,5 +1502,89 @@ fn projects_fit_and_mark_one_site_in_the_current_yard() {
         let at = ui.nav.at(Project::ALL.len() as u32 + 1).expect("Clear mark").mid();
         tap_village_button(&mut ui, &mut settings, &mut out, &scene, at, frame);
         assert!(signs(&ui, scene.world.as_ref().unwrap()).is_empty());
+    }
+}
+
+#[test]
+fn the_tally_board_confirms_the_terms_that_were_read() {
+    use crate::{market::{Lot, MarketAction, Order, Terms}, ui::Screen};
+    let (atlas, _) = stage::atlas();
+    let mut ui = Ui::new(&atlas);
+    let sc = scene("pause");
+    let mut settings = sc.settings.clone();
+    let mut out = UiFrame::default();
+    let c = ctx(&sc, 640., 360.);
+    let terms = Terms {
+        version: 1, kind: "wanted".into(),
+        give: Lot { material: "wood".into(), grains: 15 },
+        want: Lot { material: "iron".into(), grains: 12 },
+    };
+    ui.market.available = true;
+    ui.market.orders.push(Order { id: "one".into(), mine: false, terms: terms.clone() });
+    ui.frame(&c, &mut settings, &mut out);
+    ui.open(Screen::Market);
+    ui.frame(&c, &mut settings, &mut out);
+    ui.nav.focus = 70;
+    let accept = Press { accept: true, ..Default::default() };
+    assert!(ui.frame(&Ctx { press: accept, ..c }, &mut settings, &mut out).iter().all(|a| !matches!(a, Action::Market(_))));
+    ui.market.orders[0].terms.version = 2;
+    ui.market.orders[0].terms.want.grains = 20;
+    ui.frame(&c, &mut settings, &mut out);
+    assert!(ui.log.lines.iter().any(|entry| entry.2 == "You give 12 iron and receive 15 wood"));
+    ui.nav.focus = 87;
+    assert!(ui.frame(&Ctx { press: accept, ..c }, &mut settings, &mut out).contains(&Action::Market(MarketAction::Claim { id: "one".into(), terms })));
+}
+
+#[test]
+fn the_ether_plane_takes_pointer_only_for_panels_and_crossing() {
+    use crate::channel::{PlaneHud, PlaneKind, PlaneMark, PlanePanel, PlanePicture};
+    let (atlas, _) = stage::atlas();
+    let mut ui = Ui::new(&atlas);
+    let sc = scene("hud");
+    let mut settings = sc.settings.clone();
+    let mut out = UiFrame::default();
+    let c = ctx(&sc, 640., 360.);
+    let back = Press { back: true, pause: true, ..Default::default() };
+    let picture = PlanePicture {
+        departure: None,
+        marks: vec![PlaneMark { x: 2., y: 1., kind: PlaneKind::Home, lit: true, selected: true, seed: 1 }],
+    };
+    ui.frame(&c, &mut settings, &mut out);
+    let underneath = ui.base;
+    let c = Ctx { world: None, ..c };
+    ui.channel.plane = Some(PlaneHud { picture: picture.clone(), focus: "Return to your courtyard".into(), ready: true, panel: None });
+    ui.show_channel();
+    assert!(!ui.wants_pointer());
+    ui.frame(&Ctx { device: Device::Touch, ..c }, &mut settings, &mut out);
+    assert_eq!(ui.base, underneath);
+    assert_eq!(out.plane.as_ref(), Some(&picture));
+    assert_eq!(out.screen, Screen::Channel);
+    assert!(out.pack.is_none() && out.casting.is_none());
+    for input in [Touch::Stick, Touch::Look, Touch::Use, Touch::Pause, Touch::Map] {
+        assert!(ui.touch_regions().iter().any(|r| r.what == input));
+    }
+    for panel in [PlanePanel::Directory, PlanePanel::Keeper, PlanePanel::Market] {
+        ui.plane_panel(Some(panel));
+        assert!(ui.wants_pointer());
+        ui.frame(&c, &mut settings, &mut out);
+        if panel == PlanePanel::Market {
+            assert!(ui.log.lines.iter().any(|entry| entry.2 == "The tally board is unavailable."));
+        }
+        let actions = ui.frame(&Ctx { press: back, ..c }, &mut settings, &mut out);
+        assert!(actions.iter().all(|a| !matches!(a, Action::Party(Party::ShutChannel))));
+        assert_eq!(ui.channel.plane.as_ref().and_then(|p| p.panel), None);
+        assert!(!ui.wants_pointer());
+        assert_eq!(out.plane.as_ref(), Some(&picture));
+    }
+    ui.channel.plane.as_mut().unwrap().picture.departure = Some(0.5);
+    assert!(ui.wants_pointer());
+    ui.frame(&c, &mut settings, &mut out);
+    assert_eq!(out.screen, Screen::Play);
+    ui.channel.plane.as_mut().unwrap().picture.departure = None;
+    for crossing in [false, true] {
+        ui.channel.crossing = crossing;
+        assert_eq!(ui.wants_pointer(), crossing);
+        let acts = ui.frame(&Ctx { press: back, ..c }, &mut settings, &mut out);
+        assert_eq!(acts.iter().filter(|a| **a == Action::Party(Party::ShutChannel)).count(), 1);
     }
 }

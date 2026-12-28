@@ -10,6 +10,7 @@ pub enum Share {
     Offer(usize, usize, Item),
     Request(usize, usize, Item),
     Answer(u32, bool),
+    Barter(crate::barter::Barter),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -29,7 +30,7 @@ impl HandOff {
 }
 
 impl World {
-    fn can_share(&self, a: usize, b: usize) -> bool {
+    pub(crate) fn can_share(&self, a: usize, b: usize) -> bool {
         if self.phase != Phase::Play || a == b || !self.stands(a) || !self.stands(b) { return false; }
         let (p, q) = (self.seat(a), self.seat(b));
         (p.x - q.x).hypotenuse(p.y - q.y) < SHARE_AT
@@ -88,6 +89,9 @@ impl World {
     pub fn share(&mut self, command: Share) -> bool {
         let me = self.seated();
         match command {
+            Share::Barter(action) => {
+                if self.barter(action) { true } else { self.say("That trade can no longer be made."); false }
+            }
             Share::Answer(id, yes) => {
                 let Some(i) = self.party.hands.iter().position(|h| h.id == id && h.to_ask() == me) else { return false };
                 let h = self.party.hands.remove(i);

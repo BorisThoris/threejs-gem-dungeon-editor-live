@@ -389,6 +389,11 @@ pub fn bumps_at(f: &Floor, at: Point, r: f32, head: f32, blocked: &[bool]) -> bo
 pub fn slide(f: &Floor, x: f32, y: f32, dx: f32, dy: f32, r: f32, blocked: &[bool]) -> (f32, f32, bool) { slide_at(f, (x, y, if f.tall { f.ground_at(x, y) } else { 0. }), dx, dy, r, HEAD, blocked, false) }
 /// The same from so high up. `careful`: it does not go over an edge.
 pub fn slide_at(f: &Floor, at: Point, dx: f32, dy: f32, r: f32, head: f32, blocked: &[bool], careful: bool) -> (f32, f32, bool) {
+    slide_at_with(f, at, dx, dy, r, head, blocked, careful, |_, to| to)
+}
+
+/// Clips each grid-approved axis step against an additional obstacle at the same height.
+pub(crate) fn slide_at_with(f: &Floor, at: Point, dx: f32, dy: f32, r: f32, head: f32, blocked: &[bool], careful: bool, mut clip: impl FnMut(Point, Point) -> Point) -> (f32, f32, bool) {
     let (mut x, mut y, mut z) = at;
     let steps = (dx.abs().larger(dy.abs()) / 0.2).ceil().larger(1.);
     let (sx, sy) = (dx / steps, dy / steps);
@@ -398,8 +403,15 @@ pub fn slide_at(f: &Floor, at: Point, dx: f32, dy: f32, r: f32, head: f32, block
     let mut hit = false;
     let no = |x: f32, y: f32, z: f32| bumps_at(f, (x, y, z), r, head, blocked) || careful && f.tall && f.bears(x, y, z) < z - CLIMB - 1e-3;
     for _ in 0..steps as i32 {
-        if no(x + sx, y, z) { hit = true } else { x += sx }
-        if no(x, y + sy, z) { hit = true } else { y += sy }
+        for (sx, sy) in [(sx, 0.), (0., sy)] {
+            let from = (x, y, z);
+            let to = (x + sx, y + sy, z);
+            if no(to.0, to.1, to.2) { hit = true; continue; }
+            // The clipper only changes XY. Flyers deliberately have no finite foot height.
+            let accepted = if (from.0, from.1) == (to.0, to.1) { to } else { clip(from, to) };
+            hit |= (accepted.0, accepted.1) != (to.0, to.1);
+            (x, y) = (accepted.0, accepted.1);
+        }
         // Up and down with the ground, but not off it.
         if f.tall { let g = f.bears(x, y, z); if (g - z).abs() <= CLIMB + 1e-3 { z = g; } }
     }

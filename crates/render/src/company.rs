@@ -53,18 +53,19 @@ impl Company {
     pub fn forget(&mut self) { self.all.clear(); self.ready_shafts.fill(None); }
     pub fn begin(&mut self) { self.all.retain(|o| o.used); for o in &mut self.all { o.used = false; } self.flames.clear(); self.torches.clear(); self.held_torches.clear(); self.feet.clear(); self.placed.clear(); self.ready_shafts.fill(None); }
 
-    /// Whoever sits at `seat`. `s.world` has somebody else seated. `g`: how high they stand.
-    pub fn draw(&mut self, seat: u32, w: &World, s: &Shot, g: f32, casts: &mut Near, out: &mut Grains) {
+    /// Whoever sits at `seat`, at the drawn position and its ground height.
+    pub fn draw(&mut self, seat: u32, w: &World, s: &Shot, (x, y, g): (f32, f32, f32), casts: &mut Near, out: &mut Grains) {
         let (p, who, cam, alpha) = (w.seat(seat as usize), w.who(seat as usize), s.cam, s.alpha);
         let own = seat as usize == w.seated();
-        let (x, y) = (p.px + (p.x - p.px) * alpha, p.py + (p.y - p.py) * alpha);
+        if own && s.departing { return; }
         let k = self.all.iter().position(|a| a.id == seat && a.own == own).unwrap_or_else(|| {
-            self.all.push(One { id: seat, own, used: true, arrival: 0., slung: Default::default(), at: (x, y), now: Moves { lamp: if p.lamp_up { 1. } else { 0. }, ..Default::default() }, since: 99., weapon: p.weapon, shows: None, body: Body::default(), arms: arms::Arms::default(), blades: Default::default(), draws: Default::default(), blades_in_motion: Default::default(), support: Default::default(), brace: 0., caught: None, shield_jolt: [0.; 2], moved: Default::default(), held: [None; 2], putting: None });
+            self.all.push(One { id: seat, own, used: true, arrival: if w.on_courtyard() { ARRIVE } else { 0. }, slung: Default::default(), at: (x, y), now: Moves { lamp: if p.lamp_up { 1. } else { 0. }, ..Default::default() }, since: 99., weapon: p.weapon, shows: None, body: Body::default(), arms: arms::Arms::default(), blades: Default::default(), draws: Default::default(), blades_in_motion: Default::default(), support: Default::default(), brace: 0., caught: None, shield_jolt: [0.; 2], moved: Default::default(), held: [None; 2], putting: None });
             self.all.len() - 1
         });
         let one = &mut self.all[k];
         one.used = true;
-        one.arrival += s.dt;
+        if s.events.iter().any(|e| e.crossing().is_some_and(|(_, k)| k == seat as usize)) { one.arrival = 0.; }
+        else { one.arrival = (one.arrival + s.dt).min(ARRIVE); }
         one.walk((x, y), p, s.dt, alpha);
         let held = std::mem::take(&mut one.held);
         if !own && !s.still && matches!(p.act, Act::Idle | Act::Walk | Act::Run)
@@ -255,14 +256,16 @@ impl Company {
             }
             return;
         }
-        if let Some((i, v)) = plan(f).flame.filter(|_| seen::alight(p)) { let at = self.parts[i as usize].put(v); self.flames.push(([at.0, at.1, at.2 + g], p.sees)); }
-        self.feet.push((x, y, g));
+        let coming = if s.still { 1. } else { (one.arrival / ARRIVE).clamp(0., 1.) };
         let id = OTHERS | seat << 3;
-        if far < FAR { casts.note(id, f, &one.body, &self.parts, g, true); }
+        if coming >= 1. {
+            if let Some((i, v)) = plan(f).flame.filter(|_| seen::alight(p)) { let at = self.parts[i as usize].put(v); self.flames.push(([at.0, at.1, at.2 + g], p.sees)); }
+            self.feet.push((x, y, g));
+            if far < FAR { casts.note(id, f, &one.body, &self.parts, g, true); }
+        }
         if far < WITHIN && p.act != Act::Dead || !cam.sees([x, y, g + 0.9], 2.) && far > 3. { return; }
         out.sick = p.ill;
         let flash = if p.act == Act::Hurt && p.act_t < 0.12 { 0.3 } else { 0. };
-        let coming = if s.still { 1. } else { (one.arrival / ARRIVE).clamp(0., 1.) };
         let trim = |out: &mut Grains| { if coming < 1. { out.trim(g + coming * 2.03); } };
         let fitting = |out: &mut Grains, weapon, grip: Grip| {
             if let Some(look) = p.gear.attachment(weapon) {
@@ -388,7 +391,7 @@ impl Company {
                 one.support.held[hand] = Some(support::Held { of: Support::Torch, grip, shield_turn: R::ID });
                 self.parts = in_grip(k.figure, crate::weapon_mesh::torch_grip(), grip.at, grip.turn, 1.);
                 turn(&mut self.parts);
-                if let Some(light) = p.torch_light(h)
+                if coming >= 1. && let Some(light) = p.torch_light(h)
                     && let Some(&(i, _)) = gem_matter::light::bed(k.figure).first()
                 {
                     let slot = &plan(k.figure).slots[i];
@@ -427,7 +430,7 @@ impl Company {
                 turn(&mut self.parts);
                 let iron = h == active && weapon == Some(p.weapon) && p.gear.info(p.weapon).balls == 0;
                 let lit = p.blade_lit_until > w.time && iron;
-                if lit { let tip = tip(by, p.face); self.torches.push([x + tip.0, y + tip.1, g + tip.2]); }
+                if lit && coming >= 1. { let tip = tip(by, p.face); self.torches.push([x + tip.0, y + tip.1, g + tip.2]); }
                 out.hot = if iron { p.blade_heat(w.time) } else { 0. };
                 if coming < 1. || lit || out.hot > 0. || !out.loose_weapon(*arm, blade, &self.parts, g, 1.) {
                     out.body(item, *arm, blade, g, 0., if lit { 0.35 } else { 0. }, |parts, _| std::mem::swap(parts, &mut self.parts));
@@ -515,9 +518,9 @@ mod tests {
                 let shot = Shot { ready_shaft: None, placing: None, pack: None, pack_motion: &Default::default(),
                     floor: &w.floor, world: Some(w), events, level: &Default::default(), cam: &cam,
                     pools: &Default::default(), glide: &Default::default(), day: None, time: w.time, dt: DT,
-                    alpha: 1., even: false, still: false, lamp: None };
-                company.draw(seat as u32, w, &shot, 0., &mut Near::default(), &mut out);
+                    alpha: 1., even: false, still: false, lamp: None, socket_lit: false, departing: false };
                 let p = w.seat(seat);
+                company.draw(seat as u32, w, &shot, (p.x, p.y, 0.), &mut Near::default(), &mut out);
                 company.all[0].held.map(|item| item.map(|(_, grip)| Grip { at: grip.at - V(p.x, p.y, 0.), ..grip }))
             };
             for _ in 0..65 {

@@ -70,7 +70,8 @@ pub fn angle(r: R) -> (f32, V) {
 
 pub fn frame(f: Figure) -> &'static Frame {
     static ALL: [OnceLock<Frame>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
-    ALL[f as usize].get_or_init(|| made(f))
+    let make = || made(f);
+    match crate::sheet::of(f) { Some(s) => s.keep(11, make), None => ALL[f as usize].get_or_init(make) }
 }
 fn made(f: Figure) -> Frame {
     let p = plan(f);

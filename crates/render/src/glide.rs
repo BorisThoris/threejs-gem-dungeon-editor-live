@@ -1,5 +1,5 @@
-//! What the rules move a step at a time and keep no last place of: how far a door is open, how high somebody flies, where a star is on its way
-//! down. All of it is written down here once for every step, and whoever draws it asks how far it is between the last step and this one.
+//! Presentation between simulation steps. Doors supply their last accepted movement directly. The
+//! remaining effects are sampled when a picture is drawn.
 //!
 //! The rules go at sixty steps a second and the screen at whatever it likes. Where bodies are they know themselves: `Mob::stand`.
 
@@ -9,8 +9,7 @@ use gem_core::tuning::DT;
 use gem_core::World;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum What { /// How far open it is, by its place among the floor's doors.
-    Door, /// Of somebody over the ground, by number, like the next two.
+pub enum What { /// Of somebody over the ground, by number, like the next two.
     Height, /// How near a dive is.
     Dive, /// Which way a sentry's light points.
     Beam, /// The star on its way down: x, y, height, and how far it is.
@@ -18,7 +17,7 @@ pub enum What { /// How far open it is, by its place among the floor's doors.
     Grate }
 
 #[derive(Default)]
-pub struct Glide { was: Vec<(u64, f32)>, now: Vec<(u64, f32)>, time: f32, place: Option<gem_core::places::PlaceId>, /// Steps from the one to the other: more than one where pictures are slower than the rules.
+pub struct Glide { was: Vec<(u64, f32)>, now: Vec<(u64, f32)>, time: f32, place: Option<gem_core::places::Which>, /// Steps from the one to the other: more than one where pictures are slower than the rules.
     steps: f32, ahead: f32 }
 /// After so many steps at once it was no slow picture, but another moment.
 const FAR: f32 = 8.;
@@ -32,14 +31,13 @@ impl Glide {
     pub fn follow(&mut self, w: Option<&World>, ahead: f32) {
         self.ahead = ahead;
         let Some(w) = w else { *self = Glide::default(); return };
-        if self.time == w.time && self.place == Some(w.floor.place) { return; }
+        if self.time == w.time && self.place == Some(w.floor.which()) { return; }
         self.steps = ((w.time - self.time) / DT).round();
         std::mem::swap(&mut self.was, &mut self.now);
-        if self.place != Some(w.floor.place) || !(1. ..=FAR).contains(&self.steps) { self.was.clear(); }
-        (self.time, self.place) = (w.time, Some(w.floor.place));
+        if self.place != Some(w.floor.which()) || !(1. ..=FAR).contains(&self.steps) { self.was.clear(); }
+        (self.time, self.place) = (w.time, Some(w.floor.which()));
         self.now.clear();
         for (i, d) in w.floor.doors.iter().enumerate() {
-            self.now.push((key(What::Door, i as u32), d.open));
             let k = key(What::Grate, i as u32);
             let goal = (d.grate_until > w.time) as u8 as f32;
             let prev = self.was.binary_search_by_key(&k, |n| n.0).map_or(goal, |i| self.was[i].1);
@@ -64,6 +62,7 @@ impl Glide {
         if what == What::Beam { by = by.sin().atan2(by.cos()); }
         now - by / self.steps * (1. - self.ahead)
     }
+    pub fn door(&self, world: &World, i: usize) -> f32 { world.drawn_door_open(i, self.ahead) }
     pub fn grate(&self, i: usize, down: bool) -> f32 {
         let k = key(What::Grate, i as u32);
         let now = self.now.binary_search_by_key(&k, |n| n.0).map_or(down as u8 as f32, |i| self.now[i].1);
@@ -78,8 +77,25 @@ impl Glide {
 }
 
 #[cfg(test)]
+#[path = "glide_door_tests.rs"]
+mod door_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    fn opening_door() -> World {
+        let mut lab = World::lab(7);
+        lab.floor.rooms[0].biome = gem_core::map::Biome::Timber;
+        lab.lab_leaf(9., 7.);
+        lab.floor.doors[0].barred = false;
+        let mut w = World::lab_on(lab.floor);
+        w.mobs.clear();
+        let (x, y) = w.floor.doors[0].center();
+        let x = x + 0.95;
+        (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y);
+        w
+    }
+
     /// Follows a whole floor on a screen of so many a second: `see` is asked for what is drawn, and the furthest that went from one picture
     /// to the next comes back, beside the furthest it went in the rules in one step.
     fn play(w: &mut World, rate: f32, secs: f32, see: impl Fn(&World, &Glide) -> f32, rule: impl Fn(&World) -> f32) -> (f32, f32) {
@@ -100,11 +116,9 @@ mod tests {
     #[test]
     fn a_door_moves_at_the_pace_of_the_screen() {
         for rate in [60f32, 144., 240., 40.] {
-            let mut w = World::new(7, gem_core::Delver::ALL[0]);
-            let i = w.floor.doors.iter().position(|d| d.kind == gem_core::map::DoorKind::Door && !d.barred && !d.locked && !d.broken).expect("a door");
-            let (x, y) = w.floor.doors[i].center();
-            (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y);
-            let (drawn, stepped) = play(&mut w, rate, 1., |w, g| g.at(What::Door, i as u32, w.floor.doors[i].open), |w| w.floor.doors[i].open);
+            let mut w = opening_door();
+            let i = 0;
+            let (drawn, stepped) = play(&mut w, rate, 1., |w, g| g.door(w, i), |w| w.floor.doors[i].open);
             assert!(w.floor.doors[i].open == 1. && stepped > 0.05, "it did not open: {stepped} a step");
             assert!(drawn < stepped * 60. / rate * 1.05, "at {rate} a second it leapt {drawn}, where {stepped} is a step");
         }
@@ -139,10 +153,8 @@ mod tests {
     #[test]
     fn a_hit_that_holds_the_world_holds_the_door() {
         for rate in [60f32, 144., 240.] {
-            let mut w = World::new(7, gem_core::Delver::ALL[0]);
-            let i = w.floor.doors.iter().position(|d| d.kind == gem_core::map::DoorKind::Door && !d.barred && !d.locked && !d.broken).expect("a door");
-            let (x, y) = w.floor.doors[i].center();
-            (w.player.x, w.player.y, w.player.px, w.player.py) = (x, y, x, y);
+            let mut w = opening_door();
+            let i = 0;
             let open = |w: &World| w.floor.doors[i].open;
             let (mut g, mut owed, mut step) = (Glide::default(), 0f32, 0f32);
             g.follow(Some(&w), 1.);
@@ -156,7 +168,7 @@ mod tests {
                     while owed >= DT { owed -= DT; pinned = false; let n = open(&w); w.step(&Default::default()); step = step.max(open(&w) - n); if !hit && open(&w) > 0.4 { (hit, held, owed, pinned) = (true, 0.07, 0., true); } }
                 }
                 g.follow(Some(&w), if pinned { 1. } else { owed / DT });
-                let n = g.at(What::Door, i as u32, open(&w));
+                let n = g.door(&w, i);
                 if was && pinned { whole += 1; assert!(n == last && n == open(&w), "at {rate} it went from {last} to {n} while it was held"); }
                 // The picture of the hit shows its step whole at once: that is the one that may leap, by less than two steps.
                 else { assert!(n - last > -1e-6 && n - last < step * if pinned { 2. } else { (60. / rate).max(1.) * 1.05 } + 1e-6, "at {rate} it went from {last} to {n}, where {step} is a step"); }
@@ -169,15 +181,20 @@ mod tests {
     /// With the whole step gone by it is where the rules have it, to the bit: a still is what it was. So is whatever has just come, and all of it after a leap.
     #[test]
     fn at_the_end_of_a_step_nothing_is_changed() {
-        let mut g = Glide { was: vec![(key(What::Door, 3), 0.2), (key(What::Beam, 1), 3.1)], steps: 1., ahead: 1., ..Default::default() };
-        assert_eq!((g.at(What::Door, 3, 0.3), g.at(What::Door, 4, 0.7)), (0.3, 0.7));
+        let mut w = opening_door();
+        let before = w.floor.doors[0].open;
+        w.step(&Default::default());
+        let now = w.floor.doors[0].open;
+        assert!(now > before);
+        let mut g = Glide { was: vec![(key(What::Height, 3), 0.2), (key(What::Beam, 1), 3.1)], steps: 1., ahead: 1., ..Default::default() };
+        assert_eq!(g.door(&w, 0), now);
         g.ahead = 0.5;
-        assert_eq!((g.at(What::Door, 3, 0.3), g.at(What::Door, 4, 0.7)), (0.25, 0.7));
+        assert_eq!(g.door(&w, 0), now - (now - before) * 0.5);
         // Round the back the short way.
         assert!((g.at(What::Beam, 1, -3.1) - -3.1).abs() < 0.05);
-        // Two steps to a picture: half a step behind this one, not half of both.
+        // Other tracks still use the observations made two steps apart.
         g.steps = 2.;
-        assert!((g.at(What::Door, 3, 0.4) - 0.35).abs() < 1e-6);
+        assert!((g.at(What::Height, 3, 0.4) - 0.35).abs() < 1e-6);
         let mut w = World::new(7, gem_core::Delver::ALL[0]);
         g.follow(Some(&w), 0.);
         w.time += 3.;

@@ -142,7 +142,8 @@ impl Renderer {
     pub fn frame_all(&mut self, mut world: Option<&mut World>, view: View, alpha: f32, dt: f32, events: &[Event], ui: &UiFrame, settings: &Settings) -> Result<crate::Frame, String> {
         self.hole = None;
         if let Some(w) = world.as_deref() { self.goes_through(w); }
-        if let Some(w) = world.as_deref_mut().filter(|w| w.links().on()) { self.looks_through(w, view, alpha, dt, settings)?; }
+        // Somebody setting off is seen from outside, which is not where a hole would be looked through from.
+        if let Some(w) = world.as_deref_mut().filter(|w| w.links().on() && ui.plane.is_none()) { self.looks_through(w, view, alpha, dt, settings)?; }
         self.frame(world.as_deref(), view, alpha, dt, events, ui, settings)
     }
     /// Whoever has gone through the hole looks at what was drawn behind it, and what they came from is behind it now. Each half keeps what it knows
@@ -170,7 +171,8 @@ impl Renderer {
         // Where the eyes will be in this picture, but for what shakes them.
         let mut cam = self.cam.clone();
         cam.calm = settings.calm;
-        cam.follow(w, self.level.drifted(&w.floor, w.player.x, w.player.y), view, alpha, dt, settings.bob);
+        let (x, y, height) = w.drawn_delver_at(w.seated(), alpha);
+        cam.follow_at(w, (x, y, self.level.drifted(&w.floor, x, y)), height, view, alpha, dt, settings.bob);
         cam.lens(settings.fov, self.targets.grid.0, self.targets.grid.1);
         // The nearest of those in sight. Two at once would take two pictures more.
         let far = |s: &Sight| s.open.iter().map(|([x, y, w, h], _)| (x + w * 0.5 - cam.eye[0]).hypot(y + h * 0.5 - cam.eye[1])).fold(f32::INFINITY, f32::min);
