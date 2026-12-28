@@ -35,7 +35,7 @@ const WITHIN: f32 = 0.5;
 pub(crate) const LOOK_AT_BODY: f32 = -0.62;
 
 type Held = (Figure, Body, Option<(V, R)>);
-struct One { id: u32, own: bool, used: bool, arrival: f32, slung: [Option<Slung>; 2], at: (f32, f32), now: Moves, since: f32, weapon: Weapon, shows: Option<Shows>, body: Body, blades: [Option<Held>; 2], draws: draw::Draws, blades_in_motion: dual::Blades, support: support::Passes, brace: f32, caught: f32, shield_jolt: [f32; 2], moved: [Option<(Weapon, Held)>; 2], held: [Option<(Weapon, Grip)>; 2], putting: Option<Transfer> }
+struct One { id: u32, own: bool, used: bool, arrival: f32, slung: [Option<Slung>; 2], at: (f32, f32), now: Moves, since: f32, weapon: Weapon, shows: Option<Shows>, body: Body, blades: [Option<Held>; 2], draws: draw::Draws, blades_in_motion: dual::Blades, support: support::Passes, brace: f32, caught: Option<(Weapon, Hand, f32)>, shield_jolt: [f32; 2], moved: [Option<(Weapon, Held)>; 2], held: [Option<(Weapon, Grip)>; 2], putting: Option<Transfer> }
 struct Slung { weapon: Weapon, wear: (u32, u32), figure: Figure, body: Body }
 
 #[derive(Default)]
@@ -58,7 +58,7 @@ impl Company {
         let own = seat as usize == w.seated();
         let (x, y) = (p.px + (p.x - p.px) * alpha, p.py + (p.y - p.py) * alpha);
         let k = self.all.iter().position(|a| a.id == seat && a.own == own).unwrap_or_else(|| {
-            self.all.push(One { id: seat, own, used: true, arrival: 0., slung: Default::default(), at: (x, y), now: Moves { lamp: if p.lamp_up { 1. } else { 0. }, ..Default::default() }, since: 99., weapon: p.weapon, shows: None, body: Body::default(), blades: Default::default(), draws: Default::default(), blades_in_motion: Default::default(), support: Default::default(), brace: 0., caught: 0., shield_jolt: [0.; 2], moved: Default::default(), held: [None; 2], putting: None });
+            self.all.push(One { id: seat, own, used: true, arrival: 0., slung: Default::default(), at: (x, y), now: Moves { lamp: if p.lamp_up { 1. } else { 0. }, ..Default::default() }, since: 99., weapon: p.weapon, shows: None, body: Body::default(), blades: Default::default(), draws: Default::default(), blades_in_motion: Default::default(), support: Default::default(), brace: 0., caught: None, shield_jolt: [0.; 2], moved: Default::default(), held: [None; 2], putting: None });
             self.all.len() - 1
         });
         let one = &mut self.all[k];
@@ -108,11 +108,16 @@ impl Company {
         let offered = w.hand_out(seat as usize);
         let active = p.weapon_hand();
         let mut pose = one.now;
-        const CATCH: f32 = crate::hands::parry::RECOVER;
-        if s.events.iter().any(|e| e.parry() == Some((seat as usize, active, p.weapon))) { one.caught = CATCH; }
-        else { one.caught = (one.caught - s.dt).max(0.); }
-        if !own && one.caught > 0. && pose.does == moves::Does::Nothing {
-            (pose.does, pose.u, pose.left) = (moves::Does::Guard, crate::hands::parry::catch(CATCH - one.caught).0, active == Hand::Left);
+        use crate::hands::parry;
+        if s.events.iter().any(|e| e.parry() == Some((seat as usize, active, p.weapon))) {
+            one.caught = Some((p.weapon, active, s.time));
+        }
+        let caught = one.caught.filter(|&(weapon, hand, _)| weapon == p.weapon && hand == active);
+        let guard = caught.filter(|&(_, _, at)| {
+            matches!(p.act, Act::Idle | Act::Walk | Act::Run) && (0. ..parry::RECOVER).contains(&(s.time - at))
+        }).map(|(_, _, at)| parry::catch(s.time - at).0);
+        if !own && let Some(raise) = guard {
+            (pose.does, pose.u, pose.left) = (moves::Does::Guard, raise, active == Hand::Left);
         }
         let bob = (pose.foot * std::f32::consts::TAU * 2.).cos() * pose.pace * 0.017;
         let bag = item::satchel(f, &pose, bob);
@@ -124,7 +129,7 @@ impl Company {
                 item::Use::pose(work, f, bag, &mut pose, launch)
             });
         if using.is_none() && offered.is_some() { (pose.does, pose.u) = (moves::Does::Carry, 1.); }
-        let busy = melee::claimed(p, active);
+        let busy = melee::claimed(p, active) || guard.is_some() && p.has_two_handed_weapon();
         let visible = Hand::ALL.map(|h| p.visible_weapon_in(h));
         let moving = if own { [None; 2] } else {
             let can_reach = !s.still && !busy && offered.is_none() && p.using.is_none() && !p.climbing() && !p.motion.swim;
@@ -156,7 +161,10 @@ impl Company {
         if let Some(lift) = lifting {
             melee::brace_lift(p, f, active, &mut pose, &mut one.brace, lift);
         } else if !own && offered.is_none() && p.using.is_none() {
-            melee::brace(p, f, active, &mut pose, &mut one.brace, s.dt, (one.since, body_turn));
+            let counter = caught.filter(|_| p.act == Act::Attack && p.arms.quick)
+                .and_then(|(_, _, at)| parry::riposte(s.time - one.since - at, one.since, p.swing_times().0))
+                .map(|(raise, _, share)| (raise, share));
+            melee::brace(p, f, active, &mut pose, &mut one.brace, s.dt, (one.since, body_turn), counter);
         }
         if !own {
             crate::shield::impacts(&mut one.shield_jolt, seat as usize, s.events, s.dt);

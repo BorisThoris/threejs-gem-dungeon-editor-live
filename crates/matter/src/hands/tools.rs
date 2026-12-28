@@ -384,8 +384,7 @@ fn wrist_roll(grip: R, at: V, elbow: V, radius: f32, side: f32, home: f32) -> f3
     home + 0.72 * cross / length.larger(0.012)
 }
 
-pub(super) fn blow(m: &mut Model, f: Figure, act: Act, t: f32) {
-    let mut h = held(f, act, t);
+pub(super) fn blow(m: &mut Model, f: Figure, act: Act, t: f32, mut h: Hold) {
     let long = matches!(f, ArmMaul | ArmGreatsword);
     let width = if f == ArmMaul { 0.045 } else { 0.034 };
     let g = aim(h.dir, h.edge);

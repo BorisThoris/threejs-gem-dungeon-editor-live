@@ -42,22 +42,30 @@ pub(super) fn claimed(p: &Player, hand: Hand) -> bool {
 }
 
 /// Bring the free hand onto the same handle. When it had a lantern, the lantern hangs at the hip.
-pub(super) fn brace(p: &Player, who: Figure, hand: Hand, pose: &mut Moves, brace: &mut f32, dt: f32, beat: (f32, f32)) {
+pub(super) fn brace(p: &Player, who: Figure, hand: Hand, pose: &mut Moves, brace: &mut f32, dt: f32, beat: (f32, f32), counter: Option<(f32, f32)>) {
     let long = p.visible_weapon_in(hand).filter(|w| matches!(w, Weapon::Greatsword | Weapon::Maul));
     let reaching = pose.reach.iter().any(Option::is_some);
     let using = !reaching && !p.climbing() && !p.motion.swim && !matches!(p.act, Act::Dead | Act::Kick | Act::Hurt);
-    let ready = long.is_some() && using && !p.rests_two_handed_weapon();
+    let guarding = pose.does == moves::Does::Guard;
+    let ready = long.is_some() && using && (!p.rests_two_handed_weapon() || guarding);
     let next = if ready { 1. } else { 0. };
     super::near(brace, next, dt * if ready { 8. } else { 6. });
-    let Some(weapon) = long.filter(|_| *brace > 0. && using) else { return; };
-    let take = gem_matter::smooth(0., 1., *brace);
+    if !using || long.is_none() && counter.is_none() { return; }
     let lead = hand.other().index();
     let grips = moves::hand_grips(who, pose);
-    let grip = if let Some(grip) = long_grip(p, who, hand, pose, beat) {
+    let stroke = long.filter(|_| *brace > 0. && !guarding).and_then(|_| long_grip(p, who, hand, pose, beat));
+    let mut grip = stroke.unwrap_or(grips[lead]);
+    if let Some((raise, share)) = counter {
+        let guard = Moves { does: moves::Does::Guard, u: raise, left: hand == Hand::Left, ..*pose };
+        let from = moves::hand_grips(who, &guard)[lead];
+        grip = Grip { at: grip.at.lerp(from.at, share), turn: grip.turn.blend(from.turn, share) };
+    }
+    if stroke.is_some() || counter.is_some() {
         pose.reach[lead] = Some(grip);
-        grip
-    } else { grips[lead] };
-    support_at(p, weapon, hand, pose, grips[hand.index()], grip, take);
+    }
+    if let Some(weapon) = long.filter(|_| *brace > 0.) {
+        support_at(p, weapon, hand, pose, grips[hand.index()], grip, smooth(0., 1., *brace));
+    }
 }
 
 pub(super) fn brace_lift(p: &Player, who: Figure, hand: Hand, pose: &mut Moves, brace: &mut f32, (weapon, lift): (Weapon, f32)) {
@@ -112,7 +120,7 @@ mod tests {
                 let mut pose = Moves { does, u, left: h == Hand::Left, left_ready: h == Hand::Left,
                     lamp: 1., lamp_right: h == Hand::Left, ..Default::default() };
                 let mut bracing = 0.;
-                brace(&w.player, f, h, &mut pose, &mut bracing, 1., (99., 0.));
+                brace(&w.player, f, h, &mut pose, &mut bracing, 1., (99., 0.), None);
                 assert_eq!(pose.lamp_hip, 1.);
                 let mut parts = vec![];
                 let [lead, support] = [h.other().index(), h.index()];
@@ -165,7 +173,7 @@ mod tests {
             let look = |p: &Player, age: f32| {
                 let (does, u) = seen::does(p, age);
                 let mut pose = Moves { does, u, left: hand == Hand::Left, left_ready: hand == Hand::Left, ..Default::default() };
-                brace(p, f, hand, &mut pose, &mut 1., 1. / 60., (age, p.swing_heading(age)));
+                brace(p, f, hand, &mut pose, &mut 1., 1. / 60., (age, p.swing_heading(age)), None);
                 pose.reach[hand.other().index()].expect("the lead palm follows the weapon")
             };
             let at = look(&w.player, wind);

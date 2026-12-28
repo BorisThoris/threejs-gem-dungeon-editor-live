@@ -41,6 +41,13 @@ pub const BOLT_PINCH: V = v(0.047, -0.021, 0.053);
 #[derive(Clone, Copy)]
 struct Hold { at: V, dir: V, edge: V, round: f32, elbow: V }
 const fn hold(at: V, dir: V, edge: V, round: f32, elbow: V) -> Hold { Hold { at, dir, edge, round, elbow } }
+impl Hold {
+    fn blend(self, next: Hold, weight: f32) -> Self {
+        if weight == 1. { return next; }
+        let axes = aim(self.dir, self.edge).blend(aim(next.dir, next.edge), weight);
+        hold(self.at.lerp(next.at, weight), axes.2, axes.0, lerp(self.round, next.round, weight), self.elbow.lerp(next.elbow, weight))
+    }
+}
 
 /// A closed fist round z, thumb side up, knuckles towards x. `s` is 1 for a right hand. `trigger` straightens the forefinger along a trigger.
 fn fist(m: &mut Model, s: f32, r: f32, trigger: bool) {
@@ -345,15 +352,20 @@ pub fn two_handed(f: Figure) -> bool {
 pub fn place(f: Figure) -> V { v(0.70, match f { Figure::ArmLantern => -0.52, Figure::LegKick => 0.04, Figure::ArmShield => -0.40, Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmBailiff | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster | Figure::ArmCrossbow => 0.15, Figure::ArmBow => 0., _ => 0.52 }, -0.29) }
 
 pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
+    build_with_guard(m, f, act, t, None);
+}
+
+fn build_with_guard(m: &mut Model, f: Figure, act: Act, t: f32, guard: Option<(f32, f32)>) {
     let step = if act == Act::Walk { let (s, c) = (t * TAU).sine_cosine(); v(0., 0.014 * s, 0.010 * c * c) } else { V::default() };
+    let grasp = || weapon_hold(f, act, t, guard);
     m.within(step, R::ID, |m| match f {
-        Figure::ArmSword => wield(m, &edge_swing(f, act, t), 1., 0.032, false, sword),
-        Figure::ArmSpear => wield(m, &edge_swing(f, act, t), 1., 0.030, false, spear),
-        Figure::ArmAxe => wield(m, &edge_swing(f, act, t), 1., 0.036, false, axe),
+        Figure::ArmSword => wield(m, &grasp(), 1., 0.032, false, sword),
+        Figure::ArmSpear => wield(m, &grasp(), 1., 0.030, false, spear),
+        Figure::ArmAxe => wield(m, &grasp(), 1., 0.036, false, axe),
         Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmBailiff | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster => gun(m, f, act, t, (1., 1.)),
         Figure::ArmCrossbow => crossbow::held(m, act, t),
         Figure::ArmBow => tools::bow_in_hand(m, act, t),
-        Figure::ArmMaul | Figure::ArmGreatsword | Figure::ArmBill | Figure::ArmKnife | Figure::ArmPick | Figure::ArmStaff | Figure::ArmFlail => tools::blow(m, f, act, t),
+        Figure::ArmMaul | Figure::ArmGreatsword | Figure::ArmBill | Figure::ArmKnife | Figure::ArmPick | Figure::ArmStaff | Figure::ArmFlail => tools::blow(m, f, act, t, grasp()),
         Figure::LegKick => kick(m, act, t),
         _ => lantern(m, if act == Act::Cast { 0. } else { t }, if act == Act::Cast { smooth(0., 1., t) } else { 1. }),
     });
@@ -438,14 +450,33 @@ pub fn chamber_mouth(f: Figure, remaining: u8) -> V {
 
 /// The frame of what the right arm holds, for something else to be put there: its place, and its flat, its thickness and its length.
 pub fn grip(f: Figure, act: Act, t: f32) -> (V, R) {
-    let h = match f {
+    match f {
+        Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmBailiff | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster => { let (at, turn) = barrel(f, act, t); (place(f) + at, turn) }
+        Figure::ArmCrossbow => { let (at, turn) = crossbow::frame(act, t); (place(f) + at, turn) }
+        Figure::ArmBow => { let (at, turn) = tools::nocked(act, t); (at, R(turn.2, -turn.1, turn.0)) }
+        _ => melee_grip(f, act, t, None),
+    }
+}
+
+fn weapon_hold(f: Figure, act: Act, t: f32, guard: Option<(f32, f32)>) -> Hold {
+    let key = |act, t| match f {
         Figure::ArmMaul | Figure::ArmGreatsword | Figure::ArmKnife | Figure::ArmStaff | Figure::ArmPick | Figure::ArmBill | Figure::ArmFlail => tools::held(f, act, t),
-        Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmBailiff | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster => { let (at, turn) = barrel(f, act, t); return (place(f) + at, turn); }
-        Figure::ArmCrossbow => { let (at, turn) = crossbow::frame(act, t); return (place(f) + at, turn); }
-        Figure::ArmBow => { let (at, turn) = tools::nocked(act, t); return (at, R(turn.2, -turn.1, turn.0)); }
         _ => edge_swing(f, act, t),
     };
+    let stroke = key(act, t);
+    if let Some((raise, share)) = guard { stroke.blend(key(Act::Carry, raise), share) } else { stroke }
+}
+
+/// The grip that leaves the crossed guard, with the elbows and weapon moving as one pose.
+pub fn melee_grip(f: Figure, act: Act, t: f32, guard: Option<(f32, f32)>) -> (V, R) {
+    let h = weapon_hold(f, act, t, guard);
     (place(f) + h.at, aim(h.dir, h.edge))
+}
+
+pub fn riposte(f: Figure, act: Act, t: f32, guard: (f32, f32), out: &mut Vec<crate::Part>) {
+    crate::grain::pose_by(crate::made(f), crate::scale(f), |m| {
+        m.within(place(f), R::ID, |m| build_with_guard(m, f, act, t, Some(guard)));
+    }, out);
 }
 /// The hands and loading tools follow a forged firearm's grip, stock and mouth.
 pub fn shaped_gun(f: Figure, act: Act, t: f32, size: (f32, f32), out: &mut Vec<crate::Part>) {

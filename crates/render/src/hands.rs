@@ -84,6 +84,10 @@ fn inlay(b: &mut Body, f: Figure, m: Make) {
 
 /// A change of section belongs to the blade and its fittings, never the wrist. The arrow still meets the string.
 fn shape(parts: &mut [gem_matter::Part], w: Weapon, m: Option<Make>, act: Do, t: f32, arm: bool) {
+    shape_at(parts, w, m, gem_matter::hands::grip(w.arm(), act, t), arm);
+}
+
+fn shape_at(parts: &mut [gem_matter::Part], w: Weapon, m: Option<Make>, (at, turn): (V, gem_matter::R), arm: bool) {
     static ALL: [OnceLock<Vec<bool>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     let f = w.arm();
     // The barrel and solid hafts take the parts before the hand, including the weapon's heart.
@@ -99,7 +103,6 @@ fn shape(parts: &mut [gem_matter::Part], w: Weapon, m: Option<Make>, act: Do, t:
         }
         keep
     });
-    let (at, turn) = gem_matter::hands::grip(f, act, t);
     let (length, width) = gem_core::make::proportions(w, m);
     let resize = |v: V| {
         let V(x, y, z) = turn.back(v);
@@ -496,9 +499,9 @@ impl Hands {
         let (draw_hand, draw_shift, draw_turn, draw_tilt) = self.motion.frame(away, hand, 1. - smooth(self.up));
         let left = draw_hand == Hand::Left;
         let Some(weapon) = self.held else { return };
-        let deflected = self.parried.filter(|&(of, by, at, _)| {
-            of == weapon && by == draw_hand && matches!(p.act, Act::Idle | Act::Walk | Act::Run)
-                && !away && (0. ..parry::RECOVER).contains(&(time - at))
+        let caught = self.parried.filter(|&(of, by, _, _)| of == weapon && by == draw_hand && !away);
+        let deflected = caught.filter(|&(_, _, at, _)| {
+            matches!(p.act, Act::Idle | Act::Walk | Act::Run) && (0. ..parry::RECOVER).contains(&(time - at))
         });
         let resting = deflected.is_none() && !away && !reaching && p.rests_two_handed_weapon();
         self.rest = (self.rest + if resting { dt * 6. } else { -dt * 11. }).clamp(0., 1.);
@@ -558,6 +561,8 @@ impl Hands {
             let (guard, jolt) = parry::catch(time - at);
             (guard, jolt, side)
         });
+        let counter = caught.filter(|_| p.act == Act::Attack && p.arms.quick && weapon == p.weapon)
+            .and_then(|(_, _, at, side)| parry::riposte(time - t - at, t, wind).map(|(raise, jolt, share)| ((raise, share), (jolt * share, side))));
         if away || p.act == Act::Attack { self.lever = 0.; }
         else if p.arms.beat < 2 && matches!(weapon, Weapon::Maul | Weapon::Bill | Weapon::Flail | Weapon::Pick | Weapon::Axe)
             && events.iter().any(|e| e.levered_piece() && e.swinging_seat() == Some(w.seated()) && e.n as usize == weapon as usize)
@@ -615,6 +620,7 @@ impl Hands {
             // The grip comes back to the shoulder as soon as the edge recoils.
             settled = 1. - returning::away_from_ready(p.swing.met, wind, recover) * left.powi(2);
         }
+        let (jolt, side) = counter.map_or((jolt, side), |(_, knock)| knock);
         let turn = draw_turn + settled * ready_turn - side * jolt * 0.14;
         // Long barrels settle toward the firing side when the other hand brings up a light.
         let (rest_low, rest_side, rest_tilt) = if gun && long_grip { (0.18, 0.19, 0.10) }
@@ -630,7 +636,7 @@ impl Hands {
         let shift = drift + V(-closer * settled - 0.15 * jolt, rest * rest_side, settled * lift - low) + draw_shift + pull(main_tight);
         let point = (weapon == p.weapon && matches!(act, Do::Attack | Do::Open | Do::Charge) && t < whole && !drawing_heavy)
             .then(|| p.thrust_tip(u)).flatten();
-        let bend = point.and_then(|tip| {
+        let bend = point.filter(|_| counter.is_none()).and_then(|tip| {
             let fit = Fit::of(f, view.tan);
             let by = follow_point(fit, tip + shift, left, p.swing.lean, u);
             let (V(wrist, _, _), _) = gem_matter::hands::grip(f, act, u);
@@ -671,19 +677,27 @@ impl Hands {
                 self.parry_contact = parry::contact(f, weapon, u, shift, cam, left, side, made);
             }
             let drawn = floor::HandPose { f, act, u, shift, left };
-            self.last_held[draw_hand.index()] = Some(place::Seen::new(w.seated(), weapon, drawn, cam, made));
+            let grip = counter.map(|(guard, _)| gem_matter::hands::melee_grip(f, act, u, Some(guard)));
+            self.last_held[draw_hand.index()] = Some(if let Some((at, turn)) = grip {
+                let part = Grains::held_part(f, gem_matter::Part { at, turn }, shift, cam, left);
+                place::Seen::at(w.seated(), weapon, drawn, part, made)
+            } else { place::Seen::new(w.seated(), weapon, drawn, cam, made) });
             let open = if long_grip { self.motion.support_open(away, self.up, rest) } else { 0. };
             let b = self.arm(f, Some(weapon), p, bled);
-            if bow || shaped || bend.is_some() || long_grip {
+            if bow || shaped || bend.is_some() || long_grip || counter.is_some() {
                 let mut parts = std::mem::take(&mut out.spare[0]);
                 let mut fingers = 0.;
                 if let Some((draw, age)) = release { gem_matter::hands::bow_release(draw, age, &mut parts); }
                 else if let Some(phase) = nocking { (carried, fingers) = gem_matter::hands::bow_nocking(phase, &mut parts); }
                 else if gun && made.is_some() {
                     gem_matter::hands::shaped_gun(f, act, u, gem_core::make::proportions(weapon, made), &mut parts);
-                } else { pose(f, act, u, &mut parts); }
+                } else if let Some((guard, _)) = counter { gem_matter::hands::riposte(f, act, u, guard, &mut parts); }
+                else { pose(f, act, u, &mut parts); }
                 let before = carried.and_then(|_| crate::weapon_mesh::bow_nock(&parts));
-                if shaped { shape(&mut parts, weapon, made, act, u, true); }
+                if shaped {
+                    if let Some(grip) = grip { shape_at(&mut parts, weapon, made, grip, true); }
+                    else { shape(&mut parts, weapon, made, act, u, true); }
+                }
                 if bow { string = crate::weapon_mesh::bow_nock(&parts); }
                 if let (Some(shaft), Some(from), Some(to)) = (&mut carried, before, string) { shaft.at = shaft.at + to - from; }
                 if let Some((root, lean)) = bend { bend_point(&mut parts, root, lean); }
@@ -703,7 +717,7 @@ impl Hands {
             }
         }
         if present && let (Weapon::Found, Some(k)) = (weapon, &p.gear.piece) {
-            let (at, to) = gem_matter::hands::grip(f, act, u);
+            let (at, to) = gem_matter::hands::melee_grip(f, act, u, counter.map(|(guard, _)| guard));
             let parts = in_grip(k.figure, k.grip, at, to, NEARER);
             if let Some((of, b)) = self.piece(&p.gear) { out.held_as_on(f, of, b, &parts, shift, cam, glow, hot, left); }
         }
