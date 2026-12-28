@@ -33,6 +33,8 @@ Tap **I** to open Inventory. Hold it to take off or put on the satchel. Select a
 
 **Arms and runes** shows both hands, the hip loop and the back strap. Equip a weapon in either hand, stow it on a free strap, or set it down. Choose **Unarmed** to stow what fits and set down the weapons named in the menu. Hold **Interact** to pick up or swap an oversized weapon. Weapons go to free straps, and the prompt names anything you’ll set down. **Throw** in Arms and runes also works without a controller chord.
 
+While unarmed, tap **Attack** to punch or hold and release for a power punch. **Right click** or the controller’s **RB** shoves. On touch, use **Punch** and **Shove**.
+
 Touch has dedicated **Throw**, **Jump** and **Low** buttons. The attack button reads **Use item** when you have an item ready. Options includes left-handed touch controls, controller stick dead zone, keyboard remapping and hold or toggle for sprinting.
 You can carry two shields or two torches, or move your lantern to either hand. A lit torch can relight the one in your other hand.
 

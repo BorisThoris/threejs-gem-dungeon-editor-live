@@ -26,6 +26,7 @@ impl World {
     /// A right-button tap opens a brief defense. Holding past it commits to the weapon's heavier move.
     /// With a shield the button brings up its boards. Each weapon hand releases its own drawn blow.
     pub(crate) fn combat_input(&mut self, mut input: Input, primary: bool) -> Input {
+        if self.player.unarmed() { return self.fists_input(input, primary); }
         if primary && !input.attack { input.combat = false; }
         let right = input.combat && !primary && !input.attack && !input.offhand;
         let offhand = input.offhand && input.offhand_draw;

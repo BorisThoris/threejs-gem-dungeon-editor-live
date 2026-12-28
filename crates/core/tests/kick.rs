@@ -205,3 +205,69 @@ fn someone_sent_flying_cannot_keep_winding_up_a_blow() {
     assert!(heard(&w, Ev::Kick) && m.flung.1 < 0. && m.mode == Mode::Stagger);
     assert_eq!(m.hp, hp);
 }
+
+fn fist_room() -> (World, u32) {
+    let mut w = room();
+    assert!(w.go_unarmed().is_empty());
+    let id = stands(&mut w, MobKind::Bonehand, false, 9.5, 9.55);
+    w.mobs.iter_mut().find(|m| m.id == id).unwrap().timer = 3.;
+    w.events.clear();
+    (w, id)
+}
+
+#[test]
+fn a_tap_punches_and_holding_then_releasing_powers_up_the_hit() {
+    use gem_core::fists::Blow;
+    let (mut quick, id) = fist_room();
+    let mut power = quick.clone();
+    let hit = Input { attack: true, combat: true, ..Default::default() };
+    step(&mut quick, hit);
+    go(&mut quick, 0.21);
+    assert_eq!(quick.player.arms.hand_blow(), Some(Blow::Punch));
+    let tapped = quick.events.iter().find(|e| e.kind == Ev::Hit && e.n > 0.).expect("a short tap lands");
+    assert_eq!(tapped.n, 1.);
+
+    for _ in 0..30 { step(&mut power, hit); }
+    assert_eq!(power.player.act, Act::Charge);
+    assert_eq!(power.player.fist_charge(), Some(1.));
+    assert!(!heard(&power, Ev::Hit));
+    let mut power = World::save_unpack(&power.save_pack()).0.expect("a drawn fist resumes");
+    go(&mut power, 0.27);
+    assert_eq!(power.player.arms.hand_blow(), Some(Blow::Power));
+    let charged = power.events.iter().find(|e| e.kind == Ev::Hit && e.n > 0.).expect("a charged release lands");
+    assert!(charged.n > tapped.n, "{} then {}", tapped.n, charged.n);
+    assert!(of(&power, id).hp < of(&quick, id).hp);
+}
+
+#[test]
+fn a_shove_moves_the_target_without_punching_and_a_held_guard_only_shoves_once() {
+    use gem_core::fists::Blow;
+    let (mut w, id) = fist_room();
+    let hp = of(&w, id).hp;
+    let y = of(&w, id).y;
+    let shove = Input { combat: true, ..Default::default() };
+    for _ in 0..13 { step(&mut w, shove); }
+    assert_eq!(w.player.arms.hand_blow(), Some(Blow::Shove));
+    assert_eq!(of(&w, id).hp, hp);
+    assert!(of(&w, id).y < y || of(&w, id).flung.1 < 0.);
+    assert_eq!(w.events.iter().filter(|e| e.kind == Ev::Hit && e.n == 0.).count(), 1);
+    for _ in 0..40 { step(&mut w, shove); }
+    let near = w.mobs.iter_mut().find(|m| m.id == id).unwrap();
+    (near.y, near.flung) = (y, (0., 0.));
+    w.events.clear();
+    for _ in 0..20 { step(&mut w, shove); }
+    assert!(!heard(&w, Ev::Hit));
+}
+
+#[test]
+fn kicking_cancels_the_draw_without_releasing_the_punch() {
+    let (mut w, _) = fist_room();
+    let hit = Input { attack: true, combat: true, ..Default::default() };
+    for _ in 0..30 { step(&mut w, hit); }
+    assert_eq!(w.player.act, Act::Charge);
+    step(&mut w, Input { kick: true, ..hit });
+    assert_eq!(w.player.act, Act::Kick);
+    go(&mut w, 0.25);
+    assert!(heard(&w, Ev::Kick));
+    assert!(!w.events.iter().any(|e| e.kind == Ev::Hit && e.n > 0.));
+}

@@ -69,13 +69,13 @@ fn braced(f: gem_matter::Figure) -> f32 {
 
 impl World {
     /// How a kick at that speed is shared with somebody who stands there on their feet.
-    fn shared(&self, speed: f32, mine: f32, m: &Mob) -> (f32, f32) {
+    pub(crate) fn shared(&self, speed: f32, mine: f32, m: &Mob) -> (f32, f32) {
         let its = shares(speed, mine, unmoved(m)).0;
         let its = if m.vz == 0. { (its - braced(m.figure()) * self.grips(m.x, m.y)).larger(0.) } else { its };
         (its, speed - its)
     }
     /// What is behind the boot, in grains of stone: all of the kicker, and a shield held in front.
-    fn weight_behind(&self) -> f32 {
+    pub(crate) fn weight_behind(&self) -> f32 {
         let p = &self.player;
         p.heft(self.delver)
     }
@@ -96,8 +96,15 @@ impl World {
 
     /// What would be met by a kick from here, the way the player looks.
     pub fn kick_meets(&self) -> Meets {
+        let reach = if self.player.motion.air_kick { crate::tuning::traversal::AIR_KICK_REACH } else { REACH };
+        self.blunt_meets(reach, REACH, ARC.to_radians(), self.kick_stands())
+    }
+    pub(crate) fn hand_meets(&self, reach: f32, arc: f32) -> Meets {
+        self.blunt_meets(reach, reach, arc, self.stands_ahead(reach, arc))
+    }
+    fn blunt_meets(&self, reach: f32, friend_reach: f32, arc: f32, thing: Option<usize>) -> Meets {
         let far = |x: f32, y: f32| (x - self.player.x).hypotenuse(y - self.player.y);
-        let first = match (self.kick_finds(), self.kick_stands()) {
+        let first = match (self.blunt_finds(reach, arc), thing) {
             // Nobody is kicked through what stands before them.
             (Some(i), Some(k)) => { let (m, t) = (&self.mobs[i], &self.floor.things[k]); if t.solid && far(t.x, t.y) - 0.3 < far(m.x, m.y) - m.girth() { Meets::Thing(k) } else { Meets::Mob(i) } }
             (Some(i), None) => Meets::Mob(i),
@@ -116,19 +123,18 @@ impl World {
             if k == self.seated() || !q.stands() || !(near.0..=near.1).contains(&(q.z - p.z)) { return None; }
             let d = far(q.x, q.y) - crate::tuning::PLAYER_R;
             let off = angle_gap((q.y - p.y).arctangent2(q.x - p.x), p.face);
-            (d >= 0. && d < before && d <= REACH && off <= ARC.to_radians() && clear(&self.floor, p.x, p.y, q.x, q.y, false)).then_some((k, d.larger(0.) + off * ASIDE))
+            (d >= 0. && d < before && d <= friend_reach && off <= arc && clear(&self.floor, p.x, p.y, q.x, q.y, false)).then_some((k, d.larger(0.) + off * ASIDE))
         }).min_by(|a, b| a.1.against(&b.1)).map_or(first, |(k, _)| Meets::Friend(k))
     }
     /// Whom it meets: one, whoever is nearest to where the kicker looks.
-    fn kick_finds(&self) -> Option<usize> {
+    fn blunt_finds(&self, reach: f32, arc: f32) -> Option<usize> {
         let p = &self.player;
         let near = crate::tuning::falls::STRIKES;
-        let reach = if p.motion.air_kick { crate::tuning::traversal::AIR_KICK_REACH } else { REACH };
         self.mobs.iter().enumerate().filter(|(_, m)| m.fightable() && m.h <= 1.2 && (near.0..=near.1).contains(&(self.mob_above(m) + if self.floor.tall { m.h } else { 0. }))).filter_map(|(i, m)| {
             let (dx, dy) = (m.x - p.x, m.y - p.y);
             let d = dx.hypotenuse(dy) - m.girth();
             let off = angle_gap(dy.arctangent2(dx), p.face);
-            (d <= reach && (d <= 0.3 || off <= ARC.to_radians() + m.girth() - 0.35) && clear(&self.floor, p.x, p.y, m.x, m.y, false)).then_some((i, d.larger(0.) + off * ASIDE))
+            (d <= reach && (d <= 0.3 || off <= arc + m.girth() - 0.35) && clear(&self.floor, p.x, p.y, m.x, m.y, false)).then_some((i, d.larger(0.) + off * ASIDE))
         }).min_by(|a, b| a.1.against(&b.1)).map(|(i, _)| i)
     }
 

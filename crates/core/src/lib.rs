@@ -77,6 +77,7 @@ pub mod inspect;
 pub mod lab;
 pub mod kept;
 pub mod kick;
+pub mod fists;
 pub mod wield;
 pub mod torches;
 pub mod country;

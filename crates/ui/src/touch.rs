@@ -97,17 +97,19 @@ impl Ui {
             let busy = match what { Touch::Attack => hud::recovering(w, false), Touch::Kick => hud::recovering(w, true), _ => 0. };
             let face = r(x - 19., y - 19., 38., 38.);
             let c = fade(WHITE, if live && busy <= 0. { 0.95 } else { 0.4 });
-            if matches!(what, Touch::Guard | Touch::Heavy | Touch::Quick | Touch::Jump | Touch::Low | Touch::ThrowArm) { pen.line(face, Al::Mid, match what { Touch::Heavy => "Heavy", Touch::Guard => "Guard", Touch::Jump => "Jump", Touch::Low => "Low", Touch::ThrowArm => "Throw", _ => "Quick" }, c, On::Strip); } else if what == Touch::Attack {
+            if matches!(what, Touch::Guard | Touch::Heavy | Touch::Quick | Touch::Jump | Touch::Low | Touch::ThrowArm) { pen.line(face, Al::Mid, match what { Touch::Heavy => "Heavy", Touch::Guard if w.player.unarmed() => "Shove", Touch::Guard => "Guard", Touch::Jump => "Jump", Touch::Low => "Low", Touch::ThrowArm => "Throw", _ => "Quick" }, c, On::Strip); } else if what == Touch::Attack {
                 if self.ready.is_some() { pen.line(face, Al::Mid, "Use item", c, On::Strip); }
                 else if let Some(weapon) = weapon { pen.whole(self.art.held(&w.player.gear, weapon), face.inset(5.), crate::armory::tint(w.player.loot.get(weapon), c)); }
-                else { pen.line(face, Al::Mid, "Attack", c, On::Strip); }
+                else { pen.line(face, Al::Mid, if w.player.unarmed() { "Punch" } else { "Attack" }, c, On::Strip); }
             } else { pen.icon_mid(icon, face, c); }
             if what == Touch::Power {
                 let k = crate::power::pays(w);
                 pen.line(r(x - 19., y - 14., 38., 8.), Al::Mid, w.player.craft.power.name(), if live { PALE } else { DIM }, On::Strip);
                 pen.line(r(x - 19., y + 6., 38., 8.), Al::Mid, &crate::power::cost(w), if k { TEXT } else { ORANGE }, On::Strip);
             }
-            if busy > 0. { hud::bar(pen, r(x - 10., y + 9., 20., 4.), 1. - busy, GOLD); }
+            if what == Touch::Attack && let Some(charge) = w.player.fist_charge() {
+                hud::bar(pen, r(x - 10., y + 9., 20., 4.), charge, GOLD);
+            } else if busy > 0. { hud::bar(pen, r(x - 10., y + 9., 20., 4.), 1. - busy, GOLD); }
             self.touch.regions.push(TouchRegion { what, x: x - 22., y: y - 22., w: 44., h: 44., round: true });
         }
         let map = hud::corner(ctx);

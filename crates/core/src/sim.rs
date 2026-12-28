@@ -953,7 +953,9 @@ impl World {
         let due = match p.act { Act::Attack => p.act_t >= p.swing_times().0, Act::Kick => p.act_t >= p.kick_windup(), _ => false };
         if !self.sim.struck {
             if p.act == Act::Attack {
-                if let Some(hit) = self.swing_step(due || self.blade_comes()) { self.sim.struck = true; self.strike(hit); }
+                if let Some(blow) = p.arms.hand_blow() {
+                    if due { self.sim.struck = true; self.hand_strike(blow); }
+                } else if let Some(hit) = self.swing_step(due || self.blade_comes()) { self.sim.struck = true; self.strike(hit); }
             } else if due { self.sim.struck = true; self.kicks(); }
         }
 

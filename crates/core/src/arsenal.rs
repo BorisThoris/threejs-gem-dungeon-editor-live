@@ -15,10 +15,10 @@ pub use shafts::FlyingShaft;
 pub struct Shaft { pub at: V, pub v: V, pub head: u8, pub(crate) left: f32, pub(crate) damage: i32, pub(crate) rune: Option<crate::powers::Rune> }
 crate::pack::pack!(Shaft { at, v, head, left, damage, rune });
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Effort { #[default] Light, Special, Charged }
+enum Effort { #[default] Light, Special, Charged, Punch, PowerPunch, Shove }
 impl crate::pack::Pack for Effort {
     fn put(&self, out: &mut crate::pack::Out) { out.byte(*self as u8); }
-    fn get(input: &mut crate::pack::In) -> Option<Self> { [Self::Light, Self::Special, Self::Charged].get(input.byte()? as usize).copied() }
+    fn get(input: &mut crate::pack::In) -> Option<Self> { [Self::Light, Self::Special, Self::Charged, Self::Punch, Self::PowerPunch, Self::Shove].get(input.byte()? as usize).copied() }
     // Old light and heavy strikes already occupy byte values zero and one.
     fn shape(s: &mut crate::pack::Shape) { <bool as crate::pack::Pack>::shape(s); }
 }
@@ -86,6 +86,7 @@ impl Player {
         }
     }
     pub fn swing_times(&self) -> (f32, f32) {
+        if let Some(blow) = self.arms.hand_blow() { return blow.times(); }
         let w = self.working_arm();
         let (start, end) = if self.arms.charged() { (w.windup * CHARGE_WIND + CHARGE_SET, w.recovery * CHARGE_RETURN) }
         else if self.arms.special() { let (a, b, ..) = stroke(self.weapon); (a * self.handling().windup, b * self.handling().recovery) }
@@ -115,7 +116,15 @@ impl Player {
     }
 }
 impl Arms {
-    pub fn heavy(&self) -> bool { self.heavy != Effort::Light }
+    pub fn heavy(&self) -> bool { matches!(self.heavy, Effort::Special | Effort::Charged) }
+    pub fn hand_blow(&self) -> Option<crate::fists::Blow> {
+        use crate::fists::Blow;
+        match self.heavy { Effort::Punch => Some(Blow::Punch), Effort::PowerPunch => Some(Blow::Power), Effort::Shove => Some(Blow::Shove), _ => None }
+    }
+    pub(crate) fn set_hand_blow(&mut self, blow: crate::fists::Blow) {
+        use crate::fists::Blow;
+        self.heavy = match blow { Blow::Punch => Effort::Punch, Blow::Power => Effort::PowerPunch, Blow::Shove => Effort::Shove };
+    }
     pub fn charged(&self) -> bool { self.heavy == Effort::Charged }
     pub(crate) fn special(&self) -> bool { self.heavy == Effort::Special }
 
@@ -200,6 +209,10 @@ impl World {
     pub(crate) fn hands(&mut self, input: &Input) -> Input {
         let mut i = *input;
         self.shafts_step();
+        if self.player.unarmed() {
+            if i.bench != 0 { self.work_arms(i.bench); }
+            return i;
+        }
         if self.player.visible_weapon_in(self.player.weapon_hand()).is_none() {
             (i.attack, i.heavy) = (false, false);
             let counter = if matches!(self.player.act, Act::Hurt | Act::Dead) { 0. } else { self.player.arms.counter };

@@ -36,6 +36,11 @@ impl World {
     pub(crate) fn met(&self, m: &Mob, damage: i32, cut: &Cut) -> Met {
         let on = m.body.mostly(m.figure());
         let p = &self.player;
+        if self.sim.fist && let Some(blow) = p.arms.hand_blow() && p.act == crate::Act::Attack {
+            let by = p.limbs.of(crate::limbs::Place::Hands).map_or(Stuff::Flesh, |hand| hand.stuff);
+            let (mine, its) = (self.weight_behind(), m.heft());
+            return Met { on, by, force: energy(mine * its / (mine + its), blow.impact_speed()) };
+        }
         let touched_point = matches!(cut, Cut::Ball { .. }) && self.sim.touch.is_some();
         let mine = touched_point || matches!(cut, Cut::Blade { eye, .. } | Cut::Ball { eye, .. } if (eye.0, eye.1) == (p.x, p.y) && (eye.2 - EYE_H).abs() < 0.2);
         let w = p.working_arm();

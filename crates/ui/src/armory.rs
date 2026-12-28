@@ -99,8 +99,8 @@ impl Ui {
             }
             if !fitting {
                 let drops: Vec<_> = w.unarmed_drops().map(|a| p.gear.info(a).name).collect();
-                let note = if drops.is_empty() { "Stow held weapons on their straps. You can still kick.".into() }
-                    else { format!("Sets down {}. Stows the rest. You can still kick.", drops.join(" and ")) };
+                let note = if drops.is_empty() { "Stow held weapons. Tap Attack to punch, hold for power, or press Guard to shove.".into() }
+                    else { format!("Sets down {}. Stows the rest. Attack punches and Guard shoves.", drops.join(" and ")) };
                 choices.rows.push((UNARMED, "Hands", "Unarmed".into(), note, Hand::ALL.into_iter().any(|h| p.weapon_in(h).is_some()) || self.ready.is_some(), None));
             }
             for &a in p.weapons.iter().filter(|_| !fitting) {

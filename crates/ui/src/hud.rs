@@ -172,7 +172,7 @@ pub fn bind_glyph(pen: &mut Pen, ctx: &Ctx, s: &Settings, b: Bind, x: f32, y: f3
 pub fn recovering(w: &World, kick: bool) -> f32 {
     let p = &w.player;
     let (left, full) = if kick { (p.kick_at - w.time, tuning::kick::WINDUP + tuning::kick::RECOVERY * p.wounds.soreness()) } else {
-        let delay = if p.arms.heavy() || p.arms.quick { let (a, b) = p.swing_times(); a + b * p.wounds.slowness() } else { p.gear.bound.takes(p.weapon, &p.working_arm(), p.wounds.slowness()) };
+        let delay = if p.arms.heavy() || p.arms.quick || p.arms.hand_blow().is_some() { let (a, b) = p.swing_times(); a + b * p.wounds.slowness() } else { p.gear.bound.takes(p.weapon, &p.working_arm(), p.wounds.slowness()) };
         (p.ready_at - w.time, delay)
     };
     (left / full).clamp(0., 1.)
@@ -280,7 +280,7 @@ impl Ui {
             y += 17.;
         }
         if ctx.panel.is_none() {
-            let hint = if self.practice { format!("Practice. Pause to return.  {}", w.arms_hint()) } else if p.arms.beat == 0 && w.outfitter() { if w.depth == 0 { "See Marek for an outfit".to_owned() } else { "Hold for outfits".to_owned() } } else { w.arms_hint() };
+            let hint = if self.practice { format!("Practice. Pause to return.  {}", w.arms_hint()) } else if !p.unarmed() && p.arms.beat == 0 && w.outfitter() { if w.depth == 0 { "See Marek for an outfit".to_owned() } else { "Hold for outfits".to_owned() } } else { w.arms_hint() };
             // The compass and notices own the middle. Below the compass a long name wraps beside the notice.
             let side = if tall { 98. } else { ((ctx.w - 320.) * 0.5).max(corner(ctx).w + if touch { 40. } else { 12. }) - 15. };
             let made = p.visible_weapon_in(p.weapon_hand()).and_then(|weapon| p.loot.get(weapon));
@@ -297,10 +297,14 @@ impl Ui {
             let width = if made.is_some() { side } else { (ctx.w * 0.42).floor() };
             let h = pen.height(&hint, width);
             if h > 0. && y + h < (ctx.h * 0.33).min(111.) {
-                let key = if w.outfitter() && w.depth == 0 && made.is_none() { bind_glyph(pen, ctx, s, Bind::Use, x, y - 2., true) } else { 0. };
+                let key = if !p.unarmed() && w.outfitter() && w.depth == 0 && made.is_none() { bind_glyph(pen, ctx, s, Bind::Use, x, y - 2., true) } else { 0. };
                 let gap = if key > 0. { key + 5. } else { 0. };
                 pen.para(r(x + gap, y, width, h), Al::Left, &hint, PALE, On::Strip);
                 y += h + 3.;
+                if let Some(charge) = p.fist_charge() && !touch {
+                    bar(pen, r(x + gap, y, 52., 5.), charge, GOLD);
+                    y += 7.;
+                }
             }
         }
         // The inspector stands under that, and what is said in the middle keeps clear of it.

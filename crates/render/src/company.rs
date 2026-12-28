@@ -216,6 +216,22 @@ impl Company {
             && !p.climbing() && !p.motion.swim
         { one.blades_in_motion.pose(p, f, &mut pose, one.since, s.dt); }
         else { one.blades_in_motion.reset(); }
+        if !own && p.unarmed() && p.arms.hand_blow().is_some() && matches!(p.act, Act::Charge | Act::Attack)
+            && p.using.is_none() && !p.climbing() && !p.motion.swim && !putting.contains(&true)
+        {
+            pose.does = moves::Does::Nothing;
+            let rest = moves::hand_grips(f, &pose);
+            for hand in Hand::ALL {
+                let index = hand.other().index();
+                if !p.free_fist(hand) || pose.reach[index].is_some() { continue; }
+                let (draw, outwards) = crate::hands::fist_pose(p, hand, one.since);
+                let mut grip = rest[index];
+                let side = if hand == Hand::Right { 1. } else { -1. };
+                grip.at = grip.at + V(0.52 * outwards - 0.20 * draw, side * (0.08 * draw - 0.13 * outwards),
+                    0.16 + 0.20 * outwards + 0.13 * draw);
+                pose.reach[index] = Some(grip);
+            }
+        }
         let hands = moves::stand(f, &pose, &mut self.parts);
         turn(&mut self.parts);
         if own {

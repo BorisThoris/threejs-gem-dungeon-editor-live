@@ -127,6 +127,10 @@
     "paths": ["crates/core/src/blows.rs", "crates/core/tests/blows.rs"],
     "checks": ["blows/a_sword_gone_blunt_is_a_poor_cutter_and_a_fair_hammer", "blows/a_point_goes_in_at_a_gap_and_skids_off_the_breastplate", "contact/iron_throws_a_blade_back_and_flesh_does_not", "shields/a_worn_blade_snaps_on_iron_and_not_on_bone"]
   },
+  "bare-hands": {
+    "paths": ["crates/core/src/fists.rs", "crates/core/src/guard.rs", "crates/core/src/kick.rs", "crates/render/src/hands.rs", "crates/ui/src/touch.rs"],
+    "checks": ["kick/a_tap_punches_and_holding_then_releasing_powers_up_the_hit", "kick/a_shove_moves_the_target_without_punching_and_a_held_guard_only_shoves_once", "kick/kicking_cancels_the_draw_without_releasing_the_punch"]
+  },
   "weapon-carry": {
     "paths": ["crates/core/src/bags.rs", "crates/core/src/takes.rs", "crates/core/src/wield.rs", "crates/core/src/loot.rs", "crates/core/src/locker.rs", "crates/ui/src/armory.rs", "crates/ui/src/satchel.rs"],
     "checks": ["bags/cycling_weapons_leaves_the_arm_on_the_grounded_bag", "bags/the_weapon_can_be_drawn_into_either_hand_while_the_satchel_stays_open", "takes/the_drop_control_sets_down_unstrappable_weapons_and_use_takes_them_back", "takes/two_players_reaching_for_one_laid_spear_only_recover_one", "wield/the_two_hands_are_kept_in_the_exact_save_and_checkpoint"]

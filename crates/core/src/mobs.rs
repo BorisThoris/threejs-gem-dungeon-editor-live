@@ -768,7 +768,8 @@ impl World {
         let damage = (if m.mode == Mode::Sleep || self.icehouse_brittle(m.id) { damage * 3 } else { damage }) + bonus;
         let had = m.hp.max(1);
         // A foot that does harm pushes all the same.
-        let pushed = damage == 0 || self.sim.fist;
+        let jab = self.player.act == Act::Attack && self.player.arms.hand_blow() == Some(crate::fists::Blow::Punch);
+        let pushed = damage == 0 || self.sim.fist && !jab;
         let throw = (angle.cosine(), angle.sine());
         self.sim.felt = 0.;
         let frozen = self.being_struck(m, damage, &cut);

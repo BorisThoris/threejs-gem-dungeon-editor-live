@@ -28,6 +28,18 @@ pub const CHARGES_PRICE: i32 = 1;
 pub const CHARGES_BOX: i32 = 4;
 pub const HURT_GRACE: f32 = 1.5;
 pub const USE_REACH: f32 = 1.35;
+pub mod fists {
+    /// Seconds to draw back a powered punch.
+    pub const CHARGE: f32 = 0.42;
+    /// Each row gives windup and recovery in seconds, reach in tiles, damage, and push speed in tiles a second.
+    pub const PUNCH: (f32, f32, f32, i32, f32) = (0.10, 0.23, 0.87, 1, 0.9);
+    pub const POWER: (f32, f32, f32, i32, f32) = (0.16, 0.41, 1.03, 3, 3.8);
+    pub const SHOVE: (f32, f32, f32, i32, f32) = (0.12, 0.38, 0.95, 0, 6.4);
+    /// The angle a free hand can reach either side of the aim, in radians.
+    pub const ARC: f32 = 0.60;
+    /// Contact is below the eyes by this much, in tiles.
+    pub const HIGH: f32 = 0.25;
+}
 /// The kick: see `core::kick`. Speeds are in tiles a second, weights in grains of stone.
 pub mod kick {
     /// How far the boot comes, in tiles, and how far to the side, in degrees.

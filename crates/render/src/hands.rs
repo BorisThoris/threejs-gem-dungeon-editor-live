@@ -307,6 +307,22 @@ fn fitting_parts(p: &gem_core::Player, w: Weapon, act: Do, t: f32, parts: &mut V
 }
 
 
+/// How far a bare hand draws back and how far it goes forward.
+pub(crate) fn fist_pose(p: &gem_core::Player, side: Hand, age: f32) -> (f32, f32) {
+    use gem_core::fists::Blow;
+    let leading = p.fist_hand() == Some(side);
+    let blow = p.arms.hand_blow().filter(|_| p.act == Act::Attack);
+    let (wind, recover) = p.swing_times();
+    let reach = smooth(age / wind) * (1. - smooth((age - wind) / recover));
+    match blow {
+        Some(Blow::Shove) => (0., reach),
+        Some(Blow::Power) if leading => ((1. - smooth(age / wind)) * 0.7, reach),
+        Some(Blow::Punch) if leading => (0., reach * 0.85),
+        _ if leading => (p.fist_charge().unwrap_or(0.), 0.),
+        _ => (0., 0.),
+    }
+}
+
 impl Hands {
     pub fn forget(&mut self) { self.held = None; self.since = -99.; self.draw = 0.; self.bow_loosed = None; self.lever = 0.; self.up = 0.; self.tight = [0.; 2]; self.parried = None; self.parry_contact = None; self.fired = None; self.muzzle = None; self.ready_shaft = None; self.pickup = None; self.motion.forget_lead(); self.support_pass = None; self.torch_key = support::TORCH_KEYS; self.prepare_placement(None, &[], 0.); }
 
@@ -750,6 +766,17 @@ impl Hands {
                     pose: Grains::held_part(f, pose, shift, cam, left) });
             }
             out.spare[0] = parts;
+        }
+        if p.unarmed() && p.act != Act::Dead {
+            let age = p.swing_view_age(time - w.time);
+            let f = Figure::ArmSatchelRight;
+            for side in Hand::ALL {
+                if !p.free_fist(side) || placing_hand[side.index()] || putting[side.index()] { continue; }
+                let (draw, outwards) = fist_pose(p, side, age);
+                let shift = drift + V(0.68 + 0.44 * outwards - 0.24 * draw, 0.28 - 0.13 * outwards + 0.15 * draw,
+                    -0.29 + 0.15 * outwards + 0.10 * draw - kicked * 0.15);
+                out.held_on(f, self.arm(f, None, p, bled), Do::Idle, 0., shift, view, 0., 0., side == Hand::Left);
+            }
         }
         for off_hand in Hand::ALL {
             let stow = stowing[off_hand.index()];

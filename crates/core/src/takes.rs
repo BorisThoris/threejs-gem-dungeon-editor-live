@@ -1044,7 +1044,9 @@ mod tests {
         assert!(w.player.weapon_in(Hand::Right).is_none());
         let mut w = World::save_unpack(&w.save_pack()).0.expect("the empty hand survives a save");
         w.step(&Input { attack: true, ..Default::default() });
-        assert_ne!(w.player.act, crate::Act::Attack);
+        assert_eq!(w.player.arms.hand_blow(), Some(crate::fists::Blow::Punch));
+        assert!(w.player.weapon_in(Hand::Right).is_none());
+        for _ in 0..30 { w.step(&Input::default()); }
         assert!(w.equip(Weapon::Sword).is_empty());
         w.step(&Input { throw_arm: true, aim: Some(0.), ..Default::default() });
         assert_eq!(w.player.slung_arms(), [None, Some(Weapon::Bow)]);

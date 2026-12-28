@@ -155,6 +155,7 @@ impl crate::Player {
     /// Keep a linked cut active until the modeled edge is through its path.
     pub(crate) fn attack_pose_time(&self) -> f32 {
         let (wind, back) = self.swing_times();
+        if self.arms.hand_blow().is_some() { return wind + back; }
         let follow = if self.arms.beat >= 2 && !self.points_first() {
             let end = stroke_span(self.blow_motion(self.weapon)).1;
             (end - LANDS) / (1. - LANDS) * back.larger(0.1) + crate::tuning::DT

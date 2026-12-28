@@ -717,7 +717,10 @@ impl World {
     pub(crate) fn choose_weapon_hand(&mut self, input: &Input) -> Input {
         let mut input = *input;
         if input.combat && !input.attack && !input.offhand { return input; }
+        let bare = self.player.unarmed();
+        let punch = bare && self.player.fist_hand().is_some();
         for side in Hand::ALL {
+            if side == Hand::Right && punch { continue; }
             let button = if side == Hand::Right { &mut input.attack } else { &mut input.offhand };
             if self.player.wield.support[side.index()] == Support::Weapon { continue; }
             let pressed = std::mem::replace(&mut self.player.wield.pressed[side.index()], *button);
@@ -732,7 +735,7 @@ impl World {
             *button = false;
         }
         let p = &mut self.player;
-        if matches!(p.act, Act::Parry | Act::Charge) { return input; }
+        if bare || matches!(p.act, Act::Parry | Act::Charge) { return input; }
         if input.kick || input.next || input.prev || matches!(p.act, Act::Hurt | Act::Dead) { p.wield.waiting = None; }
         let queued = p.wield.waiting.take().filter(|(hand, until)| self.time <= *until && p.visible_weapon_in(*hand).is_some());
         let hand = if input.attack { Hand::Right } else if input.offhand { Hand::Left }
