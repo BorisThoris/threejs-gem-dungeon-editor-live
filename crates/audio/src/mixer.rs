@@ -18,7 +18,9 @@ use gem_core::Ev;
 pub enum Cmd { Scene(Scene), Play { ev: Ev, n: f32, at: Place }, Ui(u8), /// The screen pours itself into another: which way, and for how many seconds.
     Pour(u8, f32), Speech(Option<(crate::speech::Speech, Place)>), /// Whose throat the next event comes out of; and a cry by itself, with how loud.
     Throat(crate::throat::Throat), Cry(crate::cry::Sung, crate::throat::Throat, Place, f32), /// What the faces round the next noise give back of it: for a cry and the event it belongs to, or for speech.
-    Near([Tap; TAPS]) }
+    Near([Tap; TAPS]),
+    /// What is known of the two bodies that meet in the next event.
+    Contact(crate::contact::Contact) }
 
 /// Samples the half-rate path is behind: a block of ours, a block of theirs, and the filter's own delay.
 const LAG: usize = 2 * BLOCK + 15;
@@ -30,7 +32,7 @@ pub const CEILING: f32 = 0.95;
 
 pub struct Audio {
     sr: f32, scene: Scene, awake: bool,
-    fx: Pool, ui: Pool, held: Held, score: Score, voice: crate::speech::SpeechVoice, cries: crate::cry::Cries,
+    fx: Pool, ui: Pool, held: Held, score: Score, voice: crate::speech::SpeechVoice, cries: crate::cry::Cries, contacts: crate::contact::Contacts,
     /// The faces round the next noise; what goes to those of who cries and of who speaks; and who speaks, from where, and where that is going to.
     near: Option<[Tap; TAPS]>, cries_in: Nooked, says_in: Nooked, said: Option<(crate::speech::Speech, Place, Place)>,
     room: Hall, taps: Taps, nooks: Nooks, hall: Hall, echo: Echo, /// Where a pour rings, and for how much longer: it costs nothing between them.
@@ -55,7 +57,9 @@ pub struct Audio {
     out: [f32; BLOCK * 2], read: usize,
 }
 impl Audio {
-    pub fn new(sample_rate: f32, seed: u32) -> Audio {
+    pub fn new(sample_rate: f32, seed: u32) -> Audio { Audio::with(sample_rate, seed, crate::contact::recorded()) }
+    /// The same with other recordings of what meets what.
+    pub fn with(sample_rate: f32, seed: u32, takes: &'static [crate::contact::Take]) -> Audio {
         let sr = sample_rate.clamp(8000., 192_000.);
         let hsr = sr * 0.5;
         let mut hall = Hall::new(hsr, 1.18);
@@ -65,7 +69,7 @@ impl Audio {
         let scene = Scene { volume: 0., music: 0., ..Scene::empty() };
         Audio {
             sr, scene, awake: false, fx: Pool::new(28, 14, sr, seed ^ 0xf0).halving(), ui: Pool::new(16, 8, sr, seed ^ 0x01), held: Held::new(hsr, seed ^ 0x4e1d), score: Score::new(hsr, seed),
-            voice: crate::speech::SpeechVoice::new(sr), cries: crate::cry::Cries::new(sr, seed ^ 0xc41), near: None, cries_in: Nooked { line: taps::CRIES, wet: 0., share: 0., to: 0. }, says_in: Nooked { line: taps::SPEAKS, wet: 0., share: 0., to: 0. }, said: None, room: Hall::new(hsr, 1.), taps: Taps::new(hsr), nooks: Nooks::new(hsr), hall, echo: Echo::new(hsr, STEP * 6.), veil, veiled: 0., world: Bus::world(sr), front: Bus::new(0.), music: Bus::new(0.),
+            voice: crate::speech::SpeechVoice::new(sr), cries: crate::cry::Cries::new(sr, seed ^ 0xc41), contacts: crate::contact::Contacts::new(sr, seed ^ 0x57e9, takes), near: None, cries_in: Nooked { line: taps::CRIES, wet: 0., share: 0., to: 0. }, says_in: Nooked { line: taps::SPEAKS, wet: 0., share: 0., to: 0. }, said: None, room: Hall::new(hsr, 1.), taps: Taps::new(hsr), nooks: Nooks::new(hsr), hall, echo: Echo::new(hsr, STEP * 6.), veil, veiled: 0., world: Bus::world(sr), front: Bus::new(0.), music: Bus::new(0.),
             odd: false, half: Bus::new(0.), low: Bus::world(hsr), wait: [[0.; LAG]; 2], into_room: [0.; 2 * BLOCK], down: Down::default(), into_taps: [0.; 2 * BLOCK], down_taps: Down::default(), up: [Up::default(); 4], from_room: [[0.; 2 * BLOCK]; 2], from_band: [[0.; 2 * BLOCK]; 2], loudest: 0., pressed: 0, clock: 0., runs: [(-9., 0); KINDS], crowd: 0., glue: 1.,
             vol: 0., mus: 0., live: 0., duck: 0., speech: 0., door: 0., wet: 0.5, t60: 1., damp: 4000., low60: 1., muffle: Default::default(), dc: [(0., 0.); 2],
             next: [[0.; BLOCK]; 2], peak: 0., gain: 1., out: [0.; BLOCK * 2], read: BLOCK * 2,
@@ -88,6 +92,7 @@ impl Audio {
             _ if self.scene.volume <= 0. => {}
             Cmd::Near(n) => self.near = Some(n),
             Cmd::Throat(t) => self.cries.next = Some(t),
+            Cmd::Contact(c) => self.contacts.told = Some(c),
             Cmd::Cry(cry, t, at, gain) => { self.cries.add(cry, t, at, gain); self.cry_in(at); }
             Cmd::Play { ev, n, at } => {
                 let throat = self.cries.next.take();
@@ -95,22 +100,24 @@ impl Audio {
                 // A calm voice that starts on the second of a pair would otherwise be a block early.
                 self.fx.late = if self.odd { BLOCK as f32 / self.sr } else { 0. };
                 self.fx.line = self.near.take().map_or(0, |n| self.nooks.shot(&n, at.late));
+                self.contacts.line = self.fx.line;
                 let m = patches::manner(ev);
                 let last = &mut self.runs[ev as usize];
                 *last = (self.clock, if self.clock - last.0 < patches::run_of(ev) { last.1.saturating_add(1) } else { 0 });
                 let run = last.1;
-                patches::play(ev, Moment { n, biome: self.scene.biome, alarm: self.scene.alarm, tail: self.scene.room.t60, chord: ladder(self.score.now), ether: self.scene.ether, run }, &mut Kit { pool: &mut self.fx, at, prio: m.prio, late: 0. });
+                patches::play(ev, Moment { n, biome: self.scene.biome, alarm: self.scene.alarm, tail: self.scene.room.t60, chord: ladder(self.score.now), ether: self.scene.ether, run }, &mut Kit { pool: &mut self.fx, at, prio: m.prio, late: 0., hands: Some(&mut self.contacts) });
+                self.contacts.told = None;
                 self.fx.line = 0;
                 self.duck = self.duck.max(m.duck * at.gain.min(1.));
                 if ev == Ev::BossStrike { self.score.strike(); }
             }
-            Cmd::Ui(kind) => patches::ui(kind, &mut Kit { pool: &mut self.ui, at: HERE, prio: 5, late: 0. }),
+            Cmd::Ui(kind) => patches::ui(kind, &mut Kit { pool: &mut self.ui, at: HERE, prio: 5, late: 0., hands: None }),
             Cmd::Pour(kind, seconds) => {
                 let s = if seconds.is_finite() { seconds.clamp(0.05, 4.) } else { 0.3 };
                 // Another pour takes the substance over from the last.
                 self.ui.hush(POUR, 0.12);
                 // The door tells a pause beginning from one ending, whichever side of the scene this arrives on.
-                patches::pour(kind, s, ladder(self.score.now), self.door > 0.5, &mut Kit { pool: &mut self.ui, at: HERE, prio: POUR, late: 0. });
+                patches::pour(kind, s, ladder(self.score.now), self.door > 0.5, &mut Kit { pool: &mut self.ui, at: HERE, prio: POUR, late: 0., hands: None });
                 self.veiled = s + 3.;
             }
         }
@@ -122,7 +129,7 @@ impl Audio {
     pub fn nooks(&self) -> usize { self.nooks.busy() }
 
     /// Voices sounding now: effects, interface, music.
-    pub fn sounding(&self) -> (usize, usize, usize) { (self.fx.sounding(), self.ui.sounding(), self.score.notes.sounding()) }
+    pub fn sounding(&self) -> (usize, usize, usize) { (self.fx.sounding() + self.contacts.sounding(), self.ui.sounding(), self.score.notes.sounding()) }
     /// Of the effects sounding, how many are worked out at half the rate.
     pub fn slow(&self) -> usize { self.fx.slow() }
     /// The loudest the mix has been before the limiter, and in how many blocks the limiter acted, since last asked.
@@ -177,6 +184,7 @@ impl Audio {
             let o = self.odd as usize * BLOCK;
             if self.odd { self.low.clear(); }
             self.fx.run_both(&mut self.world, if self.odd { Some(&mut self.low) } else { None });
+            self.contacts.run(&mut self.world);
             if let Some((said, at, to)) = &mut self.said {
                 // Past a doorway, or round a corner, one's voice goes over from here to there and does not leap.
                 let k = 1. - fall(MOVES, dt);

@@ -52,7 +52,7 @@ impl Touch {
 pub fn size(units: f32) -> f32 { ((units.max(0.05) / 0.9).log2() * 0.22 + 0.5).clamp(0., 1.) }
 
 /// How heavily somebody that tall treads.
-fn weight(tall: f32) -> f32 { ((tall / 1.7).log2() * 0.9 + 0.45).clamp(0., 1.) }
+pub fn weight(tall: f32) -> f32 { ((tall / 1.7).log2() * 0.9 + 0.45).clamp(0., 1.) }
 
 /// What the ear makes of how far over rest, dried out and frozen something is. None: it is as it always was.
 fn damp([wet, dry, cold]: [f32; 3]) -> Option<State> { if cold > 0.4 { Some(State::Frozen) } else if wet > 0.35 { Some(State::Soaked) } else if dry > 0.4 { Some(State::Parched) } else { None } }
@@ -171,6 +171,7 @@ pub(crate) fn as_is(t: Touch) -> Ring {
 pub fn strike(k: &mut Kit, t: Touch, g: f32, at: f32) {
     let (on, by) = (t.on.ring(), t.by.ring());
     if runs(t.on) { return splash(k, t.on, g, at); }
+    if k.strikes(t, g, at, false) { return; }
     let (f, d) = bend(on, by, t.state, t.size);
     let bright = (0.25 + 0.65 * by.hard) * match t.state { State::Cracked => 0.7, State::Soaked => 0.35, State::Frozen => 1.25, _ => 1. };
     k.hit(body(on.timbre), f, bright, d, g, at);
@@ -202,6 +203,7 @@ fn splash(k: &mut Kit, s: Stuff, g: f32, at: f32) {
 
 /// A foot comes down: weight, then what it stands on, then what hangs on whoever it is.
 pub fn foot(k: &mut Kit, t: Touch) {
+    if k.steps(t) { return mail(k, t.mail, 0.27 + 0.73 * t.force, t.size); }
     if t.state == State::Dragged { return scrape(k, t, 0.3 + 0.25 * t.size); }
     let g = 0.27 + 0.73 * t.force;
     let (on, by) = (t.on.ring(), t.by.ring());
@@ -226,13 +228,18 @@ pub fn foot(k: &mut Kit, t: Touch) {
 pub fn mail(k: &mut Kit, much: f32, g: f32, size: f32) {
     if much < 0.05 { return; }
     let r = Stuff::Iron.ring();
-    for i in 0..1 + (much * 1.5) as i32 { let f = r.pitch * exp2(1. - size + 0.9 * k.roll()); k.hit(Body::Iron, f, 0.35, 0.05 + 0.11 * size, 0.24 * g * much, 0.03 + 0.05 * i as f32); }
+    for i in 0..1 + (much * 1.5) as i32 {
+        let at = 0.03 + 0.05 * i as f32;
+        if k.strikes(Touch { on: Stuff::Iron, by: Stuff::Iron, state: State::Whole, size: 0.1 + 0.3 * size, force: 0.4, mail: 0. }, 0.6 * g * much, at, false) { continue; }
+        let f = r.pitch * exp2(1. - size + 0.9 * k.roll()); k.hit(Body::Iron, f, 0.35, 0.05 + 0.11 * size, 0.24 * g * much, at);
+    }
 }
 
 /// Dragged along: what the two of them wear off each other.
 pub fn scrape(k: &mut Kit, t: Touch, secs: f32) {
     let (on, by) = (t.on.ring(), t.by.ring());
     let g = 0.3 + 0.5 * t.force;
+    if k.drawn(t, g, secs) { return mail(k, t.mail, g, t.size); }
     k.t(Tone { src: Noise, pass: Some(Band), c: 500. + 1500. * on.hard * by.hard, cto: 420. + 900. * on.hard, ct: secs, q: 1.3, a: secs * 0.4, h: secs * 0.2, d: secs * 0.6, amp: 0.7 * g, loose: 0.1, ..T });
     k.grit(70. + 200. * on.grit, 900. + 1400. * on.hard, secs * 0.6, secs * 0.5, 0.6 * g * (0.3 + on.grit), 0.02);
     if by.hard > 0.8 { k.hit(body(by.timbre), by.pitch * 1.6, 0.3, 0.12, 0.12 * g, secs * 0.3); }
@@ -246,9 +253,11 @@ pub fn scrape(k: &mut Kit, t: Touch, secs: f32) {
 pub fn tumble(k: &mut Kit, t: Touch, n: usize, secs: f32, g: f32) {
     let r = t.on.ring();
     for i in 0..n {
-        let (f, d) = bend(r, t.by.ring(), State::Whole, (t.size - 0.15 + 0.3 * k.roll()).clamp(0., 1.));
-        let at = secs * (i as f32 + 0.6 * k.roll()) / n as f32;
-        k.hit(body(r.timbre), f, 0.7, d, g * (1. - 0.4 * i as f32 / n as f32), at);
+        let size = (t.size - 0.15 + 0.3 * k.roll()).clamp(0., 1.);
+        let (at, g) = (secs * (i as f32 + 0.6 * k.roll()) / n as f32, g * (1. - 0.4 * i as f32 / n as f32));
+        if k.strikes(Touch { size, ..t }, g, at, false) { continue; }
+        let (f, d) = bend(r, t.by.ring(), State::Whole, size);
+        k.hit(body(r.timbre), f, 0.7, d, g, at);
     }
 }
 
@@ -262,8 +271,11 @@ pub fn lands(k: &mut Kit, t: Touch, run: u32) {
     // Once it is a clatter nobody hears each one's dust and crumbs, and they would take every voice there is.
     let clatter = run >= 3;
     let wet = runs(t.by);
+    // A recording is longer than what is made here, and many at once would bury whatever else is heard.
+    let known = !wet && k.strikes(t, 1.3 * g / (1. + 0.08 * run.min(12) as f32), 0., !clatter);
     // Only what weighs something is felt in the floor.
-    if heavy > 0.08 { k.t(Tone { f: 170. - 70. * t.size, to: 74. - 32. * t.size, slide: 0.03 + 0.03 * heavy, d: 0.06 + 0.22 * heavy, amp: g * (0.12 + 0.48 * heavy), drive: 0.2 * heavy, send: 0.4, loose: 0.06, ..T }); }
+    if heavy > 0.08 { k.t(Tone { f: 170. - 70. * t.size, to: 74. - 32. * t.size, slide: 0.03 + 0.03 * heavy, d: 0.06 + 0.22 * heavy, amp: g * (0.12 + 0.48 * heavy) * if known { 0.55 } else { 1. }, drive: 0.2 * heavy, send: 0.4, loose: 0.06, ..T }); }
+    if known { return; }
     if wet { plunge(k, t, g, clatter); }
     // What is soft makes no sound of its own, only of what it falls on.
     // And what rings long would drown what only knocks.
