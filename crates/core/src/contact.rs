@@ -70,8 +70,8 @@ fn line(grip @ (at, turn): (V, R), end: V, length: f32, width: f32) -> Line {
     }
 }
 fn path(f: Figure, act: Act) -> &'static Path {
-    static ALL: [[OnceLock<Path>; 5]; Figure::ALL.len()] = [const { [const { OnceLock::new() }; 5] }; Figure::ALL.len()];
-    let stroke = match act { Act::Open => 1, Act::Charge => 2, Act::Stir => 3, Act::Dive => 4, _ => 0 };
+    static ALL: [[OnceLock<Path>; 7]; Figure::ALL.len()] = [const { [const { OnceLock::new() }; 7] }; Figure::ALL.len()];
+    let stroke = match act { Act::Open => 1, Act::Charge => 2, Act::Stir => 3, Act::Dive => 4, Act::Reap => 5, Act::Fell => 6, _ => 0 };
     ALL[f as usize][stroke].get_or_init(|| {
         let mut parts: Vec<Part> = vec![];
         // The end of it is the mean of what is furthest from the hand.
@@ -783,4 +783,38 @@ pub(crate) fn wedge(t: &Touch, eye: V, normal: V, v: V) -> f32 {
     let (long, thin) = (d.dot(t.way), d.dot(normal));
     let deep = d.dot(t.way.cross(normal));
     (long * long * LONG + deep * deep * DEEP + thin * thin * THIN).sqrt() + ((v - eye).len() - t.far).larger(0.) * 6.
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How far through the swing the middle of the weapon's line first goes over a place in the view, if it does.
+    fn passes(f: Figure, act: Act, p: (f32, f32)) -> Option<f32> {
+        path(f, act).lines.windows(2).enumerate().find_map(|(k, l)| {
+            let (a, b) = (off(&l[0], p), off(&l[1], p));
+            if a * b > 0. || a == b { return None; }
+            let u = a / (a - b);
+            let mix = |a: (f32, f32), b: (f32, f32)| (a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u);
+            let at = along(&Line { hand: mix(l[0].hand, l[1].hand), tip: mix(l[0].tip, l[1].tip) }, p);
+            (0. ..=1.).contains(&at).then_some(k as f32 + u)
+        })
+    }
+
+    #[test]
+    fn a_cut_from_above_meets_the_head_first_and_one_from_the_side_the_arm() {
+        // Somebody as tall as the player and one tile ahead: their brow is level with the eye.
+        const HEAD: (f32, f32) = (0., 0.);
+        const CHEST: (f32, f32) = (0., -0.25);
+        const RIGHT: (f32, f32) = (0.2, -0.25);
+        const LEFT: (f32, f32) = (-0.2, -0.25);
+        for (f, across) in [(Figure::ArmSword, Act::Charge), (Figure::ArmMaul, Act::Stir)] {
+            let when = |act, p| passes(f, act, p).unwrap_or_else(|| panic!("{f:?} {act:?} never goes over {p:?}"));
+            assert!(when(Act::Fell, HEAD) < when(Act::Fell, CHEST), "{f:?} comes down on the head");
+            for arm in [LEFT, RIGHT] { assert_eq!(passes(f, Act::Fell, arm), None, "{f:?} comes down between the arms"); }
+            assert!(when(Act::Reap, RIGHT) < when(Act::Reap, CHEST), "{f:?} from the right");
+            assert!(when(across, LEFT) < when(across, CHEST), "{f:?} from the left");
+            for act in [Act::Reap, across] { assert_eq!(passes(f, act, HEAD), None, "{f:?} {act:?} goes below the head"); }
+        }
+    }
 }

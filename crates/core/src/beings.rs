@@ -331,7 +331,9 @@ impl World {
     /// `ends`: the blow would put it down. Then it only comes apart if both sides can live, each with as little as there is.
     pub(crate) fn being_splits(&mut self, m: &mut Mob, damage: i32, cut: &Cut, way: (f32, f32), ends: bool) -> bool {
         let (Some(into), Cut::Blade { eye, normal }) = (nature(m.kind).and_then(|n| n.splits), *cut) else { return false };
-        if damage <= 0 || !self.being_parts(m) { return false; }
+        // What lands more as weight than as an edge presses it flat and parts nothing.
+        let force = self.sim.force.unwrap_or_default();
+        if damage <= 0 || force.edge <= force.blunt || !self.being_parts(m) { return false; }
         if m.body.skin.is_empty() { m.body = Body::of(m.figure(), true, m.body.rev); }
         let (p, had, footing, burning) = (plan(m.figure()), m.body.clone(), m.leg_support(), m.burning());
         let mut pose = std::mem::take(&mut self.sim.pose);

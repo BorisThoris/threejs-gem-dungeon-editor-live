@@ -143,6 +143,7 @@ pub fn does(p: &Player, since: f32) -> (Does, f32) {
     let how = match (p.gear.like(p.weapon), p.blow_motion(p.weapon)) {
         (_, Motion::Dive) => Does::Turn,
         (_, Motion::Stir) => Does::Return,
+        (_, Motion::Fell) => Does::Chop,
         (Weapon::Greatsword, Motion::Attack) | (Weapon::Spear | Weapon::Bill | Weapon::Knife, _) => Does::Thrust,
         (Weapon::Axe | Weapon::Maul | Weapon::Pick | Weapon::Flail, _) => Does::Chop,
         _ => Does::Slash,

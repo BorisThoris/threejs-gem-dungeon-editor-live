@@ -56,12 +56,14 @@ pub struct Hands {
     pickup: Option<floor::Pickup>, /// The power the bare hand has worked last, and when.
     worked: Option<(gem_core::powers::Verb, f32)>,
     returning: [Option<returning::Stroke>; 2],
+    /// From which draw to which a held weapon last went, and when.
+    crossing: Option<(Do, Do, f32)>,
     placement: Option<place::Placement>, last_held: [Option<place::Seen>; 2],
     pub muzzle: Option<[f32; 3]>,
     pub(crate) ready_shaft: Option<crate::scene::ReadyShaft>,
 }
 type Worn = (u32, u32, bool, (u32, u32), u32, u64, Option<Make>);
-impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., bow_loosed: None, lever: 0., up: 0., rest: 0., tight: [0.; 2], motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, who: Delver::ALL[0], leg: None, found: None, shield: [0.; 2], jolt: [0.; 2], torch: [0.; 2], support_pass: None, torch_key: support::TORCH_KEYS, blaze: Flames::default(), bed: vec![], parried: None, parry_contact: None, fired: None, pickup: None, worked: None, returning: [None; 2], placement: None, last_held: [None; 2], muzzle: None, ready_shaft: None } } }
+impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., bow_loosed: None, lever: 0., up: 0., rest: 0., tight: [0.; 2], motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, who: Delver::ALL[0], leg: None, found: None, shield: [0.; 2], jolt: [0.; 2], torch: [0.; 2], support_pass: None, torch_key: support::TORCH_KEYS, blaze: Flames::default(), bed: vec![], parried: None, parry_contact: None, fired: None, pickup: None, worked: None, crossing: None, returning: [None; 2], placement: None, last_held: [None; 2], muzzle: None, ready_shaft: None } } }
 
 /// Dress only the weapon. Bands run round the actual grip axis, across the joins between parts.
 fn inlay(b: &mut Body, f: Figure, m: Make) {
@@ -148,14 +150,21 @@ pub(crate) fn stroke_phase(age: f32, wind: f32, recover: f32) -> f32 {
     else { BLOW_LANDS + (age - wind) / recover * 4. / 7. }
 }
 
+/// How long a weapon that is held back takes to the other side when one changes one's mind, in seconds.
+const CROSSES: f32 = 0.12;
+
+/// A blow is held back to the side it will come from. A heavy weapon goes there once its full weight is behind it,
+/// since until then it comes down as a light one.
 pub(crate) fn charge_pose(p: &gem_core::Player, age: f32) -> (Do, f32) {
     use gem_core::tuning::guard::DRAWN;
+    let to = p.held_motion();
     if matches!(p.weapon, Weapon::Greatsword | Weapon::Maul) {
-        return (Do::Attack, (age / p.working_arm().windup).min(DRAWN) * BLOW_LANDS);
+        let act = if age >= p.charge_time() && to != Do::Charge { to } else { Do::Attack };
+        return (act, (age / p.working_arm().windup).min(DRAWN) * BLOW_LANDS);
     }
     let drawn = (age / p.charge_time()).min(1.);
     if drawn < 0.3 { (Do::Attack, (age / p.gear.info(p.weapon).windup).min(DRAWN) * BLOW_LANDS) }
-    else { (Do::Charge, smooth(drawn) * DRAWN * BLOW_LANDS) }
+    else { (to, smooth(drawn) * DRAWN * BLOW_LANDS) }
 }
 
 /// Scene pixels at one unit ahead, for each unit across, as the arms were framed.
@@ -185,7 +194,7 @@ impl Fit {
 }
 /// How much of a stroke's fit is the rules' own: all of it as long as the edge can touch somebody, and nothing at rest.
 fn live_share(act: Do, u: f32) -> f32 {
-    if !matches!(act, Do::Attack | Do::Open | Do::Charge | Do::Stir | Do::Dive) { return 0.; }
+    if !matches!(act, Do::Attack | Do::Open | Do::Charge | Do::Reap | Do::Fell | Do::Stir | Do::Dive) { return 0.; }
     let (from, to) = gem_matter::hands::live_span(act);
     let home = (to + 1. / 7.).min(1.);
     smooth(u / from * 2. - 1.) * (1. - smooth((u - to) / (home - to)))
@@ -344,7 +353,7 @@ pub(crate) fn fist_pose(p: &gem_core::Player, side: Hand, age: f32) -> (f32, f32
 }
 
 impl Hands {
-    pub fn forget(&mut self) { self.held = None; self.since = -99.; self.draw = 0.; self.bow_loosed = None; self.lever = 0.; self.up = 0.; self.tight = [0.; 2]; self.parried = None; self.parry_contact = None; self.fired = None; self.muzzle = None; self.ready_shaft = None; self.pickup = None; self.worked = None; self.motion.forget_lead(); self.support_pass = None; self.torch_key = support::TORCH_KEYS; self.prepare_placement(None, &[], 0.); }
+    pub fn forget(&mut self) { self.held = None; self.since = -99.; self.draw = 0.; self.bow_loosed = None; self.lever = 0.; self.up = 0.; self.tight = [0.; 2]; self.parried = None; self.parry_contact = None; self.fired = None; self.muzzle = None; self.ready_shaft = None; self.pickup = None; self.worked = None; self.crossing = None; self.motion.forget_lead(); self.support_pass = None; self.torch_key = support::TORCH_KEYS; self.prepare_placement(None, &[], 0.); }
 
     /// The body of an arm, made again when what it holds or has on has changed.
     pub(crate) fn arm(&mut self, f: Figure, w: Option<Weapon>, p: &gem_core::Player, bled: u32) -> &Body {
@@ -659,9 +668,20 @@ impl Hands {
             // The grip comes back to the shoulder as soon as the edge recoils.
             settled = 1. - returning::away_from_ready(p.swing.met, wind, recover) * left.powi(2);
         }
-        let u = if matches!(act, Do::Attack | Do::Open | Do::Stir | Do::Dive | Do::Charge) && !gun && !crossbow && !drawing_heavy {
+        let u = if matches!(act, Do::Attack | Do::Open | Do::Stir | Do::Dive | Do::Charge | Do::Reap | Do::Fell) && !gun && !crossbow && !drawing_heavy {
             p.swing.rebound(t, wind, recover, BLOW_LANDS).unwrap_or(u)
         } else { u };
+        // A hand that changes sides while it holds a blow back carries the weapon across, and lets go from wherever that is.
+        if p.act == Act::Charge && !away && weapon == p.weapon {
+            let sided = p.arms.drawn.side != gem_core::arsenal::Side::Own;
+            self.crossing = Some(match self.crossing {
+                Some((from, to, at)) if to == act => (from, to, at),
+                Some((_, to, _)) if sided || to != Do::Attack => (to, act, time),
+                _ => (act, act, time),
+            });
+        } else if p.act != Act::Attack || self.crossing.is_some_and(|(_, _, at)| time - at >= CROSSES) { self.crossing = None; }
+        let crossed = self.crossing.filter(|&(from, to, at)| from != to && to == act && weapon == p.weapon && (0. ..CROSSES).contains(&(time - at)))
+            .map(|(from, to, at)| gem_matter::hands::redrawn(f, from, to, u, smooth((time - at) / CROSSES)));
         // While the edge can touch somebody the hand neither sways nor keeps anything of its place at rest.
         let live = if gun || crossbow || kicking { 0. } else { live_share(act, u) };
         let fit = Fit::of(f, view.tan).in_blow(live);
@@ -682,12 +702,12 @@ impl Hands {
             let tip = thrust.tip(u);
             let by = follow_point(fit, tip + shift, left, p.swing.lean, u);
             pointed_grip(gem_matter::hands::grip(f, act, u), tip, by)
-        });
+        }).or(crossed);
         let aligned = aligned.or_else(|| power::staff(f, act, u, p.craft.spell));
         let grip = aligned.or_else(|| counter.map(|(guard, _)| gem_matter::hands::melee_grip(f, act, u, Some(guard))));
         let lean = if thrust.is_some() { (0., 0.) } else { p.swing.lean };
         self.returning[draw_hand.index()] = (dual && present && !away && !gun && t < whole
-            && matches!(act, Do::Attack | Do::Open | Do::Charge | Do::Stir | Do::Dive) && p.act != Act::Charge)
+            && matches!(act, Do::Attack | Do::Open | Do::Charge | Do::Reap | Do::Fell | Do::Stir | Do::Dive) && p.act != Act::Charge)
             .then_some(returning::Stroke { weapon, motion: act, began: self.since, timing: (wind, recover), contact: p.swing,
                 lean: p.swing.lean, thrust });
         let cam = &view.turned(lean.0 * goes + turn - view.swing_heading, lean.1 * goes + tilt);

@@ -439,6 +439,11 @@ pub(crate) fn bites(f: Figure, all: f32) -> f32 { (BITE / (plan(f).grain / GRAIN
 pub fn made_weight(f: Figure) -> f32 { let p = plan(f); big(f, p) * p.slots.iter().map(|s| s.stuff.weighs() * if s.core { CORE_WEIGHS } else { 1. }).sum::<f32>() }
 /// And what is left of one.
 pub fn weight(f: Figure, b: &Body) -> f32 { let p = plan(f); big(f, p) * held(b).map(|i| b.skin[i].stuff.weighs() * if p.slots[i].core { CORE_WEIGHS } else { 1. }).sum::<f32>() }
+/// The same of only those of its grains that are over a place.
+pub(crate) fn weight_over(f: Figure, b: &Body, parts: &[Part], on: impl Fn(f32, f32) -> bool) -> f32 {
+    let p = plan(f);
+    big(f, p) * held(b).filter(|&i| { let at = spot(p, parts, i); on(at.0, at.1) }).map(|i| b.skin[i].stuff.weighs() * if p.slots[i].core { CORE_WEIGHS } else { 1. }).sum::<f32>()
+}
 /// The same for one that has no body of its own yet.
 pub fn whole(f: Figure) -> f32 { let p = plan(f); big(f, p) * p.slots.iter().map(|s| s.stuff.weighs() * if s.core { CORE_WEIGHS } else { 1. }).sum::<f32>() }
 

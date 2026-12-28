@@ -331,7 +331,10 @@
    "Then the lead's weapon rig, which is not in this tree: blunt."
   ],
   "risk": "Balance: a hammer meets one slime and not two halves, so it is the easier way. Tapes with slimes and blunt arms change. No save shape. quiet-02 and elem-17 change beings.rs too. Kept tapes that change are made again by the merge lane, not here.",
-  "value": 3
+  "value": 3,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "cap-01",
@@ -450,7 +453,10 @@
    "Film by the look-at-game skill of the six blows, both hands."
   ],
   "risk": "Not chosen by any input yet, so no tapes and no saves. The compiler will not name every place: look up each Act::Charge and Do::Charge in crates and decide there. `swing` (hands.rs:320) gives the pose at rest for an act it does not know, and tools.rs:83 and :348 have lists of their own. Act is packed by its number: add both at the end of the list in core/src/pack.rs (Pack for Act) and leave its shape text alone, as Charge did, so no save shape changes. A left hand mirrors the picture: left stays left for the player.",
-  "value": 4
+  "value": 4,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "dir-02",
@@ -486,7 +492,10 @@
    "crates/core/tests/tape.rs: every_part_of_the_world_is_counted; npm run test:case -- tape every_part_of_the_world_is_counted"
   ],
   "risk": "SAVE SHAPE: new fields in Arms. An exact save of an older build then gives the start of its floor; bundle it with other shape changes. Only inputs that already travel are read, so party play holds. Aim assist and a player who merely looks round can seem like a gesture: tune by play. Bots do not charge, so tapes hold.",
-  "value": 5
+  "value": 5,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "dir-03",

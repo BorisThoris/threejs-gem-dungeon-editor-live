@@ -46,7 +46,7 @@ impl Player {
         }
         let swing = match (self.weapon, motion) {
             (Weapon::Greatsword, Motion::Open | Motion::Charge) => 0.25,
-            (Weapon::Maul, Motion::Open | Motion::Charge) => 0.12,
+            (Weapon::Maul, Motion::Open | Motion::Charge | Motion::Reap | Motion::Fell) => 0.12,
             (_, Motion::Stir) => -0.17,
             _ => return 0.,
         };
@@ -66,9 +66,9 @@ impl Player {
         let (forward, side, plant) = match (self.weapon, self.blow_motion(self.weapon)) {
             (_, Motion::Dive) => (0.18, 0.13, (0.55, 0.82)),
             (Weapon::Greatsword, Motion::Open | Motion::Charge) => (0.20, 0.12, (0.20, 0.66)),
-            (Weapon::Maul, Motion::Charge) => (0.14, 0.05, (0.20, 0.62)),
+            (Weapon::Maul, Motion::Charge | Motion::Reap) => (0.14, 0.05, (0.20, 0.62)),
             // Keep the feet under the raised head until it clears the roof check.
-            (Weapon::Maul, Motion::Open) => (0.12, 0., (0.44, 0.68)),
+            (Weapon::Maul, Motion::Open | Motion::Fell) => (0.12, 0., (0.44, 0.68)),
             (_, Motion::Stir) => (0.06, -0.09, (0.24, 0.60)),
             _ => return (0., 0.),
         };

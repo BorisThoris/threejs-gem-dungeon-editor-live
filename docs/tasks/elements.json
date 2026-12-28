@@ -366,7 +366,10 @@
    "npm run test:case -- same a_kept_tape_comes_out_as_it_is_written"
   ],
   "risk": "With the 50 in their old order nothing changes: whole.rs:53 shape_sum hashes the printed list, so running saves go on. In another order they would all fall back to the start of their floor, and floors could move. Lab trials of a number now change pairs as well; say so in the lab text.",
-  "value": 4
+  "value": 4,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "elem-11",

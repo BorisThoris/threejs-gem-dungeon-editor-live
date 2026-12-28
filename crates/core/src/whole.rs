@@ -634,7 +634,7 @@ mod version_tests {
 
     pub(super) fn without_mob_drive(out: &mut Out, field: &str, mobs: &[Mob]) { without_mob_tail(out, field, mobs, 2 * size_of::<f32>()); }
     /// Put the rows as the old writer did, without what a piece makes for and `more` bytes before that. A mob list may have been stored as a
-    /// byte table. Doors go without the way they open.
+    /// byte table. Doors go without the way they open, and a held blow without its side.
     pub(super) fn without_mob_tail(out: &mut Out, field: &str, mobs: &[Mob], more: usize) {
         struct Before<'a>(&'a Mob, usize);
         impl Pack for Before<'_> {
@@ -657,7 +657,7 @@ mod version_tests {
         for (at, _) in &mut marks[k + 1..] { *at = *at - range.len() + old.0.len(); }
         out.0.splice(range, old.0);
         for k in 0..marks.len() {
-            if marks[k].1 != "Door.away" { continue; }
+            if !["Door.away", "Arms.drawn"].contains(&marks[k].1) { continue; }
             let gone = marks[k].0..marks[k + 1].0;
             for (at, _) in &mut marks[k + 1..] { *at -= gone.len(); }
             out.0.drain(gone);

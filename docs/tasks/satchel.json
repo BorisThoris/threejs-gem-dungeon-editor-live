@@ -523,6 +523,9 @@
    "crates/ui/src/hud.rs: the_sight_marks_a_blow_that_would_surprise; scripts/ether-build exec cargo test -p gem_ui the_sight_marks_a_blow_that_would_surprise"
   ],
   "risk": "Reads only: no rules, saves or tapes. The promise must match what the blow does, or it is worse than nothing. It waits for ctrl-03 only because both change hud.rs.",
-  "value": 4
+  "value": 4,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  }
 ]

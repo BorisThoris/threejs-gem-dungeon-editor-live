@@ -6,6 +6,7 @@ use crate::state::*;
 use crate::tuning::{DT, arms::*, ether::ETHER_SHOT};
 use gem_matter::{Figure, Stuff, V};
 #[path = "guard.rs"] mod guard;
+pub use guard::{Drawn, Side};
 #[path = "outfit.rs"] pub(crate) mod outfit;
 #[path = "strokes.rs"] mod strokes;
 #[path = "shafts.rs"] pub(crate) mod shafts;
@@ -38,8 +39,9 @@ pub struct Arms {
     /// The last blow was stopped by something that is no body: the hand has to come back before another click counts.
     pub rang: bool,
     pub anchor: u32, pub counter: f32, pub pull: bool, pub primed: bool, pub quick: bool,
+    pub drawn: Drawn,
 }
-crate::pack::pack!(Arms { steadied, heavy, wedged, draw, loaded, casting, kit, head, arrows, stone, conserve, heard, clamp, shutter, braced, device, bulbs, lining, load, shot, held, pressed, queued, beat, taps, rang, anchor, counter, pull, primed, quick });
+crate::pack::pack!(Arms { steadied, heavy, wedged, draw, loaded, casting, kit, head, arrows, stone, conserve, heard, clamp, shutter, braced, device, bulbs, lining, load, shot, held, pressed, queued, beat, taps, rang, anchor, counter, pull, primed, quick } sided { drawn });
 
 impl Weapon {
     /// Bonus harm and the maximum offset in degrees from directly behind an unaware enemy.
@@ -63,7 +65,7 @@ impl Player {
     pub fn blow_motion(&self, weapon: Weapon) -> gem_matter::Act {
         use gem_matter::Act;
         if weapon.info().balls > 0 || weapon == Crossbow || self.arms.casting { Act::Cast }
-        else if self.arms.charged() { Act::Charge }
+        else if self.arms.charged() { self.held_motion() }
         else if self.arms.special() { Act::Open }
         else if self.arms.beat == 2 { Act::Stir }
         else if self.arms.beat == 3 && matches!(weapon, Greatsword | Maul) { Act::Dive }
@@ -76,11 +78,16 @@ impl Player {
         if follow(w, self.arms.beat).is_some() { return self.arms.beat == 3 && matches!(w, Knife | Spear | Pick); }
         matches!(w, Knife | Spear | Pick) || w == Sword && self.arms.special() || w == Greatsword && (!self.arms.special() || self.arms.quick)
     }
+    /// How far a held blow reaches and how wide its full cut goes, which is what gives it its force from whichever side it comes.
+    pub(crate) fn held_sweep(&self) -> (f32, f32) {
+        (self.working_arm().reach * CHARGE_REACH, charge(self.gear.like(self.weapon)).arc * self.handling().arc)
+    }
+    /// Whether it is a held blow from above.
+    pub(crate) fn fells(&self) -> bool { self.arms.charged() && self.held_motion() == gem_matter::Act::Fell }
     pub(crate) fn stroke_span(&self) -> (f32, f32, i32) {
         if self.arms.charged() {
-            let w = self.working_arm();
-            let c = charge(self.gear.like(self.weapon));
-            (w.reach * CHARGE_REACH, c.arc * self.handling().arc, w.damage + c.harm)
+            let (reach, arc) = self.held_sweep();
+            (reach, if self.fells() { FELL_ARC } else { arc }, self.working_arm().damage + charge(self.gear.like(self.weapon)).harm)
         } else if self.arms.special() {
             let (_, _, reach, arc, damage) = stroke(self.weapon);
             let shape = self.handling();
@@ -159,6 +166,18 @@ impl Arms {
         self.beat = 0; self.taps = 0; self.rang = false;
         self.steadied = false; self.heavy = Effort::Light; self.casting = false; self.wedged = false; self.draw = 0.; self.load = 0.; self.queued = false;
         self.counter = 0.; self.pull = false; self.quick = false; self.primed = false;
+        self.drawn = Drawn::default();
+    }
+    /// Whether a tape counts any of it. Which way one looked when a blow was drawn says nothing until a side is chosen,
+    /// so a tape from before there were sides still holds.
+    pub(crate) fn counts(&self) -> bool {
+        self.drawn.side != Side::Own || Arms { drawn: Drawn::default(), ..self.clone() } != Arms::default()
+    }
+    pub(crate) fn put_for_tape(&self, out: &mut crate::pack::Out) {
+        use crate::pack::Parts;
+        for (k, name) in self.names().iter().enumerate() {
+            if *name != "drawn" || self.drawn.side != Side::Own { self.part(k, out); }
+        }
     }
     /// A wall gives nothing back to go on from. Without this a chain is a cheaper way through every wall.
     pub(crate) fn rings(&mut self) { self.rang = true; self.taps = 0; self.queued &= self.primed; }
@@ -320,6 +339,7 @@ impl World {
                 p.arms.primed = false;
                 p.arms.queued = false;
                 p.arms.heavy = if hard && i.combat && input.attack { Effort::Charged } else if hard { Effort::Special } else { Effort::Light };
+                if p.act != Act::Charge && p.arms.heavy != Effort::Charged { p.arms.drawn = Drawn::default(); }
                 if i.attack {
                     p.arms.rang = false;
                     p.arms.beat = if next { p.arms.beat + 1 } else if chain && clicked && !hard { 1 } else { 0 };

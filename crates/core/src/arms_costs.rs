@@ -22,6 +22,8 @@ pub const CHARGE_REACH: f32 = 1.12;
 pub const CHARGE_WIND: f32 = 1.35;
 pub const CHARGE_SET: f32 = 0.09;
 pub const CHARGE_RETURN: f32 = 1.2;
+/// How far to either side of the aim a held blow from above can strike, in degrees. It has the force of the full cut, and all of it for one.
+pub const FELL_ARC: f32 = 20.;
 pub struct Charged {
     pub arc: f32, pub harm: i32, pub room: usize, pub point: bool,
 }

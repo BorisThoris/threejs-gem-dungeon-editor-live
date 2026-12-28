@@ -167,14 +167,15 @@ impl World {
         let p = &self.player;
         let (w, heavy, x, y, face, quick, z) = (p.weapon, p.arms.special(), p.x, p.y, p.face, p.arms.quick, p.z);
         let charged = p.arms.charged();
-        let charge_room = if charged { charge(p.gear.like(w)).room } else { 1 };
+        let fells = p.fells();
+        let charge_room = if charged && !fells { charge(p.gear.like(w)).room } else { 1 };
         let (reach, arc, damage) = p.stroke_span();
         let (reach, mut left) = self.with_what_is_left(reach, damage + self.cuts());
         let high = heavy && matches!(w, Maul | Greatsword | Axe | Pick);
         self.events.push(Event::swing(self.seated(), x, y, w, charged, false));
         self.noise(x, y, self.player.working_arm().noise, true);
         if self.shears_line(reach) { return; }
-        if high && self.floor.roof_over(x, y, z) - z < LOFT {
+        if (high || fells) && self.floor.roof_over(x, y, z) - z < LOFT {
             self.meets_surface(self.floor.faced(self.floor.idx(x, y)));
             self.say("The ceiling catches the rise."); self.noise(x, y, crate::tuning::noise::HIT, true); return;
         }
@@ -186,7 +187,7 @@ impl World {
         let wheel = w == Maul && self.player.arms.beat == 3;
         let mut room = linked.map_or(charge_room, |q| q.6);
         let mut blocked: Vec<(f32, f32)> = Vec::new();
-        self.sim.swing_tilt = if quick { NEAR } else if high { -BRACE } else { -NEAR };
+        self.sim.swing_tilt = if quick { NEAR } else if high || fells { -BRACE } else { -NEAR };
         self.bare();
         let blunt = w.info().balls > 0 || matches!(w, Maul | Staff | Flail);
         let lit = self.blade_sears();
@@ -245,10 +246,14 @@ impl World {
                     thing = true;
                     self.chip_by_hand(i, damage, a, cut);
                     // From overhead it is driven down where it stands.
-                    if !high && !fire { self.heaves_thing(i, a, d); }
+                    if !high && !fells && !fire { self.heaves_thing(i, a, d); }
                     if sweep {
                         if !self.floor.things[i].gone {
-                            if follows_edge && exact.is_some() { self.checks_prop(i); break; }
+                            if follows_edge && exact.is_some() {
+                                self.checks_prop(i);
+                                // One charged cut ends in what stands. A turn of a chain goes on past it on its other side.
+                                if linked.is_none() { break; }
+                            }
                             blocked.push((a, (WIDE / (d + WIDE)).arcsine()));
                         }
                         continue;

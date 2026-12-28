@@ -71,7 +71,7 @@ pub struct Door {
     pub wide: i32, /// The leaf swings out of its room, for whoever opened it stood in there. Settled as it leaves the frame.
     pub away: bool,
 }
-pack!(Door { kind, x, y, across, room, other, open, locked, barred, grate_until, jammed, seen, hits, broken, wide } both_ways { away });
+pack!(Door { kind, x, y, across, room, other, open, locked, barred, grate_until, jammed, seen, hits, broken, wide } sided { away });
 impl Door {
     pub fn center(&self) -> (f32, f32) {
         let half = self.wide as f32 / 2.;

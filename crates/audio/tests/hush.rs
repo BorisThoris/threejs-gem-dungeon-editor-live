@@ -7,9 +7,15 @@ use gem_audio::{Audio, Cmd, Scene};
 use gem_core::map::{Biome, Floor, OPAQUE, Options, RoomKind, Tile};
 use gem_core::{Ev, View, World, tuning::DT};
 
-/// Plain rooms of a biome on real floors.
+/// Plain rooms of a biome on real floors. What the hill is like decides which biomes it has: if the seeds that are asked show too few of
+/// one, the next ones are asked as well.
 fn some(b: Biome) -> Vec<(Floor, usize)> {
-    gem_asked::seeds(10).flat_map(|s| (1..=3).map(move |d| Floor::generate(s, d, Options::default()))).flat_map(|f| { let r: Vec<usize> = (0..f.rooms.len()).filter(|r| f.rooms[*r].biome == b && f.rooms[*r].kind == RoomKind::Normal).collect(); r.into_iter().map(move |r| (f.clone(), r)) }).collect()
+    let mut all = plain(b, gem_asked::seeds(10));
+    for s in 10..60 { if all.len() > 3 { break; } all.extend(plain(b, s..s + 1)); }
+    all
+}
+fn plain(b: Biome, seeds: impl Iterator<Item = u32>) -> Vec<(Floor, usize)> {
+    seeds.flat_map(|s| (1..=3).map(move |d| Floor::generate(s, d, Options::default()))).flat_map(|f| { let r: Vec<usize> = (0..f.rooms.len()).filter(|r| f.rooms[*r].biome == b && f.rooms[*r].kind == RoomKind::Normal).collect(); r.into_iter().map(move |r| (f.clone(), r)) }).collect()
 }
 #[test]
 fn a_room_answers_by_its_walls() {

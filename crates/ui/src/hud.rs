@@ -269,6 +269,7 @@ impl Ui {
         }
         self.hunted(ctx, w, s, pen);
         self.sights(ctx, w, s, pen);
+        unaware(w, pen, (ctx.w / 2.).round(), (ctx.h / 2.).round());
         self.underfoot(ctx, w, pen);
         self.power.watch(w, dt);
         self.power_sight(ctx, w, pen);
@@ -547,6 +548,40 @@ fn spoken(ctx: &Ctx, pen: &Pen, l: &crate::Speech, touch: bool) -> (String, f32,
 fn subtitle(ctx: &Ctx, pen: &mut Pen, l: &crate::Speech, touch: bool) {
     let (text, most, h) = spoken(ctx, pen, l, touch);
     pen.para(r(((ctx.w - most) / 2.).round(), ctx.h - crate::strip(ctx.w) - ABOVE - h, most, h), Al::Mid, &text, if l.near { PALE } else { TEXT }, On::Strip);
+}
+
+/// A diamond round the dot of the sight while the next blow would take somebody by surprise.
+fn unaware(w: &World, pen: &mut Pen, cx: f32, cy: f32) {
+    if w.sneak_sight() <= 0 { return; }
+    for (grow, c) in [(1., INK), (0., GOLD)] {
+        for i in 0..6 {
+            let (a, b) = (i as f32, 5. - i as f32);
+            for x in [cx + a, cx - 1. - a] { for y in [cy + b, cy - 1. - b] { pen.rect(r(x, y, 1., 1.).inset(-grow), c); } }
+        }
+    }
+}
+#[test]
+fn the_sight_marks_a_blow_that_would_surprise() {
+    use std::f32::consts::PI;
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    w.lab_guard(9.5, 6., false);
+    w.mobs[0].set(Mode::Idle);
+    (w.player.x, w.player.y, w.player.px, w.player.py) = (10.48, 6., 10.48, 6.);
+    w.player.weapons.push(gem_core::Weapon::Knife);
+    let said = w.equip_in(gem_core::wield::Hand::Right, gem_core::Weapon::Knife);
+    assert!(said.is_empty(), "{said}");
+    let still = gem_core::Input { aim: Some(PI), pitch: 0.15, ..Default::default() };
+    w.step(&gem_core::Input { low: true, ..still });
+    for _ in 0..28 { w.step(&still); }
+    let mut marked = |face: f32| {
+        w.mobs[0].face = face;
+        let mut out = vec![];
+        unaware(&w, &mut Pen::new(&mut out, false), 240., 135.);
+        !out.is_empty()
+    };
+    assert!(marked(PI), "its back is turned");
+    assert!(!marked(0.), "it looks at them");
 }
 
 /// The arrow for something that lies that way, by `bearing`, and so far off.

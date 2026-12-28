@@ -301,6 +301,51 @@ fn an_edge_makes_two_of_it_and_a_ball_does_not() {
     assert_eq!(nature(MobKind::Gob).unwrap().splits, Some(MobKind::Gob), "and a piece of it can be cut again");
 }
 
+/// One blow at a fresh slime that would live through many, at each of three heights: the harm of them all, and the most there were of it.
+fn one_blow_each(a: Weapon, ready: impl Fn(&mut World)) -> (i32, usize) {
+    let (mut harm, mut most) = (0, 0);
+    for pitch in [-0.7, -0.55, -0.3] {
+        let mut w = with(MobKind::Slime);
+        pin(&mut w, 0.1);
+        w.player.weapons.push(a);
+        wield(&mut w, a);
+        assert_eq!(w.player.weapon, a);
+        ready(&mut w);
+        (w.mobs[0].hp, w.mobs[0].max_hp) = (20, 20);
+        harm += blow(&mut w, 1.2, pitch);
+        most = most.max(living(&w).len());
+    }
+    (harm, most)
+}
+
+#[test]
+fn a_hammer_makes_no_two_of_it() {
+    let (harm, most) = one_blow_each(Weapon::Maul, |_| {});
+    assert!(harm > 0 && most == 1, "harm {harm}, {most} of it");
+}
+
+#[test]
+fn a_sword_edged_with_stone_makes_no_two_of_it() {
+    assert!(one_blow_each(Weapon::Sword, |_| {}).1 > 1, "its own edge does");
+    let (harm, most) = one_blow_each(Weapon::Sword, |w| w.lab_edge(Stuff::Stone));
+    assert!(harm > 0 && most == 1, "harm {harm}, {most} of it");
+}
+
+#[test]
+fn a_slime_can_be_killed_with_a_hammer() {
+    let mut w = with(MobKind::Slime);
+    pin(&mut w, 0.1);
+    w.player.weapons.push(Weapon::Maul);
+    wield(&mut w, Weapon::Maul);
+    let mut n = 0;
+    while n < 60 && !living(&w).is_empty() {
+        blow(&mut w, 1.2, [-0.55, -0.3, -0.7][n % 3]);
+        n += 1;
+        assert!(living(&w).len() <= 1, "in two after {n} blows");
+    }
+    assert!(living(&w).is_empty(), "it stands after {n} blows");
+}
+
 /// The blade says where it comes apart, and there is jelly behind the cut and no hollow.
 #[test]
 fn a_blade_near_its_edge_takes_a_small_piece_and_through_the_middle_two_alike() {

@@ -3,6 +3,38 @@
 use gem_matter::same::{Alike, Same};
 use super::*;
 use crate::{sim::angle_gap, tuning::guard::*};
+use std::f32::consts::{PI, TAU};
+
+/// Where a held blow comes from, as the player sees it, with either hand. `Own`: they have not said, and the weapon goes its usual way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Side { #[default] Own, Left, Right, Above }
+crate::pack::pack_enum!(Side { Own, Left, Right, Above });
+
+/// The side a blow is held back to, and which way one looked when it was drawn: round and up, in radians.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Drawn { pub side: Side, pub face: f32, pub pitch: f32 }
+crate::pack::pack!(Drawn { side, face, pitch });
+
+impl Drawn {
+    /// A clear turn of the view since it was drawn says where the blow comes from, and without one the step does.
+    fn reads(&mut self, input: &Input, face: f32) {
+        let turned = input.aim.map_or(0., |aim| (aim - self.face + PI).rem_euclid(TAU) - PI);
+        let (aside, up) = (turned.abs() / TURNED, (input.pitch - self.pitch) / RAISED);
+        self.side = if up >= 1. && up > aside { Side::Above }
+            else if aside >= 1. { if turned < 0. { Side::Left } else { Side::Right } }
+            else { stepped(input, input.aim.unwrap_or(face)) };
+    }
+}
+/// The side a step goes to, for somebody who looks along `face`.
+fn stepped(input: &Input, face: f32) -> Side {
+    let (s, c) = face.sine_cosine();
+    let (ahead, right) = (input.mx * c + input.my * s, input.my * c - input.mx * s);
+    let step = ahead.hypotenuse(right);
+    if step < STEPPED { Side::Own }
+    else if right.abs() >= step * SIDELONG { if right < 0. { Side::Left } else { Side::Right } }
+    else if ahead > 0. { Side::Above }
+    else { Side::Own }
+}
 
 impl Weapon {
     pub(crate) fn supports_parry(self) -> bool { self.info().balls == 0 && !self.uses_shafts() }
@@ -14,6 +46,23 @@ impl Player {
     /// How far the guard rises during the same parry window in either view.
     pub fn parry_raise_at(&self, age: f32) -> f32 {
         gem_matter::smooth(0., OPENS, age) * (1. - gem_matter::smooth(CLOSES, SPECIAL, age))
+    }
+
+    /// Whether what is in hand can be held back to more than one side.
+    fn takes_sides(&self) -> bool { matches!(self.gear.like(self.weapon), Sword | Maul) }
+
+    /// How a held blow goes from the side it is drawn back to. The left hand does what the right one does, mirrored.
+    pub fn held_motion(&self) -> gem_matter::Act {
+        use gem_matter::Act;
+        if !self.takes_sides() { return Act::Charge; }
+        let across = match self.arms.drawn.side {
+            Side::Own => return Act::Charge,
+            Side::Above => return Act::Fell,
+            Side::Left => self.weapon_hand() == crate::wield::Hand::Right,
+            Side::Right => self.weapon_hand() == crate::wield::Hand::Left,
+        };
+        // Unasked, a maul comes down from the shoulder before it goes across. Asked for that side, it goes level.
+        if !across { Act::Reap } else if self.gear.like(self.weapon) == Maul { Act::Stir } else { Act::Charge }
     }
 
     pub fn can_parry(&self) -> bool {
@@ -37,6 +86,7 @@ impl World {
             let cancel = cancel || if left { input.attack || input.offhand && !offhand } else { input.offhand };
             let held = if left { offhand } else { primary && input.attack };
             if held && !cancel && p.can_parry() {
+                if p.takes_sides() { let face = p.face; p.arms.drawn.reads(&input, face); }
                 input.attack = false;
                 return input;
             }
@@ -82,6 +132,7 @@ impl World {
             let p = &mut self.player;
             if p.can_parry() && self.time >= p.ready_at && p.arms.counter <= self.time {
                 (p.act, p.act_t) = (Act::Charge, 0.);
+                p.arms.drawn = Drawn { side: Side::Own, face: input.aim.unwrap_or(p.face), pitch: input.pitch };
                 input.attack = false;
             }
         }

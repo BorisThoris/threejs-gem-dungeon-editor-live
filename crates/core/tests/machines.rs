@@ -470,6 +470,10 @@ fn a_bow_is_taken_down_and_hung_elsewhere_and_shoots_whoever_goes_through_its_wi
     assert_eq!(uses(&mut w, "Take it off the wall"), 0, "it is drawn");
     stands(&mut w, AT, 1.);
     assert_eq!(w.floor.things[bow].state, SLACK);
+    // Its dart has only just hit, and a hand that is hurt takes nothing.
+    w.lab_uses(bow);
+    assert!(!w.floor.things[bow].gone);
+    stands(&mut w, (AT.0, AT.1 + 2.), 1.);
     w.lab_uses(bow);
     assert!(w.floor.things[bow].gone && w.pull_ends(plate).is_none(), "nothing pulls at a bow that is not there");
     assert_eq!(w.player.gear.piece.as_ref().map(|p| (p.figure, p.body.left)), Some((Figure::Wallbow, left)));

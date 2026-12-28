@@ -577,10 +577,10 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
                 p.loot.put_for_tape(&mut out);
                 for byte in out.0 { h.n(byte as u64); }
             }
-            if p.arms != Default::default() || p.craft.working.active() || p.craft.spell != Default::default() {
+            if p.arms.counts() || p.craft.working.active() || p.craft.spell != Default::default() {
                 use crate::pack::Pack;
                 let mut out = crate::pack::Out::default();
-                p.arms.put(&mut out); p.craft.spell.put(&mut out); p.craft.working.put(&mut out);
+                p.arms.put_for_tape(&mut out); p.craft.spell.put(&mut out); p.craft.working.put(&mut out);
                 for byte in out.0 { h.n(byte as u64); }
             }
             for (i, t) in p.gear.torches.iter().enumerate() { if let Some(t) = t { h.n(i as u64); h.f(&[t.left]); h.b(&[t.lit]); h.body(&t.piece.body); } }

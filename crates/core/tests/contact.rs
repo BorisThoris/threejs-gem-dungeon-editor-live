@@ -343,7 +343,8 @@ fn holding_the_other_button_commits_once_unless_a_shield_is_ready() {
 fn the_drawn_blow_survives_an_exact_save() {
     let mut w = before(1.3, 0., guard(false));
     let aim = Some(w.player.face);
-    for _ in 0..24 { w.step(&Input { combat: true, attack: true, aim, ..Input::default() }); }
+    // The last of the hold steps to the right, and so the cut comes from there.
+    for n in 0..24 { w.step(&Input { combat: true, attack: true, aim, my: if n == 23 { -1. } else { 0. }, ..Input::default() }); }
     assert_eq!(w.player.act, Act::Charge);
     w.events.clear();
     let mut copy = World::save_unpack(&w.save_pack()).0.expect("the charge is in the save");
@@ -351,7 +352,10 @@ fn the_drawn_blow_survives_an_exact_save() {
         let input = Input { aim, ..Input::default() };
         w.step(&input);
         copy.step(&input);
-        if n == 0 { assert!(w.player.arms.charged() && copy.player.arms.charged()); }
+        if n == 0 {
+            assert!(w.player.arms.charged() && copy.player.arms.charged());
+            for w in [&w, &copy] { assert_eq!(w.player.blow_motion(Weapon::Sword), gem_matter::Act::Reap); }
+        }
         w.events.clear();
         copy.events.clear();
     }
@@ -380,6 +384,97 @@ fn charges(w: &mut World, pitch: f32) {
     assert_eq!(w.player.act, Act::Charge);
     w.step(&Input { aim, pitch, ..Input::default() });
     assert!(w.player.arms.charged());
+}
+
+/// Holds the blow of that hand to its full weight and lets it go. At the end of the hold one steps so far ahead and to the right, and looks so
+/// far round and up from where it was drawn.
+fn draws(w: &mut World, hand: gem_core::wield::Hand, aims: bool, (ahead, right): (f32, f32), (round, up): (f32, f32)) -> gem_matter::Act {
+    let main = hand == gem_core::wield::Hand::Right;
+    let face = w.player.face;
+    let (s, c) = face.sin_cos();
+    let hold = Input { combat: main, attack: main, offhand: !main, offhand_draw: !main, aim: aims.then_some(face), ..Input::default() };
+    w.step(&hold);
+    assert_eq!(w.player.act, Act::Charge, "{hand:?}");
+    while w.player.act_t < w.player.charge_time() { w.step(&hold); }
+    let aim = aims.then_some(face + round);
+    w.step(&Input { mx: ahead * c - right * s, my: ahead * s + right * c, aim, pitch: up, ..hold });
+    w.step(&Input { aim, pitch: up, ..Input::default() });
+    assert!(w.player.arms.charged() && w.player.weapon_hand() == hand);
+    w.player.blow_motion(w.player.weapon)
+}
+/// Somebody with that weapon in that hand and nobody before them.
+fn armed(weapon: Weapon, hand: gem_core::wield::Hand) -> World {
+    let mut w = before(1.3, 0., |_| {});
+    if !w.player.weapons.contains(&weapon) { w.player.weapons.push(weapon); }
+    assert!(w.equip_in(hand, weapon).is_empty());
+    for _ in 0..45 { w.step(&Input::default()); }
+    w
+}
+
+#[test]
+fn a_step_to_the_side_chooses_the_side_of_a_charged_cut() {
+    use gem_core::wield::Hand::{Left, Right};
+    use gem_matter::Act::{Charge, Fell, Reap, Stir};
+    // From the left, from the right and from above, as the player sees it. The left hand is the right one mirrored.
+    for (weapon, hand, from) in [(Weapon::Sword, Right, [Charge, Reap, Fell]), (Weapon::Sword, Left, [Reap, Charge, Fell]), (Weapon::Maul, Right, [Stir, Reap, Fell])] {
+        for (step, motion) in [((0., -1.), from[0]), ((0., 1.), from[1]), ((0.7, 0.7), from[1]), ((1., 0.), from[2]), ((0., 0.), Charge), ((-1., 0.), Charge)] {
+            let mut w = armed(weapon, hand);
+            assert_eq!(draws(&mut w, hand, true, step, (0., 0.)), motion, "{weapon:?} {hand:?} {step:?}");
+        }
+    }
+    // Whoever stands on the side it comes from is met first.
+    for (right, side) in [(-1., 6.4), (1., 5.6)] {
+        let mut w = before(1.4, 0., |w| {
+            w.lab_guard(9.5, 6.4, false);
+            w.lab_guard(9.8, 5.6, false);
+            for m in &mut w.mobs { m.set(Mode::Stagger); m.timer = 9.; m.face = 0.; }
+        });
+        let aim = Some(w.player.face);
+        for _ in 0..45 { w.step(&Input { aim, ..Input::default() }); }
+        w.events.clear();
+        draws(&mut w, Right, true, (0., right), (0., -0.25));
+        for _ in 0..60 {
+            if w.events.iter().any(|e| e.kind == Ev::Swing) { break; }
+            w.step(&Input { aim, pitch: -0.25, ..Input::default() });
+        }
+        let first = w.events.iter().find(|e| e.kind == Ev::Hit).expect("somebody is struck");
+        assert!((first.y - 6.) * (side - 6.) > 0., "stepping {right} meets {} first", first.y);
+    }
+}
+
+#[test]
+fn a_step_chooses_the_side_with_no_aim_given_too() {
+    use gem_core::wield::Hand::Right;
+    use gem_matter::Act::{Charge, Fell, Reap};
+    for (step, motion) in [((0., -1.), Charge), ((0., 1.), Reap), ((1., 0.), Fell)] {
+        let mut w = armed(Weapon::Sword, Right);
+        assert_eq!(draws(&mut w, Right, false, step, (0., 0.)), motion, "{step:?}");
+    }
+}
+
+#[test]
+fn a_turn_of_the_mouse_wins_over_the_step() {
+    use gem_core::wield::Hand::Right;
+    use gem_matter::Act::{Charge, Fell, Reap};
+    let ahead = (1., 0.);
+    for (step, turn, motion) in [(ahead, (-0.3, 0.), Charge), (ahead, (0.3, 0.), Reap), ((0., 1.), (-0.3, 0.), Charge), ((0., 1.), (0., 0.4), Fell),
+        // Too little of a turn to say anything, and a look down, which says nothing.
+        (ahead, (0.05, 0.), Fell), ((0., 1.), (0., -0.4), Reap)] {
+        let mut w = armed(Weapon::Sword, Right);
+        assert_eq!(draws(&mut w, Right, true, step, turn), motion, "{step:?} {turn:?}");
+    }
+}
+
+#[test]
+fn a_click_is_the_same_blow_wherever_one_steps() {
+    use gem_core::arsenal::Side;
+    for (mx, my) in [(0., 0.), (-1., 0.), (0., 1.), (0., -1.)] {
+        let mut w = armed(Weapon::Sword, gem_core::wield::Hand::Right);
+        let aim = Some(w.player.face);
+        for n in 0..4 { w.step(&Input { combat: n < 3, attack: n < 3, mx, my, aim, ..Input::default() }); }
+        assert_eq!(w.player.act, Act::Attack);
+        assert_eq!((w.player.blow_motion(Weapon::Sword), w.player.arms.drawn.side), (gem_matter::Act::Attack, Side::Own), "{mx} {my}");
+    }
 }
 
 #[test]

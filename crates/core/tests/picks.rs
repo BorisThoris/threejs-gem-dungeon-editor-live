@@ -55,9 +55,11 @@ fn a_miner_drops_what_he_digs_with() {
     let mut n = 0;
     while !w.lost.iter().any(|l| w.would_do(l)) { n += 1; assert!(n < 3600, "nothing fell from his hand"); for m in &mut w.mobs { m.hp = 1; } w.step(&Input { attack: n % 60 == 1, ..up }); }
     go(&mut w, &up, 1.);
-    // It is there for whoever comes back for it, long after.
+    // It is there for whoever comes back for it, long after, if nobody else has. Out of what is left of him a Husk would stand up, and
+    // that takes a pick that lies about.
     (w.player.x, w.player.y) = (15., 10.);
-    go(&mut w, &up, 150.);
+    for _ in 0..150 * 60 { w.mobs.clear(); w.step(&up); }
+    w.mobs.clear();
     let l = w.lost.iter().find(|l| w.would_do(l)).expect("what he held");
     assert_eq!(l.figure, Figure::Bonehand);
     (w.player.x, w.player.y) = (l.at.0, l.at.1 + 1.);

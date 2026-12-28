@@ -1070,6 +1070,8 @@ pub mod minds {
     pub const GUARD_WARY: f32 = 3.;
     /// How much of the crouch must be settled to sneak, from 0 to 1.
     pub const SNEAK_BEND: f32 = 0.65;
+    /// How far beside the line of sight, in tiles, a body still counts as under it. A bare rib cage is mostly gaps.
+    pub const SNEAK_SIGHT: f32 = 0.1;
     /// What it feels about it while it searches, beyond its own girth; for how long it does that, and how fast, as a share of how
     /// fast it goes; and how long it pushes at what is in its way.
     pub const FEELS_ROUND: f32 = 0.6;
@@ -4393,6 +4395,12 @@ pub mod guard {
     pub const CHARGE: f32 = 0.17;
     pub const WEIGHT: f32 = 0.68;
     pub const DRAWN: f32 = gem_matter::hands::DRAWN;
+    /// How far one turns while a blow is held back before that says where it comes from, in radians: to a side, and up.
+    pub const TURNED: f32 = 0.14;
+    pub const RAISED: f32 = 0.21;
+    /// The least step that says it, as a part of a full one, and how much of a step has to go aside for it to be a step to the side.
+    pub const STEPPED: f32 = 0.3;
+    pub const SIDELONG: f32 = 0.45;
 }
 pub mod contact {
     /// Moments the swing is looked at in, and how much of a weapon's length its end is.

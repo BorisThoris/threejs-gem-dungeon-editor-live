@@ -227,6 +227,14 @@ const CHARGED_CUT: [Hold; 7] = [
     hold(v(1.28, 0.58, -0.38), v(0.30, 0.80, 0.52), v(0.2, 0.4, -0.8), 0.88, RIGHT),
     SWORD[6],
 ];
+/// The full cut the other way: laid back past the right shoulder, level across the belt and out on the left.
+const REAP: [Hold; 7] = [
+    SWORD[0], SWORD[1],
+    hold(v(1.12, 0.50, -0.34), v(0.45, 0.86, 0.20), v(0.80, -0.35, -0.45), 0.7, v(0.6, 0.85, -0.70)),
+    hold(v(1.55, -0.04, -0.22), v(0.84, -0.53, 0.08), v(-0.10, -0.70, -0.70), 0.5, v(0.85, 0.55, -0.80)),
+    hold(v(1.42, -0.44, -0.28), v(0.27, -0.95, -0.10), v(-0.45, -0.15, -0.88), 0.4, v(0.85, 0.35, -0.80)),
+    SWORD[5], SWORD[6],
+];
 /// A thrust led by the point, well back before the wrist follows it all the way out.
 const CHARGED_POINT: [Hold; 7] = [
     THRUST[0],
@@ -236,13 +244,18 @@ const CHARGED_POINT: [Hold; 7] = [
     hold(v(1.79, -0.17, -0.28), v(0.97, -0.20, 0.12), v(0.3, 0.9, 0.), 1.14, v(0.70, 0.53, -0.65)),
     THRUST[5], THRUST[6],
 ];
-fn charged(f: Figure, t: f32) -> Hold {
+/// Only a sword and a maul are swung from more than one side when they are held back. Everything else has its one charged blow.
+fn sided(f: Figure, act: Act) -> Act {
+    if matches!(act, Act::Reap | Act::Fell) && !matches!(f, Figure::ArmSword | Figure::ArmMaul) { Act::Charge } else { act }
+}
+fn charged(f: Figure, act: Act, t: f32) -> Hold {
     let point = matches!(f, Figure::ArmSpear | Figure::ArmGreatsword | Figure::ArmKnife);
-    let mut keys = if point { CHARGED_POINT } else { CHARGED_CUT };
+    let mut keys = match act { Act::Reap => REAP, Act::Fell => tools::FELL, _ if point => CHARGED_POINT, _ => CHARGED_CUT };
     keys[0] = match f {
         Figure::ArmAxe | Figure::ArmMaul | Figure::ArmFlail => AXE[0],
         Figure::ArmBill | Figure::ArmStaff => SPEAR[0],
         Figure::ArmPick => tools::DROP[0],
+        Figure::ArmSword => SWORD[0],
         _ => keys[0],
     };
     keys[6] = keys[0];
@@ -258,7 +271,8 @@ fn charged(f: Figure, t: f32) -> Hold {
     h
 }
 fn edge_swing(f: Figure, act: Act, t: f32) -> Hold {
-    if act == Act::Charge { return charged(f, t); }
+    let act = sided(f, act);
+    if matches!(act, Act::Charge | Act::Reap | Act::Fell) { return charged(f, act, t); }
     let keys = match f {
         Figure::ArmSpear => &THRUST,
         Figure::ArmAxe if act == Act::Open => &tools::DROP,
@@ -482,6 +496,12 @@ pub fn riposte(f: Figure, act: Act, t: f32, guard: (f32, f32), out: &mut Vec<cra
     pose_held(f, act, t, weapon_hold(f, act, t, Some(guard)), out);
 }
 
+/// The grip part of the way from one stroke's draw to another's, for a hand that changes its mind while it holds a blow back.
+pub fn redrawn(f: Figure, from: Act, to: Act, t: f32, share: f32) -> (V, R) {
+    let h = weapon_hold(f, from, t, None).blend(weapon_hold(f, to, t, None), share);
+    (place(f) + h.at, aim(h.dir, h.edge))
+}
+
 /// Pose the hand around the moved weapon while the sleeve still comes from its own elbow.
 pub fn regripped(f: Figure, act: Act, t: f32, (at, turn): (V, R), out: &mut Vec<crate::Part>) {
     let mut held = weapon_hold(f, act, t, None);
@@ -680,9 +700,9 @@ mod tests {
         // So much more of a weapon than at rest, or than where the blow begins, may brush past.
         const BRUSHES: f32 = 0.05;
         let mut parts = vec![];
-        for (f, _) in STRUCK { for act in CUTS {
+        for (f, _) in STRUCK { for act in CUTS.into_iter().chain([Act::Reap, Act::Fell]) {
             // The pick is raised before the eyes, and its charged blow comes down from there.
-            if (f, act) == (Figure::ArmPick, Act::Charge) { continue; }
+            if f == Figure::ArmPick && sided(f, act) == Act::Charge { continue; }
             let mut covers = |t: f32| {
                 pose(f, act, t, &mut parts);
                 let (mut over, mut all) = (0, 0);
@@ -700,6 +720,26 @@ mod tests {
                 assert!(share <= most, "{f:?} {act:?}: {share:.2} of it is over the middle {k} parts of 24 into the draw, and {most:.2} may be");
             }
         } }
+    }
+
+    /// A sword goes from left to right in its charged cut and a maul in its return cut. What comes from the other side and from above is their own.
+    #[test]
+    fn each_side_goes_to_the_other_and_the_overhead_comes_down() {
+        for (f, across) in [(Figure::ArmSword, Act::Charge), (Figure::ArmMaul, Act::Stir)] {
+            // Where a place well up the weapon is seen, so far to the right and up at one unit ahead.
+            let sees = |act, t| { let (at, turn) = grip(f, act, t); let V(x, y, z) = at + turn.go(v(0., 0., 1.)); (y / x, z / x) };
+            let goes = |act| {
+                let ((x, z), (to_x, to_z)) = (sees(act, live_span(act).0), sees(act, live_span(act).1));
+                (to_x - x, to_z - z)
+            };
+            for (act, way) in [(across, 1.), (Act::Reap, -1.)] {
+                let (aside, up) = goes(act);
+                assert!(aside * way > 0.8 && up.abs() < aside.abs() * 0.3, "{f:?} {act:?} goes {aside:.2} across and {up:.2} up");
+            }
+            let (aside, up) = goes(Act::Fell);
+            assert!(up < -0.7 && aside.abs() < -up * 0.7, "{f:?} comes down {up:.2} and goes {aside:.2} across");
+            assert!(sees(Act::Fell, BLOW_LANDS).0.abs() < 0.1, "{f:?} comes down on whoever one looks at");
+        }
     }
 
     /// The rules ask the same poses. However a weapon is drawn back, it strikes where it did.

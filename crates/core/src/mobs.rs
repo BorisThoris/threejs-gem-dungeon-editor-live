@@ -910,6 +910,42 @@ impl World {
         }
     }
 
+    /// The bonus the next blow would have from whoever is under the sight, for the sight to show. 0 if the weapon does not come so far, if
+    /// something hides them, or if they pass for furniture. Nothing changes by asking.
+    pub fn sneak_sight(&self) -> i32 {
+        let p = &self.player;
+        // What follows on a blow is no surprise any more.
+        let first = p.arms.beat == 0 || p.arms.rang;
+        let fresh = match p.act {
+            Act::Idle | Act::Walk | Act::Run => first,
+            // Let go too soon it is a light blow, and drawn all the way back it has to be a point.
+            Act::Charge => first && p.arms.hand_blow().is_none() && (p.act_t < p.charge_time() || crate::tuning::arms::charge(p.gear.like(p.weapon)).point),
+            Act::Attack => !self.sim.struck && p.arms.hand_blow().is_none(),
+            _ => false,
+        };
+        // A staff casts at a light touch, and the answer to a parry is quick and not quiet.
+        if !fresh || !self.crouched_for_sneak() || self.sim.nobody || p.weapon == Weapon::Staff || p.arms.counter > self.time
+            || p.visible_weapon_in(p.weapon_hand()) != Some(p.weapon)
+        { return 0; }
+        let (reach, arc, damage) = p.stroke_span();
+        let (reach, _) = self.with_what_is_left(reach, damage);
+        let near = crate::tuning::minds::SNEAK_SIGHT;
+        let (mut parts, mut spare) = (vec![], Default::default());
+        let mut under: Option<(f32, &Mob)> = None;
+        for m in self.mobs.iter().filter(|m| self.in_reach(m, reach, arc)) {
+            let Cut::Ball { eye, dir } = self.aimed_at(p.face, true, m.z) else { continue };
+            m.stand_with(&self.floor, &self.props, &self.building.leaves, self.time, 1., &mut parts, &mut spare);
+            for s in m.contact_slots() {
+                let at = parts[s.part as usize].put(s.at);
+                let to = at - eye;
+                let far = to.dot(dir);
+                if far < 0. || far > under.map_or(reach, |u| u.0) || to.dot(to) - far * far > near * near { continue; }
+                if nav::sees(&self.floor, (p.x, p.y, p.z + p.eyes()), (at.0, at.1, m.z + at.2), true) { under = Some((far, m)); }
+            }
+        }
+        under.filter(|(_, m)| m.mode != Mode::Sleep || gem_matter::anatomy(m.figure()).shams.is_none()).map_or(0, |(_, m)| self.sneak_bonus(m))
+    }
+
     /// The weapon has reached a body. The defender can still stop the blow.
     pub(crate) fn wound_melee(&mut self, m: &mut Mob, damage: i32, angle: f32, push: f32, cut: Cut) {
         let bonus = self.sneak_bonus(m);
@@ -1161,6 +1197,46 @@ mod sneak_tests {
         assert_eq!(world.sneak_bonus(&mob), 2);
         world.player.motion.low = false;
         assert_eq!(world.sneak_bonus(&mob), 0);
+    }
+
+    #[test]
+    fn what_the_sight_promises_is_what_the_blow_does() {
+        // Which weapon, which way the guard faces, whether the player is down, how far off they are and what the guard is at.
+        for (weapon, face, low, far, mode, sneak) in [
+            (Weapon::Knife, PI, true, 0.98, Mode::Idle, true), (Weapon::Sword, PI, true, 0.98, Mode::Idle, true),
+            (Weapon::Knife, 0., true, 0.98, Mode::Idle, false), (Weapon::Knife, PI, false, 0.98, Mode::Idle, false),
+            (Weapon::Knife, PI, true, 2.8, Mode::Idle, false), (Weapon::Knife, PI, true, 0.98, Mode::Chase, false),
+        ] {
+            let (mut w, mut mob) = setup();
+            (mob.hp, mob.max_hp, mob.face) = (90, 90, face);
+            mob.set(mode);
+            w.mobs = vec![mob];
+            for t in &mut w.floor.things { t.gone = true; }
+            w.player.safe_until = 100.;
+            w.player.weapon = weapon;
+            assert_eq!(w.player.visible_weapon_in(w.player.weapon_hand()), Some(weapon));
+            (w.player.x, w.player.px, w.player.motion.low) = (9.5 + far, 9.5 + far, low);
+            let still = Input { aim: Some(PI), pitch: 0.15, ..Default::default() };
+            for _ in 0..28 { w.step(&still); }
+            let what = format!("{weapon:?}, facing {face}, crouched {low}, {far} off, {mode:?}");
+            assert_eq!(w.sneak_sight() > 0, sneak, "the sight: {what}");
+            let mut heard = false;
+            for n in 0..60 { w.step(&Input { attack: n == 0, ..still }); heard |= w.notice == "Sneak strike."; }
+            assert_eq!(heard, sneak, "the blow: {what}");
+        }
+    }
+
+    #[test]
+    fn the_sight_does_not_give_away_what_passes_for_furniture() {
+        let (mut w, _) = setup();
+        for t in &mut w.floor.things { t.gone = true; }
+        w.mobs.clear();
+        w.spawn(MobKind::Mimic, 9.6, 6.);
+        w.mobs[0].set(Mode::Sleep);
+        (w.player.face, w.sim.pitch) = (PI, -0.6);
+        let Cut::Ball { eye, dir } = w.aimed(PI, true) else { unreachable!() };
+        assert!(w.look(eye, dir, 2.).is_some_and(|l| matches!(l.what, crate::inspect::What::Mob(_))), "it is under the sight");
+        assert!(w.sneak_bonus(&w.mobs[0]) > 0 && w.sneak_sight() == 0);
     }
 
     #[test]

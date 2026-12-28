@@ -13,7 +13,7 @@ use crate::map::*;
 use crate::nav::clear;
 use crate::props::{stance, stand};
 use crate::rng::Rng;
-use crate::shards::{weight, whole};
+use crate::shards::{weight, weight_over, whole};
 use crate::state::*;
 use crate::tuning::cages::*;
 use crate::tuning::heat::{HEARTH, THAWS};
@@ -345,7 +345,15 @@ impl World {
     pub(crate) fn lying(&self, tx: i32, ty: i32, from: f32, still: bool) -> f32 {
         let on = |x: f32, y: f32| (x.floor() as i32, y.floor() as i32) == (tx, ty);
         let dead = self.mobs.iter().filter(|m| !m.gone && m.mode == Mode::Dead && m.h < 0.3 && on(m.x, m.y)).map(|m| weighs(m.figure(), &m.body));
-        let lost = self.lost.iter().filter(|l| l.rests && (!still || l.limp.is_none()) && !l.shard.as_ref().is_some_and(|s| s.moored > 0 || s.tie.is_some()) && on(l.at.0, l.at.1)).map(|l| weighs(l.figure, &l.body));
+        let lost = self.lost.iter().filter(|l| l.rests && (!still || l.limp.is_none()) && !l.shard.as_ref().is_some_and(|s| s.moored > 0 || s.tie.is_some())).filter_map(|l| {
+            // Whoever lies there lies across more than one tile, and each bears what is over it.
+            if l.limp.is_some() && !l.body.skin.is_empty() {
+                let (wide, high) = plan(l.figure).size;
+                let near = |at: f32, tile: i32| (at - tile as f32 - 0.5).abs() < wide + high + 0.5;
+                return (near(l.at.0, tx) && near(l.at.1, ty)).then(|| weight_over(l.figure, &l.body, &l.parts, on));
+            }
+            on(l.at.0, l.at.1).then(|| weighs(l.figure, &l.body))
+        });
         // What is part of the floor or hangs over it does not lie there.
         let things = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && t.kind != ThingKind::Bars && !is_hung(t.kind) && !in_floor(t.kind) && t.kind != ThingKind::Slab && on(t.x, t.y)).map(|(i, t)| match (stance(t), t.kind) {
             (Some((f, _)), _) => self.prop(i).map_or_else(|| whole(f), |q| weighs(f, &q.body)),

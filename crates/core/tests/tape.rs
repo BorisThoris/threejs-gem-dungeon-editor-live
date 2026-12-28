@@ -260,6 +260,13 @@ fn every_part_of_the_world_is_counted() {
         change(&mut w);
         assert_eq!(was.differs(&seen(&w)).parted.map(|p| p.parts), Some(vec![name.to_string()]), "{name}");
     }
+    // Which way one looked when a blow was drawn counts once a side is chosen, so a tape from before there were sides holds.
+    use gem_core::arsenal::{Drawn, Side};
+    for (side, parts) in [(Side::Own, None), (Side::Left, Some(vec!["player".to_string()]))] {
+        let mut w = base.clone();
+        w.player.arms.drawn = Drawn { side, face: 1., pitch: 0.2 };
+        assert_eq!(was.differs(&seen(&w)).parted.map(|p| p.parts), parts, "{side:?}");
+    }
 }
 
 #[test]

@@ -129,7 +129,7 @@ const UNWROUGHT: usize = Figure::Creel as usize + 1;
 pub(crate) struct Shape { hash: u64, seen: Vec<&'static str>, before_item_use: bool, before_traversal: bool, before_ranged_arms: bool, figures: usize, linked_shafts: bool, before_mob_drive: bool, before_pairs: bool, before_mob_rejoin: bool }
 impl Shape {
     pub fn of<T: Pack>() -> u64 { Self::layout::<T>(false, false, false, Figure::ALL.len(), true, false, false, false) }
-    /// The shape before a piece of a creature knew which other it makes for and a door opened either way, with everything else as it is.
+    /// The shape before a piece of a creature knew which other it makes for, a door opened either way and a held blow had a side, with everything else as it is.
     pub fn unjoined<T: Pack>() -> u64 { Self::layout::<T>(false, false, false, Figure::ALL.len(), true, false, false, true) }
     /// The shape before weapons could be put together. What is written has not changed for that: there is a figure more.
     pub fn unwrought<T: Pack>() -> u64 { Self::layout::<T>(false, false, false, UNWROUGHT, true, false, false, true) }
@@ -189,7 +189,7 @@ pub(crate) trait Parts {
 }
 /// A struct, field by field. See the top of this file.
 macro_rules! pack {
-    ($t:ident { $($f:ident),* $(,)? } $(item_use { $new:ident })? $(traversal { $motion:ident })? $(linked_shafts { $flights:ident })? $(both_ways { $away:ident })? $(anew { $($g:ident: $e:expr),* $(,)? })?) => {
+    ($t:ident { $($f:ident),* $(,)? } $(item_use { $new:ident })? $(traversal { $motion:ident })? $(linked_shafts { $flights:ident })? $(sided { $away:ident })? $(anew { $($g:ident: $e:expr),* $(,)? })?) => {
         impl $crate::pack::Parts for $t {
             fn names(&self) -> &'static [&'static str] { &[$(stringify!($f),)* $(stringify!($new),)? $(stringify!($motion),)? $(stringify!($flights),)? $(stringify!($away),)?] }
             #[allow(unused)]
@@ -473,10 +473,10 @@ impl Pack for Act {
     fn put(&self, out: &mut Out) { out.byte(*self as u8); }
     fn get(input: &mut In) -> Option<Self> {
         use Act::*;
-        [Idle, Walk, Attack, Stagger, Dead, Sleep, Rise, Carry, Kneel, Cast, Dive, Down, Under, Stir, Fly, Open, Kick, Charge]
+        [Idle, Walk, Attack, Stagger, Dead, Sleep, Rise, Carry, Kneel, Cast, Dive, Down, Under, Stir, Fly, Open, Kick, Charge, Reap, Fell]
             .get(input.byte()? as usize).copied()
     }
-    // Charge uses a new discriminant; earlier pose bytes and their save identity still have the same meaning.
+    // Charge, Reap and Fell use new discriminants; earlier pose bytes and their save identity still have the same meaning.
     fn shape(s: &mut Shape) {
         s.named(concat!(module_path!(), "::Act Idle Walk Attack Stagger Dead Sleep Rise Carry Kneel Cast Dive Down Under Stir Fly Open Kick"), |_| {});
     }

@@ -153,7 +153,18 @@ fn a_blast_throws_them_and_none_is_lost() {
     for (i, _) in &all { assert!(!w.floor.things[*i].gone && got_at(&w, *i) && !w.goes(*i), "{:?} at {:?}", w.floor.things[*i].kind, at(&w, *i)); }
 }
 
-/// On real floors, with every gem and key of them blown about and what stands there broken over them.
+/// Steps into a hole and is on the floor below.
+fn falls(mut w: World) -> World {
+    let depth = w.depth;
+    let (x, y) = w.ways_down().next().expect("a hole");
+    let p = &mut w.player;
+    (p.x, p.y, p.px, p.py, p.vx, p.vy) = (x, y, x, y, 0., 0.);
+    for _ in 0..1200 { if w.depth > depth { break; } w.player.lives = 9; w.step(&Input::default()); }
+    assert_eq!(w.depth, depth + 1, "seed {}: it goes down", w.seed);
+    w
+}
+/// On real floors, with every gem and key of them blown about and what stands there broken over them. A blast digs through the floor as
+/// well: what lay there goes down the hole, one can go after it, and all of it lies below where it can be walked to.
 #[test]
 fn whatever_is_done_to_a_floor_every_gem_and_key_can_still_be_walked_to() {
     let mut n = 0;
@@ -166,11 +177,32 @@ fn whatever_is_done_to_a_floor_every_gem_and_key_can_still_be_walked_to() {
         for i in &want { let (x, y) = at(&w, *i); w.lab_bomb(x + 0.4, y + 0.3); w.lab_bomb(x - 0.8, y + 0.5); }
         run(&mut w, 14.);
         let after = w.floor.reachable(true);
+        let mut down = vec![];
         for (i, could) in want.iter().zip(could) {
-            let p = at(&w, *i);
-            assert!(!w.floor.things[*i].gone && (!could || got_at(&w, *i) && after[w.floor.idx(p.0, p.1)]), "seed {seed}: {:?} at {p:?}", w.floor.things[*i].kind);
+            let (p, kind) = (at(&w, *i), w.floor.things[*i].kind);
             n += 1;
+            if w.floor.things[*i].gone {
+                assert!(w.ways_down().any(|(x, y)| w.floor.idx(x, y) == w.floor.idx(p.0, p.1)), "seed {seed}: {kind:?} at {p:?} is gone, and there is no hole");
+                down.push(kind);
+                continue;
+            }
+            assert!(!could || got_at(&w, *i) && after[w.floor.idx(p.0, p.1)], "seed {seed}: {kind:?} at {p:?}");
         }
+        if down.is_empty() { continue; }
+        let fell = |k: ThingKind| w.fallen.iter().filter(|f| f.depth == w.depth + 1 && matches!(f.what, ground::What::Thing(kind, _) if kind == k)).count();
+        for k in [ThingKind::Gem, ThingKind::Key] { assert!(fell(k) >= down.iter().filter(|d| **d == k).count(), "seed {seed}: {k:?} went down and is not on its way"); }
+        w.way_on().unwrap();
+        // Against the same fall with nothing gone before.
+        let all = fell(ThingKind::Gem) + fell(ThingKind::Key);
+        let mut bare = w.clone();
+        bare.fallen.clear();
+        let (below, bare) = (falls(w), falls(bare));
+        let lie = |w: &World| w.floor.things.iter().filter(|t| matches!(t.kind, ThingKind::Gem | ThingKind::Key) && !t.gone).map(|t| (t.id, t.kind, t.x, t.y)).collect::<Vec<_>>();
+        let had = lie(&bare);
+        let came: Vec<_> = lie(&below).into_iter().filter(|a| !had.iter().any(|b| (a.1, a.2, a.3) == (b.1, b.2, b.3))).collect();
+        assert_eq!(came.len(), all, "seed {seed}: {came:?} of {down:?}");
+        let reach = below.floor.reachable(false);
+        for (i, kind, x, y) in came { assert!(got_at(&below, i) && reach[below.floor.idx(x, y)], "seed {seed}: {kind:?} at {x}, {y} on the floor below"); }
     }
     if gem_asked::all("how many there are of all the seeds") { assert!(n > 60, "{n}"); }
 }
