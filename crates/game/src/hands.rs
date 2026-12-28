@@ -43,7 +43,7 @@ pub struct Hands {
     throwing: Option<f32>, belt_choice: u8, /// Whether there is a world to do things in, and no menu before it.
     pub playing: bool,
     /// A short press changes weapon or opens the bag. A long press does neither.
-    /// The left stick pressed in and let go drops a key; held, it takes the satchel off or on.
+    /// The left stick pressed in and let go does nothing by itself; held, it takes the satchel off or on.
     pad_l3: Option<f32>, pad_use: bool, pad_attack: bool, pad_offhand: bool, pad_guard: bool, offhand_cancelled: bool, pad_y: Option<f32>, pad_back: Option<f32>, quick: bool, heavy_down: bool, prepared: bool,
 }
 
@@ -230,7 +230,7 @@ impl Hands {
             Button::North if self.pad_l3.take().is_some() => p.map = true,
             Button::North => self.pad_y = Some(0.),
             Button::RightTrigger2 => { i.attack = true; self.pad_attack = true; }
-            Button::LeftTrigger2 => if self.pad_l3.take().is_some() { i.kick = true; } else { i.offhand = true; self.pad_offhand = true; },
+            Button::LeftTrigger2 => if self.pad_l3.take().is_some() { i.drop_key = true; } else { i.offhand = true; self.pad_offhand = true; },
             Button::RightTrigger if self.pad_l3.take().is_some() => i.power = true,
             Button::RightTrigger => { i.combat = true; self.pad_guard = true; }
             Button::LeftThumb => self.pad_l3 = Some(0.),
@@ -245,7 +245,8 @@ impl Hands {
         }
     }
     fn pad_release(&mut self, b: Button) {
-        if b == Button::LeftThumb && self.pad_l3.take().is_some() { self.shot.drop_key = true; }
+        // A thumb that runs also presses the stick in by mistake, so letting go of it costs nothing.
+        if b == Button::LeftThumb { self.pad_l3 = None; }
         if b == Button::RightThumb && self.pad_r3.take().is_some() { self.shot.kick = true; }
         if b == Button::West { self.pad_use = false; }
         if b == Button::RightTrigger2 { self.pad_attack = false; }
@@ -535,8 +536,8 @@ mod tests {
         let s = settings();
         let key = keys::key(s.keys[Bind::Inventory as usize]).unwrap();
         // By key both are on the one button. On a pad the window is a tap on Back, which held is the bench's quick turn, and the satchel comes off
-        // while the left stick is held in, which let go of sooner drops a key.
-        for (hand, long, comes) in [(None, false, [0, 1, 0, 0]), (None, true, [1, 0, 0, 0]), (Some(Button::Select), false, [0, 1, 0, 0]), (Some(Button::Select), true, [0, 0, 0, 1]), (Some(Button::LeftThumb), false, [0, 0, 1, 0]), (Some(Button::LeftThumb), true, [1, 0, 0, 0])] {
+        // while the left stick is held in, which let go of sooner does nothing.
+        for (hand, long, comes) in [(None, false, [0, 1, 0, 0]), (None, true, [1, 0, 0, 0]), (Some(Button::Select), false, [0, 1, 0, 0]), (Some(Button::Select), true, [0, 0, 0, 1]), (Some(Button::LeftThumb), false, [0, 0, 0, 0]), (Some(Button::LeftThumb), true, [1, 0, 0, 0])] {
             let mut h = hands();
             h.playing = true;
             match hand { Some(b) => h.pad_press(b), None => h.key(key, true, false, &s, false) }
@@ -550,6 +551,27 @@ mod tests {
         let mut h = hands();
         h.key(key, true, false, &s, false);
         assert!(h.take(0.02, &s).1.inventory, "it closes the window at once");
+    }
+    #[test]
+    fn a_lone_click_of_the_left_stick_drops_nothing() {
+        let s = settings();
+        let mut h = hands();
+        h.playing = true;
+        h.pad_press(Button::LeftThumb);
+        h.take(0.05, &s);
+        h.pad_release(Button::LeftThumb);
+        // Long enough for a stick still held in to take the satchel off.
+        for _ in 0..30 {
+            let i = h.take(0.02, &s).0;
+            assert!(!i.drop_key && !i.bag && !i.kick, "a click and nothing with it");
+        }
+        h.pad_press(Button::LeftThumb);
+        h.pad_press(Button::LeftTrigger2);
+        let i = h.take(0.02, &s).0;
+        assert!(i.drop_key && !i.kick && !i.offhand, "with the left trigger it drops, and that hand does not strike");
+        h.pad_release(Button::LeftTrigger2);
+        h.pad_release(Button::LeftThumb);
+        for _ in 0..30 { let i = h.take(0.02, &s).0; assert!(!i.drop_key && !i.bag, "once"); }
     }
     fn settings() -> Settings { let mut s = Settings::default(); keys::fill(&mut s.keys); s }
 

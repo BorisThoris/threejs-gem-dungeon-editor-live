@@ -105,6 +105,41 @@ fn a_crust_bears_a_foot() {
     assert!(burns(&mut hot) > 0);
 }
 
+/// However little of the one meets the other, and whatever lies over them: as much crust is there as was spent of either.
+#[test]
+fn slag_and_water_are_spent_only_where_a_crust_comes_of_it() {
+    for (first, then) in [(Stuff::Water, Stuff::Slag), (Stuff::Slag, Stuff::Water)] { for over in [None, Some(Stuff::Oil)] { for much in [0.02, 0.2, 3.] {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        w.lab_pour(first, 9.5, 7.5);
+        if let Some(s) = over { w.lab_pour(s, 9.5, 7.5); }
+        w.lab_strew(then, 9.5, 7.5, much);
+        let (slag, water, crust) = (w.pools.gone(Stuff::Slag, Why::Set), w.pools.gone(Stuff::Water, Why::Set), w.pools.all_of(Stuff::Clinker));
+        let what = format!("{much} of {then:?} on {first:?} under {over:?}: {slag} and {water} spent, {crust} of crust");
+        assert!((slag - water).abs() < 1e-3 && (slag - crust).abs() < 1e-3, "{what}");
+        assert!(over.is_some() || much < 0.1 || crust > 0.1, "{what}");
+        w.audit().unwrap();
+        balanced(&w);
+    } } }
+}
+
+/// What is left of the deeper of them is under the crust, and so is what lay over or under the one that is spent.
+#[test]
+fn a_crust_lies_over_what_is_left_under_it() {
+    let at = |w: &World| { let (x, y) = (9.6, 7.6); let c = w.pools.cells.iter().find(|c| { let p = w.pools.spot(c.at); (p.0 - x).abs() < 0.125 && (p.1 - y).abs() < 0.125 }).expect("something lies there"); (c.stuff, c.under.map(|u| u.0)) };
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    w.lab_pour(Stuff::Water, 9.6, 7.6);
+    let mut oily = w.clone();
+    w.lab_strew(Stuff::Slag, 9.6, 7.6, 0.2);
+    assert_eq!(at(&w), (Stuff::Clinker, Some(Stuff::Water)));
+    oily.lab_pour(Stuff::Oil, 9.6, 7.6);
+    assert_eq!(at(&oily), (Stuff::Oil, Some(Stuff::Water)));
+    oily.lab_strew(Stuff::Slag, 9.6, 7.6, 3.);
+    assert_eq!(at(&oily), (Stuff::Clinker, Some(Stuff::Oil)));
+    for w in [&w, &oily] { w.audit().unwrap(); balanced(w); }
+}
+
 /// Everything at once, on slopes, on real floors: what is there is what the books say.
 #[test]
 fn nothing_goes_missing_on_any_floor() {

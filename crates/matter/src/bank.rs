@@ -400,10 +400,23 @@ pub const MEETINGS: [(Stuff, Stuff, Meet); 50] = {
         (Bile, Limestone, Meet::Eat),
     ]
 };
-/// What happens where `a` and `b` touch, and whether `a` is the one the row is about.
-pub fn meet(a: Stuff, b: Stuff) -> Option<(Meet, bool)> {
-    crate::trial::meetings().iter().find_map(|&(p, q, m)| if (p, q) == (a, b) { Some((m, true)) } else if (p, q) == (b, a) { Some((m, false)) } else { None })
+/// What `meet` answers for any two, by their places in `Stuff::ALL`: looked up, as some rooms ask a million times while they are made.
+pub(crate) type Met = [[Option<(Meet, bool)>; Stuff::ALL.len()]; Stuff::ALL.len()];
+/// The table of a list of meetings. Of two rows about the same pair the first counts.
+pub(crate) const fn tabled(list: &[(Stuff, Stuff, Meet)]) -> Met {
+    let (mut t, mut i): (Met, _) = ([[None; Stuff::ALL.len()]; Stuff::ALL.len()], 0);
+    while i < list.len() {
+        let (a, b, m) = list[i];
+        let (a, b) = (a as usize, b as usize);
+        if t[a][b].is_none() { t[b][a] = Some((m, false)); t[a][b] = Some((m, true)); }
+        i += 1;
+    }
+    t
 }
+pub(crate) static MET: Met = tabled(&MEETINGS);
+/// What happens where `a` and `b` touch, and whether `a` is the one the row is about.
+#[inline]
+pub fn meet(a: Stuff, b: Stuff) -> Option<(Meet, bool)> { crate::trial::table()[a as usize][b as usize] }
 /// Whether the first eats the second away; and whether there is anything it eats.
 pub fn eats(a: Stuff, b: Stuff) -> bool { meet(a, b) == Some((Meet::Eat, true)) }
 pub fn devours(s: Stuff) -> bool { crate::trial::meetings().iter().any(|m| m.0 == s && m.2 == Meet::Eat) }
@@ -498,6 +511,12 @@ mod tests {
             assert!(Stuff::ALL[..i].iter().all(|o| o.row().name != r.name), "two called {}", r.name);
             if let Some(f) = r.flow { assert!(f.lasts > 0. && f.stands > 0. && f.stands <= 1.); assert_eq!(f.fuel > 0., r.tinder > 0., "{s:?} burns or it does not"); }
         }
+    }
+
+    #[test]
+    fn the_table_says_what_the_list_says() {
+        let listed = |a: Stuff, b: Stuff| MEETINGS.iter().find_map(|&(p, q, m)| if (p, q) == (a, b) { Some((m, true)) } else if (p, q) == (b, a) { Some((m, false)) } else { None });
+        for a in Stuff::ALL { for b in Stuff::ALL { assert_eq!(meet(a, b), listed(a, b), "{a:?} and {b:?}"); } }
     }
 
     #[test]

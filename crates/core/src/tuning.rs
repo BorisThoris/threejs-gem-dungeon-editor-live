@@ -572,6 +572,13 @@ pub mod bags {
     /// How often what stands too close to another is moved aside, and how near the edge of its own place that may bring it.
     pub const ASIDE: usize = 24;
     pub const KEEPS: f32 = 0.012;
+    /// How fast what stands in it flies when it is struck, in tiles a second: from a blade like a sword or lighter, and at the most, as
+    /// from a boot. How much of that is upward as well.
+    pub const FLINGS: (f32, f32) = (4.2, 5.);
+    pub const FLINGS_UP: f32 = 0.9;
+    /// How many fly for each tile a second, and how far apart they go: so many radians for each tile that one stands aside of the blow.
+    pub const EMPTIES: f32 = 0.5;
+    pub const FANS: f32 = 0.8;
 }
 /// What is thrown or put down out of the satchel: see `crate::tossing`.
 pub mod tossing {
@@ -4173,6 +4180,8 @@ pub mod picks {
     pub const SLIDES: f32 = 0.7;
     pub const STICKS: f32 = 0.35;
     pub const RINGS: f32 = 0.1;
+    /// The least and the most that a weapon takes out of furniture and doors, in times what a plain sword takes with the same harm.
+    pub const SUITS: (f32, f32) = (0.4, 2.);
     /// What a blow takes off the point, where an edge that is drawn along stone loses 1.
     pub const KEEPS: f32 = 0.15;
     /// Share of the usual wear when a point cuts brittle rubble that can move with the blow.

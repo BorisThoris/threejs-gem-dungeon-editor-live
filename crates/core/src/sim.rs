@@ -1126,7 +1126,7 @@ impl World {
                 let z = self.floor.foot_of(&self.floor.things[i]);
                 let cut = exact.as_ref().map_or_else(|| self.aimed_at(a, thrust, z), |t| self.edge_cut(z, t));
                 self.lets_out();
-                self.chip(i, damage, a, cut);
+                self.chip_by_hand(i, damage, a, cut);
                 self.checks_prop(i);
             }
         }

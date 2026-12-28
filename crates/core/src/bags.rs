@@ -445,6 +445,26 @@ impl World {
         self.lying.push(Lies { thing: k, turn: turn.then(s.turn), h: s.h + BOTTOM, perched: false });
         self.satchel_settles(i);
     }
+    /// A blow or a boot has come into it at a point, going that way: what stands nearest to there flies out over the far side, or
+    /// comes down in it again. The satchel stays where it is. Says whether anything went.
+    pub(crate) fn satchel_jolted(&mut self, i: usize, at: (f32, f32), face: f32, speed: f32) -> bool {
+        let off = |k: usize| { let t = &self.floor.things[k]; (t.x - at.0, t.y - at.1) };
+        // Of two as near, the one in the earlier place goes first.
+        let mut near: Vec<(usize, f32)> = self.satchel_holds(i).into_iter().map(|(k, _)| { let (dx, dy) = off(k); (k, dx.hypotenuse(dy)) }).collect();
+        near.sort_by(|a, b| a.1.against(&b.1));
+        near.truncate(((speed * EMPTIES).round() as usize).larger(1));
+        let (s, c) = face.sine_cosine();
+        let ways: Vec<(usize, f32)> = near.into_iter().map(|(k, _)| { let (dx, dy) = off(k); (k, face + (dy * c - dx * s) * FANS) }).collect();
+        let mut any = false;
+        for (k, way) in ways {
+            if !self.goods_knocked(k, way, speed, speed * FLINGS_UP) { continue; }
+            // It flew out of a bag, and nobody threw it at anybody.
+            if let Some(s) = self.lost.iter_mut().find(|l| l.goods() == Some(k)).and_then(|l| l.shard.as_mut()) { s.spares(); }
+            if !any { self.goods_ring(k, speed); }
+            any = true;
+        }
+        any
+    }
     /// The empty place of an open satchel that is nearest to one of them. `but` does not count: it is about to be put there.
     fn satchel_empty(&self, i: usize, near: usize, but: usize) -> Option<usize> {
         let taken: Vec<usize> = self.satchel_holds(i).iter().filter(|h| h.0 != but).map(|h| h.1).collect();

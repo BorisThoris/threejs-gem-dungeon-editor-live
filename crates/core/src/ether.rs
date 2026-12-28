@@ -63,8 +63,8 @@ pub struct Skin { pub rgb: [u8; 3], pub stuff: Stuff, pub held: bool, /// How ho
 // There are fourteen thousand of them on the Warden.
 const _: () = assert!(size_of::<Skin>() == 12);
 impl Skin {
-    /// The grain that was in this place, by itself again.
-    pub(crate) fn loose(&self, x: f32, y: f32, h: f32, v: (f32, f32, f32), iron: bool) -> Grain { Grain { iron, heat: self.heat as f32 / 255., worth: self.worth, ..Grain::new(x, y, h, v, self.rgb, self.stuff, Mind::Fly) } }
+    /// The grain that was in this place, by itself again. What runs and is worth nothing is as much as it was in the body, and no drop.
+    pub(crate) fn loose(&self, x: f32, y: f32, h: f32, v: (f32, f32, f32), iron: bool) -> Grain { let worth = if self.worth == 0. && self.stuff.row().flow.is_some() { Grain::ITSELF } else { self.worth }; Grain { iron, heat: self.heat as f32 / 255., worth, ..Grain::new(x, y, h, v, self.rgb, self.stuff, Mind::Fly) } }
 }
 
 /// The grains a creature is holding. Nothing is stored for one that has never been touched.
@@ -393,12 +393,20 @@ impl Grain {
     const RUBBLE: f32 = -3.;
     /// Liquid carried through a shaft has volume of its own.
     const SHAFT_DROP: f32 = -4.;
+    /// What runs, out of a body: one grain of it, where a splash is a whole drop out of a pool.
+    const ITSELF: f32 = -5.;
     fn protected(&self) -> bool { self.worth == Self::SPLINTER || self.is_rubble() || self.is_shaft_drop() }
     pub(crate) fn is_shaft_drop(&self) -> bool { self.worth == Self::SHAFT_DROP }
     pub(crate) fn shaft_drop(self) -> Grain { self.worthy(Self::SHAFT_DROP) }
     pub(crate) fn is_rubble(&self) -> bool { self.worth == Self::RUBBLE }
     pub(crate) fn rubble(self) -> Grain { self.worthy(Self::RUBBLE) }
     pub fn stays(&self) -> bool { self.worth < 0. }
+    /// How much of a full cell it is when it comes to lie in one. A full cell of what runs stands a cell high, and one of what heaps
+    /// a tile.
+    fn holds(&self) -> f32 {
+        if self.worth != Self::ITSELF { return crate::tuning::wet::DROP; }
+        crate::crumbs::BIT * if gem_matter::bank::rests(self.stuff).is_some() { 1. } else { crate::tuning::wet::CELLS as f32 }
+    }
     /// Such a bit.
     pub(crate) fn chip(at: (f32, f32, f32), mind: Mind, v: (f32, f32, f32), stuff: Stuff, rgb: [u8; 3]) -> Grain { Grain::new(at.0, at.1, at.2, v, rgb, stuff, mind).worthy(Grain::STAYS) }
     pub(crate) fn splinter(self) -> Grain { self.worthy(Grain::SPLINTER) }
@@ -897,7 +905,7 @@ impl World {
             let (x, y) = self.home(at.0, at.1, at.2, within);
             let host = if loose || (x, y) != (at.0, at.1) { 0 } else { first + *a as u32 + 1 };
             let grain = Grain { host, ..s.loose(x, y, at.2, (w.0 + spin.0 + r.0 * k * 3., w.1 + spin.1 + r.1 * k * 3., w.2 + spin.2 + r.2 * k), blow.iron) };
-            self.free(if roof && grain.worth == 0. { grain.rubble() } else { grain });
+            self.free(if roof && s.worth == 0. { grain.rubble() } else { grain });
         }
         cool(b, &warm);
         s.warm = warm;
@@ -1304,7 +1312,7 @@ impl World {
                         // What runs does not lie there as a grain: it joins what is on the floor, or starts a pool.
                         if g.stuff == Stuff::Ice && g.worth <= 0. && self.snow_takes(g.x, g.y) { self.grains.swap_remove(k); continue; }
                         if matches!(g.stuff, Stuff::Leaf | Stuff::Petal) && g.worth <= 0. && g.worth != Grain::SPLINTER && self.litter_lands(&g) { self.grains.swap_remove(k); continue; }
-                        if g.stuff.row().flow.is_some() && g.worth <= 0. && !g.is_rubble() { if !self.runs_off(&g) { self.pour(g.stuff, g.x, g.y, crate::tuning::wet::DROP); } self.grains.swap_remove(k); continue; }
+                        if g.stuff.row().flow.is_some() && g.worth <= 0. && !g.is_rubble() { if !self.runs_off(&g) { self.pour(g.stuff, g.x, g.y, g.holds()); } self.grains.swap_remove(k); continue; }
                         if self.wet_chip(&mut g) && g.worth == 0. { gone = true; }
                         if g.vh < -1.8 { g.vh *= -0.22 - 0.2 * whim(k); g.vx *= 0.55; g.vy *= 0.55; }
                         else if self.adrift_slides(&mut g) {}

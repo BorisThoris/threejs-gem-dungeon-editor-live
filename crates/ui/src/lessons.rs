@@ -171,7 +171,8 @@ impl Hints {
                 Ev::Clang if e.mob.is_some() && !like.is_some_and(|a| a.hard) => self.raise(Lesson::Armour), Ev::Disarm => self.raise(Lesson::Dropped), Ev::Arc => self.raise(Lesson::Charge),
                 Ev::Pour => self.raise(Lesson::Leaks),
                 Ev::Wound => if let Some(a) = Ail::ALL.get(e.cells as usize).filter(|a| w.player.wounds.shows(**a)) { self.raise(Lesson::Hurt(*a)); },
-                Ev::Worked => self.raise(Lesson::Turns),
+                // Only the bare hand has a button to turn.
+                Ev::Worked if e.cells == 0 => self.raise(Lesson::Turns),
                 Ev::WardenStep if w.player.lamp_up => self.raise(Lesson::Press(Bind::Lamp)),
                 Ev::Hit if w.player.weapons.len() > 1 => self.raise(Lesson::Press(Bind::NextWeapon)),
                 Ev::SentrySees => self.raise(Lesson::Sentry),
@@ -312,6 +313,24 @@ mod tests {
         assert_eq!(h.waiting(), []);
         h.raise(Lesson::Armour);
         assert_eq!(h.say(&w, &known, 9, true, 1. / 60.).1, Some("armour".into()));
+    }
+
+    #[test]
+    fn a_staff_spell_does_not_teach_the_power_button() {
+        let told = |staff: bool| {
+            let (mut w, mut h) = (lab(), Hints::default());
+            w.lab_guard(9.5, 6.5, true);
+            w.mobs[0].set(Mode::Stagger);
+            w.player.weapons.push(Weapon::Staff);
+            w.player.weapon = Weapon::Staff;
+            (w.player.x, w.player.y, w.player.face, w.player.ether) = (9.5, 8.5, -std::f32::consts::FRAC_PI_2, 50.);
+            w.events.clear();
+            assert!(if staff { w.cast_spell() } else { w.lab_work() }, "staff {staff}: {}", w.notice);
+            assert!(w.events.iter().any(|e| e.kind == Ev::Worked));
+            h.events(&w, &w.events);
+            h.said.contains(&Lesson::Turns)
+        };
+        assert!(told(false) && !told(true));
     }
 
     /// The real thing: a ball into armour, a ball into a barrel, a foot in what came out.

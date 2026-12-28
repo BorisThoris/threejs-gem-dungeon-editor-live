@@ -236,7 +236,7 @@ impl World {
                         _ => self.aimed_at(a, point, z),
                     };
                     self.lets_out();
-                    self.chip(i, damage, a, cut);
+                    self.chip_by_hand(i, damage, a, cut);
                     if sweep {
                         if !self.floor.things[i].gone {
                             if follows_edge && exact.is_some() { self.checks_prop(i); break; }

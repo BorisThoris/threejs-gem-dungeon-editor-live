@@ -135,6 +135,14 @@ impl World {
         self.chip_with(i, damage, angle, cut, crate::tuning::arms::SHAFT_WOOD_BITE);
     }
 
+    /// A blow of what the player has in hand: it says how well it suits the stuff. What sits in a wall is dug, and asks that itself.
+    pub(crate) fn chip_by_hand(&mut self, i: usize, damage: i32, angle: f32, cut: Cut) {
+        let t = &self.floor.things[i];
+        let of = stance(t).filter(|_| !is_set(t.kind)).map(|(f, _)| self.prop(i).map_or_else(|| crate::groan::mostly(f), |p| p.body.mostly(f)));
+        let bite_scale = of.map_or(1., |s| self.suited(s));
+        self.chip_with(i, damage, angle, cut, bite_scale);
+    }
+
     fn chip_with(&mut self, i: usize, damage: i32, angle: f32, cut: Cut, bite_scale: f32) {
         let t = &self.floor.things[i];
         let (x, y, kind) = (t.x, t.y, t.kind);

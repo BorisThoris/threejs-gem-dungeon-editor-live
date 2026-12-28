@@ -608,6 +608,50 @@ fn what_you_look_at_starts_coming_in_half_a_second() {
     assert!(w.loose().0 * 2 < all, "{} of {all} still there after 2 s", w.loose().0);
 }
 
+/// All there has ever been of a stuff on the floor.
+fn came(w: &World, s: gem_matter::Stuff) -> f32 { use flow::Why::*; w.pools.owed(s) + [Dried, Used, Set, Turned, Sunk, Broken, Lost].into_iter().map(|why| w.pools.gone(s, why)).sum::<f32>() }
+/// How many grains of it are in the air.
+fn flying(w: &World, s: gem_matter::Stuff) -> usize { w.grains.iter().filter(|g| g.stuff == s && g.mind == ether::Mind::Fly).count() }
+
+/// A full cell of what runs is a quarter of a tile each way, so a grain out of a body is so much of one and no more.
+#[test]
+fn what_runs_out_of_a_body_is_no_more_than_was_in_it() {
+    let grain = gem_matter::GRAIN * gem_matter::GRAIN * gem_matter::GRAIN * 64.;
+    for s in [gem_matter::Stuff::Water, gem_matter::Stuff::Blood] {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        // With nothing in it, so that all there is comes out of its staves.
+        let i = { let t = w.floor.add_thing(ThingKind::Barrel, 9.5, 7.5, 0); t.n = 3; t.id };
+        w.lab_made_of(i, s);
+        w.lab_chip(i);
+        // Only the grains that are in the air by now are looked at.
+        w.lost.clear();
+        w.floor.things[i].gone = true;
+        let (n, had) = (flying(&w, s), came(&w, s));
+        assert!(n > 0, "nothing came off");
+        for _ in 0..600 { if flying(&w, s) == 0 { break; } still(&mut w, 0.02); }
+        assert_eq!(flying(&w, s), 0);
+        let ran = came(&w, s) - had;
+        assert!(ran > 0. && ran <= n as f32 * grain + 1e-3, "{n} grains of {s:?} are {ran} cells of it");
+    }
+}
+
+/// What is knocked out of a pool goes by the drop, both ways.
+#[test]
+fn a_splash_out_of_a_pool_gives_back_what_it_took() {
+    use gem_matter::Stuff::Ice;
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    w.lab_pour(Ice, 9.5, 7.5);
+    let had = came(&w, Ice);
+    w.lab_strikes_ice(9.5, 7.5, 1.);
+    let (n, took) = (flying(&w, Ice), had - w.pools.all_of(Ice));
+    assert!(n > 3 && (took - n as f32 * tuning::wet::DROP).abs() < 1e-3, "{n} grains for {took}");
+    for _ in 0..600 { if flying(&w, Ice) == 0 { break; } still(&mut w, 0.02); }
+    let back = came(&w, Ice) - had;
+    assert!((back - took).abs() < 1e-2, "{took} went and {back} came back");
+}
+
 #[test]
 fn a_body_tells_what_changed() {
     let mut w = stage(4.);

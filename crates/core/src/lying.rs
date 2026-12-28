@@ -16,7 +16,7 @@ use crate::map::*;
 use crate::nav::clear;
 use crate::rng::Rng;
 use crate::state::*;
-use crate::tuning::{EYE_H, lying::*, shards::MOVING};
+use crate::tuning::{EYE_H, bags::FLINGS, lying::*, shards::MOVING};
 use gem_matter::{Act, Figure, GRAIN, Part, R, V, plan, pose, yaw};
 use std::sync::OnceLock;
 
@@ -174,7 +174,7 @@ impl World {
         figure(&self.floor.things[i], &self.lore.tint).map_or(1., heft_of)
     }
     /// It is knocked that way at that speed, and hops.
-    fn goods_knocked(&mut self, i: usize, a: f32, speed: f32, up: f32) -> bool {
+    pub(crate) fn goods_knocked(&mut self, i: usize, a: f32, speed: f32, up: f32) -> bool {
         let k = self.goods_heft(i);
         let (s, c) = a.sine_cosine();
         self.goods_go(i, V(c * speed * k, s * speed * k, up * k), V(-s, c, 0.) * (speed * ROLLS))
@@ -195,9 +195,15 @@ impl World {
             let off = |i: usize| { let t = &self.floor.things[i]; let (dx, dy) = (t.x - x, t.y - y); (dx * c + dy * s, (dy * c - dx * s).abs()) };
             self.goods_near(x, y, far + STRUCK_WITHIN).into_iter().filter(|(i, _)| { let (along, aside) = off(*i); along > 0. && aside < STRUCK_WITHIN }).max_by(|a, b| a.1.against(&b.1))
         };
-        // Nobody means their own satchel.
-        let Some((i, _)) = hit.filter(|h| !self.in_satchel(h.0)) else { return false };
-        if !clear(&self.floor, x, y, self.floor.things[i].x, self.floor.things[i].y, false) || !self.goods_knocked(i, face, KNOCKED.0, KNOCKED.1) { return false; }
+        let Some((i, _)) = hit else { return false };
+        let at = (self.floor.things[i].x, self.floor.things[i].y);
+        if !clear(&self.floor, x, y, at.0, at.1, false) { return false; }
+        // What stands in an open satchel goes with what is about it. A heavy head shakes out more than a light one.
+        if let Some(bag) = self.satchel_at(at.0, at.1) {
+            let speed = if kick { FLINGS.1 } else if self.sim.fist { FLINGS.0 } else { (FLINGS.0 * self.sim.force.unwrap_or_else(|| self.wields()).weight.larger(0.).sqrt()).clamp(FLINGS.0, FLINGS.1) };
+            return self.satchel_jolted(bag, at, face, speed);
+        }
+        if !self.goods_knocked(i, face, KNOCKED.0, KNOCKED.1) { return false; }
         self.goods_ring(i, KNOCKED.0);
         true
     }
@@ -207,7 +213,7 @@ impl World {
         if self.goods_knocked(i, a, SHOT.0, SHOT.1) { self.goods_ring(i, SHOT.0); }
     }
     /// It says what it is made of.
-    fn goods_ring(&mut self, i: usize, speed: f32) {
+    pub(crate) fn goods_ring(&mut self, i: usize, speed: f32) {
         let t = &self.floor.things[i];
         let Some(f) = figure(t, &self.lore.tint) else { return };
         let mass = crate::shards::whole(f);

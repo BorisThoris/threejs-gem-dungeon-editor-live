@@ -325,6 +325,9 @@ pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || crate::g
     | ThingKind::Lever
     | ThingKind::Hatch | ThingKind::Cart
     | ThingKind::Elder) }
+/// What the audit asks of every floor: the gems for the toll, the key, the way down, the shopkeeper, and the nest that stolen things
+/// are carried to. A new rule that burns, eats, freezes, melts or breaks a thing has to ask this first and leave such a thing be.
+pub fn is_needed(k: ThingKind) -> bool { matches!(k, ThingKind::Gem | ThingKind::Key | ThingKind::Stairs | ThingKind::Shopkeeper | ThingKind::Nest) }
 /// Has a flame of its own to light a blade at, and to be knocked over.
 pub fn is_alight(t: &Thing) -> bool { t.kind == ThingKind::Torch || matches!(t.kind, ThingKind::Brazier | ThingKind::Cauldron) && t.on }
 /// Burns in something made for it, whoever lit it.

@@ -1,8 +1,9 @@
 //! Packing on the floor. The marks follow the leather through the camera. Only the hand is kept here.
 //! The things inside it are the very same loose things that can burn, fall or be picked up.
 use crate::draw::*;
-use crate::hud::bind_glyph;
+use crate::hud::{PadButton, bind_glyph, pad_glyph};
 use crate::icons::Icon;
+use crate::nav::{Id, Nav};
 use crate::sheet::Nine;
 use crate::*;
 use gem_core::tuning::bags::{BELT, BOTTOM, DEEP, WIDE};
@@ -16,6 +17,8 @@ pub(crate) struct GroundPack {
     pub(crate) bag: Option<usize>, pub(crate) guest: bool, pub(crate) age: f32, held: Option<(usize, Item)>, from: (f32, f32),
     pressed: Option<usize>, moved: bool, selected: bool,
     arm_pressed: Option<Choice>, other_pressed: Option<Choice>, arm_page: usize, show_arms: bool,
+    /// Which place a pad has lit, once one is in hand. The number of a place here is its number on the belt and in the satchel.
+    pub(crate) lights: Option<Nav>,
 }
 
 /// Time from bringing the satchel into view to freeing both hands.
@@ -25,6 +28,9 @@ pub const PUT_ON: f32 = 0.53;
 const END: usize = BELT + WIDE * DEEP;
 const WEAR: usize = END;
 const LEAVE: usize = END + 1;
+/// How large a pocket is to a pad looking for the next place, in interface pixels, as the belt's are. Drawn as large as they are,
+/// they reach under the arms and would hide some of those from it.
+const STEP: f32 = 24.;
 
 impl Ui {
     pub fn visiting_pack(&self) -> bool { self.ground.guest }
@@ -79,23 +85,42 @@ impl Ui {
         pen.line(label.pad(6., 0.), Al::Right, &format!("{} / {}", all.len(), capacity), if full { ORANGE } else { TEXT }, On::Shade);
 
         let ready = s.calm || hand.age >= SET_DOWN;
+        let pad = ctx.device == Device::Pad;
+        if pad {
+            let first = (BELT..END).find(|&j| items[j].is_some()).unwrap_or(BELT);
+            let nav = hand.lights.get_or_insert_with(|| { let mut n = Nav::default(); n.enter(first as Id); n });
+            nav.begin(&if ready { Press { pointer: None, ..p } } else { Press::default() });
+            // An owner's belt is not a visitor's to choose from, and neither is the wearing of the bag.
+            for (j, at) in slots.iter().enumerate().skip(if hand.guest { BELT } else { 0 }) {
+                nav.item(j as Id, if j < BELT { *at } else { at.center(STEP, STEP) }, None);
+            }
+            if !hand.guest { nav.item(WEAR as Id, wear, None); }
+            nav.item(LEAVE as Id, leave, None);
+            acts.extend(nav.sounds.drain(..).map(Action::Sound));
+        }
         let over_arms = !hand.guest && arms::draw(hand, ctx, w, &self.art, pen, acts, label.bottom() + 5., ready);
-        let over = p.pointer.filter(|_| ready).and_then(|q| {
+        // A mouse that lies still somewhere has no say while a pad is in hand.
+        let pointer = p.pointer.filter(|_| !pad);
+        let lit = hand.lights.as_ref().filter(|_| pad && ready);
+        let picks = lit.is_some_and(Nav::went);
+        let over = lit.map(|n| n.focus as usize).or_else(|| pointer.filter(|_| ready).and_then(|q| {
             if wear.has(q) { return Some(WEAR); }
             if leave.has(q) { return Some(LEAVE); }
             if over_arms { return None; }
             slots.iter().position(|at| at.inset(-1.).has(q))
-        });
+        }));
         let at = over.filter(|&j| j < END);
         if hand.held.is_some_and(|(j, item)| items[j] != Some(item)) { hand.held = None; }
-        if p.down_now {
+        // One press of a pad takes a thing up and the next puts it down, as two clicks do.
+        let takes = picks && !hand.guest && hand.held.is_none() && at.is_some();
+        if p.down_now || picks {
             hand.pressed = over;
             hand.selected = hand.held.is_some();
-            hand.from = p.pointer.unwrap_or_default();
+            hand.from = pointer.unwrap_or_default();
             hand.moved = false;
             if !hand.guest && hand.held.is_none() { hand.held = at.and_then(|j| Some((j, items[j]?))); }
         }
-        if let Some(q) = p.pointer && (q.0 - hand.from.0).hypot(q.1 - hand.from.1) > 4. { hand.moved = true; }
+        if let Some(q) = pointer && (q.0 - hand.from.0).hypot(q.1 - hand.from.1) > 4. { hand.moved = true; }
         let can = |from: usize, to: usize| !(from < BELT && to >= BELT && items[to].is_none() && full);
         let mut message = String::new();
         if !hand.guest && hand.held.is_none() && !p.up_now
@@ -106,7 +131,8 @@ impl Ui {
             acts.push(Action::Sound(1));
             message = format!("{} · Belt {}", w.short_name(item), to + 1);
         }
-        if p.up_now {
+        if takes { hand.pressed = None; }
+        else if p.up_now || picks {
             if over == hand.pressed && over == Some(WEAR) { acts.push(Action::WearPack); }
             else if over == hand.pressed && over == Some(LEAVE) { self.leave_pack(); return; }
             else if hand.guest && over == hand.pressed && let Some(j) = at.filter(|&j| j >= BELT) && let Some(item) = items[j] {
@@ -137,6 +163,15 @@ impl Ui {
         }
         if !hand.guest && !touch && bind_glyph(pen, ctx, s, Bind::Inventory, 0., 0., false) <= 17. {
             bind_glyph(pen, ctx, s, Bind::Inventory, wear.x + 4., wear.y + 4., true);
+        }
+        if pad {
+            let keys = r(leave.x, leave.bottom() + 4., leave.w, 18.);
+            pen.nine(Nine::Tag, keys, WHITE);
+            let (yes, no) = if hand.guest { ("Ask", "Close") } else if hand.held.is_some() { ("Put", "Let go") } else { (if at.is_some() { "Take" } else { "Choose" }, "Wear") };
+            for (x, button, word) in [(keys.x + 6., PadButton::A, yes), (keys.x + 56., PadButton::B, no)] {
+                pad_glyph(pen, x, keys.y + 3., button);
+                pen.line(r(x + 15., keys.y, 34., keys.h), Al::Left, word, TEXT, On::Shade);
+            }
         }
         if hand.age < SET_DOWN && !s.calm { return; }
         for (j, &slot) in slots.iter().enumerate() {
@@ -174,8 +209,9 @@ impl Ui {
                 },
                 _ => format!("{}  /  Choose a place", w.short_name(item)),
             };
-            if let Some((x, y)) = p.pointer {
-                let ghost = r(x - 12., y - if touch { 40. } else { 19. }, 24., 24.);
+            let hangs = if pad { at.map(|j| slots[j].mid()) } else { pointer };
+            if let Some((x, y)) = hangs {
+                let ghost = r(x - 12., y - if touch || pad { 40. } else { 19. }, 24., 24.);
                 pen.cut_to(pen.sheet.glow, ghost.inset(-9.), fade(GOLD, 0.7));
                 pen.sprite_mid(self.art.item(item, &w.lore), ghost.moved(1., 2.), INK);
                 pen.sprite_mid(self.art.item(item, &w.lore), ghost, WHITE);
@@ -184,7 +220,7 @@ impl Ui {
             message = at.filter(|&j| j >= BELT).and_then(|j| items[j]).map_or_else(|| "Choose a find to request".into(), |item| format!("Request {}", w.short_name(item)));
         } else if message.is_empty() {
             message = at.and_then(|j| items[j]).map(|item| crate::satchel::heading(&w.name_of(item)))
-                .unwrap_or_else(|| if touch { "Drag between satchel and belt" } else { "Drag to move or swap    Shift + click to transfer" }.into());
+                .unwrap_or_else(|| if touch { "Drag between satchel and belt" } else if pad { "Pick a thing to move or swap" } else { "Drag to move or swap    Shift + click to transfer" }.into());
         }
         let y = ctx.h - crate::strip(ctx.w) - if touch { 21. } else { 32. };
         let width = (pen.width(&message) + 18.).min(ctx.w - 16.);

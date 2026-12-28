@@ -302,7 +302,7 @@ impl World {
         let along = |t: &Thing| { let (dx, dy) = (t.x - x, t.y - y); let k = dx * face.cosine() + dy * face.sine(); (k > 0. && k < far + if crate::map::is_set(t.kind) { 0.1 } else { 0. } && (dx * face.sine() - dy * face.cosine()).abs() < PILLAR_R).then_some(k) };
         if let Some((i, _)) = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && (in_stone(t.kind) || holds_roof(t.kind))).filter_map(|(i, t)| Some((i, along(t)?))).min_by(|a, b| a.1.against(&b.1)) {
             let cut = self.aimed(face, thrust);
-            self.chip(i, damage, face, cut);
+            self.chip_by_hand(i, damage, face, cut);
             self.checks_prop(i);
             return true;
         }
@@ -313,7 +313,7 @@ impl World {
         if let Some(i) = self.meets_door(x, y, face, reach) {
             if self.player.blade_lit_until > self.time { let far = nav::ray(&self.floor, x, y, face, reach) + 0.1; self.ignite_by(x + face.cosine() * far, y + face.sine() * far, 0., crate::blame::Spark::You); }
             let cut = self.aimed(face, thrust);
-            self.batter(i, damage, face, cut);
+            self.batter_by_hand(i, damage, face, cut);
             return true;
         }
         let Some(m) = hole.or_else(|| meets(&self.floor, x, y, face, reach)) else { return false };

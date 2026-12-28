@@ -38,7 +38,7 @@ impl Tally {
             let what = match e.kind {
                 Ev::Bound if crate::craft::coats(gem_matter::Stuff::ALL[e.n as usize]) => "dip",
                 Ev::Bound => "bind",
-                Ev::Worked => ["set", "draw", "mend"][(e.n as usize).min(2)],
+                Ev::Worked => match ["set", "draw", "mend", "stoke", "thrust", "loose"].get(e.n as usize) { Some(what) => *what, None => continue },
                 Ev::LimbSets => "limb", Ev::LimbChips => "limb pays", Ev::LimbGoes => if e.n == 1. { "limb struck off" } else { "limb worn out" },
                 Ev::Whet => "whet", Ev::Rearm if e.mob.is_none() && e.n == 1. => "suit", Ev::BladeLit => "torch", Ev::Plated => "plates turn a blow",
                 Ev::Quench => "quench", Ev::Arc => "charge", Ev::WallFall => "wall", Ev::RoofFall => "roof", Ev::DoorFall => "door", Ev::EtherShot => "ether shot",

@@ -139,7 +139,7 @@ pub fn pad_button(b: Bind) -> PadButton {
     use PadButton::*;
     match b {
         Bind::Up | Bind::Down | Bind::Left | Bind::Right => LeftStick, Bind::Use => X, Bind::Attack => Rt, Bind::Offhand => Lt, Bind::Kick => RightClick, Bind::Lamp => LeftClickA, Bind::Bar => LeftClickB, Bind::Mark => RightHold, Bind::Power => LeftClickRb, Bind::Guard => Rb,
-        Bind::Sprint => Lb, Bind::DropKey => LeftClick, Bind::Inventory => Back, Bind::Slot1 => Up, Bind::Slot2 => Right, Bind::Slot3 => Down, Bind::Slot4 => Left, Bind::NextWeapon => Y, Bind::Heavy => YHold, Bind::Quick | Bind::ThrowItem => BackHold, Bind::Throw => LeftClickX, Bind::Jump => A, Bind::Low => B,
+        Bind::Sprint => Lb, Bind::DropKey => LeftClickLt, Bind::Inventory => Back, Bind::Slot1 => Up, Bind::Slot2 => Right, Bind::Slot3 => Down, Bind::Slot4 => Left, Bind::NextWeapon => Y, Bind::Heavy => YHold, Bind::Quick | Bind::ThrowItem => BackHold, Bind::Throw => LeftClickX, Bind::Jump => A, Bind::Low => B,
         Bind::LeftWeapon | Bind::BackWeapon | Bind::RightWeapon | Bind::Sheath => Back,
     }
 }

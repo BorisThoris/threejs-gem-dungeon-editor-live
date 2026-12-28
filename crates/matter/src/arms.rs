@@ -1,9 +1,9 @@
 //! What a thing does when it is swung or thrust, out of its shape and what it is made of. Nothing here knows a sword by name:
-//! what is flat and thin has an edge, what narrows has a point, and what has neither lands with its weight.
+//! what is flat and thin has an edge, what is longer than it is thick and narrows has a point, and what has neither lands with its weight.
 
 use crate::same::Same;
 use crate::same::Alike;
-use crate::{Plan, Stuff, V};
+use crate::{GRAIN, Part, Plan, R, Stuff, V, bank::fibrous};
 
 /// What a blow is made of. `edge`, `point` and `blunt` are shares and come to 1; `weight` is that of its head against a
 /// sword's blade; how hard it is swung is the damage of whoever swings it.
@@ -39,7 +39,7 @@ pub fn force(p: &Plan, held: impl Fn(usize) -> Option<Stuff>, thrust: bool) -> O
     axes.sort_by(|a, b| a.0.against(&b.0));
     let [(thin, _), (wide, across), (long, along)] = axes;
     let get = |v: V, k: usize| [v.0, v.1, v.2][k];
-    // Flat, it has an edge. Narrower at an end than it is wide, it has a point.
+    // Flat, it has an edge. Narrower at an end than it is wide, it has a point. A ball narrows as well, but it is as thick as it is long.
     let flat = ((0.65 - thin / wide) / 0.3).clamp(0., 1.);
     let width = |far: bool| {
         let (mut a, mut b) = (f32::MAX, f32::MIN);
@@ -49,17 +49,91 @@ pub fn force(p: &Plan, held: impl Fn(usize) -> Option<Stuff>, thrust: bool) -> O
         }
         (b - a).larger(0.) + p.grain
     };
-    let tip = ((1. - width(true).smaller(width(false)) / wide) / 0.4).clamp(0., 1.);
+    let slim = ((long / thin - ROUND) / 0.4).clamp(0., 1.);
+    let tip = slim * ((1. - width(true).smaller(width(false)) / wide) / 0.4).clamp(0., 1.);
     let (edge, point) = if thrust { ((1. - tip) * flat * 0.5, tip) } else { (flat, (1. - flat) * tip) };
     Some(Force { edge, point, blunt: 1. - edge - point, weight: q.0 * thin / SWORD })
 }
 /// The weight of the player's sword by the same reckoning.
 const SWORD: f32 = 0.0074;
+/// How many times as long as it is thick a thing may be and still be round.
+const ROUND: f32 = 1.2;
+
+/// What can be asked of a weapon about its shape, whatever it is called. Lengths are in tiles, along the weapon from the hand.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shape {
+    /// From the hand to the end of it.
+    pub long: f32,
+    /// How much of the weight sits in the last third of that, 0 to 1.
+    pub far: f32,
+    /// Whether something thin stands out sideways there, to catch and pull with.
+    pub hook: bool,
+    /// Whether it is on a haft: enough of it is wood.
+    pub haft: bool,
+    /// How hard it is to swing: every grain by its weight against iron's, and by the square of how far it is from the wrist.
+    pub swings: f32,
+}
+impl Shape {
+    /// The held places of a blueprint as `parts` have them. `grip` is where the hand is, with the flat, the thickness and the length of
+    /// the weapon, and a swing turns `wrist` behind it. None if nothing reaches past the hand.
+    pub fn of(p: &Plan, parts: &[Part], held: impl Fn(usize) -> Option<Stuff>, grip: (V, R), wrist: f32) -> Option<Shape> {
+        let all: Vec<(V, Stuff)> = p.slots.iter().enumerate().filter_map(|(i, s)| held(i).map(|of| (grip.1.back(parts[s.part as usize].put(s.at) - grip.0), of))).collect();
+        let long = all.iter().map(|(at, _)| at.2).fold(0., Alike::larger);
+        if long <= 0. { return None; }
+        let weighs = |of: &mut dyn Iterator<Item = &(V, Stuff)>| of.map(|(_, of)| of.heft()).sum::<f32>();
+        let end = |at: &V| at.2 > long * 2. / 3.;
+        let out = |at: &V| at.0.hypotenuse(at.1);
+        // What stands out furthest there, and how thick that is: the head of a hammer stands out too, and nothing hangs on it.
+        let most = all.iter().filter(|(at, _)| end(at)).map(|(at, _)| out(at)).fold(0., Alike::larger);
+        let (a, b) = all.iter().filter(|(at, _)| end(at) && out(at) > most * 0.75).fold((f32::MAX, f32::MIN), |(a, b), (at, _)| (a.smaller(at.1), b.larger(at.1)));
+        let grain = (p.grain / GRAIN).raised(2) / Stuff::Iron.weighs();
+        Some(Shape {
+            long,
+            far: weighs(&mut all.iter().filter(|(at, _)| end(at))) / weighs(&mut all.iter()),
+            hook: most > STANDS_OUT && b - a < most * THIN,
+            haft: all.iter().filter(|(_, of)| fibrous(*of)).count() * 10 > all.len(),
+            swings: all.iter().map(|(at, of)| of.weighs() * grain * (at.2 + wrist).raised(2)).sum(),
+        })
+    }
+}
+/// How far off the length of a weapon a hook stands at least, in tiles, and how thick it may be for that.
+const STANDS_OUT: f32 = 0.15;
+const THIN: f32 = 0.4;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Figure, Zone, plan};
+    use crate::{Act, Figure, Zone, hands, plan, pose};
+
+    /// How far behind the fist a swing turns, in tiles.
+    const WRIST: f32 = 0.35;
+    const ARMS: [Figure; 10] = [Figure::ArmSword, Figure::ArmSpear, Figure::ArmAxe, Figure::ArmMaul, Figure::ArmGreatsword, Figure::ArmBill, Figure::ArmKnife, Figure::ArmPick, Figure::ArmStaff, Figure::ArmFlail];
+    fn shape(f: Figure) -> Shape {
+        let (p, mut parts) = (plan(f), vec![]);
+        pose(f, Act::Idle, 0., &mut parts);
+        Shape::of(p, &parts, |i| (p.slots[i].zone == Zone::Held).then(|| p.slots[i].stuff), hands::grip(f, Act::Idle, 0.), WRIST).unwrap()
+    }
+    fn lands(f: Figure, thrust: bool) -> Force { let p = plan(f); force(p, |i| (p.slots[i].zone == Zone::Held).then(|| p.slots[i].stuff), thrust).unwrap() }
+
+    #[test]
+    fn a_ball_is_no_point_and_a_spear_is() {
+        for thrust in [false, true] {
+            let flail = lands(Figure::ArmFlail, thrust);
+            assert!(flail.point < 0.1 && flail.blunt > 0.9, "the flail's ball, thrust {thrust}: {flail:?}");
+        }
+        for f in [Figure::ArmSpear, Figure::ArmGreatsword, Figure::ArmKnife, Figure::ArmBill] { let k = lands(f, true); assert!(k.point > 0.5, "{f:?} {k:?}"); }
+        let pick = lands(Figure::ArmPick, false);
+        assert!(pick.point > 0.5, "{pick:?}");
+        // Whoever comes at the player with a blade still cuts with it.
+        for f in [Figure::Ironhand, Figure::Husk, Figure::Warden] { let k = lands(f, false); assert!(k.edge > 0.5 && k.weight > 0., "{f:?} {k:?}"); }
+    }
+
+    #[test]
+    fn what_has_a_hook_is_a_bill_or_a_pick_and_no_sword() {
+        // The beard of an axe pulls as well. A flail catches with its chain, and that is no part of its shape.
+        let hooks = [Figure::ArmBill, Figure::ArmPick, Figure::ArmAxe];
+        for f in ARMS { let s = shape(f); println!("{f:?} {s:.2?}"); assert_eq!(s.hook, hooks.contains(&f), "{f:?} {s:?}"); }
+    }
 
     #[test]
     fn shape_says_what_a_weapon_does() {
@@ -73,6 +147,23 @@ mod tests {
         let edge = of(Figure::ArmGreatsword, false);
         let point = of(Figure::ArmGreatsword, true);
         for f in [Figure::ArmBill, Figure::ArmKnife, Figure::ArmPick, Figure::ArmStaff, Figure::ArmFlail] { of(f, true); }
+        // What the rules ask of a weapon by its name, asked of its shape.
+        let hafted = [Figure::ArmSpear, Figure::ArmAxe, Figure::ArmMaul, Figure::ArmBill, Figure::ArmPick, Figure::ArmStaff, Figure::ArmFlail];
+        let headed = [Figure::ArmAxe, Figure::ArmMaul, Figure::ArmPick];
+        let all = ARMS.map(|f| (f, shape(f)));
+        for (f, s) in all {
+            assert_eq!(s.haft, hafted.contains(&f), "{f:?} {s:?}");
+            assert!((0. ..=1.).contains(&s.far) && s.long > 0.3, "{f:?} {s:?}");
+            if headed.contains(&f) { assert!(s.far > 0.5, "{f:?} has its weight at the end: {s:?}"); }
+            if !s.haft { assert!(s.far < 0.4, "{f:?} has its weight at the hand: {s:?}"); }
+        }
+        let of_all = |f: Figure| all.iter().find(|a| a.0 == f).unwrap().1;
+        let (knife, maul) = (of_all(Figure::ArmKnife), of_all(Figure::ArmMaul));
+        for (f, s) in all {
+            assert!(f == Figure::ArmKnife || s.swings > knife.swings, "{f:?} is lighter to swing than a knife: {s:?} {knife:?}");
+            assert!(f == Figure::ArmMaul || s.swings < maul.swings, "{f:?} is harder to swing than a maul: {s:?} {maul:?}");
+        }
+        assert!(of_all(Figure::ArmSpear).long > of_all(Figure::ArmSword).long && of_all(Figure::ArmSword).long > knife.long);
         assert!(hammer.blunt > 0.6 && hammer.weight > sword.weight, "{hammer:?}");
         assert!(edge.edge > 0.7 && point.point > 0.5, "{edge:?} {point:?}");
         // A leg off a table has neither edge nor point.

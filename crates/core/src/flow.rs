@@ -258,10 +258,14 @@ impl World {
         whole
     }
     /// Something hot and something wet: as much of the one is spent as of the other, and the hot one is a crust where it was. It
-    /// lies over what is left of either, and will bear a foot.
+    /// lies over what is left of either, and will bear a foot. Where no crust can lie, neither is spent: it would take a second layer
+    /// away from the other to make room for it, or there is too little of them to make one.
     fn flow_sets(&mut self, at: u32, s: Stuff, o: (Stuff, f32), below: bool, into: Stuff, much: f32) -> f32 {
         let n = much.smaller(o.1);
-        if n <= 0. { return 0.; }
+        // As `draw` leaves it: less than this of a layer is none.
+        let stays = o.1 - n >= 1e-4;
+        let two = self.pools.place(at).is_some_and(|i| self.pools.cells[i].under.is_some());
+        if n < CRUSTS || two && stays { return 0.; }
         let (x, y) = self.pools.spot(at);
         self.pools.draw(at, below, n);
         self.set_hard(at, into);
@@ -269,14 +273,10 @@ impl World {
         self.came(s, o.0, x, y);
         self.pools.run.went(s, n, Why::Set);
         self.pools.run.went(o.0, n, Why::Set);
-        // Whichever of them it was that was hot.
+        // Whichever of them it was that was hot. If nothing is left here, the crust has the place of what was.
         let left = self.pools.place(at).map(|i| self.pools.cells[i]);
-        let room = left.is_none_or(|c| c.under.is_none());
-        if room && n >= CRUSTS && (left.is_some() || self.pools.room(CRUST)) {
-            self.pools.put(at, CRUST, n);
-            if let Some(c) = left { let i = self.pools.place(at).expect("just put"); self.pools.cells[i].under = Some((c.stuff, c.deep)); }
-            self.pools.run.came(CRUST, n);
-        }
+        if self.pools.put(at, CRUST, n) { self.pools.run.came(CRUST, n); }
+        if let Some(c) = left && let Some(i) = self.pools.place(at) { self.pools.cells[i].under = Some((c.stuff, c.deep)); }
         n
     }
 

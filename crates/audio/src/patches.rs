@@ -220,7 +220,10 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             Some(Weapon::Greatsword) => { k.whoosh(330., 1900., 0.28, 0.95); k.hit(Iron, 1060., 0.42, 0.58, 0.13, 0.15); }
             Some(Weapon::Staff | Weapon::Bow) => { k.whoosh(560., 1800., 0.14, 0.65); k.hit(Wood, 355., 0.5, 0.11, 0.2, 0.06); }
             Some(Weapon::Spear | Weapon::Bill) => { k.whoosh(1300., 3600., 0.07, 0.55); k.t(Tone { src: Tri, f: 190., to: 120., d: 0.1, amp: 0.2, ..T }); k.hit(Wood, 520., 0.4, 0.09, 0.12, 0.02); }
-            Some(Weapon::Axe | Weapon::Maul | Weapon::Pick) => { k.whoosh(260., 1000., 0.2, 1.0); k.thump(95., 50., 0.25, 0.4); k.hit(Iron, 610., 0.15, 0.5, 0.06, 0.12); }
+            // So much iron comes round slowly and pushes the air before it. It has met nothing yet, so nothing rings.
+            Some(Weapon::Maul) => { k.whoosh(150., 560., 0.36, 1.0); k.t(Tone { f: 74., to: 41., slide: 0.16, a: 0.05, d: 0.6, amp: 0.3, at: 0.03, send: 0.5, drive: 0.15, ..T }); }
+            Some(Weapon::Pick) => { k.whoosh(420., 1500., 0.15, 0.75); k.thump(120., 70., 0.14, 0.22); k.hit(Iron, 880., 0.15, 0.3, 0.04, 0.09); }
+            Some(Weapon::Axe) => { k.whoosh(260., 1000., 0.2, 1.0); k.thump(95., 50., 0.25, 0.4); k.hit(Iron, 610., 0.15, 0.5, 0.06, 0.12); }
             _ => { k.whoosh(800., 2900., 0.1, 0.65); k.hit(Iron, 2350., 0.5, 0.35, 0.07, 0.04); }
         },
         // A gun is four things in a row: the lock, the crack, the weight, and the room answering. The last is the room's
@@ -958,11 +961,30 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         Bound => { k.grit(120., 1900., 0.05, 0.3, 0.4, 0.); k.hit(Iron, 1240., 0.6, 0.5, 0.25, 0.28); }
         // It goes all at once, like a dropped cup.
         EdgeGoes => { k.hit(Crystal, 2100., 0.6, 0.35, 0.4, 0.); k.grit(140., 3600., 0.02, 0.25, 0.45, 0.02); k.hit(Iron, 520., 0.5, 0.12, 0.3, 0.); }
-        // Ether going out instead of in. n: Set falls, Draw rises, Mend settles between them.
-        Worked => {
-            let (a, b) = if m.n < 0.5 { (900., 240.) } else if m.n < 1.5 { (240., 900.) } else { (420., 560.) };
-            k.whoosh(a, b, 0.35, 0.5); k.hit(Crystal, midi(74. + 4. * m.n), 0.5, 0.9, 0.2, 0.04); k.thump(110., 60., 0.25, 0.35);
-        }
+        // Ether going out instead of in, and what it does there. n: which, in the order of `powers::Verb`.
+        Worked => match m.n as usize {
+            // Set: it falls, and stops dead at a hard tick.
+            0 => { k.hiss(Band, 1500., 230., 1.6, 0.02, 0.2, 0.6); k.thump(110., 60., 0.22, 0.3); k.hit(Stone, 1150., 0.7, 0.07, 0.38, 0.19); }
+            // Draw: it rises, and something wet comes along with it.
+            1 => {
+                k.hiss(Band, 200., 820., 1.6, 0.3, 0.16, 0.6);
+                for (i, f) in [250., 330., 440.].into_iter().enumerate() { k.t(Tone { f, to: f * 2.1, slide: 0.03, a: 0.004, d: 0.1, amp: 0.32, at: 0.2 + 0.08 * i as f32, ..T }); }
+            }
+            // Mend: a note from below and one from above close on the same one.
+            2 => {
+                for n in [57., 69.] { k.t(Tone { src: Fm(2., 0.4, 0.4), f: midi(n), to: midi(62.), slide: 0.22, a: 0.05, h: 0.24, d: 0.8, amp: 0.13, loose: 0.002, ..T }); }
+                k.hit(Crystal, midi(74.), 0.3, 0.9, 0.09, 0.36);
+            }
+            // Stoke: a breath, and it crackles.
+            3 => { k.hiss(Low, 240., 1900., 0.9, 0.22, 0.4, 0.55); k.grit(110., 3400., 0.3, 0.35, 0.75, 0.12); }
+            // Thrust: a low shove, and air going with it.
+            4 => { k.thump(105., 38., 0.32, 0.45); k.hiss(Low, 300., 110., 0.8, 0.05, 0.32, 0.7); }
+            // Loose: a snap, and the pieces come down further and further apart.
+            _ => {
+                k.hit(Stone, 2300., 0.9, 0.05, 0.5, 0.); k.hiss(High, 3600., 0., 0.7, 0.001, 0.04, 0.35);
+                for (i, f) in [1750., 1420., 1980., 1240.].into_iter().enumerate() { let i = i as f32; k.hit(Stone, f, 0.8, 0.06, 0.36 - 0.05 * i, 0.07 + 0.055 * i + 0.012 * i * i); }
+            }
+        },
         PowerTurns => k.hit(Crystal, midi(74. + 4. * m.n), 0.3, 0.3, 0.16, 0.),
         // The first two notes of a deed.
         Tried => for (i, n) in [74., 78.].into_iter().enumerate() { k.hit(Crystal, midi(n), 0.4, 0.8, 0.1, i as f32 * 0.09); },

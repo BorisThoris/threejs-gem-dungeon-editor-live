@@ -170,13 +170,21 @@ impl World {
     }
 
     /// A blow on a door. How far it goes in is for what the door is made of to say.
-    pub(crate) fn batter(&mut self, i: usize, damage: i32, angle: f32, cut: Cut) {
+    pub(crate) fn batter(&mut self, i: usize, damage: i32, angle: f32, cut: Cut) { self.batter_with(i, damage, angle, cut, 1.); }
+    /// The same of what the player has in hand, which suits that stuff well or badly.
+    pub(crate) fn batter_by_hand(&mut self, i: usize, damage: i32, angle: f32, cut: Cut) {
+        let f = figure(&self.floor, &self.floor.doors[i]);
+        let of = self.building.leaves.iter().find(|l| l.door == i).map_or_else(|| crate::groan::mostly(f), |l| l.body.mostly(f));
+        let bite_scale = self.suited(of);
+        self.batter_with(i, damage, angle, cut, bite_scale);
+    }
+    fn batter_with(&mut self, i: usize, damage: i32, angle: f32, cut: Cut, bite_scale: f32) {
         self.thaw_door(i);
         let mut l = self.leaf(i);
         let f = hang(&self.floor, &self.floor.doors[i], &mut self.sim.pose);
         let (x, y) = self.floor.doors[i].center();
         let all = l.body.skin.len() as f32;
-        let share = (damage as f32 * DOOR_BITE * all / l.body.left.max(1) as f32).smaller(1.);
+        let share = (damage as f32 * DOOR_BITE * bite_scale * all / l.body.left.max(1) as f32).smaller(1.);
         self.carve(f, &mut l.body, &Blow { share, cut, push: (angle.cosine(), angle.sine()), at: V(x, y, 0.8), iron: false, built: true, apart: false, weight: 0, who: None }, |_| false);
         self.noise(x, y, DOOR_HEARD, true);
         if (l.body.left as f32) < all * DOOR_STANDS { self.fall_in(l, angle); } else { self.building.leaves.push(l); }

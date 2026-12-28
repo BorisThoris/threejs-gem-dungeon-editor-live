@@ -257,6 +257,39 @@ impl World {
         d < far && (d < close || angle_gap(dir, m.face) < GUARD_VIEW) && self.sees_player(m, true)
     }
 
+    /// Whether somebody sees the player now, for the eye on the screen. Each is asked by the test its own mind goes by, and nothing
+    /// changes by asking. One that only stands on watch counts while the player has it in view: nobody is told of one behind them.
+    pub fn eyes_on_player(&self) -> bool {
+        self.mobs.iter().any(|m| {
+            if m.gone || m.mode == Mode::Dead || m.laid_low() || !m.has_control() || self.time < m.wits.still_until { return false; }
+            let (d, dir) = self.to_player(m);
+            let after = matches!(m.mode, Mode::Chase | Mode::Windup | Mode::Attack);
+            (after || angle_gap(dir + PI, self.player.face) < crate::tuning::minds::GUARD_VIEW) && self.eyes_of(m, d, dir, after)
+        })
+    }
+    /// The same of one of them. `after`: it has gone for somebody already.
+    fn eyes_of(&self, m: &Mob, d: f32, dir: f32, after: bool) -> bool {
+        match m.kind {
+            MobKind::Warden => self.warden_sees(m, d, dir) || matches!(m.mode, Mode::Windup | Mode::Attack) && self.sees_player(m, true),
+            MobKind::Sentry => m.timer >= 0. && self.sentry_sees(m, d, dir),
+            MobKind::Keeper => m.mode != Mode::Kneel && d < 6. && self.sees_player(m, false),
+            // They look for no player, or go by something else than their eyes.
+            MobKind::Rat | MobKind::Louse | MobKind::Stoat | MobKind::Olm | MobKind::Chiton | MobKind::Moth | MobKind::Bats | MobKind::Toad | MobKind::Wisp | MobKind::Cutpurse | MobKind::Crown => false,
+            k if crate::folk::is(k) || gem_matter::anatomy(m.figure()).roots.is_some() => false,
+            _ if after => self.sees_player(m, true),
+            _ if m.mode != Mode::Idle => false,
+            _ if self.paired(m) => self.watches_player(m, d, dir, crate::tuning::pair::WATCHES),
+            k => crate::beings::nature(k).is_some_and(|n| !n.sleeps) && self.watches_player(m, d, dir, crate::tuning::beings::WATCHES),
+        }
+    }
+    /// By how much light is on the player, unless something has drawn it away.
+    fn warden_sees(&self, m: &Mob, d: f32, dir: f32) -> bool {
+        let sight = if self.time < self.sim.warden.lured_until { 3. } else { WARDEN_SIGHT * (0.35 + 0.65 * self.player.exposure) };
+        let hunting = self.time >= self.sim.warden.away_until && matches!(m.mode, Mode::Wander | Mode::Seek | Mode::Chase);
+        hunting && d < sight && (d < 2. || angle_gap(dir, m.face) < 1.2 || m.mode == Mode::Chase) && self.sees_player(m, true)
+    }
+    fn sentry_sees(&self, m: &Mob, d: f32, dir: f32) -> bool { d < SENTRY_RANGE && angle_gap(dir, m.v) < SENTRY_HALF && self.sees_player(m, true) }
+
     fn crouched_for_sneak(&self) -> bool {
         let p = &self.player;
         p.motion.low && p.motion.bend >= crate::tuning::minds::SNEAK_BEND && !p.motion.slide && !p.motion.swim && p.vz == 0. && !p.climbing()
@@ -389,10 +422,8 @@ impl World {
         let by = m.best();
         let reach = match by { Move::Blow => WARDEN_REACH, Move::Rake => crate::tuning::minds::WARDEN_FIST, _ => m.reaches(by).near };
         let lured = time < self.sim.warden.lured_until;
-        let sight = WARDEN_SIGHT * (0.35 + 0.65 * self.player.exposure);
         let away = time < self.sim.warden.away_until;
-        let hunting = !away && matches!(m.mode, Mode::Wander | Mode::Seek | Mode::Chase);
-        let sees = hunting && d < if lured { 3. } else { sight } && (d < 2. || angle_gap(dir, m.face) < 1.2 || m.mode == Mode::Chase) && self.sees_player(m, true);
+        let sees = self.warden_sees(m, d, dir);
         self.warden_says = match m.mode {
             Mode::Chase | Mode::Windup | Mode::Attack => "The Warden has you",
             Mode::Seek if away => "The Warden has turned away",
@@ -801,7 +832,7 @@ impl World {
         m.face = m.v;
         let (d, dir) = self.to_player(m);
         if m.timer < 0. { m.timer += DT; if m.timer >= 0. { m.timer = 0.; m.flag = false; } return; }
-        let sees = d < SENTRY_RANGE && angle_gap(dir, m.v) < SENTRY_HALF && self.sees_player(m, true);
+        let sees = self.sentry_sees(m, d, dir);
         if !sees { m.timer = (m.timer - DT * 0.7).larger(0.); if m.timer == 0. { m.flag = false; m.set(Mode::Idle); } return; }
         if !m.flag { m.flag = true; m.set(Mode::Windup); self.emit(Ev::SentrySees, m.x, m.y, 0.); }
         m.timer += DT;
@@ -1055,6 +1086,25 @@ mod sneak_tests {
         mob.set(Mode::Idle);
         mob.face = PI;
         (world, mob)
+    }
+
+    #[test]
+    fn a_guard_in_front_sees_you_in_the_dark_and_one_behind_does_not() {
+        let (mut world, mob) = setup();
+        (world.player.exposure, world.player.face) = (0., PI);
+        // One of the two who stand guard, up and on watch.
+        world.pair = Some([mob.id, mob.id]);
+        world.mobs = vec![mob];
+        assert!(!world.eyes_on_player(), "its back is turned");
+        world.mobs[0].face = 0.;
+        assert!(world.eyes_on_player(), "it looks straight at them");
+        world.player.face = 0.;
+        assert!(!world.eyes_on_player(), "nobody is told of one they have not turned to");
+        world.mobs[0].set(Mode::Chase);
+        assert!(world.eyes_on_player(), "it has made itself known");
+        world.mobs[0].set(Mode::Sleep);
+        world.player.face = PI;
+        assert!(!world.eyes_on_player(), "it sleeps");
     }
 
     #[test]

@@ -1314,6 +1314,95 @@ fn the_belt_can_be_emptied_into_an_open_satchel_on_the_ground() {
     assert_eq!(acts, vec![Action::Toss(0), Action::Pause(false)]);
 }
 
+/// A satchel open on the floor, seen from straight above by somebody with a pad. A mouse lies forgotten in the middle of it.
+struct PadAtSatchel { ui: Ui, out: UiFrame, sc: stage::Scene, bag: usize, size: (f32, f32) }
+impl PadAtSatchel {
+    fn new(size: (f32, f32)) -> Self {
+        let (atlas, _) = stage::atlas();
+        let mut sc = scene("hud");
+        (sc.device, sc.settings.calm, sc.paused) = (Device::Pad, true, false);
+        let world = looking_into_a_satchel(None);
+        let bag = world.open_pack().expect("the satchel is within reach");
+        sc.world = Some(world);
+        let mut ui = Ui::new(&atlas);
+        ui.open_pack(bag);
+        let mut s = Self { ui, out: UiFrame::default(), sc, bag, size };
+        for _ in 0..2 { assert!(s.press(Press::default()).is_empty()); }
+        s
+    }
+    fn press(&mut self, press: Press) -> Vec<Action> {
+        let (w, h) = self.size;
+        let world = self.sc.world.as_ref().unwrap();
+        let (a, b) = (world.satchel_spot(self.bag, 0).unwrap(), world.satchel_spot(self.bag, 11).unwrap());
+        let (x0, y0) = ((a.0 + b.0) / 2., (a.1 + b.1) / 2.);
+        let above = move |x: f32, y: f32, _: f32| (w * 0.5 + (y - y0) * h * 0.6, h * 0.45 - (x - x0) * h * 0.6);
+        let press = Press { pointer: Some((w * 0.5, h * 0.45)), ..press };
+        self.ui.log = Log::default();
+        self.ui.frame(&Ctx { press, to_screen: &above, ..ctx(&self.sc, w, h) }, &mut self.sc.settings.clone(), &mut self.out)
+            .into_iter().filter(|a| !matches!(a, Action::Sound(_))).collect()
+    }
+    fn lights(&mut self) -> &mut crate::nav::Nav { self.ui.ground.lights.as_mut().expect("a pad has a place lit") }
+    fn turn(&mut self, way: usize) {
+        assert!(self.press(Press { up: way == 0, down: way == 1, left: way == 2, right: way == 3, ..Press::default() }).is_empty());
+    }
+    /// Every place that can be lit from here, and the turns that lead to it.
+    fn ways(&mut self) -> Vec<(u32, Vec<usize>)> {
+        self.press(Press::default());
+        let from = self.lights().focus;
+        let mut found: Vec<(u32, Vec<usize>)> = vec![(from, vec![])];
+        let mut n = 0;
+        while n < found.len() {
+            let (at, way) = found[n].clone();
+            for d in 0..4 {
+                self.lights().focus = at;
+                self.turn(d);
+                let to = self.lights().focus;
+                if !found.iter().any(|f| f.0 == to) { found.push((to, way.iter().copied().chain([d]).collect())); }
+            }
+            n += 1;
+        }
+        self.lights().focus = from;
+        found
+    }
+    fn go(&mut self, to: u32) {
+        let way = self.ways().into_iter().find(|f| f.0 == to).expect("a way there").1;
+        for d in way { self.turn(d); }
+        assert_eq!(self.lights().focus, to);
+    }
+}
+
+#[test]
+fn a_pad_moves_a_thing_from_the_belt_into_the_open_satchel() {
+    let mut s = PadAtSatchel::new((640., 360.));
+    let (accept, back) = (Press { accept: true, ..Press::default() }, Press { back: true, ..Press::default() });
+    assert_eq!(s.lights().focus, 4, "the first full pocket, past the belt");
+    s.go(0);
+    assert!(s.press(accept).is_empty(), "it is only taken up");
+    s.go(13);
+    let bag = s.bag;
+    assert_eq!(s.press(accept), [Action::Pack(bag, 0, 13, Item::Bomb)]);
+    let w = s.sc.world.as_mut().unwrap();
+    assert!(w.move_in_pack(bag, 0, 13, Item::Bomb));
+    assert!(w.player.at(0).is_none() && w.satchel_holds(bag).iter().any(|h| h.1 == 9));
+    assert!(s.press(accept).is_empty(), "taken up again");
+    assert!(s.press(back).is_empty(), "the way out first lets go of it");
+    assert_eq!(s.press(back), [Action::WearPack]);
+}
+
+#[test]
+fn every_place_in_the_open_satchel_can_be_reached_without_a_pointer() {
+    for size in SIZES {
+        let mut s = PadAtSatchel::new(size);
+        let found = s.ways();
+        let all = s.lights().all();
+        for (id, at, _) in &all { assert!(found.iter().any(|f| f.0 == *id), "{size:?}: no way to {id} at {at:?}"); }
+        for place in 0..16 { assert!(all.iter().any(|a| a.0 == place), "{size:?}: place {place} is never lit"); }
+        for word in ["Close and wear", "Leave here", "L", "B", "R", "Stow weapons"] {
+            assert!(s.ui.log.lines.iter().any(|l| l.2 == word && all.iter().any(|a| a.1.has(l.0.mid()))), "{size:?}: {word} is never lit");
+        }
+    }
+}
+
 #[test]
 fn village_work_fits_and_opens_from_pause_with_each_input() {
     use crate::ui::Screen as Page;

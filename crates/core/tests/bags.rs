@@ -227,17 +227,37 @@ fn what_falls_into_it_is_in_it() {
     bag(&mut w);
     assert!(w.player.wears_satchel() && w.player.items.len() == had, "nothing is lost");
 }
-/// A blade over an open satchel leaves it as it was. A blast throws out what stands in it, and nothing is lost.
+fn drops(w: &World) -> usize { w.floor.things.iter().filter(|t| t.kind == ThingKind::Drop && !t.gone).count() }
+/// A boot in an open satchel sends out what stands nearest to it. The rest stays, and so does the satchel.
+#[test]
+fn a_kick_empties_part_of_an_open_satchel_and_nothing_is_lost() {
+    let mut w = lab(&ALL);
+    bag(&mut w);
+    let i = satchel(&w);
+    let (had, many, stood) = (w.satchel_holds(i).len(), drops(&w), (w.floor.things[i].x, w.floor.things[i].y));
+    for k in 0..600 { step(&mut w, Input { aim: Some(0.), kick: k == 0, ..Default::default() }); }
+    let left = w.satchel_holds(i).len();
+    assert!(0 < left && left < had, "{left} of {had} are still in it");
+    assert!(drops(&w) == many && (w.floor.things[i].x, w.floor.things[i].y) == stood);
+    assert!(w.floor.things.iter().filter(|t| t.kind == ThingKind::Drop && !t.gone).all(|t| !w.goes(t.id) && w.floor.tile(t.x, t.y).open()), "each lies where it can be got at");
+    bag(&mut w);
+    assert!(w.player.wears_satchel() && w.player.items.len() == 4 + left);
+}
+/// A blade or a boot in an open satchel shakes out some of it and a blast more, and nothing is lost.
 #[test]
 fn a_blow_spares_it_and_a_blast_does_not_lose_anything() {
     let mut w = lab(&ALL);
     bag(&mut w);
     let i = satchel(&w);
-    let holds = w.satchel_holds(i);
-    for pitch in [-0.9, -0.7, -0.5] { for kick in [false, true] { for k in 0..40 { step(&mut w, Input { aim: Some(0.), pitch, attack: k == 0 && !kick, kick: k == 0 && kick, ..Default::default() }); } } }
-    assert_eq!(w.satchel_holds(i), holds, "struck and pushed");
-    let drops = |w: &World| w.floor.things.iter().filter(|t| t.kind == ThingKind::Drop && !t.gone).count();
-    let many = drops(&w);
+    let (holds, many) = (w.satchel_holds(i), drops(&w));
+    for pitch in [-0.9, -0.7, -0.5] { for kick in [false, true] {
+        let mut w = lab(&ALL);
+        bag(&mut w);
+        let i = satchel(&w);
+        for k in 0..400 { step(&mut w, Input { aim: Some(0.), pitch, attack: k == 0 && !kick, kick: k == 0 && kick, ..Default::default() }); }
+        assert!(w.satchel_holds(i).len() < holds.len(), "looked down {pitch}, kicked {kick}: it all stayed in");
+        assert_eq!(drops(&w), many, "looked down {pitch}, kicked {kick}");
+    } }
     w.player.safe_until = 1e9;
     let (x, y) = (w.floor.things[i].x + 0.9, w.floor.things[i].y);
     { let b = w.floor.add_thing(ThingKind::Bomb, x, y, 0); (b.on, b.t) = (true, 0.01); }

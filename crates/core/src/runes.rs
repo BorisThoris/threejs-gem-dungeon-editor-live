@@ -383,6 +383,12 @@ impl World {
         };
         Spot { x, y, mob: None }
     }
+    /// The staff does nothing, and is heard to. Marked with 0, since it is not the power button that was refused.
+    fn staff_refuses(&mut self, why: impl Into<String>) -> bool {
+        self.emit(Ev::Deny, self.player.x, self.player.y, 0.);
+        self.say(why);
+        false
+    }
     pub fn cast_spell(&mut self) -> bool {
         let s = self.player.craft.spell;
         if s.carrier == Carrier::Impact && self.rune_armed() {
@@ -390,18 +396,18 @@ impl World {
             self.say("The rune is still.");
             return true;
         }
-        if let Err(why) = self.may_work(s) { self.say(why); return false; }
+        if let Err(why) = self.may_work(s) { return self.staff_refuses(why); }
         if s.carrier == Carrier::Impact {
             self.player.craft.working.armed = true;
             self.say("Armed for one hit. A shot pays on release.");
             return true;
         }
-        if self.player.weapon != Weapon::Staff { self.say("Take the staff in hand."); return false; }
-        if self.planted_staff().is_some() { self.say("Lift the staff first."); return false; }
+        if self.player.weapon != Weapon::Staff { return self.staff_refuses("Take the staff in hand."); }
+        if self.planted_staff().is_some() { return self.staff_refuses("Lift the staff first."); }
         if s.carrier == Carrier::Foot {
             let (x, y, face) = (self.player.x, self.player.y, self.player.face);
-            if self.player.vz != 0. || !self.floor.tile(x, y).open() { self.say("Stand on firm ground first."); return false; }
-            if let Err(why) = self.pack_embers(s) { self.say(why); return false; }
+            if self.player.vz != 0. || !self.floor.tile(x, y).open() { return self.staff_refuses("Stand on firm ground first."); }
+            if let Err(why) = self.pack_embers(s) { return self.staff_refuses(why); }
             self.player.craft.working.foot = Some(Foot { spell: s, depth: self.depth, x, y, face, clear: false, fired: false });
             self.player.ether -= s.cost();
             self.noise(x, y, WORK_HEARD, true);
@@ -409,7 +415,7 @@ impl World {
             return true;
         }
         let at = self.staff_spot(s);
-        if let Err(why) = self.strokes(s, at.x, at.y, self.player.face, false) { self.say(why); return false; }
+        if let Err(why) = self.strokes(s, at.x, at.y, self.player.face, false) { return self.staff_refuses(why); }
         true
     }
     pub fn planted_staff(&self) -> Option<(f32, f32, f32)> { self.planted_by(&self.player) }
@@ -490,7 +496,9 @@ impl World {
             self.emit(Ev::DoorShut, cx, cy, 0.);
         }
         let mut takes = s.cost();
+        let mut then = s.then;
         if let Some(next) = s.then && let Err(why) = self.stroke(next, Facet::Narrow, aim, paid) {
+            then = None;
             if !paid { takes -= next.cost(); }
             self.say(format!("{:?} worked. {}.", s.first, why.trim_end_matches('.')));
         } else if let Some(i) = pattern {
@@ -501,7 +509,10 @@ impl World {
             self.player.ether -= takes;
             self.noise(self.player.x, self.player.y, WORK_HEARD * noise, true);
         }
-        self.events.push(Event { kind: Ev::Worked, x, y, h: 0.4, n: s.first as usize as f32, ..Default::default() });
+        // One for each stroke that worked. The 1 in `cells` tells a rune from the bare hand.
+        for v in [Some(s.first), then].into_iter().flatten() {
+            self.events.push(Event { kind: Ev::Worked, x, y, h: 0.4, n: v as usize as f32, cells: 1, ..Default::default() });
+        }
         Ok(())
     }
     fn stroke(&mut self, v: Verb, cut: Facet, aim: Aim, paid: bool) -> Result<(), String> {

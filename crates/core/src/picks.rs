@@ -3,12 +3,13 @@
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
+use crate::data::Weapon;
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::{EYE_H, FLOORS, picks::*};
 use crate::lost::Lost;
 use crate::takes::{Piece, apart, firm, holdable};
-use gem_matter::{Figure, Stuff, arms::Force, bank::{sparks, turns}, breaks::Breaks};
+use gem_matter::{Figure, Stuff, Zone, arms::{Force, force}, bank::{sparks, turns}, breaks::Breaks};
 
 const WARDED: &str = "The ward holds the paving.";
 const LINING: &str = "The point rings on iron. Somebody below has built against this.";
@@ -19,6 +20,17 @@ fn goes_in(f: Force) -> f32 { if f.point < POINTED { 0. } else { f.point * f.wei
 fn point_bite(k: f32, breaks: Breaks) -> f32 {
     match breaks { Breaks::Blocks | Breaks::Shatters | Breaks::Gives => 1. + k * GOES_IN, Breaks::Splinters => STICKS, Breaks::Rings => RINGS }
 }
+/// How much of the weight of a blow goes to work on what breaks like that: weight crushes, an edge cleaves, and iron throws it back.
+fn blow_bites(force: Force, breaks: Breaks) -> f32 {
+    match breaks {
+        Breaks::Blocks | Breaks::Shatters => force.heft() + force.point * force.weight,
+        Breaks::Splinters => force.edge * force.weight,
+        Breaks::Gives => force.weight,
+        Breaks::Rings => 0.,
+    }
+}
+/// The same for what stands free and can be stove in: whatever is of the wrong kind for it still shakes it.
+fn blow_breaks(force: Force, breaks: Breaks) -> f32 { let bites = blow_bites(force, breaks); bites + (force.weight - bites) * STICKS }
 
 impl Piece {
     /// Whether it is a pick, to look at and to work with.
@@ -65,13 +77,20 @@ impl World {
         let into = self.sim.pitch.sine().abs();
         let point = if self.player.thrusts() { 0. } else { goes_in(force) };
         if point > 0. { return point_bite(point, breaks) * into; }
-        let weight = match breaks {
-            Breaks::Blocks | Breaks::Shatters => force.heft() + force.point * force.weight,
-            Breaks::Splinters => force.edge * force.weight,
-            Breaks::Gives => force.weight,
-            Breaks::Rings => 0.,
-        };
-        weight.larger(0.).sqrt() * into
+        blow_bites(force, breaks).larger(0.).sqrt() * into
+    }
+    /// How much more a blow of what is in hand takes out of furniture or a door of that stuff than the same harm by a plain sword. A
+    /// kick, a fist and a ball have no part in it.
+    pub(crate) fn suited(&self, of: Stuff) -> f32 {
+        if self.sim.fist || self.sim.edge.is_none() || self.player.holds().balls > 0 { return 1.; }
+        let mine = self.sim.force.unwrap_or_else(|| self.wields());
+        // The sword comes down the same way, and is as blunt: `carve` asks after the wear already.
+        let (p, a) = (gem_matter::plan(Weapon::Sword.arm()), &self.player.arms);
+        let point = (a.charged() || a.special()) && self.player.points_first();
+        let Some(plain) = force(p, |i| (p.slots[i].zone == Zone::Held).then(|| p.slots[i].stuff), point) else { return 1. };
+        let plain = blow_breaks(plain.dulled(if self.hammers() { 0. } else { self.bites() }), of.breaks());
+        if plain <= 0. { return 1.; }
+        (blow_breaks(mine, of.breaks()) / plain).larger(0.).sqrt().clamp(SUITS.0, SUITS.1)
     }
     /// A blow with a point that digs has met wall of that stuff: says why, if nothing comes of it.
     pub(crate) fn dug_at(&mut self, x: i32, y: i32, of: Stuff) {
@@ -121,7 +140,7 @@ impl World {
             if let Some(i) = self.floor.things.iter().position(|t| !t.gone && t.kind == ThingKind::Boards && self.floor.idx(t.x, t.y) == tile) {
                 let ground = self.floor.foot_of(&self.floor.things[i]);
                 let cut = self.aimed_at(face, self.player.thrusts(), ground);
-                self.chip(i, damage, face, cut);
+                self.chip_by_hand(i, damage, face, cut);
                 self.checks_prop(i);
             } else {
                 let (tx, ty) = (x + face.cosine() * far, y + face.sine() * far);

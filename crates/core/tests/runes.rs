@@ -145,6 +145,43 @@ fn the_full_price_must_be_in_hand_but_a_failed_second_stroke_is_free() {
     assert_eq!(w.player.ether, 16., "the guard was already whole");
 }
 #[test]
+fn a_staff_that_cannot_work_is_refused_aloud() {
+    let refused = |w: &mut World| {
+        w.events.clear();
+        let worked = w.cast_spell();
+        // Anything above 0 would teach the power button.
+        let denied: Vec<f32> = w.events.iter().filter(|e| e.kind == Ev::Deny).map(|e| e.n).collect();
+        (!worked, denied)
+    };
+    let once = (true, vec![0.]);
+    let mut w = bay();
+    guard(&mut w);
+    let ready = w.clone();
+    w.player.ether = 1.;
+    assert_eq!(refused(&mut w), once, "too little ether: {}", w.notice);
+    let mut w = ready.clone();
+    w.player.weapon = Weapon::Sword;
+    assert_eq!(refused(&mut w), once, "no staff in hand: {}", w.notice);
+    let mut w = ready.clone();
+    w.player.craft.spell = Spell { carrier: Carrier::Point, first: Verb::Mend, then: None, facet: Facet::Narrow };
+    assert_eq!(refused(&mut w), once, "nothing broken: {}", w.notice);
+    let mut w = ready;
+    assert_eq!(refused(&mut w), (false, vec![]), "it works: {}", w.notice);
+}
+#[test]
+fn both_strokes_are_told() {
+    let told = |then: Verb| {
+        let mut w = bay();
+        guard(&mut w);
+        w.player.craft.spell.then = Some(then);
+        w.events.clear();
+        assert!(w.cast_spell(), "{}", w.notice);
+        w.events.iter().filter(|e| e.kind == Ev::Worked).map(|e| (e.n, e.cells)).collect::<Vec<_>>()
+    };
+    assert_eq!(told(Verb::Draw), [(0., 1), (1., 1)], "Set, and then Draw");
+    assert_eq!(told(Verb::Mend), [(0., 1)], "the guard was already whole");
+}
+#[test]
 fn a_remote_mend_cannot_pay_for_the_casters_cracked_lamp() {
     let mut w = bay();
     w.player.gear.cracked = true;

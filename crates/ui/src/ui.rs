@@ -170,7 +170,7 @@ impl Ui {
         self.calm = settings.calm;
         self.pack_exit = if base == Screen::Hud && !self.calm { (self.pack_exit - ctx.dt).max(0.) } else { 0. };
         if let Some(i) = self.ground.bag {
-            if base != Screen::Hud || ctx.world.is_none_or(|w| if self.ground.guest { !w.visiting_pack(i) } else { w.open_pack() != Some(i) }) || ctx.device == Device::Pad { self.leave_pack(); }
+            if base != Screen::Hud || ctx.world.is_none_or(|w| if self.ground.guest { !w.visiting_pack(i) } else { w.open_pack() != Some(i) }) { self.leave_pack(); }
             else { self.ground.age += ctx.dt; }
         }
         out.pack = self.ground.bag.filter(|_| !in_plane).map(|i| (i, if self.calm { 1. } else { ease(self.ground.age / 0.43) }));

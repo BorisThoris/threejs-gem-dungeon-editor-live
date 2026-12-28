@@ -372,8 +372,10 @@ impl Game {
         let solo = true;
         #[cfg(not(target_arch = "wasm32"))]
         let solo = solo && self.party.is_none();
-        if solo && self.bot.is_none() && self.playing() && !self.ui.packing() && hands.device != Device::Pad && hands.press.inventory
-            && !hands.press.pause && let Some(w) = self.world.as_ref().filter(|w| w.phase == Phase::Play && w.player.stands() && w.player.act != Act::Dead)
+        if solo && self.bot.is_none() && self.playing() && !self.ui.packing() && hands.press.inventory
+            && !hands.press.pause && let Some(w) = self.world.as_ref().filter(|w| w.phase == Phase::Play && w.player.stands() && w.player.act != Act::Dead
+                // Beside the outfitter in the yard a pad's button opens the pages, where the outfits are.
+                && (hands.device != Device::Pad || w.depth > 0 || !w.outfitter()))
         {
             if let Some(i) = w.open_pack() {
                 self.ui.open_pack(i);
@@ -410,7 +412,7 @@ impl Game {
             self.step(dt.min(0.1), &Hands { input, press: Press::default(), look: (0., 0.), ..*hands });
         } else { self.step(dt.min(0.1), hands); }
         if packing && !worn && self.world.as_ref().is_some_and(|w| w.player.wears_satchel()) { self.ui.putting_on_pack(); }
-        if worn && self.bot.is_none() && hands.device != Device::Pad && let Some(i) = self.world.as_ref().and_then(World::open_pack) {
+        if worn && self.bot.is_none() && let Some(i) = self.world.as_ref().and_then(World::open_pack) {
             self.ui.open_pack(i);
         }
         let fallback_pack = self.opening_pack && !self.pending.bag && !self.ui.packing() && !self.paused
@@ -1142,6 +1144,33 @@ mod tests {
         frame(&mut g, Input::default(), Press { back: true, ..Press::default() });
         frame(&mut g, Input::default(), Press::default());
         assert!(!g.ui.packing() && !g.paused && g.world.as_ref().unwrap().player.wears_satchel());
+    }
+
+    #[test]
+    fn a_pad_opens_the_satchel_that_stands_on_the_floor() {
+        for (how, input, press) in [("a tap on Back", Input::default(), Press { inventory: true, ..Press::default() }),
+            ("L3 held in", Input { bag: true, ..Input::default() }, Press::default())]
+        {
+            let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+            let mut w = World::lab(5);
+            w.mobs.clear();
+            let p = &mut w.player;
+            (p.x, p.y, p.px, p.py) = (6.5, 7.5, 6.5, 7.5);
+            (p.items, p.gaps, p.slots) = (vec![Item::Healing, Item::Bomb], 0, 16);
+            g.world = Some(w);
+            g.view = View { yaw: 0., pitch: 0. };
+            let frame = |g: &mut Game, input, press| g.frame(1. / 60., &Hands { press, device: Device::Pad, ..hands(input, (0., 0.)) });
+            frame(&mut g, Input::default(), Press::default());
+            frame(&mut g, input, press);
+            for _ in 0..(gem_ui::SET_DOWN * 60.).ceil() as usize + 1 {
+                assert!(g.ui.packing() && !g.paused && g.out.pack.is_some(), "{how}");
+                frame(&mut g, Input::default(), Press::default());
+            }
+            assert!(!g.world.as_ref().unwrap().player.wears_satchel(), "{how}");
+            frame(&mut g, Input::default(), Press { back: true, ..Press::default() });
+            frame(&mut g, Input::default(), Press::default());
+            assert!(!g.ui.packing() && !g.paused && g.world.as_ref().unwrap().player.wears_satchel(), "{how}");
+        }
     }
 
     #[test]

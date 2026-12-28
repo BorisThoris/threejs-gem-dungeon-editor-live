@@ -10,6 +10,14 @@ pub struct Make {
 }
 crate::pack::pack!(Make { seed, depth, kind, tier, quality, stuff, cut, grip, sign, rune, stock, passes });
 
+/// The colour of a power: of its mark in the metal, and of what is seen of it where it works.
+pub fn inlaid(v: Verb) -> [u8; 3] {
+    match v {
+        Verb::Set => [255, 202, 117], Verb::Draw => [103, 207, 247], Verb::Mend => [129, 240, 158],
+        Verb::Stoke => [255, 103, 54], Verb::Thrust => [245, 242, 207], Verb::Loose => [202, 157, 255],
+    }
+}
+
 /// Shares of the plain weapon. Damage alone is in whole blows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stats {
@@ -95,13 +103,7 @@ impl Make {
         Some(made)
     }
     pub fn colour(self) -> [u8; 3] { crate::flakes::colour(self.stuff) }
-    pub fn inlay(self) -> [u8; 3] {
-        match Verb::ALL.get(self.rune.wrapping_sub(1) as usize) {
-            Some(Verb::Set) => [255, 202, 117], Some(Verb::Draw) => [103, 207, 247], Some(Verb::Mend) => [129, 240, 158],
-            Some(Verb::Stoke) => [255, 103, 54], Some(Verb::Thrust) => [245, 242, 207], Some(Verb::Loose) => [202, 157, 255],
-            None => self.colour(),
-        }
-    }
+    pub fn inlay(self) -> [u8; 3] { Verb::ALL.get(self.rune.wrapping_sub(1) as usize).map_or_else(|| self.colour(), |v| inlaid(*v)) }
     pub fn stats(self, w: Weapon) -> Stats {
         let shot = shoots(w);
         let [length, angle, start, end, size, cost] = (if shot { &SHOT } else { &CUT })[self.cut as usize];
