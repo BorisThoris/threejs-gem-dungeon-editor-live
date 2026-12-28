@@ -435,7 +435,7 @@ impl World {
         self.stars.again();
         let (f, s) = (&self.floor, &mut self.sim);
         // Sound goes over edges.
-        s.ear = crate::nav::Field::new(f);
+        s.ear = crate::nav::Field::plain(f);
         s.ear.feet = None;
         s.to_player.again(f, &s.walk, s.player_key.1 == s.rev);
         s.to_target.again(f, if s.target_key.2 { &s.thru } else { &s.shun }, s.target_key.1 == s.rev);

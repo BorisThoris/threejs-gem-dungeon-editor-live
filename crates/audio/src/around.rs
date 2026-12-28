@@ -109,7 +109,7 @@ mod tests {
             let says: Vec<Room> = (0..f.rooms.len()).map(|r| Room { t60: 0.3 + r as f32 * 0.37, damp: 900. + r as f32 * 310., wet: 0.1 + r as f32 * 0.07, low: 0.2 + r as f32 * 0.03 }).collect();
             let open: Vec<usize> = (0..f.tiles.len()).filter(|i| f.tiles[*i].open()).collect();
             let from = [(w.player.x, w.player.y)].into_iter().chain((0..6).map(|k| { let i = open[k * (open.len() - 1) / 5]; ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5) }));
-            let mut walk = Field::new(f);
+            let mut walk = Field::plain(f);
             for (n, (x, y)) in from.enumerate() {
                 walk.flood(x, y, &deaf, 44);
                 let inside = usize::try_from(f.room_of(x, y)).ok();

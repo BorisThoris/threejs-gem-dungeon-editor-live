@@ -28,6 +28,7 @@ impl Bounds {
         self.low = V(self.low.0.smaller(p.0), self.low.1.smaller(p.1), self.low.2.smaller(p.2));
         self.high = V(self.high.0.larger(p.0), self.high.1.larger(p.1), self.high.2.larger(p.2));
     }
+    fn and(mut self, p: V) -> Self { self.add(p); self }
     fn around(p: V, r: f32) -> Self { let by = V(r, r, r); Self { low: p - by, high: p + by } }
     fn along(a: V, b: V, r: f32) -> Self { let mut out = Self::around(a, r); let b = Self::around(b, r); out.add(b.low); out.add(b.high); out }
     fn nearest(self, at: V) -> V { V(at.0.clamp(self.low.0, self.high.0), at.1.clamp(self.low.1, self.high.1), at.2.clamp(self.low.2, self.high.2)) }
@@ -259,15 +260,25 @@ struct Slab { bounds: Bounds, surface: Surface }
 /// The static slabs cut out of each tile. A body can ask the same tile hundreds of times while its joints find room.
 struct TileBoxes {
     x: i32, y: i32, w: i32, h: i32,
-    boxes: std::cell::OnceCell<(Vec<usize>, Vec<Slab>)>,
-}
+    boxes: std::cell::OnceCell<(Vec<usize>, Vec<Slab>)>, /// The corners of a tile that runs from corner to corner, and nothing for one that does not.
+    slopes: Vec<std::cell::OnceCell<Option<[f32; 4]>>> }
 
 impl TileBoxes {
     fn around(b: Bounds) -> Option<Self> {
         let (x, y) = (b.low.0.floor() as i32, b.low.1.floor() as i32);
         let (w, h) = ((b.high.0.floor() as i32).checked_sub(x)?.checked_add(1)?, (b.high.1.floor() as i32).checked_sub(y)?.checked_add(1)?);
         if w <= 0 || h <= 0 || w.checked_mul(h)? > TILE_CACHE { return None; }
-        Some(Self { x, y, w, h, boxes: std::cell::OnceCell::new() })
+        Some(Self { x, y, w, h, boxes: std::cell::OnceCell::new(), slopes: vec![Default::default(); (w * h) as usize] })
+    }
+
+    /// The ground of an open tile, as `Floor::ground_in` has it. Every grain over a tile asks for the same four corners.
+    fn ground_in(&self, f: &Floor, i: usize, x: i32, y: i32, u: f32, v: f32) -> f32 {
+        let (a, b) = (x - self.x, y - self.y);
+        if a < 0 || a >= self.w || b < 0 || b >= self.h { return f.ground_in(i, u, v); }
+        match self.slopes[(b * self.w + a) as usize].get_or_init(|| f.slopes(i).then(|| f.corners(x, y))) {
+            Some(corners) => crate::land::rise(*corners, u, v) + f.heaps.over(i, u, v),
+            None => f.ground_in(i, u, v),
+        }
     }
 
     fn at(&self, x: i32, y: i32, room: &Room<'_>) -> Option<&[Slab]> {
@@ -495,7 +506,7 @@ impl<'a> Room<'a> {
             });
             let Some(i) = i.filter(|&i| f.tiles[i].open() && (bed || self.plain(i))) else { continue; };
             let (u, v) = ((p.0 - x as f32).clamp(0., 1.), (p.1 - y as f32).clamp(0., 1.));
-            let g = f.ground_in(i, u, v);
+            let g = self.tile_boxes.as_ref().map_or_else(|| f.ground_in(i, u, v), |c| c.ground_in(f, i, x, y, u, v));
             let up = g - SOLE + r - p.2;
             if bed && up > by.len() { (by, surface) = (V(0., 0., up), Surface::Fixed); }
             if self.plain(i) && let Some(d) = self.round_push(p, r, from, x, y, i, g) && d.dot(d) > by.dot(by) {
@@ -685,7 +696,8 @@ fn rot(axis: V, a: f32) -> R {
 
 fn turn(q: Part, pivot: V, how: R) -> Part { Part { at: pivot + how.go(q.at - pivot), turn: how.then(q.turn) } }
 
-struct Fitting<'a> { room: Room<'a>, figure: Figure, shape: &'static Shape, body: &'a Body, root: V }
+struct Fitting<'a> { room: Room<'a>, figure: Figure, shape: &'static Shape, body: &'a Body, root: V, /// The part and grain that met something last: the next bend most often fails on the same.
+    last: std::cell::Cell<(usize, usize)> }
 
 impl Fitting<'_> {
     fn part(&self, i: usize, p: Part, joint: V) -> Option<(Hit, u16)> {
@@ -731,6 +743,37 @@ impl Fitting<'_> {
             }
         }
         best.map(|h| (h, zones))
+    }
+
+    /// Whether `bone` would find anything at all. It stops at the first, for a bend is only asked whether it is free.
+    fn bone_meets(&self, i: usize, poses: &[Part], joint: V, how: R) -> bool {
+        let b = frame(self.figure);
+        let lies = |k: usize| if how == R::ID { poses[k] } else { turn(poses[k], joint, how) };
+        let of = |k: usize| b.of[k] as usize == i && !self.shape.slots[k].is_empty();
+        let from = |p: Part| if i == 0 { p.at } else { joint };
+        let (part, grain) = self.last.get();
+        if of(part) && self.shape.slots[part].contains(&grain) {
+            let p = lies(part);
+            if self.room.near(self.shape.bounds[part].posed(p).and(from(p)), true) && self.grain_meets(p, breadth(&p), grain) { return true; }
+        }
+        (0..poses.len()).filter(|&k| of(k)).any(|k| { let p = lies(k); self.part_meets(k, p, from(p)) })
+    }
+
+    fn grain_meets(&self, p: Part, stretch: f32, k: usize) -> bool {
+        let plan = plan(self.figure);
+        let s = &plan.slots[k];
+        self.body.skin.get(k).is_none_or(|s| s.held) && self.room.hit(p.put(s.at), plan.grain * s.big * SKIN * stretch, self.root, true).is_some()
+    }
+
+    fn part_meets(&self, i: usize, p: Part, joint: V) -> bool {
+        if !self.room.near(self.shape.bounds[i].posed(p).and(joint), true) { return false; }
+        let stretch = breadth(&p);
+        for c in &clusters(self.figure)[i] {
+            if !self.room.near(Bounds::around(p.put(c.at), c.reach * stretch * 3f32.sqrt() + GRAIN), true) { continue; }
+            if let Some(&k) = c.slots.iter().find(|&&k| self.grain_meets(p, stretch, k)) { self.last.set((i, k)); return true; }
+        }
+        let holds = clusters(self.figure)[i].iter().flat_map(|c| &c.slots).any(|&k| self.body.skin.get(k).is_none_or(|s| s.held));
+        holds && self.room.sweep(joint, p.at, GRAIN * SKIN).is_some()
     }
 }
 
@@ -789,7 +832,7 @@ impl Mob {
         let room = Room::of(floor, props, leaves, time, Bounds { low: b.low - V(FIT_MARGIN, FIT_MARGIN, FIT_MARGIN), high: b.high + V(FIT_MARGIN, FIT_MARGIN, FIT_MARGIN) }, doors);
         if !room.near(b, true) { return 0; }
 
-        let fit = Fitting { room, figure: f, shape, body: &self.body, root: V(x, y, z + self.h) };
+        let fit = Fitting { room, figure: f, shape, body: &self.body, root: V(x, y, z + self.h), last: Default::default() };
         for p in out.iter_mut() { p.at = p.at + rise; }
         let frame = frame(f);
         let plan = plan(f);
@@ -817,7 +860,7 @@ impl Mob {
                     'find: for a in BENDS { for axis in axes.into_iter().filter(|a| a.len() > 0.5) {
                         let how = rot(axis, a);
                         let bend = crate::tumble::bend(bone, parent, base, how.then(old)).0;
-                        if bend < least || bend > most || fit.bone(i, out, joint, how).is_some() { continue; }
+                        if bend < least || bend > most || fit.bone_meets(i, out, joint, how) { continue; }
                         clear = Some(how);
                         break 'find;
                     } }

@@ -470,12 +470,20 @@ impl World {
         w.sim.checkpoint.clear();
         w
     }
-    /// A real floor with nobody on it, two steps in front of its first cracked wall (seeds that have none are passed over).
+    /// A real floor with nobody on it, two steps in front of its first cracked wall (seeds that have none are passed over). What is
+    /// furnished is no place to stand: whoever was put into it could not get out.
     pub fn lab_weak(seed: u32) -> World {
-        let (mut w, k) = (seed..).find_map(|s| { let w = World::new(s, crate::data::Delver::ALL[0]); let k = *w.building.weak.first()?; Some((w, k)) }).expect("some floor has one");
-        let open = |s: &&(i32, i32), n: i32| w.floor.tile((k.x + s.0 * n) as f32 + 0.5, (k.y + s.1 * n) as f32 + 0.5).open();
-        let s = *crate::building::SIDES.iter().find(|s| open(s, 1)).expect("it can be got at");
-        let n = if open(&&s, 2) { 2. } else { 1. };
+        let free = |w: &World, (x, y): (i32, i32), s: (i32, i32), n: i32| {
+            let (x, y) = ((x + s.0 * n) as f32 + 0.5, (y + s.1 * n) as f32 + 0.5);
+            w.floor.tile(x, y).open() && w.floor.flags[w.floor.idx(x, y)] & SOLID == 0
+        };
+        let (mut w, k, s) = (seed..).find_map(|seed| {
+            let w = World::new(seed, crate::data::Delver::ALL[0]);
+            let k = *w.building.weak.first()?;
+            let s = *crate::building::SIDES.iter().find(|s| free(&w, (k.x, k.y), **s, 1))?;
+            Some((w, k, s))
+        }).expect("some floor has one that can be got at");
+        let n = if free(&w, (k.x, k.y), s, 2) { 2. } else { 1. };
         w.mobs.clear();
         (w.player.x, w.player.y) = (k.x as f32 + 0.5 + s.0 as f32 * n, k.y as f32 + 0.5 + s.1 as f32 * n);
         w.player.face = (-s.1 as f32).arctangent2(-s.0 as f32);

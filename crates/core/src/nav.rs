@@ -12,19 +12,25 @@ pub const FAR: u16 = u16::MAX;
 /// the same target, so a floor full of pursuers costs one search. Buffers are reused; nothing allocates.
 #[derive(Default, Clone)]
 pub struct Field { pub d: Vec<u16>, q: Vec<u32>, w: usize, /// Where feet can go, on a floor where that is not everywhere. Sound has none.
-    pub feet: Option<Arc<Feet>> }
+    pub feet: Option<Arc<Feet>>, /// For every tile, across which of its four sides the open leaf of a door comes to stand: see `doors::leaves_across`. Sound has none.
+    leaves: Vec<u8> }
 /// Only the tile it was last filled from. All the rest follows from that, the walls and the heights, which `rebuild` asks
 /// again whenever a way opens or shuts: see `again`.
 impl crate::pack::Pack for Field {
-    fn put(&self, o: &mut crate::pack::Out) { let Field { d: _, q, w: _, feet: _ } = self; Source { tile: q.first().copied().unwrap_or(0) }.put(o); }
-    fn get(i: &mut crate::pack::In) -> Option<Field> { let Source { tile } = Source::get(i)?; Some(Field { d: vec![], q: vec![tile], w: 0, feet: None }) }
+    fn put(&self, o: &mut crate::pack::Out) { let Field { d: _, q, w: _, feet: _, leaves: _ } = self; Source { tile: q.first().copied().unwrap_or(0) }.put(o); }
+    fn get(i: &mut crate::pack::In) -> Option<Field> { let Source { tile } = Source::get(i)?; Some(Field { d: vec![], q: vec![tile], w: 0, feet: None, leaves: vec![] }) }
     fn shape(s: &mut crate::pack::Shape) { Source::shape(s); }
 }
 struct Source { tile: u32 }
 crate::pack::pack!(Source { tile });
 
 impl Field {
-    pub fn new(f: &Floor) -> Self { let n = (f.w * f.h) as usize; Field { d: vec![FAR; n], q: vec![0; n], w: f.w as usize, feet: Feet::of(f) } }
+    /// For whoever walks: a way goes round the leaf of a door, and through its place only where there is no other.
+    pub fn new(f: &Floor) -> Self { Field { leaves: crate::doors::leaves_across(f), ..Field::plain(f) } }
+    /// For what no leaf turns aside: sound, and laying out a floor.
+    pub fn plain(f: &Floor) -> Self { let n = (f.w * f.h) as usize; Field { d: vec![FAR; n], q: vec![0; n], w: f.w as usize, feet: Feet::of(f), leaves: vec![] } }
+    /// Whether a leaf comes to stand between that place and the next one on this side. None does on a deck.
+    fn leaf(&self, place: usize, side: usize) -> bool { self.leaves.get(place).is_some_and(|l| l >> side & 1 != 0) }
     /// One that has just been read is filled as it was, if what it says still `holds`. If not, whoever wants it fills it first.
     pub(crate) fn again(&mut self, f: &Floor, blocked: &[bool], holds: bool) {
         let from = self.q.first().copied().unwrap_or(0) as usize;
@@ -40,7 +46,6 @@ impl Field {
     }
     /// The same from a place, which may be a deck: see `Floor::place`.
     pub fn flood_from(&mut self, s: usize, blocked: &[bool], limit: u16) {
-        let w = self.w;
         // Decks come and go.
         if let Some(feet) = &self.feet && feet.ways.len() != self.d.len() { self.d.resize(feet.ways.len(), FAR); self.q.resize(feet.ways.len(), 0); }
         self.d.fill(FAR);
@@ -48,21 +53,32 @@ impl Field {
         self.d[s] = 0;
         self.q[0] = s as u32;
         let (mut head, mut tail) = (0, 1);
-        while head < tail {
-            let i = self.q[head] as usize;
-            head += 1;
-            let n = self.d[i] + 1;
-            if n > limit { break; }
-            // Walking leads there and back alike, so it does not matter that this goes from the end to the beginning. What stands
-            // on the ground is not in the way on a deck over it.
-            if let Some(feet) = &self.feet {
-                for j in feet.ways[i] { if j != NOWHERE && self.d[j as usize] == FAR && !blocked.get(j as usize).copied().unwrap_or(false) { self.d[j as usize] = n; self.q[tail] = j; tail += 1; } }
-                continue;
+        loop {
+            while head < tail {
+                let i = self.q[head] as usize;
+                head += 1;
+                let n = self.d[i] + 1;
+                if n > limit { break; }
+                for side in 0..4 { if !self.leaf(i, side) && let Some(j) = self.free(i, side, blocked) { self.d[j] = n; self.q[tail] = j as u32; tail += 1; } }
             }
-            for j in [i + 1, i.wrapping_sub(1), i + w, i.wrapping_sub(w)] {
-                if j < self.d.len() && self.d[j] == FAR && !blocked[j] { self.d[j] = n; self.q[tail] = j as u32; tail += 1; }
+            // What lies behind a leaf and nowhere else is still reached, past the leaf.
+            head = tail;
+            for i in 0..self.leaves.len() {
+                if self.leaves[i] == 0 || self.d[i] >= limit { continue; }
+                for side in 0..4 { if self.leaf(i, side) && let Some(j) = self.free(i, side, blocked) { self.d[j] = self.d[i] + 1; self.q[tail] = j as u32; tail += 1; } }
             }
+            if head == tail { return; }
         }
+    }
+    /// The place on this side of one, if feet get there and it has no number yet. Walking leads there and back alike, so it does not
+    /// matter that this goes from the end to the beginning. What stands on the ground is not in the way on a deck over it.
+    fn free(&self, i: usize, side: usize, blocked: &[bool]) -> Option<usize> {
+        let j = match &self.feet {
+            Some(feet) => Some(feet.ways[i][side]).filter(|j| *j != NOWHERE)? as usize,
+            None => [i + 1, i.wrapping_sub(1), i + self.w, i.wrapping_sub(self.w)][side],
+        };
+        let shut = if self.feet.is_some() { blocked.get(j).copied().unwrap_or(false) } else { j >= self.d.len() || blocked[j] };
+        (!shut && self.d[j] == FAR).then_some(j)
     }
 
     pub fn at(&self, x: f32, y: f32) -> u16 {
@@ -86,11 +102,17 @@ impl Field {
         let here = get(0, 0).0;
         let mut best = if up && here == FAR { -1 } else { here as i32 };
         let mut to = None;
-        for dy in -1..=1 { for dx in -1..=1 {
+        // The sides of a tile are numbered as in `heights::WAYS`. A step to a corner goes by four of them.
+        let side = |dx: i32, dy: i32| if dx != 0 { (dx < 0) as usize } else { 2 + (dy < 0) as usize };
+        let leaf = |x: i32, y: i32, dx: i32, dy: i32| place as i32 == tile && self.leaf((tile + y * w + x) as usize, side(dx, dy));
+        let crosses = |dx: i32, dy: i32| if dx == 0 || dy == 0 { leaf(0, 0, dx, dy) } else { leaf(0, 0, dx, 0) || leaf(0, 0, 0, dy) || leaf(dx, 0, 0, dy) || leaf(0, dy, dx, 0) };
+        // Past a leaf only where nothing else leads on. Nobody runs away into one.
+        for past in [false, true] { if past && (up || to.is_some()) { break; } for dy in -1..=1 { for dx in -1..=1 {
             let (v, at) = get(dx, dy);
+            if (dx, dy) != (0, 0) && crosses(dx, dy) && !(past && (dx == 0 || dy == 0)) { continue; }
             if v == FAR || dx == 0 && dy == 0 || dx != 0 && dy != 0 && (get(dx, 0).0 == FAR || get(0, dy).0 == FAR) { continue; }
             if if up { v as i32 > best } else { (v as i32) < best } { best = v as i32; to = Some((((tx + dx) as f32 + 0.5, (ty + dy) as f32 + 0.5), at)); }
-        } }
+        } } }
         to
     }
 }

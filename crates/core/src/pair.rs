@@ -62,7 +62,7 @@ impl World {
     fn pair_off_way(&self, of: &[(f32, f32)]) -> Vec<u16> {
         let f = &self.floor;
         let shut: Vec<bool> = f.flags.iter().zip(&f.door_at).map(|(g, d)| g & SOLID != 0 && *d < 0).collect();
-        let (mut from, mut to) = (Field::new(f), Field::new(f));
+        let (mut from, mut to) = (Field::plain(f), Field::plain(f));
         from.flood(f.start.0, f.start.1, &shut, FAR - 1);
         to.flood(f.exit.0, f.exit.1, &shut, FAR - 1);
         let all = from.at(f.exit.0, f.exit.1);

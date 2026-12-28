@@ -1,7 +1,8 @@
 //! The delver and a moving leaf make room for what is really there.
 
 use gem_core::doors::{hang_at, placement};
-use gem_core::map::{Biome, OPAQUE};
+use gem_core::map::{Biome, OPAQUE, SOLID};
+use gem_core::nav::{FAR, Field};
 use gem_core::tuning::{PLAYER_R, traversal::FOLD};
 use gem_core::{Input, World};
 use gem_matter::plan;
@@ -164,6 +165,35 @@ fn a_delver_who_comes_up_against_the_end_of_an_open_leaf_gets_round_it() {
         steps(&mut w, &Input { mx: out * mx, my, ..Input::default() }, 90);
         assert!(w.player.y < panel.1 - 0.4, "towards {mx}, {my}: the delver hangs at {}, {}, and the leaf ends at {end}, {}", w.player.x, w.player.y, panel.1);
     }
+}
+
+/// A way goes round the end of a leaf, and through its place only where nothing else leads on: whoever goes by it is not led flat
+/// against the boards.
+#[test]
+fn a_way_leads_round_an_open_leaf_and_not_through_it() {
+    let mut w = leaf(Biome::Timber, 1.);
+    w.floor.doors[0].locked = true;
+    let (panel, _) = placement(&w.floor, &w.floor.doors[0], 1.);
+    let (cx, out) = (w.floor.doors[0].center().0, (panel.0 - w.floor.doors[0].center().0).signum());
+    let (from, to) = ((panel.0, panel.1 - 0.5), (panel.0, panel.1 + 0.5));
+    let mut shut: Vec<bool> = w.floor.flags.iter().map(|f| f & SOLID != 0).collect();
+    // The wall that the leaf hangs on.
+    shut[w.floor.idx(cx, to.1)] = true;
+    let mut way = Field::new(&w.floor);
+    way.flood(to.0, to.1, &shut, FAR - 1);
+    puts_delver(&mut w, from.0, from.1);
+    for _ in 0..240 {
+        let at = way.step(w.player.x, w.player.y, false).unwrap_or(to);
+        let (dx, dy) = (at.0 - w.player.x, at.1 - w.player.y);
+        let far = dx.hypot(dy).max(0.01);
+        w.step(&Input { mx: dx / far, my: dy / far, ..Input::default() });
+    }
+    assert!((w.player.x - to.0).hypot(w.player.y - to.1) < 0.3, "the delver is at {}, {} and not at {to:?}", w.player.x, w.player.y);
+
+    // Shut in on every other side the way still leads on, for the leaf does not stand open for ever.
+    for (x, y) in [(panel.0 + out, from.1), (cx, from.1), (from.0, from.1 - 1.)] { shut[w.floor.idx(x, y)] = true; }
+    way.flood(to.0, to.1, &shut, FAR - 1);
+    assert_eq!(way.step(from.0, from.1, false), Some(to), "the way ends at the leaf");
 }
 
 #[test]

@@ -403,7 +403,8 @@ impl World {
     /// What a given push can move, less when a load-bearing foot grips the floor.
     pub(crate) fn crowd_weight(&self, m: &Mob) -> f32 {
         let mass = crate::kick::unmoved(m);
-        if !mass.is_finite() || m.stuck > 0. { return 0.; }
+        // What has set or frozen through cannot take a step to make room.
+        if !mass.is_finite() || m.stuck > 0. || m.stiff() { return 0.; }
         let hold = if m.grounded() && !m.falling() && m.mode != Mode::Down { m.ground_support() * self.grips(m.x, m.y) } else { 0. };
         1. / (mass.larger(1.) * (1. + hold * BRACES))
     }
@@ -411,6 +412,7 @@ impl World {
     /// Make room through the same walls and edges as a step, and return what those stopped.
     fn crowd_slide(&self, m: &mut Mob, n: V, radius: f32, far: f32) -> f32 {
         if far <= SEAM { return 0.; }
+        if m.stiff() { return far; }
         let (x, y) = (m.x, m.y);
         self.mob_slides(m, n.0 * far, n.1 * far, radius, true);
         (far - ((m.x - x) * n.0 + (m.y - y) * n.1)).larger(0.)

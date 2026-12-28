@@ -457,6 +457,9 @@ pub mod building {
     pub const CHIP_MOST: f32 = 0.42;
     /// A glancing impact can still take a shallow chip from a brittle wall.
     pub const WALL_SCAR: f32 = 0.55;
+    /// How much of what an edge or a point brings against laid stone or brick goes on into the joints: the rest slides off along the
+    /// face. Weight goes in whole.
+    pub const EDGE_JOINTS: f32 = 0.7;
     /// So many grains of what comes out of one hole fly as chips; the rest is at the wall's foot at once.
     pub const CHIPS_FLY: u32 = 6;
     /// A bomb against a wall, in the same measure as a blade, and the bites it takes out of each face.

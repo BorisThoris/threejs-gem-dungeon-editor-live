@@ -27,6 +27,7 @@ enum WoundContact { Ordinary, Peer(crate::blow::Met), Boot { met: crate::blow::M
 pub(crate) fn open_line(f: &Floor, a: nav::Point, b: (f32, f32), r: f32, blocked: &[bool]) -> bool { line_ends(f, a, b, r, blocked).is_some() }
 /// How high whoever walks that line from `a` is at its end.
 pub(crate) fn line_ends(f: &Floor, a: nav::Point, b: (f32, f32), r: f32, blocked: &[bool]) -> Option<f32> {
+    if crate::doors::leaf_between(f, (a.0, a.1), b, r) { return None; }
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     if f.tall {
         let n = (dx.hypotenuse(dy) / 0.15).ceil().larger(1.);

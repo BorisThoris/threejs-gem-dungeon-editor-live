@@ -292,7 +292,19 @@ fn it_comes_and_it_strikes_and_that_can_be_seen_coming() {
 
 #[test]
 fn it_goes_the_same_way_twice() {
-    let run = || { let mut w = prism(); spill(&mut w, 300, 1.6); (w.player.x, w.player.y) = (AT.0, AT.1 + 3.); for k in 0..900 { step(&mut w, Input { attack: k % 50 == 0, ..Default::default() }); } let m = &w.mobs[0]; (m.x.to_bits(), m.y.to_bits(), m.body.worn, m.hp, w.grains.len()) };
-    assert_eq!(run(), run());
+    // It may fall on the way, and one of whom nothing is left is taken off the floor. So it is asked all along, and not only at the end.
+    let run = || {
+        let (mut w, mut told) = (prism(), vec![]);
+        spill(&mut w, 300, 1.6);
+        (w.player.x, w.player.y) = (AT.0, AT.1 + 3.);
+        for k in 0..900 {
+            step(&mut w, Input { attack: k % 50 == 0, ..Default::default() });
+            if k % 10 == 0 { told.push((w.mobs.iter().map(|m| (m.x.to_bits(), m.y.to_bits(), m.body.worn, m.hp)).collect::<Vec<_>>(), w.grains.len())); }
+        }
+        told
+    };
+    let first = run();
+    assert!(!first[0].0.is_empty());
+    assert_eq!(first, run());
 }
 

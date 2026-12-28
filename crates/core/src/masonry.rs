@@ -1043,11 +1043,13 @@ impl World {
                 }
             }
         }
-        // A stone that an old tear took every grain of went long ago. Nothing of it is left to come down when the floor wakes.
+        (sites, spoil)
+    }
+    /// A stone that an old tear took every grain of went long ago. Nothing of it is left to come down when the floor wakes.
+    pub(crate) fn spent_masonry(&mut self) {
         let spent: Vec<(usize, usize)> = self.floor.walls.of.iter().enumerate().flat_map(|(n, w)| w.stand().filter(|b| b.1.sound <= 0.).map(move |(k, _)| (n, k))).collect();
         for &(n, k) in &spent { self.wall_out(n, k); }
         for (n, k) in spent { self.wall_after(n, k); }
-        (sites, spoil)
     }
     /// Remove the grains reached by the hit, starting at the first one still along that line.
     pub(crate) fn wall_grains(&mut self, x: i32, y: i32, chip: crate::building::Chip) -> [u32; Stuff::ALL.len()] {

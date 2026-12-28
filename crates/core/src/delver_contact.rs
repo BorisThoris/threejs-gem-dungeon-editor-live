@@ -123,6 +123,8 @@ impl World {
         let mut met: Option<Contact> = None;
         let rake = if m.mode == Mode::Chase && m.foe_blows() && m.best() == Move::Rake && m.can_use(Move::Rake) { m.striking_zones(Move::Rake) } else { 0 };
         let mut has_rake = false;
+        // What has roots stands with its trunk. Its stems bend aside for whoever walks among them.
+        let bends = |z: Zone| m.rooted() && matches!(z, Zone::ArmL | Zone::ArmR);
         for (k, ((a, b), groups)) in was.iter().zip(&now).zip(clusters(f)).enumerate() {
             if m.striking_part(k) { continue; }
             let scale = breadth(a).larger(breadth(b));
@@ -131,7 +133,7 @@ impl World {
                 if through_delver(u, v, head, group.reach * scale).is_none() { continue; }
                 for &i in &group.slots {
                     let s = &bp.slots[i];
-                    if s.thin || s.zone == Zone::Held || s.zone == Zone::Loose && !s.plate() || m.body.skin.get(i).is_some_and(|g| !g.held) { continue; }
+                    if s.thin || bends(s.zone) || s.zone == Zone::Held || s.zone == Zone::Loose && !s.plate() || m.body.skin.get(i).is_some_and(|g| !g.held) { continue; }
                     let (u, v) = (a.put(s.at) + old_shift, b.put(s.at) + new_shift);
                     let r = bp.grain * s.big * scale * 0.5;
                     let Some(t) = through_delver(u, v, head, r) else { continue };

@@ -116,6 +116,39 @@ pub fn placement(f: &Floor, d: &Door, open: f32) -> (V, f32) {
     }
 }
 
+/// Whether its leaf swings out into the way.
+fn swings(f: &Floor, d: &Door) -> bool { d.kind == DoorKind::Door && d.room < f.rooms.len() && motion(figure(f, d)) == Motion::Swing }
+
+/// For every tile, across which of its sides a leaf stands once it is open, to whichever hand it opens: a bit for each of
+/// `heights::WAYS`. Empty where no door swings.
+pub(crate) fn leaves_across(f: &Floor) -> Vec<u8> {
+    let mut sides = vec![];
+    for d in f.doors.iter().filter(|d| swings(f, d)) { for away in [false, true] {
+        let (middle, face) = placement(f, &Door { away, ..d.clone() }, 1.);
+        let half = yaw(face).0 * 0.5;
+        let tile = |p: V| (p.0.floor() as i32, p.1.floor() as i32);
+        let (a, b) = (tile(middle - half), tile(middle + half));
+        if !f.inside(a.0, a.1) || !f.inside(b.0, b.1) { continue; }
+        if sides.is_empty() { sides.resize(f.tiles.len(), 0); }
+        for (k, way) in crate::heights::WAYS.iter().enumerate() {
+            if (b.0 - a.0, b.1 - a.1) == *way { sides[(a.1 * f.w + a.0) as usize] |= 1 << k; }
+            if (a.0 - b.0, a.1 - b.1) == *way { sides[(b.1 * f.w + b.0) as usize] |= 1 << k; }
+        }
+    } }
+    sides
+}
+
+/// Whether a straight line for somebody so wide goes through a leaf that stands open, or past its end too near to get by.
+pub(crate) fn leaf_between(f: &Floor, a: (f32, f32), b: (f32, f32), wide: f32) -> bool {
+    f.doors.iter().filter(|d| d.open > 0. && swings(f, d)).any(|d| {
+        let (middle, face) = placement(f, d, d.open);
+        let turn = yaw(face);
+        let on = |p: (f32, f32)| turn.back(V(p.0 - middle.0, p.1 - middle.1, 0.));
+        let (a, b) = (on(a), on(b));
+        a.0 * b.0 < 0. && (a.1 + (b.1 - a.1) * (a.0 / (a.0 - b.0))).abs() < DOOR_W / 2. + wide
+    })
+}
+
 /// Whether somebody there stands on the side of the doorway that its room is on, where the leaf would open onto them.
 pub(crate) fn from_its_room(f: &Floor, d: &Door, x: f32, y: f32) -> bool {
     let (r, (cx, cy)) = (&f.rooms[d.room], d.center());

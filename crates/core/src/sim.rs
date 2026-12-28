@@ -285,7 +285,7 @@ impl World {
         let f = || Field::new(&self.floor);
         self.sim = Hidden {
             rng: Some(Rng::named(self.seed, &format!("play{depth}:{}", self.cycle))), dirty: true, books_used: old.books_used, lore_seed: old.lore_seed, stolen: old.stolen,
-            to_player: f(), to_target: f(), to_lure: f(), to_nest: f(), ear: f(), to_errand: f(), errand_key: (usize::MAX, 0), next_id: 1, door_shut_at: vec![0.; self.floor.doors.len()],
+            to_player: f(), to_target: f(), to_lure: f(), to_nest: f(), ear: Field::plain(&self.floor), to_errand: f(), errand_key: (usize::MAX, 0), next_id: 1, door_shut_at: vec![0.; self.floor.doors.len()],
             player_key: (usize::MAX, 0), target_key: (usize::MAX, 0, false), why: old.why, trial: old.trial, lab: old.lab, falls_free: old.falls_free, draft: old.draft, room: old.room, closes: old.closes, links: old.links,
             surface_cuts: old.surface_cuts, surface_openings: old.surface_openings, cave_openings: old.cave_openings, bore_cuts: old.bore_cuts, shaft_exits: old.shaft_exits, ..Default::default()
         };
@@ -382,6 +382,7 @@ impl World {
         self.ropes_lay();
         self.machines_lay(off);
         let (tears, spoil) = self.torn_masonry();
+        self.spent_masonry();
         self.roots_lay(&tears);
         if !spoil.is_empty() {
             for pile in spoil { self.pour(pile.stuff, pile.x, pile.y, pile.much); }
