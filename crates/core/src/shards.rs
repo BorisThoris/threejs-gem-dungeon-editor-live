@@ -97,7 +97,7 @@ fn square(r: R) -> R { let a = r.0.norm(); let b = (r.1 - a * a.dot(r.1)).norm()
 fn each(a: V, b: V, f: fn(f32, f32) -> f32) -> V { V(f(a.0, b.0), f(a.1, b.1), f(a.2, b.2)) }
 /// Where every place of a body is; only of those that are held is it asked.
 fn spot(p: &Plan, parts: &[Part], i: usize) -> V { let s = &p.slots[i]; parts[s.part as usize].put(s.at) }
-pub(crate) fn held(b: &Body) -> impl Iterator<Item = usize> + '_ { (0..b.skin.len()).filter(|i| b.skin[*i].held) }
+pub(crate) fn held(b: &Body) -> impl Iterator<Item = usize> + Clone + '_ { (0..b.skin.len()).filter(|i| b.skin[*i].held) }
 /// The other way round of a matrix that is the same across its diagonal.
 fn undone(m: R) -> R {
     let (a, b, c) = (m.1.cross(m.2), m.2.cross(m.0), m.0.cross(m.1));
@@ -970,6 +970,8 @@ impl World {
         }
         // What gives makes no sound of its own as it parts, unless it is frozen.
         let damp = b.dampness_of(of);
+        let ring = crate::bulk::Bulk::of(of.iter().zip(&at).map(|(i, q)| (*q, b.skin[*i].stuff, b.skin[*i].frail > 0)), p.grain, Some(hit));
+        if let Some(r) = ring { self.rung.tell(Ev::ComesApart, mid.0, mid.1, r); }
         if how != Breaks::Rings && (how != Breaks::Gives || damp[2] > 0.4) { self.events.push(Event { kind: Ev::ComesApart, x: mid.0, y: mid.1, h: mid.2.larger(0.05), n: stuff as usize as f32 + crate::soaking::damp_word(damp), cells: (of.len() as f32 * stuff.bears().weighs) as u64, mob: None }); }
         let dust = V(v.0 * 0.5, v.1 * 0.5, 0.8);
         if roof { self.roof_chips(b, p, parts, &chips, dust); }
@@ -1357,6 +1359,10 @@ impl World {
         // What somebody is after is small, and is heard as soon as it touches.
         if loud > 1.4 || s.keeps() && speed > crate::tuning::lying::HEARD {
             self.flies_off(of, crate::flakes::colour(of), (loud * 8.).smaller(80.) as u32, (at.0, at.1, at.2.larger(0.05)), None, 1.2, 0.8);
+            // It comes down on an end of it.
+            let p = plan(l.figure);
+            let ring = crate::bulk::Bulk::of(held(&l.body).map(|i| (spot(p, &l.parts, i), l.body.skin[i].stuff, l.body.skin[i].frail > 0)), p.grain, None);
+            if let Some(r) = ring { self.rung.tell(Ev::PieceDown, at.0, at.1, crate::bulk::Bulk { at: crate::tuning::bulk::LANDS, ..r }); }
             self.events.push(Event { kind: Ev::PieceDown, x: at.0, y: at.1, h: at.2.larger(0.05), n: of as usize as f32 + (speed * 0.1).smaller(0.99), cells: mass as u64, mob: None });
             self.snow_flung(at.0, at.1, (0.2 + 0.1 * loud).smaller(1.2), LANDS.0, (speed * LANDS.1).smaller(4.));
             if loud > 4. { self.sim.jolts.push((x, y, loud)); self.noise(x, y, crate::tuning::noise::HIT, false); }

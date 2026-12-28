@@ -163,8 +163,12 @@ mod tests {
             for (a, b, _) in MEETINGS.iter().filter(|m| concerns(s, m)) {
                 let i = Pair(*a, *b);
                 let fact = |i| if s == *a || s == *b { fact(i) } else { format!("leaves it on {}.", name(*b)) };
-                // Or it is one of those it is true of as well.
-                let said = |l: &Learnt| text(t, l).contains(&fact(i)) || text(t, l).split(". ").any(|w| w.starts_with("So do") && w.contains(name(*a)));
+                // Or it is one of several in one sentence, or one of those it is true of as well.
+                let whole = fact(i);
+                let how: Vec<&str> = whole.split(name(*b)).collect();
+                let among = |w: &str| s == *a && how.len() == 2 && w.strip_prefix(how[0]).and_then(|w| w.strip_suffix(how[1].trim_end_matches('.')))
+                    .is_some_and(|all| all.split(", ").flat_map(|w| w.split(" and ")).any(|w| w == name(*b)));
+                let said = |l: &Learnt| text(t, l).contains(&fact(i)) || text(t, l).trim_end_matches('.').split(". ").any(among) || text(t, l).split(". ").any(|w| w.starts_with("So do") && w.contains(name(*a)));
                 assert!(t.page(&l).more && !said(&l), "{s:?} gives it away");
                 l.met.push((*a, *b));
                 assert!(said(&l), "{s:?}: {}", text(t, &l));

@@ -92,7 +92,9 @@ fn a_stump_never_shuts_a_way() {
     assert!(longest < 900);
 }
 
-/// A bomb between four pillars is as much as there can be at once.
+/// A bomb between four pillars is as much as there can be at once. What broke off them never comes to more than there is room for. Laid
+/// roof keeps its grains until they have somewhere to settle, so for as long as it is coming down there may be a few pieces more, and no
+/// more of those than `sizes` allows on any floor.
 #[test]
 fn there_are_never_too_many() {
     let mut w = lab();
@@ -101,19 +103,21 @@ fn there_are_never_too_many() {
     let roof = w.floor.ceil_at(8.5, 7.5);
     // The roof itself comes down too, as thick as it was laid, and each piece of it starts out where it lay. Nothing is thrown over
     // where it started, or over the underside of the roof if it started lower.
-    let (mut most, mut from) = (0, std::collections::BTreeMap::new());
+    let (mut most, mut broken, mut from) = (0, 0, std::collections::BTreeMap::new());
     for _ in 0..900 {
         w.player.lives = 9;
         w.step(&Input::default());
         most = most.max(shards(&w).count());
+        broken = broken.max(shards(&w).filter(|l| l.figure != gem_matter::Figure::RoofTile).count());
         for l in shards(&w) {
             let start = *from.entry(l.id).or_insert(l.at.2);
             assert!(l.at.2 < start.max(roof) + 0.05, "one that started {start} up flew {} up", l.at.2);
             assert!(start < roof + gem_matter::ROOF_TILE_LAYERS as f32 * gem_matter::GRAIN, "one started {start} up, over a roof at {roof}");
         }
     }
-    println!("{most} at most, {} after, {} moving", shards(&w).count(), shards(&w).filter(|l| !l.rests).count());
-    assert!(most <= MOST && shards(&w).all(|l| l.rests));
+    println!("{most} at most, {broken} of them not of the roof, {} after, {} moving", shards(&w).count(), shards(&w).filter(|l| !l.rests).count());
+    assert!(broken <= MOST && most <= MOST + 8);
+    assert!(shards(&w).count() <= MOST && shards(&w).all(|l| l.rests));
     sound(&w);
 }
 

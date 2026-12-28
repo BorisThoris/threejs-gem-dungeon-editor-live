@@ -244,10 +244,12 @@ impl World {
         let share = worth * BITE * whole / b.left.max(1) as f32;
         let flat = V(dir.0, dir.1, 0.).norm();
         let blow = Blow { share: share.smaller(0.999), cut, push: (flat.0, flat.1), at, iron: false, built: true, apart: false, weight: 0, who: None };
+        let ring = crate::bulk::Bulk::of_figure(F, Some(b));
         self.carve(F, b, &blow, |_| false);
         let ends = share >= 1. || left(b) < STANDS;
         // What is left is no shield: it goes every way at once.
         if ends { self.carve(F, b, &Blow { share: 1., ..blow }, |_| true); }
+        if let Some(r) = ring { self.rung.tell(if ends { Ev::Splits } else { Ev::Blocked }, at.0, at.1, r); }
         self.events.push(Event { kind: if ends { Ev::Splits } else { Ev::Blocked }, x: at.0, y: at.1, h: at.2, n: left(b), mob: whose, ..Default::default() });
         self.noise(at.0, at.1, crate::tuning::noise::HIT, false);
         ends

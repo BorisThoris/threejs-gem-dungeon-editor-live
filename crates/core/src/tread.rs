@@ -59,7 +59,8 @@ pub struct Ground { pub stuff: Stuff, /// There is nothing under it: boards.
     pub wet: Option<Stuff> }
 
 /// Keep the same frame even when the toes or heel are gone. Several grains may land in one cell.
-struct Foot { cells: Vec<(u32, u8)>, whole: [u32; 2] }
+struct Foot { cells: Vec<(u32, u8)>, whole: [u32; 2], /// Tiles from heel to toe, and across.
+    size: (f32, f32) }
 impl Foot {
     fn new(grains: &[(u32, V)]) -> Self {
         let span = |by: fn(&V) -> f32| grains.iter().map(|g| by(&g.1)).fold((f32::MAX, f32::MIN), |m, v| (m.0.smaller(v), m.1.larger(v)));
@@ -72,7 +73,8 @@ impl Foot {
             Self::press(&mut whole, bit);
             (i, bit)
         }).collect();
-        Self { cells, whole }
+        let across = |s: (f32, f32)| if grains.is_empty() { 0. } else { s.1 - s.0 + gem_matter::GRAIN };
+        Self { cells, whole, size: (across(long), across(wide)) }
     }
     fn press(on: &mut [u32; 2], bit: u8) { on[(bit as u32 / HALF) as usize] |= 1 << (bit as u32 % HALF); }
     fn sole(&self, body: &crate::ether::Body) -> [u32; 2] {
@@ -83,6 +85,15 @@ impl Foot {
             if body.skin[i as usize].held { Self::press(&mut on, bit); }
         }
         on
+    }
+    /// What most of what is left of it is made of.
+    fn mostly(&self, f: Figure, body: &crate::ether::Body) -> Stuff {
+        let mut n = [0u16; Stuff::ALL.len()];
+        for &(i, _) in &self.cells {
+            let i = i as usize;
+            match body.skin.get(i) { Some(s) if s.held => n[s.stuff as usize] += 1, Some(_) => {} None => n[plan(f).slots[i].stuff as usize] += 1 }
+        }
+        Stuff::ALL.into_iter().rev().max_by_key(|s| n[*s as usize]).filter(|s| n[*s as usize] > 0).unwrap_or(Stuff::Bone)
     }
 }
 /// Project each leg's lowest grains once per blueprint, in the same pose for material and imprint.
@@ -100,19 +111,48 @@ fn feet(f: Figure) -> &'static [Foot; 2] {
     };
     match gem_matter::sheet::of(f) { Some(s) => s.keep(6, make), None => ALL[f as usize].get_or_init(make) }
 }
+/// The forefoot on each side of whoever goes on legs that are no limbs of their own to be lost: the lowest grains there.
+fn paws(f: Figure) -> [Foot; 2] {
+    let (p, mut parts) = (plan(f), vec![]);
+    pose(f, Act::Idle, 0., &mut parts);
+    let all: Vec<_> = p.slots.iter().enumerate().map(|(i, s)| (i as u32, parts[s.part as usize].put(s.at))).collect();
+    let low = all.iter().map(|g| g.1.2).fold(f32::MAX, Alike::smaller);
+    let down: Vec<_> = all.into_iter().filter(|g| g.1.2 < low + gem_matter::GRAIN * 1.5).collect();
+    let mid = down.iter().map(|g| g.1.0).sum::<f32>() / down.len().larger(1) as f32;
+    [1., -1.].map(|side| Foot::new(&down.iter().copied().filter(|g| g.1.0 >= mid && g.1.1 * side >= 0.).collect::<Vec<_>>()))
+}
+/// What of somebody comes down with a foot, for whoever hears it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sole { pub of: Stuff, /// Tiles from heel to toe, and across.
+    pub long: f32, pub wide: f32, /// How much of that stands on the ground, 0 to 1, and how many points of it side by side at the most: toes, or claws.
+    pub covers: f32, pub points: u8, /// All that comes down on it, in grains of stone.
+    pub weighs: f32 }
+impl Sole {
+    fn new(foot: &Foot, on: [u32; 2], of: Stuff, weighs: f32) -> Sole {
+        let there = |x: i32, y: i32| { let bit = (y * SOLE.0 + x) as u32; on[(bit / HALF) as usize] >> (bit % HALF) & 1 == 1 };
+        let begins = |x: i32| (0..SOLE.1).filter(|y| there(x, *y) && (*y == 0 || !there(x, *y - 1))).count() as u8;
+        let left = (on[0].count_ones() + on[1].count_ones()) as f32 / (foot.whole[0].count_ones() + foot.whole[1].count_ones()).larger(1) as f32;
+        // The frame is square to its longer side, so what a cell is of the box goes by the box.
+        let cell = (foot.size.0 / SOLE.0 as f32).larger(foot.size.1 / SOLE.1 as f32);
+        let box_of = (foot.size.0 * foot.size.1).larger(1e-6);
+        let whole = ((foot.whole[0].count_ones() + foot.whole[1].count_ones()) as f32 * cell * cell / box_of).smaller(1.);
+        Sole { of, long: foot.size.0, wide: foot.size.1, covers: whole * left, points: (0..SOLE.0).map(begins).max().unwrap_or(0), weighs }
+    }
+}
 impl Mob {
+    /// The foot on that side as it is now.
+    pub fn sole(&self, left: bool) -> Sole {
+        static PAWS: [OnceLock<[Foot; 2]>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+        let (f, side) = (self.figure(), !left as usize);
+        let legs = &feet(f)[side];
+        if !legs.cells.is_empty() { return Sole::new(legs, legs.sole(&self.body), self.foot(left), self.heft()); }
+        let of = |paw: &Foot| Sole::new(paw, paw.sole(&self.body), paw.mostly(f, &self.body), self.heft());
+        match PAWS.get(f as usize).filter(|_| gem_matter::sheet::of(f).is_none()) { Some(kept) => of(&kept.get_or_init(|| paws(f))[side]), None => of(&paws(f)[side]) }
+    }
     /// Whether it goes on legs at all.
     pub fn legged(&self) -> bool { anatomy(self.figure()).organs.iter().any(|o| o.can == Can::Walk) }
     /// What it puts on the ground on that side: whatever most of what is left of its foot is made of.
-    pub fn foot(&self, left: bool) -> Stuff {
-        let f = self.figure();
-        let mut n = [0u16; Stuff::ALL.len()];
-        for &(i, _) in &feet(f)[!left as usize].cells {
-            let i = i as usize;
-            match self.body.skin.get(i) { Some(s) if s.held => n[s.stuff as usize] += 1, Some(_) => {} None => n[plan(f).slots[i].stuff as usize] += 1 }
-        }
-        Stuff::ALL.into_iter().rev().max_by_key(|s| n[*s as usize]).filter(|s| n[*s as usize] > 0).unwrap_or(Stuff::Bone)
-    }
+    pub fn foot(&self, left: bool) -> Stuff { let f = self.figure(); feet(f)[!left as usize].mostly(f, &self.body) }
 }
 
 /// What the floors of a biome are laid with, and whether that is over nothing.
@@ -174,6 +214,15 @@ impl World {
         let who = self.party.feet();
         let delver = self.delver;
         self.press(who, x, y, dy.arctangent2(dx), 0.26, |left| feet(crate::seen::figure(delver))[!left as usize].whole);
+    }
+    /// The foot the player last put down, with whatever has grown on that leg in place of flesh, and whether it was the left one.
+    pub fn my_sole(&self) -> (Sole, bool) {
+        let (who, f) = (self.party.feet(), crate::seen::figure(self.delver));
+        let left = self.tread.walkers.iter().any(|w| w.who == who && w.left);
+        let foot = &feet(f)[!left as usize];
+        let boot = foot.cells.first().map_or(Stuff::Cloth, |c| plan(f).slots[c.0 as usize].stuff);
+        let of = self.player.limbs.of(crate::limbs::Place::Legs).filter(|l| l.share() > 0.35).map_or(boot, |l| l.stuff);
+        (Sole::new(foot, foot.whole, of, self.player_heft()), left)
     }
     /// Whoever goes through something has it on their soles, wherever between two steps it lay. Whether there is any.
     fn soaks_sole(&mut self, who: u32, x: f32, y: f32) -> bool {
@@ -313,6 +362,21 @@ mod tests {
         w.time += PRINT_LASTS * 2.;
         w.tread_step();
         assert!(w.tread.prints.is_empty(), "they fade");
+    }
+
+    #[test]
+    fn a_sole_says_how_big_it_is_and_what_stands_on_it() {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        let ids = [MobKind::Rat, MobKind::Bonehand, MobKind::Warden].map(|k| w.lab_beast(k, 3.5, 7.));
+        let of = |w: &World, id: u32| w.mobs.iter().find(|m| m.id == id).unwrap().sole(true);
+        let [rat, bones, warden] = ids.map(|id| of(&w, id));
+        for s in [rat, bones, warden, w.my_sole().0] { assert!(s.long > 0. && s.wide > 0. && (0.01..=1.).contains(&s.covers) && (1..=3).contains(&s.points) && s.weighs > 0., "{s:?}"); }
+        assert!(rat.long < bones.long && bones.long < warden.long && rat.weighs < bones.weighs && bones.weighs < warden.weighs, "{rat:?} {bones:?} {warden:?}");
+        assert!(bones.of == Stuff::Bone && w.my_sole().0.of != Stuff::Bone);
+        let m = w.mobs.iter_mut().find(|m| m.id == ids[1]).unwrap();
+        m.strip(&[Zone::LegL]);
+        assert!(of(&w, ids[1]).covers < bones.covers * 0.5 && of(&w, ids[1]).weighs < bones.weighs);
     }
 
     #[test]

@@ -3,7 +3,7 @@
 use gem_core::bot::Bot;
 use gem_core::data::Delver;
 use gem_core::{Mode, Phase, World};
-use gem_talk::{Ears, Said, murmur};
+use gem_talk::{Ears, Said};
 
 /// The same seed and the same input give the same run, whether anybody listens or not. The listener cannot write to the world,
 /// so this is about what it might make the world do by asking.
@@ -48,13 +48,10 @@ fn beside(seed: u32) -> Option<World> {
 fn they_talk_when_nothing_happens_and_stop_when_they_are_gone() {
     let (seed, mut w) = (0..60).find_map(|s| Some((s, beside(s)?))).expect("a first floor with the two of them");
     let mut ears = Ears::new(seed, 1, Said::default());
-    let mut notes = 0;
-    for _ in 0..60 * 60 { w.step(&Default::default()); ears.step(&w); notes += ears.voice.len(); w.events.clear(); }
+    for _ in 0..60 * 60 { w.step(&Default::default()); ears.step(&w); w.events.clear(); }
     assert!(w.mobs.iter().all(|m| m.mode == Mode::Idle));
     let said = ears.talk.done.len();
     assert!(said >= 6, "{said} lines in a minute");
-    let beats: usize = ears.talk.done.iter().map(|l| murmur::beats(l).len()).sum();
-    assert!(notes >= beats && notes < beats + 20, "{notes} syllables were heard, of {beats}");
     // One goes: the other asks after them, and is quiet in the end.
     let id = w.pair.unwrap()[0];
     let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap();

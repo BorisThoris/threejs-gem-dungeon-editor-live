@@ -509,16 +509,13 @@ fn a_landing_is_heard() {
 
 #[test]
 fn recorded_words_arrive_from_the_side_and_stop_when_cut() {
-    use gem_audio::speech::{Clip, Speech};
-    use gem_core::rng::hash;
+    use gem_audio::{babble::Words, speech::Speech, throat::Throat};
 
-    let clip = Clip::find("Nine", hash("That's nine bells.")).expect("Nine's bell count is recorded");
-    assert!(Clip::find("Nine", hash("An unrecorded piece.")).is_none());
     let take = |cut| {
         let mut a = Audio::new(SR, 3);
         a.apply(Cmd::Scene(Scene { music: 0., ..Scene::empty() }));
         let place = gem_audio::voice::Place { pan: -0.75, late: 0.11, wet: 0., ..HERE };
-        let voice = Speech { clip, starts: 3., elapsed: 0., x: 0., y: 0., over_menu: false };
+        let voice = Speech { words: Words::new("That's nine bells."), throat: Throat::MAN, within: f32::MAX, starts: 3., elapsed: 0., x: 0., y: 0., over_menu: false };
         a.apply(Cmd::Speech(Some((voice, place))));
         assert!(peak(&hear(&mut a, 0.1)) < 1e-5);
         let first = hear(&mut a, 0.28);
@@ -536,14 +533,13 @@ fn recorded_words_arrive_from_the_side_and_stop_when_cut() {
 
 #[test]
 fn the_outfitter_can_still_be_heard_while_his_menu_is_open() {
-    use gem_audio::speech::{Clip, Speech};
-    use gem_core::{folk::OUTFITTER, rng::hash};
+    use gem_audio::{babble::Words, speech::Speech, throat::Throat};
+    use gem_core::folk::OUTFITTER;
 
-    let clip = Clip::find(OUTFITTER.name, hash(OUTFITTER.hello)).expect("the fitting is voiced");
     let during = |over_menu| {
         let mut a = Audio::new(SR, 3);
         a.apply(Cmd::Scene(Scene { music: 0., paused: true, ..Scene::empty() }));
-        a.apply(Cmd::Speech(Some((Speech { clip, starts: 3., elapsed: 0., x: 0., y: 0., over_menu }, HERE))));
+        a.apply(Cmd::Speech(Some((Speech { words: Words::new(OUTFITTER.hello), throat: Throat::MAN, within: f32::MAX, starts: 3., elapsed: 0., x: 0., y: 0., over_menu }, HERE))));
         let heard = hear(&mut a, 0.7);
         sound(&heard);
         peak(&heard)

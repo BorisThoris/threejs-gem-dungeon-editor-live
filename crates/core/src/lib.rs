@@ -27,6 +27,7 @@ pub mod blows;
 pub mod bot;
 pub mod bowled;
 pub mod building;
+pub mod bulk;
 pub mod burning;
 pub mod codex;
 pub mod cages;

@@ -27,7 +27,8 @@ fn a_blast_cannot_break_the_courtyard_ward_but_the_yard_still_breaks() {
     assert!(w.floor.things[first + 1].gone, "the practice crate beyond the ward still breaks");
 }
 
-/// The smith works beside the inn hearth, so a blade that goes through her there takes fire.
+/// The smith works beside the inn hearth and stands between it and whoever comes from the north: the blade stops in her before it gets to
+/// the flame. So it is lit beforehand, and burns with every blow.
 #[test]
 fn a_burning_blade_harms_nobody_under_the_ward() {
     let mut w = World::above(7, Delver::ALL[0]);
@@ -37,15 +38,15 @@ fn a_burning_blade_harms_nobody_under_the_ward() {
     let mut lit = false;
     for k in 0..60 * 20 {
         let (x, y, ..) = smith(&w);
-        if k % 120 == 0 { w.lab_stand(x, y - 1.1); }
+        if k % 120 == 0 { w.lab_stand(x, y - 1.1); w.lab_blade(); }
         let aim = Some((y - w.player.y).atan2(x - w.player.x));
         w.step(&Input { attack: k % 10 == 0, aim, ..Default::default() });
-        lit |= w.events.iter().any(|e| e.kind == Ev::BladeLit);
+        lit |= w.player.blade_lit_until > w.time && w.events.iter().any(|e| e.kind == Ev::Swing);
         w.events.clear();
         let now = smith(&w);
         assert!(now.2 == was.2 && now.3 != Mode::Dead && !now.4, "after {k} steps: {now:?}");
     }
-    assert!(lit, "the blade never took fire");
+    assert!(lit, "no blow was struck with a burning blade");
 }
 
 #[test]
@@ -266,7 +267,8 @@ fn out(w: &mut World, way: usize) -> Result<(), String> {
     let (aim, i) = (Some((at.1 - w.player.y).atan2(at.0 - w.player.x)), w.floor.idx(at.0, at.1));
     for k in 0..60 * 60 {
         if w.floor.flags[i] & SOLID == 0 { return Ok(()); }
-        step(w, &Input { attack: k % 10 == 0, aim, pitch: -0.25, ..Default::default() });
+        // A light cut stops at the first thing it touches, so it is aimed low, at what is still standing of it.
+        step(w, &Input { attack: k % 10 == 0, aim, pitch: -0.6, ..Default::default() });
     }
     Err(format!("way out {way} holds"))
 }

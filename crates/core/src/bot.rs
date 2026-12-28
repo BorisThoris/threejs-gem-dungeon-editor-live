@@ -78,6 +78,10 @@ impl Bot {
         }
         // One fire's worth of coal, before the door below is opened: a life, or an edge.
         if let Some(t) = w.hearth_wanted().map(|i| &w.floor.things[i]) { return Some(Goal { what: What::Thing(t.id), x: t.x, y: t.y, near: 1.3 }); }
+        // The drink that was thawed with it comes before the door as well, even with the toll in hand.
+        if w.landing_waits() && p.lives < p.max_lives && let Some(t) = w.floor.things.iter().find(|t| t.kind == ThingKind::Font && !t.on && !t.gone && t.room == w.landing.room && self.given_up.iter().all(|g| g.0 != t.id)) {
+            return Some(Goal { what: What::Thing(t.id), x: t.x, y: t.y, near: 1.3 });
+        }
         let kept = w.mobs.iter().find(|m| m.kind == MobKind::Keeper);
         let bombs = p.items.iter().filter(|i| **i == Item::Bomb).count();
         let ready = p.gems >= w.toll && (kept.is_none() || bombs > 0 || kept.is_some_and(|m| m.mode == Mode::Kneel));

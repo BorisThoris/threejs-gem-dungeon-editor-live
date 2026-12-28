@@ -6,8 +6,8 @@ use gem_core::map::Floor;
 use gem_core::nav::{FAR, Field};
 use gem_core::places::Which;
 
-/// Out of doors nothing comes back but a little off the walls and the crags.
-pub const OPEN: Room = Room { t60: 0.5, damp: 1800., wet: 0.1, low: 0.5 };
+/// Out of doors nothing stays: what comes back off a wall or a crag does so once, and that is not for the hall to say.
+pub const OPEN: Room = Room { t60: 0.5, damp: 1800., wet: 0., low: 0.5 };
 /// Every so many tiles of the way take all but a third of an answer.
 const FADES: f32 = 5.;
 /// The most a sky counts for, in tiles: it is endless, and gives nothing back.

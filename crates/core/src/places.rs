@@ -86,7 +86,7 @@ sorted! {
     }
     you {
         phase: Phase, phase_t: f32, player: Player, met: gem_matter::bank::Pairs, codex: crate::codex::Seen, notice: String, notice_at: f32, stats: Stats, ended_by: &'static str,
-        fate: crate::fate::Fate, deeds: Vec<crate::data::Deed>, events: Vec<Event>,
+        fate: crate::fate::Fate, deeds: Vec<crate::data::Deed>, events: Vec<Event>, rung: crate::bulk::Rung,
     }
 }
 

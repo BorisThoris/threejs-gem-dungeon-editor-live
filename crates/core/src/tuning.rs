@@ -457,9 +457,6 @@ pub mod building {
     pub const CHIP_MOST: f32 = 0.42;
     /// A glancing impact can still take a shallow chip from a brittle wall.
     pub const WALL_SCAR: f32 = 0.55;
-    /// How much of what an edge or a point brings against laid stone or brick goes on into the joints: the rest slides off along the
-    /// face. Weight goes in whole.
-    pub const EDGE_JOINTS: f32 = 0.7;
     /// So many grains of what comes out of one hole fly as chips; the rest is at the wall's foot at once.
     pub const CHIPS_FLY: u32 = 6;
     /// A bomb against a wall, in the same measure as a blade, and the bites it takes out of each face.
@@ -5679,4 +5676,20 @@ pub mod wall_pose {
     /// Whoever gets less than this share of a step forward has been stopped by the leaf.
     pub const STOPPED: f32 = 0.25;
     pub const BENDS: [f32; 5] = [0.12, 0.25, 0.5, 0.85, 1.25];
+}
+
+/// What rings when something is struck: see `bulk`.
+pub mod bulk {
+    /// The note of stone, against which every other stuff's stiffness is told.
+    pub const STONE: f32 = 300.;
+    /// How stiff what was quenched still is.
+    pub const BRITTLE: f32 = 0.6;
+    /// So few grains are no piece by themselves: they ring with what is round them.
+    pub const LEAST: usize = 12;
+    /// What is no harder than this takes the ring out of what it holds.
+    pub const SOFT: f32 = 0.2;
+    /// How far along it a piece comes down on: near an end of it.
+    pub const LANDS: f32 = 0.08;
+    /// So many are remembered until they are heard.
+    pub const KEPT: usize = 64;
 }

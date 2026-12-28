@@ -203,14 +203,14 @@ impl Floor {
 impl World {
     /// Something hard meets a wall `h` above the ground in front of it.
     pub(crate) fn mar(&mut self, m: Meets, h: f32, force: f32) {
-        self.wall_impact(m, h, force, 1., false, DUST_CRUSHED, 0.);
+        self.wall_impact(m, h, force, 1., false, DUST_CRUSHED, false);
     }
 
     /// `wider`: how many times as much comes out at the place itself as a blow of that force takes.
     /// `fine`: the share of what comes loose that goes up as dust.
-    /// `joints`: the share of it that goes on into the joints of what was laid, however shallow the scar. A ball spends itself where it lands.
+    /// `joints`: whether the weight behind it goes on into the joints of what was laid. A ball spends itself where it lands.
     #[allow(clippy::too_many_arguments)]
-    fn wall_impact(&mut self, m: Meets, h: f32, force: f32, wider: f32, cuts_grains: bool, fine: f32, joints: f32) {
+    fn wall_impact(&mut self, m: Meets, h: f32, force: f32, wider: f32, cuts_grains: bool, fine: f32, joints: bool) {
         let s = SIDES[m.side as usize];
         let g = self.floor.ground_at((m.x + s.0) as f32 + 0.5, (m.y + s.1) as f32 + 0.5);
         let r = (CHIP * (force * wider).cube_root()).smaller(CHIP_MOST);
@@ -240,9 +240,9 @@ impl World {
         }
         self.strikes_fire(of, (at.0, at.1, h), Some(way), (0.05 * force).larger(crate::tuning::flakes::DULL_RING));
         self.strain(m.x, m.y, (-s.0, -s.1), V(at.0, at.1, chip.h), force);
-        // Cave rock takes only the share that its shallow scar shows, and so does all that a ball hits. What was laid takes more of
-        // a blow from the hand at its joints: all of a weight, and less of an edge.
-        let work = force * if cave { scar.raised(3) } else { scar.raised(3).larger(joints) };
+        // Cave rock takes only the share that its shallow scar shows, and so does all that a ball hits. What was laid takes the whole of
+        // a blow from the hand at its joints.
+        let work = if cave || !joints { force * scar.raised(3) } else { force };
         if !weak && !yard && !(stone && of == Stuff::Gem && cuts_grains) && self.wall_gives(m.x, m.y) { self.wall_struck(m.x, m.y, m.side as usize, m.along, g + h, work); }
     }
 
@@ -367,9 +367,7 @@ impl World {
                 else { wider += crate::tuning::arms::SOUND_CRUSH * force.heft() * into; }
             }
         }
-        let force = self.sim.force.unwrap_or_else(|| self.wields());
-        let joints = if self.sim.fist || force.blunt >= force.edge + force.point { 1. } else { EDGE_JOINTS };
-        self.wall_impact(m, h, damage as f32 * goes, wider, cuts_grains, fine, joints);
+        self.wall_impact(m, h, damage as f32 * goes, wider, cuts_grains, fine, true);
         self.codex_saw(met, crate::codex::Trait::Blade, hx, hy);
         // Stone all the way: nothing is harder on an edge.
         if let Some(e) = &mut self.sim.edge { e.1 = 1.; }

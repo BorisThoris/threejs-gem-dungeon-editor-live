@@ -316,7 +316,7 @@ impl World {
             } else if ready && !cancel && !p.arms.queued {
                 if pulling && p.arms.arrows == 0 {
                     (p.arms.draw, p.arms.queued) = (0., true);
-                    self.say("No shafts. Cut more or take one up.");
+                    self.say(shafts::NO_SHAFTS);
                 } else if pulling {
                     p.arms.draw = (p.arms.draw + DT / (DRAW * p.handling().windup)).smaller(1.);
                     p.gear.loads_until = self.time + BUSY;

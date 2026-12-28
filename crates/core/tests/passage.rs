@@ -470,7 +470,8 @@ fn leaves(w: &mut World, toll_first: bool) -> Result<(), String> {
                 let m = w.mobs.iter().find(|m| m.kind == MobKind::Keeper).map(|m| (m.x, m.y)).unwrap();
                 let there = walk_to(w, m, 2.);
                 step(w, Input { slot: k as u8 + 1, ..Default::default() });
-                wait(w, BOMB_FUSE + 0.2);
+                // The hands are at it for a moment, and only then does the fuse burn.
+                wait(w, gem_core::tuning::item_use::LIGHT.1 as f32 * DT + BOMB_FUSE + 0.2);
                 there
             } else { match w.powder() {
                 Some(Powder::Sells | Powder::Trusts(_)) => { let i = find(w, ThingKind::Shopkeeper); works(w, i) }

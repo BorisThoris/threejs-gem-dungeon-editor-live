@@ -185,6 +185,8 @@ impl World {
         for (i, s) in p.slots.iter().enumerate() { if l.keeps(broke, i) || l.at[i] < 0. { body.drop(s, i); } }
         let mut parts = vec![];
         pose(f, Act::Idle, 0., &mut parts);
+        let ring = crate::bulk::Bulk::of_figure(f, Some(&body));
+        if let Some(r) = ring { self.rung.tell(Ev::Snaps, x, y, r); }
         self.throws_piece(f, body, parts, V(x, y, 1.), (a.cosine() * 0.8 - a.sine(), a.sine() * 0.8 + a.cosine()), Some(wear));
         self.events.push(Event { kind: Ev::Snaps, x, y, h: 1., n: l.ends(broke).clamp(0., 1.), ..Default::default() });
         self.noise(x, y, crate::tuning::noise::HIT, true);
@@ -218,6 +220,8 @@ impl World {
         for i in &off { let s = m.body.drop(&p.slots[*i], *i); body.put(p, *i, s); }
         let sum = off.iter().fold(V::default(), |a, i| a + parts[p.slots[*i].part as usize].put(p.slots[*i].at)) * (1. / off.len() as f32);
         let (x, y) = self.home(sum.0, sum.1, sum.2, (m.x, m.y));
+        let ring = crate::bulk::Bulk::of_figure(f, Some(&body));
+        if let Some(r) = ring { self.rung.tell(Ev::Snaps, x, y, r); }
         self.throws_piece(f, body, parts, V(x, y, sum.2.larger(0.2)), (0.6, 0.4), None);
         self.events.push(Event { kind: Ev::Snaps, x, y, h: sum.2, n: l.ends(Broke::Snapped).clamp(0., 1.), mob: Some(m.kind), ..Default::default() });
     }

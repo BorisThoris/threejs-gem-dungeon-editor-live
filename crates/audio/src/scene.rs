@@ -50,13 +50,13 @@ impl Scene {
 pub struct Ears { /// How sound gets to them, from every place on the floor.
     pub way: Soundway, /// Where each tile seems to be heard from, by the last few times together: nothing leaps from ear to ear.
     seem: Vec<(f32, f32)>, /// The open ways to other rooms, whose answers come along them.
-    walk: Field, deaf: Vec<bool>, /// How thick the smoke hangs in each tile, and empty where there is none.
-    hazy: Vec<f32>, floor: (Which, i32), stale: f32, chase: f32, fight: f32, at: (f32, f32), yaw: f32,
+    walk: Field, deaf: Vec<bool>, floor: (Which, i32), stale: f32, chase: f32, fight: f32, at: (f32, f32), yaw: f32,
     /// Frames until the loose grains are gone through again, and the tiles round the player they are sorted into.
     sift: u32, tiles: Vec<Heap>, corner: (i32, i32), fallen: Heap, /// Where most of the creeping ones are, and where the falling ones have just come to rest.
     swarms: [Heap; 3], rain: Heap, /// What the place answers, and which faces of it first.
     around: Room, air: around::Air, faces: [answers::Echo; TAPS], /// What each room answers by itself.
-    asked: Asked, /// Wind, leaves and crickets, where there is a sky.
+    asked: Asked, /// What lies on the floors.
+    lain: answers::Lain, /// Wind, leaves and crickets, where there is a sky.
     outside: Outside }
 
 /// Some grains in one place: how many, the middle of them, and the share that the lantern holds still.
@@ -80,10 +80,6 @@ const ANSWERS: u16 = 44;
 /// What gets here only by being thrown back or round a corner has lost its edge: the corner of what is left, and what is
 /// left of its loudness.
 const ROUND: (f32, f32) = (5200., 0.75);
-/// The lowest corner of what is in plain sight, for one who faces it. The floor and the roof it goes along take no more of it than that.
-const PLAIN: f32 = 9000.;
-/// How thick smoke has to be to take more, 0 to 1.
-const HAZE: f32 = 0.02;
 /// Straight through the rock: as far as so many times the way and so many tiles more, what is left of its loudness, and the
 /// corner. It is heard that way where every other is longer.
 const ROCK: (f32, f32, f32, f32) = (1.1, 12., 0.5, 500.);
@@ -91,15 +87,15 @@ const ROCK: (f32, f32, f32, f32) = (1.1, 12., 0.5, 500.);
 const TURNS: f32 = 0.35;
 
 /// The corner, in Hz, of the voices' two soft poles that take as much more of each band than of the one below it as the way
-/// here has. In sight, only the edge goes.
+/// here has. In sight, only the edge goes, and half as much of it: what comes straight does not meet floor and roof on its way
+/// as what is thrown about does.
 fn dulled(left: &Bands, straight: bool) -> f32 {
     let of = |low: f32, high: f32, hz: f32| {
         let r = (high / low.max(1e-6)).clamp(0., 1.).sqrt();
         // (1 + u) / (1 + 16 u) = r, where u is the square of the lower band over the corner.
         if r >= 0.999 { 20000. } else { hz / ((1. - r) / (16. * r - 1.).max(1e-3)).sqrt() }
     };
-    let edge = of(left[1], left[2], 1000.);
-    if straight { edge } else { edge.min(of(left[0], left[1], 250.)) }.clamp(300., 20000.)
+    if straight { of(left[1].sqrt(), left[2].sqrt(), 1000.) } else { of(left[1], left[2], 1000.).min(of(left[0], left[1], 250.)) }.clamp(300., 20000.)
 }
 
 impl Ears {
@@ -121,22 +117,13 @@ impl Ears {
             let k = if *was == (0., 0.) { 1. } else { TURNS };
             *was = (was.0 + (now.0 - was.0) * k, was.1 + (now.1 - was.1) * k);
         }
-        self.hazy.clear();
-        if w.smoke.any { self.hazy.extend(w.smoke.thick.iter().take(f.tiles.len())); }
         self.deaf.clear();
         self.deaf.extend(f.flags.iter().map(|g| g & OPAQUE != 0));
         self.walk.flood(x, y, &self.deaf, ANSWERS);
-        self.asked.look(f, &self.deaf);
+        self.lain.looks(w);
+        self.asked.look(f, &self.deaf, &self.lain);
         self.around = around::around(&mut self.air, f, &self.walk, usize::try_from(f.room_of(x, y)).ok(), self.asked.says());
         self.faces = answers::faces(f, x, y);
-    }
-
-    /// Whether smoke hangs anywhere on the straight way to a point.
-    fn hazed(&self, f: &Floor, x: f32, y: f32) -> bool {
-        if self.hazy.is_empty() { return false; }
-        let (dx, dy) = (x - self.at.0, y - self.at.1);
-        let n = (dx.hypot(dy) * 2.).ceil().max(1.);
-        (0..=n as u32).any(|k| { let t = k as f32 / n; self.hazy.get(f.idx(self.at.0 + dx * t, self.at.1 + dy * t)).is_some_and(|h| *h > HAZE) })
     }
 
     /// The same for what is `h` over the ground. Under the open sky what is high up is over every wall.
@@ -165,12 +152,11 @@ impl Ears {
         let near = d + 0.5;
         let (ahead, side) = ((ex * cos + ey * sin) / near, (ey * cos - ex * sin) / near);
         let (pan, behind) = (0.92 * side, (-ahead).max(0.));
-        let (far, cut, keep) = if clear { (d, (22000. - 650. * d).max(PLAIN), 1.) } else if rock { (d * ROCK.0 + ROCK.1, ROCK.3, ROCK.2) } else if h.far.is_infinite() { (d, PLAIN, 1.) } else {
+        let (far, cut, keep) = if clear { (d, (22000. - 650. * d).max(9000.), 1.) } else if rock { (d * ROCK.0 + ROCK.1, ROCK.3, ROCK.2) } else if h.far.is_infinite() { (d, 9000., 1.) } else {
             // Of what the stuffs on its way have taken, `far` has how much, and the corner has how much more of the high.
             let taken = dulled(&h.left, straight);
-            let taken = if straight && !self.hazed(f, x, y) { taken.max(PLAIN) } else { taken };
             // The specks tell a place by its tile; how near it is within that, the ears know better.
-            if straight { (d + (h.far - h.late * FAST).max(0.), taken.min((22000. - 650. * d).max(PLAIN)), 1.) }
+            if straight { (d + (h.far - h.late * FAST).max(0.), taken.min((22000. - 650. * d).max(9000.)), 1.) }
             else { let run = h.far.max(d); (run, taken.min(ROUND.0 / (1. + 0.09 * run)), ROUND.1) }
         };
         let q = far / reach.max(0.1);
@@ -180,6 +166,38 @@ impl Ears {
         let (gain, cut) = (gain * (1. - 0.28 * behind), cut * (1. - if keep == 1. { 0.78 } else { 0.4 } * behind));
         Place { gain, pan, cut, wet: (0.16 + 0.035 * far + if keep < 1. { 0.12 } else { 0. }).min(0.8), late: if rock { d / FAST } else { h.late.min(far / FAST) } }
     }
+
+    /// What the faces round a place give back of a noise there. Round a corner it is the doorway that the noise comes out of, and the
+    /// faces are those on this side of it. None if it only gets here through something.
+    pub fn echoes(&self, f: &Floor, x: f32, y: f32) -> Option<[Tap; TAPS]> {
+        let sight = |x: f32, y: f32| nav::clear(f, self.at.0, self.at.1, x, y, false);
+        let open = |x: f32, y: f32| { let i = f.idx(x, y); f.tiles[i].open() && f.flags[i] & OPAQUE == 0 };
+        // What strikes a wall or a post is thrown back from before it, on the side where the ears are.
+        let far = |o: &(f32, f32)| (x + o.0 - self.at.0).hypot(y + o.1 - self.at.1);
+        let (x, y) = if open(x, y) { (x, y) } else { let o = [(0.6, 0.), (-0.6, 0.), (0., 0.6), (0., -0.6)].into_iter().filter(|o| open(x + o.0, y + o.1)).min_by(|a, b| far(a).total_cmp(&far(b)))?; (x + o.0, y + o.1) };
+        let (at, way) = if sight(x, y) { ((x, y), 0.) } else {
+            let at = self.opening(f, x, y)?;
+            let all = self.way.heard(f, x, y).late * FAST;
+            let first = (x - at.0).hypot(y - at.1);
+            (at, if all.is_finite() { (all - (at.0 - self.at.0).hypot(at.1 - self.at.1)).max(first) } else { first })
+        };
+        Some(answers::thrown(f, at, self.at, way).map(|e| self.tap(&e)))
+    }
+    /// The first place on the way here from (x, y) that is in sight: down the steps that were counted from the ears.
+    fn opening(&self, f: &Floor, x: f32, y: f32) -> Option<(f32, f32)> {
+        let (wide, mut i) = (f.w as usize, f.idx(x, y));
+        let steps = |i: usize| self.walk.at_place(i);
+        if steps(i) == nav::FAR { return None; }
+        for _ in 0..=ANSWERS {
+            let at = ((i % wide) as f32 + 0.5, (i / wide) as f32 + 0.5);
+            if nav::clear(f, self.at.0, self.at.1, at.0, at.1, false) { return Some(at); }
+            let next = [i + 1, i.wrapping_sub(1), i + wide, i.wrapping_sub(wide)].into_iter().filter(|j| *j < f.tiles.len()).min_by_key(|j| steps(*j))?;
+            if steps(next) >= steps(i) { return None; }
+            i = next;
+        }
+        None
+    }
+    fn tap(&self, e: &answers::Echo) -> Tap { let [_, mid, high] = e.left; Tap { late: e.late, gain: mid, pan: if e.from.is_nan() { 0. } else { 0.8 * (e.from - self.yaw).sin() }, cut: 1500. + 9000. * (high / mid.max(1e-3)).min(1.).powi(2) } }
 
     /// There may be sixteen thousand loose grains, so they are sorted by the tile in twelve slices, one a frame, and heard
     /// five times a second. Every grain is looked at once a round, so one that lay down since the last round is new.
@@ -255,7 +273,7 @@ pub fn listen(w: &World, view: View, ears: &mut Ears, dt: f32) -> Scene {
     let mix = f.mix_at(f.idx(p.x, p.y));
     s.biome = mix.main() as u8;
     s.room = ears.around;
-    s.taps = ears.faces.map(|e| { let [_, mid, high] = e.left; Tap { late: e.late, gain: mid, pan: if e.from.is_nan() { 0. } else { 0.8 * (e.from - ears.yaw).sin() }, cut: 1500. + 9000. * (high / mid.max(1e-3)).min(1.).powi(2) } });
+    s.taps = ears.faces.map(|e| ears.tap(&e));
     s.alarm = w.alarm;
     s.ether = (p.ether / ETHER_MAX).clamp(0., 1.);
     s.live = playing;

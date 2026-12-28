@@ -18,6 +18,8 @@ pub(crate) enum Lodged {
 crate::pack::pack_enum!(Lodged { Wall(back), Thing(id, grain), Mob(id, part, at, along) });
 
 pub(crate) const BOLT: u8 = 9;
+/// Said to whoever draws or looses with nothing to loose.
+pub(crate) const NO_SHAFTS: &str = "No shafts. Cut more or take one up.";
 
 /// A shaft in flight on its current floor, with its firing seat and last drawn position.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -79,7 +81,7 @@ impl World {
         let head = if crossbow { BOLT } else { p.arms.head };
         let draw = if crossbow { p.arms.draw } else { std::mem::take(&mut p.arms.draw) };
         if p.arms.shot.len() >= SHAFTS { return self.say("Too many shafts in the air."); }
-        if !gun && p.arms.arrows == 0 { return self.say("No shafts. Cut more or take one up."); }
+        if !gun && p.arms.arrows == 0 { return self.say(NO_SHAFTS); }
         if head == 4 && (!p.lamp_up || p.oil < TOW) { return self.say("Raise a burning lamp to light the tow."); }
         let bulb = if crossbow { None } else { p.arms.bulb() };
         if (gun || matches!(head, 3 | 7 | 8)) && bulb.is_none() { return self.say("Fill that bulb first."); }
