@@ -188,6 +188,19 @@ pub fn angle_gap(a: f32, b: f32) -> f32 {
 /// How high the middle of what is low lies over its feet: a rat, a barrel.
 const LOW_MIDDLE: f32 = 0.35;
 
+impl Player {
+    /// Somebody with what they start with.
+    pub(crate) fn arriving(delver: Delver) -> Player {
+        let d = delver.info();
+        Player {
+            lives: d.lives, max_lives: d.lives, gems: d.gems, items: d.items.to_vec(), slots: d.slots, relics: d.relics.to_vec(),
+            weapons: vec![Weapon::Sword, Weapon::Pistol], charges: CHARGES_START, oil: OIL_START, lamp_up: true, raise: 1., face: std::f32::consts::FRAC_PI_2,
+            known: if delver == Delver::Ratcatcher { Item::ALL.iter().copied().filter(|i| i.info().family == Family::Device).collect() } else { vec![] },
+            gear: crate::gear::Gear::brought(&d.kit), craft: crate::craft::Craft::brought(&d.kit), ether: d.kit.ether,
+            ..Default::default()
+        }
+    }
+}
 impl World {
     pub fn new(seed: u32, delver: Delver) -> World {
         World::knowing(seed, delver, None)
@@ -204,14 +217,7 @@ impl World {
     pub(crate) fn arriving(seed: u32, delver: Delver, floor: Floor) -> World {
         #[cfg(feature = "test-costs")]
         crate::test_costs::world();
-        let d = delver.info();
-        let player = Player {
-            lives: d.lives, max_lives: d.lives, gems: d.gems, items: d.items.to_vec(), slots: d.slots, relics: d.relics.to_vec(),
-            weapons: vec![Weapon::Sword, Weapon::Pistol], charges: CHARGES_START, oil: OIL_START, lamp_up: true, raise: 1., face: std::f32::consts::FRAC_PI_2,
-            known: if delver == Delver::Ratcatcher { Item::ALL.iter().copied().filter(|i| i.info().family == Family::Device).collect() } else { vec![] },
-            gear: crate::gear::Gear::brought(&d.kit), craft: crate::craft::Craft::brought(&d.kit), ether: d.kit.ether,
-            ..Default::default()
-        };
+        let player = Player::arriving(delver);
         let mut w = World { party: Default::default(),
             seed, cycle: 0, delver, floor, depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
             player, grains: vec![], fires: vec![], pair: None, building: Default::default(), pools: Default::default(), caldera: Default::default(), icehouse: Default::default(), flesh: Default::default(), drift: Default::default(), props: vec![], lost: vec![], lying: vec![], bowled: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), roots: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, odds: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,

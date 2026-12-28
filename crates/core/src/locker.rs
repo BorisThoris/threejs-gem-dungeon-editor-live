@@ -50,8 +50,10 @@ enum Parcel {
     Shield(Option<Body>),
     Stock(Stuff, u16),
     PackedStock(Stuff, u16),
+    /// No parcel, but a line in the keeper's book: an outfit the seat had off the counter in this run, and the seed it came with.
+    Outfit(u8, u32),
 }
-crate::pack::pack_enum!(Parcel { Supply(item), Find(weapon, make), Arm(weapon, wear, fitting), Loose(piece, wear), Plates(lining, suit), Shield(body), Stock(stuff, count), PackedStock(stuff, count) });
+crate::pack::pack_enum!(Parcel { Supply(item), Find(weapon, make), Arm(weapon, wear, fitting), Loose(piece, wear), Plates(lining, suit), Shield(body), Stock(stuff, count), PackedStock(stuff, count), Outfit(kit, seed) });
 
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
 pub struct Lockers { serial: u32, seals: Vec<(usize, u32, String)> }
@@ -73,11 +75,23 @@ impl Lockers {
     pub(crate) fn text(&self) -> String { encode(self) }
     pub(crate) fn read(s: &str) -> Option<Self> {
         let v: Self = decode(s, MAX_ENTRY * SPACE * crate::party::PARTY_MAX)?;
-        (v.seals.len() <= SPACE * crate::party::PARTY_MAX && v.seals.iter().all(|(seat, id, data)| {
-            *seat < crate::party::PARTY_MAX && *id > 0 && *id <= v.serial && data.len() <= MAX_ENTRY
+        (v.seals.iter().filter(|s| s.1 > 0).count() <= SPACE * crate::party::PARTY_MAX && v.seals.iter().all(|(seat, id, data)| {
+            *seat < crate::party::PARTY_MAX && (*id > 0 || matches!(decode(data, MAX_STOCK_ENTRY), Some(Parcel::Outfit(20..=30, _)))) && *id <= v.serial && data.len() <= MAX_ENTRY
         })).then_some(v)
     }
-    pub(crate) fn written(&self) -> bool { self.serial != 0 }
+    /// Whether anything was ever put away; and whether there is anything to save, which may be only a line in the book.
+    pub(crate) fn opened(&self) -> bool { self.serial != 0 }
+    pub(crate) fn written(&self) -> bool { self.opened() || !self.seals.is_empty() }
+
+    /// The outfits a seat had in this run before the one it has now, and the seeds they came with. What is only written down has no number.
+    pub(crate) fn outfits(&self, owner: usize) -> impl Iterator<Item = (u8, u32)> + '_ {
+        self.seals.iter().filter(move |s| s.0 == owner && s.1 == 0).filter_map(|s| match decode(&s.2, MAX_STOCK_ENTRY)? { Parcel::Outfit(kit, seed) => Some((kit, seed)), _ => None })
+    }
+    pub(crate) fn notes_outfit(&mut self, owner: usize, kit: u8, seed: u32) {
+        if !self.outfits(owner).any(|o| o == (kit, seed)) { self.seals.push((owner, 0, encode(&Parcel::Outfit(kit, seed)))); }
+    }
+    /// A run begins at the gate, and everybody comes with what they are given there.
+    pub(crate) fn forgets_outfits(&mut self) { self.seals.retain(|s| s.1 > 0); }
 
     pub(crate) fn has_packed_stock(&self) -> bool {
         self.seals.iter().any(|(_, _, text)| matches!(decode(text, MAX_STOCK_ENTRY), Some(Parcel::PackedStock(..))))
@@ -93,7 +107,7 @@ impl Lockers {
         })
     }
 
-    fn has_room(&self, owner: usize) -> bool { self.seals.iter().filter(|(seat, _, _)| *seat == owner).count() < SPACE }
+    fn has_room(&self, owner: usize) -> bool { self.seals.iter().filter(|(seat, id, _)| *seat == owner && *id > 0).count() < SPACE }
 
     /// A changed pile takes a new seal, so the old claim cannot take from it again.
     fn seal(&mut self, owner: usize, at: Option<usize>, text: String) {
@@ -154,15 +168,17 @@ impl World {
             let space = lockers.has_room(owner);
             rows.extend(p.craft.store.all().filter_map(|(s, had)| {
                 let pile = lockers.stock(owner, s);
-                let n = had.smaller(STORE_HOLDS.saturating_sub(pile.map_or(0, |(_, count)| count)));
+                let n = had.smaller(STORE_HOLDS.saturating_sub(pile.map_or(0, |(_, count)| count))).smaller(self.stock_to_spare(s));
                 (n > 0 && (space || pile.is_some())).then(|| (Locker::StowStock(s, n, lockers.serial), format!("Store {n} {}", s.row().name)))
             }));
         }
-        rows
+        // What the house gave is given to the next one again, and is not anybody's to put away.
+        let keeps = self.keeps(rows.iter().map(|r| r.0));
+        rows.into_iter().zip(keeps).filter_map(|(row, takes)| takes.then_some(row)).collect()
     }
 
     pub fn locker_contents(&self) -> Vec<(Locker, String)> {
-        self.home.lockers.seals.iter().filter(|(seat, _, _)| *seat == self.seated()).filter_map(|(_, id, data)| {
+        self.home.lockers.seals.iter().filter(|(seat, id, _)| *seat == self.seated() && *id > 0).filter_map(|(_, id, data)| {
             let parcel: Parcel = decode(data, MAX_ENTRY)?;
             let name = match parcel {
                 Parcel::Supply(i) => self.short_name(i),
@@ -180,6 +196,7 @@ impl World {
                     }
                 }
                 Parcel::PackedStock(s, count) => format!("{count} {} packed for the next descent", s.row().name),
+                Parcel::Outfit(..) => return None,
             };
             Some((Locker::Take(*id), name))
         }).collect()
@@ -194,7 +211,7 @@ impl World {
     }
 
     pub fn use_locker(&mut self, action: Locker) -> bool {
-        if !self.locker_near() || matches!(self.player.act, Act::Kick | Act::Attack) { return false; }
+        if !self.locker_near() || matches!(self.player.act, Act::Kick | Act::Attack) || !self.keeps([action])[0] { return false; }
         let owner = self.seated();
         if let Locker::StowStock(stuff, count, serial) = action {
             if !self.stow_stock(owner, stuff, count, serial) { return false; }
@@ -228,13 +245,14 @@ impl World {
     }
 
     fn stow_stock(&mut self, owner: usize, stuff: Stuff, count: u16, serial: u32) -> bool {
+        let spare = self.stock_to_spare(stuff);
         let locker = &mut self.home.lockers;
         if count == 0 || serial != locker.serial || serial == u32::MAX { return false; }
         let pile = locker.stock(owner, stuff);
         if pile.is_none() && !locker.has_room(owner) { return false; }
         let stored = pile.map_or(0, |(_, n)| n);
         let stock = &mut self.player.craft.store;
-        let quoted = stock.of(stuff).smaller(STORE_HOLDS.saturating_sub(stored));
+        let quoted = stock.of(stuff).smaller(STORE_HOLDS.saturating_sub(stored)).smaller(spare);
         if count != quoted || !stock.spend(stuff, count) { return false; }
         locker.seal(owner, pile.map(|(i, _)| i), encode(&Parcel::Stock(stuff, stored + count)));
         true
@@ -472,5 +490,74 @@ mod tests {
         let newer = World::resume(&r.save_exact()).unwrap();
         assert!(newer.locker_contents().is_empty());
         assert!(newer.player.find(Item::Bomb).is_some());
+    }
+
+    /// Everything the keeper will take, put away.
+    fn stows_all(w: &mut World) {
+        let (x, y) = crate::land::START;
+        w.phase = Phase::Play;
+        w.lab_stand(x, y);
+        assert!(w.locker_near());
+        while let Some((what, _)) = w.locker_choices().into_iter().next() { assert!(w.use_locker(what), "{what:?} was offered"); }
+    }
+    fn takes_outfit(w: &mut World, kit: u8) { if kit != 0 { w.player.outfit(kit); w.kit_make(); } }
+    fn everybody_in_everything() -> impl Iterator<Item = (Delver, u8)> { Delver::ALL.iter().flat_map(|&d| std::iter::once(0).chain(20..=30).map(move |kit| (d, kit))) }
+
+    #[test]
+    fn what_everybody_is_given_at_the_gate_does_not_pile_up_in_the_locker() {
+        for (delver, kit) in everybody_in_everything() {
+            let mut home = crate::home::Home::default();
+            for seed in 0..3 {
+                let mut w = World::above_as(seed, delver, 0, home, Default::default());
+                takes_outfit(&mut w, kit);
+                stows_all(&mut w);
+                home = w.home.clone();
+            }
+            assert_eq!(home.lockers.seals.len(), 0, "{} with outfit {kit} left things of the house", delver.info().name);
+        }
+    }
+
+    #[test]
+    fn going_down_and_up_again_does_not_make_the_house_give_twice() {
+        // Each delver bare and in plates, and one of them in everything the counter has.
+        for (delver, kit) in everybody_in_everything().filter(|&(d, kit)| d == Delver::ALL[0] || matches!(kit, 0 | 25)) {
+            let mut w = World::above(7, delver);
+            takes_outfit(&mut w, kit);
+            // Something of one's own, so that the whole loadout goes down as it is packed from then on.
+            w.lab_store(Stuff::Wood, 5);
+            stows_all(&mut w);
+            for _ in 0..2 {
+                w.lab_under();
+                w.phase = Phase::Play;
+                w.lab_up();
+                // What was lent is remembered in either save.
+                w.finish_ahead();
+                w = World::resume(&w.save_exact()).unwrap();
+                stows_all(&mut w);
+            }
+            assert_eq!(w.locker_contents().iter().map(|c| c.1.as_str()).collect::<Vec<_>>(), ["5 wood"], "{} with outfit {kit}", delver.info().name);
+            w.finish_ahead();
+        }
+    }
+
+    #[test]
+    fn a_friend_cannot_put_away_for_you_what_the_house_gave() {
+        if !crate::party::SEVERAL { return; }
+        let mut w = World::shared_yard(7, Delver::ALL[0]);
+        assert!(w.joins(Delver::Pilgrim).is_some());
+        w.sit(1);
+        takes_outfit(&mut w, 25);
+        let (iron, shield) = (w.player.craft.store.of(Stuff::Iron), w.player.gear.shield.take());
+        assert!(iron > 0 && shield.is_some() && w.player.craft.store.spend(Stuff::Iron, iron));
+        w.sit(0);
+        w.player.craft.store.add(Stuff::Iron, iron);
+        w.player.gear.shield = shield;
+        stows_all(&mut w);
+        assert!(w.locker_contents().is_empty(), "{:?}", w.locker_contents());
+        // Of ten grains more, ten are their own.
+        w.lab_store(Stuff::Iron, 10);
+        stows_all(&mut w);
+        assert_eq!(w.locker_contents()[0].1, "10 iron");
+        assert_eq!(w.player.craft.store.of(Stuff::Iron), iron);
     }
 }

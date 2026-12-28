@@ -137,6 +137,7 @@ impl World {
         w.depth = 0;
         w.ways = Ways { above: true, open: open & 7, ..Default::default() };
         (w.home, w.shown) = (home, shown);
+        w.home.lockers.forgets_outfits();
         let f = std::mem::replace(&mut w.floor, blank(0, 0, 1, 1, vec![]));
         w.open(f);
         w
@@ -191,7 +192,7 @@ impl World {
         let had = &self.player;
         if self.ways.dives == 0 { p.outfit(had.arms.kit); p.loot = had.loot.clone(); p.weapons.clone_from(&had.weapons); p.weapons.retain(|w| *w != crate::data::Weapon::Found); p.craft.spell = had.craft.spell; p.arms.conserve = had.arms.conserve; p.arms.head = had.arms.head; }
         // The locker is a place to prepare the next loadout. Bring the gear chosen at the gate.
-        let packed = self.home.lockers.written() || self.satchel_left().is_some() || self.ways.dives == 0 && had.has_loadout();
+        let packed = self.home.lockers.opened() || self.satchel_left().is_some() || self.ways.dives == 0 && had.has_loadout();
         if packed {
             p.weapons.clone_from(&had.weapons);
             p.weapon = had.weapon;
@@ -251,6 +252,7 @@ impl World {
         let stays = self.ways.stays || self.links().awake().any(|p| p == crate::places::PlaceId::of(DEEP[by], self.cycle));
         let (again, seed) = (self.ways.dives > 0, if stays { self.seed } else { self.seed_under() });
         if again && !stays {
+            self.notes_outfits();
             let fresh = World::arriving(seed, self.delver, blank(0, 0, 1, 1, vec![]));
             (self.seed, self.cycle, self.stats, self.lore) = (seed, 0, fresh.stats, fresh.lore);
             self.sim.lore_seed = seed;
