@@ -104,12 +104,20 @@ const WRAP: usize = RING - 1;
 /// Stereo and reverb send for one block. `head` is how many samples sound needs to get round the listener's head; 0 for
 /// buses that are not in the world.
 pub struct Bus { pub l: Buf, pub r: Buf, pub s: Buf, pub head: f32, /// Where in every source's ring this block goes.
-    at: usize }
+    at: usize, /// Of `s`, what has faces of its own to come back from; and that by itself, line by line (`taps::Nooks`).
+    pub own: Buf, pub near: [Buf; LINES] }
+/// Places at once that single noises are thrown back in.
+pub const LINES: usize = 9;
 impl Bus {
-    pub fn new(head: f32) -> Self { Bus { l: [0.; BLOCK], r: [0.; BLOCK], s: [0.; BLOCK], head: head.min(90.), at: 0 } }
+    pub fn new(head: f32) -> Self { Bus { l: [0.; BLOCK], r: [0.; BLOCK], s: [0.; BLOCK], head: head.min(90.), at: 0, own: [0.; BLOCK], near: [[0.; BLOCK]; LINES] } }
     /// Seven tenths of a millisecond, the width of a head.
     pub fn world(sr: f32) -> Self { Bus::new(0.0007 * sr) }
-    pub fn clear(&mut self) { self.l = [0.; BLOCK]; self.r = [0.; BLOCK]; self.s = [0.; BLOCK]; self.at = (self.at + BLOCK) & WRAP; }
+    pub fn clear(&mut self) { self.l = [0.; BLOCK]; self.r = [0.; BLOCK]; self.s = [0.; BLOCK]; self.own = [0.; BLOCK]; self.near = [[0.; BLOCK]; LINES]; self.at = (self.at + BLOCK) & WRAP; }
+    /// Of what has just gone to the room `sent` times over, `gain` times goes to the faces round it. No line is number 0.
+    pub fn nook(&mut self, line: u8, b: &Buf, gain: f32, sent: f32) {
+        let Some(near) = (line as usize).checked_sub(1).and_then(|k| self.near.get_mut(k)) else { return };
+        for i in 0..BLOCK { near[i] += b[i] * gain; self.own[i] += b[i] * sent; }
+    }
     /// Constant-power pan and, in the world, the far ear hears it later as well as quieter. `late` is where the
     /// delay stood after the last block, positive for a sound on the right, and slides so a turning head never clicks.
     pub fn add(&mut self, b: &Buf, past: &mut Past, late: &mut f32, gain: f32, pan: f32, send: f32) {
@@ -154,7 +162,8 @@ const STRING: usize = 4096;
 
 struct Voice {
     /// Played at half the rate: it has nothing up top to lose.
-    slow: bool,
+    slow: bool, /// Where it is thrown back: see `Bus::nook`.
+    line: u8,
     on: bool, prio: u8, t: Tone, at: Place, age: f32, env: f32, /// 1 while living, ramps to 0 when stolen or released.
     life: f32, dying: f32,
     p: f32, p2: f32, hold: f32, held: f32, vp: f32,
@@ -166,7 +175,7 @@ struct Voice {
 impl Voice {
     fn new() -> Self {
         Voice {
-            slow: false, on: false, prio: 0, t: T, at: HERE, age: 0., env: 0., life: 1., dying: 0., p: 0., p2: 0., hold: 0., held: 0., vp: 0.,
+            slow: false, line: 0, on: false, prio: 0, t: T, at: HERE, age: 0., env: 0., life: 1., dying: 0., p: 0., p2: 0., hold: 0., held: 0., vp: 0.,
             f1: Svf::default(), f2: Svf::default(), f3: Svf::default(), wall: (0., 0.), dice: Dice(1),
             re: [0.; PARTS], im: [0.; PARTS], co: [0.; PARTS], si: [0.; PARTS], string: vec![0.; STRING], w: 0, last: 0., past: [0.; RING], late: 0., slide: 0., sweep: 0.,
         }
@@ -393,6 +402,7 @@ impl Voice {
         let pan = (self.at.pan + t.pan).clamp(-1., 1.);
         if self.late.is_nan() { self.late = (pan * bus.head).round(); }
         bus.add(&b, &mut self.past, &mut self.late, t.amp * self.at.gain, pan, t.send * self.at.wet);
+        bus.nook(self.line, &b, t.amp * self.at.gain * t.send, t.amp * self.at.gain * t.send * self.at.wet);
         // Struck and plucked things keep the books on their own decay; they are done when they can no longer be heard.
         let faded = matches!(t.src, Src::Strike(..) | Src::Pluck(_)) && self.age > t.a + t.h + 0.03 && b.iter().fold(0f32, |a, x| a.max(x.abs())) * t.amp * self.at.gain < 2e-5;
         if self.life == 0. || self.age > t.a + t.h && env < 3e-4 || faded { self.on = false; }
@@ -402,7 +412,8 @@ impl Voice {
 /// A fixed choir of voices. `cap` of them may sound; the rest of the slots are where stolen ones finish fading.
 pub struct Pool { voices: Vec<Voice>, cap: usize, sr: f32, pub dice: Dice,
     /// Whether voices may go at half the rate, and how late one must start to line up with the rest if it does.
-    halves: bool, pub late: f32 }
+    halves: bool, pub late: f32, /// Where what is added next is thrown back.
+    pub line: u8 }
 
 /// Whether a tone has nothing above about a fifth of the rate, so that it can be played at half of it. Generous on
 /// the safe side: an upper partial or a sharp edge keeps it at the full rate.
@@ -426,7 +437,7 @@ fn calm(t: &Tone, at: &Place, sr: f32) -> bool {
 }
 impl Pool {
     pub fn new(cap: usize, spare: usize, sr: f32, seed: u32) -> Self {
-        Pool { voices: (0..cap + spare).map(|_| Voice::new()).collect(), cap, sr, dice: Dice::new(seed), halves: false, late: 0. }
+        Pool { voices: (0..cap + spare).map(|_| Voice::new()).collect(), cap, sr, dice: Dice::new(seed), halves: false, late: 0., line: 0 }
     }
     /// Lets calm voices go at half the rate: see `run`.
     pub fn halving(mut self) -> Self { self.halves = true; self }
@@ -455,7 +466,7 @@ impl Pool {
         }
         let slow = self.halves && calm(&t, &at, self.sr);
         if slow { t.at += self.late; }
-        if let Some(v) = self.voices.iter_mut().find(|v| !v.on) { v.slow = slow; v.start(t, at, prio, if slow { self.sr * 0.5 } else { self.sr }, &mut self.dice); }
+        if let Some(v) = self.voices.iter_mut().find(|v| !v.on) { (v.slow, v.line) = (slow, self.line); v.start(t, at, prio, if slow { self.sr * 0.5 } else { self.sr }, &mut self.dice); }
     }
 
     /// Lets everything go over about `s` seconds.
