@@ -275,6 +275,72 @@ fn a_maul_throws_the_dead_further_than_a_sword_does() {
     assert!(maul > sword + 0.3, "{maul} and {sword}");
 }
 
+/// One blow at a guard who stands at `y`, with somebody else further back if there is a place for them. How far each of the two gets from
+/// where they stood, and how fast the first was ever thrown.
+fn blow_at(arm: Weapon, drawn: bool, first: Option<(f32, bool)>, behind: Option<f32>) -> ([f32; 2], f32) {
+    const UP: f32 = -std::f32::consts::FRAC_PI_2;
+    let mut w = World::lab(5);
+    (w.floor.things, w.floor.made) = Default::default();
+    w.mobs.clear();
+    let stands = [first, behind.map(|y| (y, false))];
+    let who = stands.map(|s| s.map(|(y, clad)| {
+        let id = w.lab_guard(9.5, y, clad);
+        let m = w.mobs.last_mut().unwrap();
+        m.set(Mode::Stagger);
+        (m.timer, m.face, m.hp, m.max_hp) = (9., -UP, 40, 40);
+        id
+    }));
+    let near = first.map_or(7., |f| f.0);
+    let p = &mut w.player;
+    (p.x, p.y, p.px, p.py, p.face, p.weapon) = (9.5, near + 1.3, 9.5, near + 1.3, UP, arm);
+    let look = Input { aim: Some(UP), pitch: -0.15, ..Input::default() };
+    if drawn {
+        let ticks = (w.player.charge_time() / DT).ceil() as usize + 2;
+        for _ in 0..ticks { w.step(&Input { combat: true, attack: true, ..look }); }
+        w.step(&look);
+        assert!(w.player.arms.charged(), "{arm:?} was drawn back");
+    }
+    let (mut far, mut fast) = ([0f32; 2], 0f32);
+    for n in 0..140 {
+        w.step(&Input { attack: !drawn && n == 0, ..look });
+        for (k, id) in who.iter().enumerate() {
+            let Some(m) = id.and_then(|id| w.mobs.iter().find(|m| m.id == id)) else { continue };
+            far[k] = far[k].max(stands[k].unwrap().0 - m.y);
+            if k == 0 { fast = fast.max(m.flung.0.hypot(m.flung.1)); }
+        }
+        w.audit().unwrap();
+    }
+    (far, fast)
+}
+
+#[test]
+fn a_guard_thrown_by_a_maul_shoves_the_one_behind() {
+    let bare = Some((7., false));
+    let (both, fast) = blow_at(Weapon::Maul, true, bare, Some(5.4));
+    println!("a drawn maul sends the first {:.2} tiles at {fast:.1} a second, and that one the next {:.2}", both[0], both[1]);
+    assert!(fast > 0. && both[1] > 0.1, "the first goes at {fast} and the next {} tiles", both[1]);
+    // The maul does not reach the one behind, and an edge throws nobody into them.
+    let alone = blow_at(Weapon::Maul, true, None, Some(5.4)).0[1];
+    let (cut, sword) = blow_at(Weapon::Sword, true, bare, Some(5.4));
+    assert!(alone < 0.05 && cut[1] < 0.05 && sword == 0., "with nobody before them {alone}, behind one who was cut {}, who went at {sword}", cut[1]);
+}
+
+#[test]
+fn a_light_tap_of_a_maul_throws_nobody_and_plates_hold_against_a_drawn_one() {
+    let (tapped, fast) = blow_at(Weapon::Maul, false, Some((7., false)), None);
+    let (bare, clad) = (blow_at(Weapon::Maul, true, Some((7., false)), None).0[0], blow_at(Weapon::Maul, true, Some((7., true)), None).0[0]);
+    println!("tapped {:.2} tiles, drawn {bare:.2}, in plate {clad:.2}", tapped[0]);
+    assert!(tapped[0] > 0. && fast == 0., "a tap lands, and throws them at {fast}");
+    assert!(bare > tapped[0] + 0.3 && bare > clad + 0.1, "bare {bare}, in plate {clad}, tapped {}", tapped[0]);
+}
+
+#[test]
+fn nobody_is_thrown_through_a_wall_by_a_maul() {
+    // The floor ends at 2.
+    let (far, fast) = blow_at(Weapon::Maul, true, Some((3., false)), None);
+    assert!(fast > 0. && far[0] < 1., "thrown at {fast}, {} tiles from where they stood", far[0]);
+}
+
 #[test]
 fn a_body_that_lies_there_is_moved_by_a_push_and_comes_to_rest_again() {
     let mut w = alone(MobKind::Bonehand, false);

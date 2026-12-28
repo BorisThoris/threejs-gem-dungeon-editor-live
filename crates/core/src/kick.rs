@@ -390,7 +390,9 @@ impl World {
         self.flung_after_wound(m, a, speed, cut, slips, false, holds);
     }
 
-    fn flung_after_wound(&mut self, m: &mut Mob, a: f32, speed: f32, cut: Cut, slips: (f32, f32), fitted: bool, holds: f32) {
+    /// What a push does to somebody who has just been struck by it. `slips`: how far they had still to step back before that, so that they
+    /// go off once and not twice. `holds`: how much hold they had.
+    pub(crate) fn flung_after_wound(&mut self, m: &mut Mob, a: f32, speed: f32, cut: Cut, slips: (f32, f32), fitted: bool, holds: f32) {
         if self.floor.courtyard_ward(m.x, m.y) { return; }
         let catch = crate::tuning::tumble::BACKS * holds;
         if m.mode == Mode::Dead || speed <= 0. || speed <= catch && m.flung == (0., 0.) { return; }

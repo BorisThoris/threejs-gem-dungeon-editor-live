@@ -513,6 +513,8 @@ fn mend_puts_plates_back_on_you_for_iron() {
         for _ in 0..90 { step(&mut w, Input::default()); if saw(&w, Ev::Plated) { break; } }
     }
     w.mobs.clear();
+    // A blow from that side cracks the lantern as well, and Mend sees to that before the plates.
+    w.player.gear.cracked = false;
     let left = w.player.gear.armour();
     assert!(left < whole);
     w.player.craft = Default::default();
@@ -523,22 +525,33 @@ fn mend_puts_plates_back_on_you_for_iron() {
 }
 
 // ---------------------------------------------------------------- no way to get rich, and saves
-/// The same for somebody who is cut, made whole and cut again: what comes of it is what was in him the first time.
+/// The same for somebody who is cut, made whole and cut again. What Mend grew back is owed before any more of it is kept, so there is never
+/// more of a stuff than was out of him at one time. What is gone out of his hands stays gone, and is had once.
 #[test]
 fn wounding_and_mending_an_enemy_fills_no_store() {
     let mut w = empty();
     guard(&mut w, 7.2, false);
-    let mut had = None;
+    let out = |w: &World, of: Stuff, hand: bool| {
+        let m = &w.mobs[0];
+        m.body.skin.iter().zip(&plan(m.figure()).slots).filter(|(s, k)| !s.held && k.stuff == of && (k.zone == Zone::Held) == hand).count() as u32
+    };
+    let mut most = [0; Stuff::ALL.len()];
+    let mut had = 0;
     for _ in 0..5 {
         // Every blow throws him back a little.
         (w.mobs[0].hp, w.mobs[0].max_hp, w.mobs[0].x, w.mobs[0].y) = (40, 40, 9.5, 7.2);
         swing(&mut w, 0.);
         for _ in 0..150 { w.mobs[0].set(Mode::Stagger); w.mobs[0].timer = 9.; step(&mut w, Input::default()); }
-        if let Some(h) = had { assert!(kept(&w) <= h, "{h} then {}", kept(&w)); }
-        had = Some(had.unwrap_or(0).max(kept(&w)));
+        for s in Stuff::ALL {
+            let most = &mut most[s as usize];
+            *most = (*most).max(out(&w, s, false));
+            let (has, may) = (w.player.craft.store.of(s) as u32, *most + out(&w, s, true));
+            assert!(has <= may, "{s:?}: {has} are kept, and {may} were out of him at most");
+        }
+        had = had.max(kept(&w));
         assert!(cast(&mut w, Power::Mend, UP, 0.), "{} {:?} {}", w.notice, (w.mobs[0].x, w.mobs[0].y, w.mobs[0].hp), w.player.ether);
     }
-    assert!(had > Some(20));
+    assert!(had > 20);
 }
 /// Over and over, with everything that comes loose taken in: there is less of it each time, in the store and in the purse.
 #[test]

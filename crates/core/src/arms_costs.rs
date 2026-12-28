@@ -60,6 +60,13 @@ pub const DUST_MOST: f32 = 90.;
 pub const DUST_FLIES: f32 = 0.03;
 /// How much more of a sound brittle wall a blunt head crushes, for each sword's weight of it that lands square.
 pub const SOUND_CRUSH: f32 = 1.;
+/// From how many tiles past the hand a weapon is a long one, and up to how many a blade is so short that the hand is back at once.
+pub const LONG_ARM: f32 = 1.3;
+pub const HANDY_ARM: f32 = 0.8;
+/// From how many times the weight of a sword's blade a blunt head crushes; and how far beside the haft one hangs that swings on a chain,
+/// as a share of the length of the haft.
+pub const CRUSHES_FROM: f32 = 2.;
+pub const HANGS_OFF: f32 = 0.2;
 pub const LEVER: f32 = 0.45;
 /// From one click of a gun with no load in it to the next.
 pub const CLICK: f32 = 0.2;

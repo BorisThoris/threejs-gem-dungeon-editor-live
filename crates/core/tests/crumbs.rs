@@ -90,13 +90,16 @@ fn a_blast_throws_it_about_and_none_of_it_is_lost() {
         let s = *w.floor.crumbs.lie.iter().max_by(|a, b| untouched(&w, a.tile).total_cmp(&untouched(&w, b.tile))).unwrap();
         let (x, y) = ((s.tile as i32 % w.floor.w) as f32 + 0.5, (s.tile as i32 / w.floor.w) as f32 + 0.5);
         let sum = |w: &World| [Stuff::Gravel, Stuff::Earth].map(|k| all(w, k) + w.floor.crumbs.lie.iter().filter(|s| s.of == k).map(|s| untouched(w, s.tile)).sum::<f32>());
-        let (was, tiles) = (sum(&w), w.floor.crumbs.lie.len());
+        let (was, tiles, whole, air) = (sum(&w), w.floor.crumbs.lie.len(), struck(&w), hangs(&w));
         w.lab_bomb(x, y);
         for _ in 0..600 { w.player.lives = 9; w.step(&Input::default()); if w.floor.crumbs.lie.len() < tiles { break; } }
         assert!(w.floor.crumbs.on(s.tile as usize).is_none() && w.floor.crumbs.lie.len() < tiles, "seed {seed}: it lies as it lay");
         thrown += w.grains.iter().filter(|g| rests(g.stuff).is_some()).count();
         wait(&mut w, 4.);
-        let is = sum(&w);
+        // What the blast broke out of walls and paving lies there as well, but for the chips of it and what still hangs in the air.
+        let now = struck(&w);
+        let (mut is, bit) = (sum(&w), GRAIN.powi(3) * (CELLS * CELLS) as f32 / tuning::heaps::HIGH);
+        is[0] -= ((now.0 - whole.0) - (now.2 as f32 - whole.2 as f32) - (hangs(&w) - air)) * bit;
         println!("seed {seed}: {} tiles real, {was:?} was, {is:?} is, {} cells", tiles - w.floor.crumbs.lie.len(), w.pools.cells.len());
         for k in 0..2 { assert!((is[k] - was[k]).abs() < 0.3 + was[k] * 0.01, "seed {seed}: {was:?} was there, {is:?} is"); }
     }
@@ -210,11 +213,15 @@ fn a_creature_kicks_it_on_only_near_the_player() {
     }
 }
 
-/// How much is out of all walls by the marks in them, and how much of that lies about, in grains: in heaps, and as chips.
+/// Dust of stone that is in the air yet, in grains.
+fn hangs(w: &World) -> f32 { let k = smoke::kind_of(Stuff::Stone).unwrap(); ((w.smoke.came[k] - w.smoke.lost[k]) * tuning::gas::DUST_GRAINS as f64) as f32 }
+/// How much is out of all walls by the marks in them, and out of the paving under and over them, and how much of that lies about, in
+/// grains: in heaps or as dust over them, and as chips.
 fn struck(w: &World) -> (f32, f32, usize) {
     let grain = GRAIN.powi(3);
-    let out = w.building.marked.iter().flat_map(|m| &m.chips).map(|c| (c.r.powi(3) * std::f32::consts::PI * 2. / 3. / grain).round()).sum();
-    (out, w.pools.all_of(Stuff::Gravel) / (grain * (CELLS * CELLS) as f32 / tuning::heaps::HIGH), w.grains.iter().filter(|g| g.stays()).count())
+    let out = w.building.marked.iter().flat_map(|m| &m.chips).map(|c| (c.r.powi(3) * std::f32::consts::PI * 2. / 3. / grain).round()).sum::<f32>();
+    let paving = w.floor.paving_cuts().flat_map(|(_, _, cuts)| cuts).map(|c| c[2]).sum::<i32>() as f32;
+    (out + paving, w.pools.all_of(Stuff::Gravel) / (grain * (CELLS * CELLS) as f32 / tuning::heaps::HIGH) + hangs(w), w.grains.iter().filter(|g| g.stays()).count())
 }
 /// In the lab before its western wall, looking at it.
 fn at_a_wall() -> (World, Option<f32>) { let mut w = World::lab(5); w.mobs.clear(); w.building.weak.clear(); (w.player.x, w.player.y) = (3.2, 8.5); (w, Some(std::f32::consts::PI)) }

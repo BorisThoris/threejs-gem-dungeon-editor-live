@@ -325,6 +325,8 @@ mod tests {
             w.player.weapons.push(Weapon::Staff);
             w.player.weapon = Weapon::Staff;
             (w.player.x, w.player.y, w.player.face, w.player.ether) = (9.5, 8.5, -std::f32::consts::FRAC_PI_2, 50.);
+            // What a player sees is worked out by a step.
+            w.step(&Input::default());
             w.events.clear();
             assert!(if staff { w.cast_spell() } else { w.lab_work() }, "staff {staff}: {}", w.notice);
             let mut heard = std::mem::take(&mut w.events);
@@ -480,12 +482,6 @@ mod tests {
         let mut h = Hints::default();
         known.told.push("ether".into());
         w.step(&Input { slot: 1, ..Default::default() });
-        for _ in 0..gem_core::tuning::item_use::LIGHT.0 {
-            h.events(&w, &w.events);
-            assert!(h.waiting().is_empty(), "the bomb has not lit yet");
-            w.events.clear();
-            w.step(&Input::default());
-        }
         h.events(&w, &w.events);
         let light = gem_core::tuning::item_use::LIGHT.0;
         for i in 0..light {

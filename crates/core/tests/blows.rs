@@ -73,6 +73,81 @@ fn a_sword_gone_blunt_is_a_poor_cutter_and_a_fair_hammer() {
     assert!(blunt.player.swing.bounces() && blunt.player.swing.back > keen.player.swing.back);
     assert!(blunt.mobs[0].hp >= keen.mobs[0].hp && legs(&blunt) >= legs(&keen), "a keen one is still the better");
 }
+// ------------------------------------------------------------ what can be done with it
+/// The weapon off the floor, whole, in the hand of somebody on open floor.
+fn takes_up(w: &mut World, f: Figure) {
+    w.lab_found(f, (0., 1.), w.player.x, w.player.y);
+    let l = w.lost.pop().expect("it lies there");
+    w.player.gear.piece = Some(takes::Piece::of(l.figure, l.body).expect("a hand can hold it"));
+    w.player.weapons.push(Weapon::Found);
+    w.player.weapon = Weapon::Found;
+}
+#[test]
+fn each_named_weapon_can_do_what_it_could() {
+    use Weapon::*;
+    for arm in [Sword, Spear, Axe, Maul, Greatsword, Bill, Knife, Pick, Staff, Flail, Pistol, Blunderbuss, Bow, Bailiff, Surveyor, Ram, Caster, Crossbow] {
+        let mut w = World::lab(5);
+        w.player.weapon = arm;
+        let can = w.player.arm_can();
+        println!("{arm:?} {can:?}");
+        for (what, now, who) in [
+            ("comes from overhead", can.raised, &[Maul, Greatsword, Axe, Pick][..]),
+            ("cleaves", can.cleaves, &[Greatsword, Axe][..]),
+            ("is a hammer", can.hammers, &[Maul][..]),
+            ("lands blunt", can.blunt, &[Maul, Staff, Flail, Pistol, Blunderbuss, Bailiff, Surveyor, Ram, Caster][..]),
+            ("pulls a piece", can.hooks, &[Bill, Axe, Pick, Flail][..]),
+            ("holds in stone", can.holds, &[Maul, Pick, Bill, Axe, Flail][..]),
+            ("drags somebody nearer", can.drags, &[Bill, Flail][..]),
+            ("strikes far from the hand", can.far, &[Bill, Flail, Spear][..]),
+            ("is held against a charge", can.braces, &[Spear][..]),
+            ("is back at once", can.handy, &[Pick, Knife, Staff][..]),
+            ("gets at a chain", can.lines, &[Bill, Flail, Knife, Spear][..]),
+        ] { assert_eq!(now, who.contains(&arm), "{arm:?} {what}: {can:?}"); }
+    }
+}
+/// One blow at the raised shield of a guard who stays where he is and holds it up. Whether the boards stopped it, and whether they went aside.
+fn at_boards(arm: Weapon, found: Option<Figure>, heavy: bool) -> (bool, bool) {
+    let mut w = World::lab(5);
+    (w.floor.things, w.floor.made) = Default::default();
+    w.mobs.clear();
+    (w.player.x, w.player.y, w.player.px, w.player.py, w.player.weapon) = (9.5, 7.2, 9.5, 7.2, arm);
+    if let Some(f) = found { takes_up(&mut w, f); }
+    let id = w.lab_guard(9.5, 6., true);
+    w.mobs[0].face = -UP;
+    (w.mobs[0].hp, w.mobs[0].max_hp) = (40, 40);
+    w.lab_shield(Some(id));
+    let hold = |w: &mut World, i: Input| {
+        let m = &mut w.mobs[0];
+        (m.x, m.y) = (9.5, 6.);
+        if m.mode != Mode::Idle || m.t > 2. { m.set(Mode::Idle); }
+        w.step(&Input { aim: Some(UP), ..i });
+        w.audit().unwrap();
+    };
+    for _ in 0..42 { hold(&mut w, Input::default()); }
+    w.events.clear();
+    for k in 0..110 {
+        hold(&mut w, Input { attack: !heavy && k == 0, heavy: heavy && k == 0, ..Default::default() });
+        if saw(&w, Ev::Blocked) { return (true, !w.mobs[0].guards()); }
+    }
+    (false, false)
+}
+#[test]
+fn a_bill_hooks_a_shield_aside_and_a_sword_does_not() {
+    assert_eq!(at_boards(Weapon::Bill, None, true), (true, true), "the beak draws the boards away");
+    assert_eq!(at_boards(Weapon::Bill, None, false), (true, false), "and only when it is drawn back for that");
+    for heavy in [false, true] { assert_eq!(at_boards(Weapon::Sword, None, heavy), (true, false), "a sword has nothing to hook them with, heavy {heavy}"); }
+}
+#[test]
+fn a_hammer_off_the_floor_crushes_like_one() {
+    let own = |arm| { let mut w = World::lab(5); w.player.weapon = arm; w.player.arm_can() };
+    let found = |f| { let mut w = World::lab(5); takes_up(&mut w, f); w.player.arm_can() };
+    for (arm, f) in [(Weapon::Maul, Figure::WMaul), (Weapon::Flail, Figure::WFlail), (Weapon::Bill, Figure::WBill), (Weapon::Greatsword, Figure::WGreatsword)] { assert_eq!(found(f), own(arm), "{f:?}"); }
+    // It beats a shield down as the maul of one's own does, and a sword off the same floor leaves it up.
+    assert_eq!(at_boards(Weapon::Maul, None, false), (true, true));
+    assert_eq!(at_boards(Weapon::Sword, Some(Figure::WMaul), false), (true, true));
+    assert_eq!(at_boards(Weapon::Sword, Some(Figure::WSword), false), (true, false));
+}
+
 #[test]
 fn a_roof_is_a_hammer_too() {
     let mut w = World::lab(5);

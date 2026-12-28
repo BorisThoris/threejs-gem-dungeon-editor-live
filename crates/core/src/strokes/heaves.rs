@@ -2,7 +2,7 @@
 //! Furniture is sent by it as by a boot, a latch bears it or does not, and what lies on the floor goes up.
 use gem_matter::same::{Alike, Same};
 use crate::map::{holds_roof, in_stone, is_breakable};
-use crate::state::World;
+use crate::state::{Mob, World};
 use crate::tuning::arms::*;
 
 impl World {
@@ -32,6 +32,17 @@ impl World {
     pub(crate) fn blow_carries(&self) -> f32 { let (behind, speed) = self.head_comes(); behind * speed * self.shoves() }
     /// And as much of that as goes over to something that weighs so much and is free to go.
     fn blow_momentum(&self, its: f32) -> f32 { let (behind, _) = self.head_comes(); self.blow_carries() * its / (behind + its) }
+
+    /// Somebody alive is sent by a drawn blow as by a boot. How fast they go, what of its speed the head keeps, 0 to 1, and how much hold
+    /// they have. `pace` is what the head has left of its speed. None for a light blow, and for an edge or a point, which goes in.
+    pub(super) fn blow_throws(&self, m: &Mob, a: f32, pace: f32) -> Option<(f32, f32, f32)> {
+        if !self.player.arms.heavy() { return None; }
+        let (behind, speed) = self.head_comes();
+        let speed = speed * self.shoves() * pace;
+        if speed <= 0. { return None; }
+        let (its, own, holds) = self.shared(speed, behind, m, a);
+        Some((its, 1. - own / speed, holds))
+    }
 
     /// What still stands after a blow goes off, goes over, or stands. What bears a roof is only struck. `d`: how far off it was met,
     /// `a` which way.

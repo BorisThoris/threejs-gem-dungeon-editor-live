@@ -20,9 +20,18 @@ use std::sync::OnceLock;
 
 use crate::pack::{In, Out, Pack, Shape};
 impl World {
-    pub(crate) fn shield_shoves(&mut self, m: &mut Mob, angle: f32) {
-        if !self.player.guards() || m.mode == Mode::Dead || m.kind == crate::map::MobKind::Keeper || m.rooted() { return; }
-        let by = SHOVES * self.mire_slows(m);
+    /// A weapon that hooks or hammers was stopped by the boards. They go aside, and whoever holds them goes `by` tiles after them along
+    /// `angle`, or that far back against it.
+    pub(crate) fn shield_driven(&mut self, m: &mut Mob, angle: f32, by: f32) {
+        // The first step is fitted with the shield still up, and the feet take the rest.
+        let step = by.clamp(-crate::tuning::tumble::BACKS * DT, crate::tuning::tumble::BACKS * DT);
+        if by != 0. { self.shield_shoves(m, angle, step); m.steps_back(angle, by - step); }
+        self.drives_aside(m, ASIDE);
+    }
+    /// Whoever holds a shield is moved `by` tiles at once, as far as they and the shield have room.
+    pub(crate) fn shield_shoves(&mut self, m: &mut Mob, angle: f32, by: f32) {
+        if m.mode == Mode::Dead || m.kind == crate::map::MobKind::Keeper || m.rooted() { return; }
+        let by = by * self.mire_slows(m);
         self.slide_mob_body(m, angle.cosine() * by, angle.sine() * by, 0.3, false);
         if m.mode == Mode::Stagger { m.timer += SHOVES_FOR; }
     }
@@ -618,10 +627,10 @@ mod tests {
         let held = m.shield.as_ref().unwrap().clone();
         let mut bare = m.clone();
         bare.shield = None;
-        w.shield_shoves(&mut bare, north);
+        w.shield_shoves(&mut bare, north, SHOVES);
         assert!((bare.y - (start + by.1)).abs() < 0.01, "the body alone gets through the lane, at {}", bare.y);
 
-        w.shield_shoves(&mut m, north);
+        w.shield_shoves(&mut m, north, SHOVES);
         assert!(m.y < start && m.y >= start + by.1 * contact - 0.01, "the shield stops the shove at {}", m.y);
         assert_eq!((m.timer, bare.timer), (timer + SHOVES_FOR, timer + SHOVES_FOR));
         assert_eq!((m.hp, bare.hp), (hp, hp));

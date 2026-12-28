@@ -5,7 +5,7 @@ use gem_core::made::Made;
 use gem_core::map::*;
 use gem_core::secrets::{Ore, Tale, What, belongs};
 use gem_core::*;
-use gem_matter::{Stuff, bank};
+use gem_matter::{Stuff, bank, lay};
 
 const SEEDS: u32 = 120;
 fn seed(n: u32) -> u32 { n.wrapping_mul(0x9e37_79b1) }
@@ -74,9 +74,9 @@ fn way((w, g): &(World, Floor)) -> Result<(), String> {
     let (after, before) = (need(&w.floor).into_iter().filter(|t| !caged(t)).collect::<Vec<_>>(), need(g));
     check!(after == before, "seed {} depth {}: {after:?} != {before:?}", w.seed, w.depth);
     check!((w.floor.toll, w.floor.free_gems) == (g.toll, g.free_gems), "seed {} depth {}: changed toll or gems", w.seed, w.depth);
-    // Whoever could walk somewhere still can, but where a post, a coffer or a wonder stands by itself, and nobody can walk into a hollow.
+    // Whoever could walk somewhere still can, but where a post, a coffer, a wonder or a cart stands by itself, and nobody can walk into a hollow.
     let (a, b) = (w.floor.reachable(false), g.reachable(false));
-    let post = |i: usize| w.floor.things.iter().any(|t| matches!(t.kind, ThingKind::Post | ThingKind::Coffer | ThingKind::Wonder) && w.floor.idx(t.x, t.y) == i);
+    let post = |i: usize| w.floor.things.iter().any(|t| matches!(t.kind, ThingKind::Post | ThingKind::Coffer | ThingKind::Wonder | ThingKind::Cart) && w.floor.idx(t.x, t.y) == i);
     for i in 0..a.len() { check!(a[i] || !b[i] || post(i), "seed {} depth {}: shut in", w.seed, w.depth); }
     for h in &w.secrets.hollows { for c in &h.cells { check!(!w.floor.tile(c.0 as f32 + 0.5, c.1 as f32 + 0.5).open()); } }
     Ok(())
@@ -130,14 +130,15 @@ fn a_hollow_sounds_hollow_and_opens_and_what_was_in_it_can_be_had() {
             w.secrets.stowed.clear();
             let had = w.floor.things.len();
             w.events.clear();
-            // The dust, of what the wall is built of, is counted while it falls: where it has rolled to afterwards is chance.
-            let of = w.floor.faced(w.floor.idx(c.0, c.1));
-            let mut dust = 0;
+            // The dust is of what the wall is built of behind its face. It is counted while it falls: where it has rolled to afterwards is chance.
+            let core = lay::page(w.floor.look_at(lay::Side::Ceiling, c.0, c.1), lay::Deep::Core);
+            let falls = |w: &World| w.grains.iter().filter(|g| core.all().iter().any(|l| l.stuff() == g.stuff) && (g.x - c.0).hypot(g.y - c.1) < 1.).count();
+            let (there, mut dust) = (falls(&w), 0);
             for f in 0..48 {
                 w.player.lives = 9;
                 w.step(&Input { aim: Some(w.player.face), attack: f == 0, ..Default::default() });
                 w.audit().unwrap();
-                dust = dust.max(w.grains.iter().filter(|g| g.stuff == of && (g.x - c.0).hypot(g.y - c.1) < 1.).count());
+                dust = dust.max(falls(&w).saturating_sub(there));
             }
             assert_eq!(heard(&w, Ev::Hollow), 1, "seed {} depth {} at {c:?}: {:?}", w.seed, w.depth, w.events.iter().map(|e| e.kind).collect::<Vec<_>>());
             assert!(dust > 3, "no dust: {dust}");
@@ -576,9 +577,15 @@ fn starting_again_gives_it_all_back() {
     for at in [z, ore, (h.crack().0 + h.out.0 as f32 * 0.4, h.crack().1 + h.out.1 as f32 * 0.4)] { w.lab_bomb(at.0, at.1); }
     wait(&mut w, 4.);
     assert!(w.secrets.frozen.is_empty() && w.secrets.hollows[0].open && w.secrets.seams[0].left <= 0.);
-    // Gathers what flew out of the seam.
-    put(&mut w, ore.0, ore.1, (ore.0 + 1., ore.1));
+    // Gathers what flew out of the seam, from beside the hole that the bomb made in the floor: whoever falls through it begins another floor.
+    let open = w.floor.reachable(false);
+    let by = (0..open.len()).filter(|i| open[*i]).map(|i| ((i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5))
+        .filter(|p| !w.floor.things.iter().any(|t| t.kind == ThingKind::Slab && (t.x - p.0).abs().max((t.y - p.1).abs()) < 0.6))
+        .min_by(|a, b| (a.0 - ore.0).hypot(a.1 - ore.1).total_cmp(&(b.0 - ore.0).hypot(b.1 - ore.1))).unwrap();
+    let depth = w.depth;
+    put(&mut w, by.0, by.1, ore);
     wait(&mut w, 3.);
+    assert_eq!(w.depth, depth, "it fell through the hole");
     w.player.ether += 1.;
     assert_eq!(w.checkpoint(), text, "it is written when a floor begins, and not since");
     let b = World::resume(&text).unwrap();

@@ -796,7 +796,7 @@ impl World {
         if n > 0 && n < s.order.len() { s.order.select_nth_unstable(n - 1); }
         // Flesh and bone cost one each, for that is what a blow is measured in. Armour, and what somebody built, cost what
         // their stuff does, so there the same blow gets less far.
-        let (mut stopped, mut iron) = (0., 0.);
+        let (mut stopped, mut iron, mut cold) = (0., 0., false);
         let mut plate_hit = None;
         let edge = matches!(cut, Cut::Blade { .. }) && force.is_some();
         let keen = self.sim.edge.map_or(1., |e| e.0);
@@ -825,7 +825,7 @@ impl World {
                 let can_cut = !edge || hammer || !plated || skin[i].frail > 0 || left >= hard;
                 let spent = if can_cut { hard } else { left };
                 left -= spent;
-                if crate::gear::turns(skin[i].stuff) { iron += spent; }
+                if crate::gear::turns(skin[i].stuff) { iron += spent; cold |= plated && skin[i].frail > 0; }
                 // Of what is hard all through, only what it costs beyond flesh was stopped.
                 // On a big one what is brittle stops nothing: it goes, and what is under it is hit.
                 if big { if skin[i].frail == 0 && !matches!(slots[i].zone, Zone::Heart | Zone::Head) { stopped += hard; } } else if plated { stopped += spent; } else if solid && !slots[i].worn { stopped += hard - 1.; }
@@ -842,6 +842,8 @@ impl World {
         if let Some(e) = &mut self.sim.edge { e.1 = e.1.larger(s.order[..n].iter().filter(|i| crate::gear::turns(skin[**i as u32 as usize].stuff)).count() as f32 / n.max(1) as f32); }
         // In a gash few grains go, and what the edge was spent on is what it is worn by.
         if self.sim.touch.is_some() && let Some(e) = &mut self.sim.edge { e.1 = e.1.larger((iron / budget.larger(1.)).smaller(1.)); }
+        // Plates that are brittle with cold cost a blow little, and are as hard as ever where an edge meets them: they spark.
+        if edge && cold && self.sim.touch.is_some() && let Some(e) = &mut self.sim.edge { e.1 = e.1.larger(crate::tuning::craft::SPARKS); }
         let (felt, place) = crate::blows::under(force.filter(|f| stopped > 0. && (f.blunt > 0. || thrust == Thrust::Square)), stopped, (cut, push, plate_hit.map(|(at, _)| at)), &s.order[n..], (slots, skin, spots), b.left, &mut s.broke);
         self.sim.felt = felt;
         let done = end((stopped - self.sim.felt * BRUISES).larger(0.));
