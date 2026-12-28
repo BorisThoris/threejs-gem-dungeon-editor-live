@@ -55,7 +55,8 @@ pub struct Ears { /// How sound gets to them, from every place on the floor.
     sift: u32, tiles: Vec<Heap>, corner: (i32, i32), fallen: Heap, /// Where most of the creeping ones are, and where the falling ones have just come to rest.
     swarms: [Heap; 3], rain: Heap, /// What the place answers, and which faces of it first.
     around: Room, air: around::Air, faces: [answers::Echo; TAPS], /// What each room answers by itself.
-    asked: Asked, /// Wind, leaves and crickets, where there is a sky.
+    asked: Asked, /// What lies on the floors.
+    lain: answers::Lain, /// Wind, leaves and crickets, where there is a sky.
     outside: Outside }
 
 /// Some grains in one place: how many, the middle of them, and the share that the lantern holds still.
@@ -119,7 +120,8 @@ impl Ears {
         self.deaf.clear();
         self.deaf.extend(f.flags.iter().map(|g| g & OPAQUE != 0));
         self.walk.flood(x, y, &self.deaf, ANSWERS);
-        self.asked.look(f, &self.deaf);
+        self.lain.looks(w);
+        self.asked.look(f, &self.deaf, &self.lain);
         self.around = around::around(&mut self.air, f, &self.walk, usize::try_from(f.room_of(x, y)).ok(), self.asked.says());
         self.faces = answers::faces(f, x, y);
     }
