@@ -84,7 +84,7 @@ fn strike(base: &World, on: &str, weapon: Weapon, blow: &str, far: f32, side: f3
         let t = (k as f32 - if blow == "charged" { charge as f32 } else { 0. }).max(0.) * DT;
         still(&mut w, t); w.player.lives = 9;
         let aim = Input { aim: Some(face + match moves { "turns" => 2.5 * t, "returns" => -2.5 * t, _ => 0. }), mx: if moves == "strafes" { 1. } else { 0. }, my: if moves == "advances" { -1. } else { 0. }, ..aim.clone() };
-        w.step(&match blow { "light" => Input { attack: k == 0, ..aim.clone() }, "charged" => Input { combat: k < charge, attack: k < charge, ..aim.clone() }, _ => Input { heavy: k == 0, ..aim.clone() } });
+        w.step(&match blow { "light" => Input { attack: k == 0, ..aim }, "charged" => Input { combat: k < charge, attack: k < charge, ..aim }, _ => Input { heavy: k == 0, ..aim } });
         c.hit |= w.mobs.iter().find(|m| m.id == id).is_none_or(|m| m.hp < hp || m.body.skin.iter().any(|g| !g.held)) || on != "row" && w.events.iter().any(|e| matches!(e.kind, Ev::Hit | Ev::Blocked));
         c.said |= w.events.iter().any(|e| matches!(e.kind, Ev::Clang));
         if c.hit { break; }
