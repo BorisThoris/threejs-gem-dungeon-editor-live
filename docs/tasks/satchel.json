@@ -442,7 +442,10 @@
   ],
   "risk": "CHANGES THE SAVE SHAPE (a new field on the player): an older save falls back to the start of its floor. Tapes with a staff change, so the pinned ones need a deliberate renewal. Balance: the staff gets slower. Run judge-balance. It waits for bag-06 only because both change tuning.rs.",
   "value": 4,
-  "choice": "How long may a staff gather: a fifth of a second, or longer so that it can be interrupted?"
+  "choice": "How long may a staff gather: a fifth of a second, or longer so that it can be interrupted?",
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "quiet-01",

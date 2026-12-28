@@ -2,7 +2,7 @@
 
 use gem_core::map::{Floor, MobKind, OPAQUE, SOLID, Tile};
 use gem_core::powers::{Carrier, Facet, Spell, Verb};
-use gem_core::tuning::runes::{BITE, CHEW};
+use gem_core::tuning::runes::{BITE, CHEW, FOLLOWS, GATHERS};
 use gem_core::*;
 use gem_matter::{Stuff, plan};
 
@@ -32,10 +32,24 @@ fn guard(w: &mut World) {
 }
 fn use_staff(w: &mut World) {
     w.step(&Input { attack: true, aim: Some(UP), ..Default::default() });
-    for _ in 0..60 {
-        if w.events.iter().any(|e| e.kind == Ev::Worked) { break; }
+    let mut began = false;
+    for _ in 0..90 {
+        if began && w.player.gathering().is_none() { return; }
+        began |= w.player.gathering().is_some();
         step(w, 0);
     }
+    panic!("the staff never let go: {}", w.notice);
+}
+/// Casts, and waits until the staff has let go of all that it will. Says whether anything worked, and leaves in `events` all that was told.
+fn cast(w: &mut World) -> bool {
+    let began = w.cast_spell();
+    let mut told = std::mem::take(&mut w.events);
+    while w.player.gathering().is_some() {
+        w.step(&Input { aim: Some(w.player.face), pitch: w.save_look(), ..Default::default() });
+        told.append(&mut w.events);
+    }
+    w.events = told;
+    began && w.events.iter().any(|e| e.kind == Ev::Worked)
 }
 #[test]
 fn one_bite_costs_one_whole_gem_and_survives_being_put_away() {
@@ -132,23 +146,84 @@ fn the_second_stroke_finds_the_iron_the_first_made_brittle() {
     assert_eq!(back.mobs[0].body.worn, had);
 }
 #[test]
+fn the_second_stroke_comes_after_the_first_and_finds_what_it_made() {
+    let mut w = bay();
+    guard(&mut w);
+    let had = w.mobs[0].body.worn;
+    assert!(w.cast_spell(), "{}", w.notice);
+    let mut told = vec![];
+    for n in 1..=GATHERS + FOLLOWS {
+        step(&mut w, 0);
+        told.extend(w.events.iter().filter(|e| e.kind == Ev::Worked).map(|e| (n, e.n)));
+        // Between the two the iron is brittle and still on. A run put away there goes on where it was.
+        if n == GATHERS {
+            assert_eq!((w.player.ether, w.mobs[0].body.worn), (32., had));
+            let back = World::save_unpack(&w.save_pack()).0.expect("a staff that gathers can be put away");
+            assert_eq!(w.save_differs(&back), None);
+            w = back;
+        } else if n < GATHERS { assert_eq!(w.player.ether, 50.); }
+    }
+    assert_eq!(told, [(GATHERS, 0.), (GATHERS + FOLLOWS, 1.)]);
+    assert!(w.mobs[0].body.worn < had && w.player.gathering().is_none());
+    assert_eq!(w.player.ether, 24.);
+}
+#[test]
+fn a_blow_breaks_off_a_gathering_spell_and_costs_nothing() {
+    let mut w = bay();
+    (w.player.y, w.player.py, w.player.safe_until) = (8.6, 8.6, 0.);
+    w.lab_guard(9.5, 7.35, true);
+    let g = w.mobs.last_mut().unwrap();
+    g.body = gem_core::ether::Body::whole(g.figure());
+    g.face = -UP;
+    g.set(Mode::Windup);
+    // When the blow lands does not hang on the staff, so the spell can be begun shortly before it.
+    let early = GATHERS as usize / 2;
+    let mut past = vec![w.clone()];
+    while w.player.act != Act::Hurt {
+        assert!(past.len() < 240, "the guard does not strike");
+        step(&mut w, 0);
+        past.push(w.clone());
+    }
+    let mut cast = past.swap_remove(past.len() - 1 - early);
+    assert!(cast.cast_spell(), "{}", cast.notice);
+    let mut told = vec![];
+    for _ in 0..early + GATHERS as usize {
+        let gathered = cast.player.gathering().is_some();
+        step(&mut cast, 0);
+        told.extend(cast.events.iter().filter(|e| matches!(e.kind, Ev::Worked | Ev::Deny)).map(|e| (e.kind, e.n)));
+        if gathered && cast.player.gathering().is_none() {
+            assert_eq!((cast.player.act, cast.player.ether), (Act::Hurt, w.player.ether));
+        }
+    }
+    assert_eq!(told, [(Ev::Deny, 0.)]);
+
+    let mut w = bay();
+    guard(&mut w);
+    assert!(w.cast_spell(), "{}", w.notice);
+    step(&mut w, 0);
+    w.player.weapon = Weapon::Sword;
+    step(&mut w, 0);
+    assert!(w.player.gathering().is_none() && w.events.iter().any(|e| e.kind == Ev::Deny));
+    assert_eq!(w.player.ether, 50.);
+}
+#[test]
 fn the_full_price_must_be_in_hand_but_a_failed_second_stroke_is_free() {
     let mut w = bay();
     guard(&mut w);
     w.player.craft.spell.then = Some(Verb::Mend);
     assert_eq!(w.player.craft.spell.cost(), 34.);
     w.player.ether = 33.;
-    assert!(!w.cast_spell());
+    assert!(!cast(&mut w));
     assert_eq!(w.player.ether, 33.);
     w.player.ether = 34.;
-    assert!(w.cast_spell());
+    assert!(cast(&mut w));
     assert_eq!(w.player.ether, 16., "the guard was already whole");
 }
 #[test]
 fn a_staff_that_cannot_work_is_refused_aloud() {
     let refused = |w: &mut World| {
         w.events.clear();
-        let worked = w.cast_spell();
+        let worked = cast(w);
         // Anything above 0 would teach the power button.
         let denied: Vec<f32> = w.events.iter().filter(|e| e.kind == Ev::Deny).map(|e| e.n).collect();
         (!worked, denied)
@@ -175,7 +250,7 @@ fn both_strokes_are_told() {
         guard(&mut w);
         w.player.craft.spell.then = Some(then);
         w.events.clear();
-        assert!(w.cast_spell(), "{}", w.notice);
+        assert!(cast(&mut w), "{}", w.notice);
         w.events.iter().filter(|e| e.kind == Ev::Worked).map(|e| (e.n, e.cells)).collect::<Vec<_>>()
     };
     assert_eq!(told(Verb::Draw), [(0., 1), (1., 1)], "Set, and then Draw");
@@ -232,11 +307,11 @@ fn the_book_records_only_completed_patterns_and_reads_old_records() {
     assert!(Records::from_text(&old).patterns().is_empty());
     guard(&mut w);
     w.player.ether = 1.;
-    assert!(!w.cast_spell());
+    assert!(!cast(&mut w));
     book.learnt.watch(&w);
     assert!(book.patterns().is_empty());
     w.player.ether = 50.;
-    assert!(w.cast_spell());
+    assert!(cast(&mut w));
     assert!(book.learnt.watch(&w));
     let back = Records::from_text(&book.to_text());
     assert_eq!(back.patterns(), book.patterns());
@@ -435,7 +510,7 @@ fn a_line_can_put_out_a_fire_halfway_to_the_mark() {
     let mut w = bay();
     w.lab_light(9.5, 7.5);
     w.spell_command(91);
-    assert!(w.cast_spell());
+    assert!(cast(&mut w));
     assert!(w.fires.iter().all(|f| f.fuel == 0.));
     assert_eq!(w.player.ether, 32.);
 }
@@ -445,9 +520,9 @@ fn the_white_kettle_works_by_moving_real_water_into_quicklime() {
     w.lab_pour(Stuff::Quicklime, 9.5, 6.5);
     w.step(&Input { aim: Some(UP), pitch: -((gem_core::tuning::EYE_H - 0.1) / 2.).atan(), ..Default::default() });
     w.spell_command(90);
-    assert!(!w.cast_spell());
+    assert!(!cast(&mut w));
     w.lab_pour(Stuff::Water, 11., 6.5);
-    assert!(w.cast_spell());
+    assert!(cast(&mut w));
     assert_eq!(w.player.ether, 38.);
     let mut book = Records::default();
     book.learnt.watch(&w);
@@ -468,13 +543,13 @@ fn the_house_can_be_shut_only_when_the_doorway_is_empty() {
     w.player.weapon = Weapon::Staff;
     w.player.ether = 50.;
     w.spell_command(82);
-    assert!(!w.cast_spell());
+    assert!(!cast(&mut w));
     for s in [Stuff::Wood, Stuff::Bone, Stuff::Iron] { w.lab_store(s, 200); }
     w.lab_guard(x, y, true);
-    assert!(!w.cast_spell());
+    assert!(!cast(&mut w));
     assert_eq!(w.player.ether, 50.);
     w.mobs.clear();
-    assert!(w.cast_spell());
+    assert!(cast(&mut w));
     assert!(w.iced(i) && !w.floor.doors[i].broken && w.floor.doors[i].open == 0.);
     assert_eq!(w.player.ether, 16.);
 }

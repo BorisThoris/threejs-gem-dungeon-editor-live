@@ -78,16 +78,22 @@ crate::pack::pack!(Bite { depth, gems, ether, toll, lives, full, lost, gain, was
 #[derive(Clone, Copy, Debug)]
 struct Foot { spell: Spell, depth: u32, x: f32, y: f32, face: f32, clear: bool, fired: bool }
 crate::pack::pack!(Foot { spell, depth, x, y, face, clear, fired });
+/// What a staff gathers for: the words and the mark as they were at the press, the floor under the feet then, how many steps it has
+/// gathered, and whether the first stroke has let go.
+#[derive(Clone, Copy, Debug)]
+struct Gather { spell: Spell, depth: u32, x: f32, y: f32, face: f32, from: (f32, f32), low: f32, steps: u8, done: bool, pattern: Option<u8> }
+crate::pack::pack!(Gather { spell, depth, x, y, face, from, low, steps, done, pattern });
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Working {
-    pub(crate) learnt: u16, rig: fittings::Rig, armed: bool, undo: Option<Spell>, foot: Option<Foot>, offer: Option<Bite>, chewing: u8,
+    pub(crate) learnt: u16, rig: fittings::Rig, armed: bool, undo: Option<Spell>, foot: Option<Foot>, offer: Option<Bite>, chewing: u8, gather: Option<Gather>,
 }
-crate::pack::pack!(Working { learnt, rig, armed, undo, foot, offer, chewing });
+crate::pack::pack!(Working { learnt, rig, armed, undo, foot, offer, chewing } gathers { gather });
 
 impl Working {
     pub(crate) fn active(&self) -> bool {
-        self.learnt != 0 || self.rig != fittings::Rig::default() || self.armed || self.undo.is_some() || self.foot.is_some() || self.offer.is_some() || self.chewing > 0
+        self.learnt != 0 || self.rig != fittings::Rig::default() || self.armed || self.undo.is_some() || self.foot.is_some() || self.offer.is_some() || self.chewing > 0 || self.gathers()
     }
+    pub(crate) fn gathers(&self) -> bool { self.gather.is_some() }
     pub(crate) fn sane(&self, spell: Spell) -> bool {
         self.rig.sane() && (!self.armed || spell.carrier == Carrier::Impact)
             && self.undo.is_none_or(|s| s.check().is_ok())
@@ -98,6 +104,9 @@ impl Working {
                 && match b.bomb { Some(Powder::Trusts(n) | Powder::Waits(n)) => n > 0 && n <= crate::tuning::BOMB_PRICE, _ => true })
             && self.foot.is_none_or(|f| f.spell.carrier == Carrier::Foot && f.spell.check().is_ok()
                 && (0. ..512.).contains(&f.x) && (0. ..512.).contains(&f.y) && f.face.is_finite() && (!f.fired || f.clear))
+            && self.gather.is_none_or(|g| matches!(g.spell.carrier, Carrier::Point | Carrier::Line) && g.spell.check().is_ok()
+                && g.steps < if g.done { FOLLOWS } else { GATHERS } && g.pattern.is_none_or(|i| (i as usize) < PATTERNS.len())
+                && [g.x, g.y, g.from.0, g.from.1].iter().all(|v| (0. ..512.).contains(v)) && g.face.is_finite())
     }
 }
 
@@ -170,6 +179,7 @@ impl World {
 }
 
 impl Spell {
+    fn only_first(self, why: &str) -> String { format!("{:?} worked. {}.", self.first, why.trim_end_matches('.')) }
     fn title(self) -> String {
         let then = self.then.map_or(String::new(), |v| format!(" then {v:?}"));
         format!("{:?} {:?}{then}, {}. {} ether", self.carrier, self.first, self.facet.name(), self.cost())
@@ -406,6 +416,7 @@ impl World {
         }
         if self.player.weapon != Weapon::Staff { return self.staff_refuses("Take the staff in hand."); }
         if self.planted_staff().is_some() { return self.staff_refuses("Lift the staff first."); }
+        if self.player.craft.working.gathers() { return self.staff_refuses("The staff is gathering already."); }
         if s.carrier == Carrier::Foot {
             let (x, y, face) = (self.player.x, self.player.y, self.player.face);
             if self.player.vz != 0. || !self.floor.tile(x, y).open() { return self.staff_refuses("Stand on firm ground first."); }
@@ -417,8 +428,48 @@ impl World {
             return true;
         }
         let at = self.staff_spot(s);
-        if let Err(why) = self.strokes(s, at.x, at.y, self.player.face, false) { return self.staff_refuses(why); }
+        let (x, y, face) = (self.player.x, self.player.y, self.player.face);
+        if let Err(why) = self.aims(s, (at.x, at.y), face, (x, y)).and_then(|aim| self.foresees_stroke(s, aim)) { return self.staff_refuses(why); }
+        let low = self.floor.bears(x, y, self.player.z);
+        self.player.craft.working.gather = Some(Gather { spell: s, depth: self.depth, x: at.x, y: at.y, face, from: (x, y), low, steps: 0, done: false, pattern: None });
         true
+    }
+    /// One step nearer to letting go. A wound, a fall or the staff out of hand breaks it off, and what has not let go costs nothing.
+    fn gather_step(&mut self) {
+        let Some(mut g) = self.player.craft.working.gather.take() else { return };
+        let p = &self.player;
+        if g.depth != self.depth || p.weapon != Weapon::Staff || self.planted_staff().is_some() || matches!(p.act, Act::Hurt | Act::Dead)
+            || p.climbing() || p.motion.swim || p.vz < 0. && p.z < g.low - crate::heights::CLIMB {
+            self.staff_refuses(if g.done { "The second stroke is broken off." } else { "Broken off. It costs nothing." });
+            return;
+        }
+        g.steps += 1;
+        if g.steps < if g.done { FOLLOWS } else { GATHERS } { self.player.craft.working.gather = Some(g); }
+        else if g.done { self.second_lets_go(g); }
+        else { self.first_lets_go(g); }
+    }
+    fn first_lets_go(&mut self, g: Gather) {
+        let s = g.spell;
+        let done = self.may_work(s).and_then(|_| self.aims(s, (g.x, g.y), g.face, g.from)).and_then(|aim| self.first_stroke(s, aim, false));
+        let pattern = match done { Ok(pattern) => pattern, Err(why) => { self.staff_refuses(why); return; } };
+        self.staff_pays(s.first, s.cost() - s.then.map_or(0., Verb::cost), (g.x, g.y));
+        if s.then.is_some() { self.player.craft.working.gather = Some(Gather { steps: 0, done: true, pattern: pattern.map(|i| i as u8), ..g }); }
+        else if let Some(i) = pattern { self.player.craft.working.learnt |= 1 << i; }
+    }
+    /// It asks the same mark again, and is paid for only if it finds something.
+    fn second_lets_go(&mut self, g: Gather) {
+        let s = g.spell;
+        let Some(next) = s.then else { return };
+        let done = if self.player.ether < next.cost() { Err(format!("{next:?} takes {} ether", next.cost())) }
+            else { self.aims(s, (g.x, g.y), g.face, g.from).and_then(|aim| self.stroke(next, Facet::Narrow, aim, false)) };
+        if let Err(why) = done { return self.say(s.only_first(&why)); }
+        self.staff_pays(next, next.cost(), (g.x, g.y));
+        if let Some(i) = g.pattern { self.player.craft.working.learnt |= 1 << i; }
+    }
+    fn staff_pays(&mut self, v: Verb, takes: f32, (x, y): (f32, f32)) {
+        self.player.ether -= takes;
+        self.noise(self.player.x, self.player.y, WORK_HEARD * self.player.handling().noise, true);
+        self.events.push(Event::worked(self.seated(), true, v as usize, x, y));
     }
     pub fn planted_staff(&self) -> Option<(f32, f32, f32)> { self.planted_by(&self.player) }
     pub fn planted_by(&self, p: &Player) -> Option<(f32, f32, f32)> {
@@ -434,6 +485,7 @@ impl World {
     }
     pub(super) fn runes_step(&mut self) {
         self.chew();
+        self.gather_step();
         let Some(mut f) = self.player.craft.working.foot else { return };
         if self.planted_staff().is_none() || !self.floor.tile(f.x, f.y).open() {
             self.player.craft.working.foot = None;
@@ -468,27 +520,75 @@ impl Aim {
     fn order(self, x: f32, y: f32) -> f32 { let (a, b) = self.from.unwrap_or((self.at.x, self.at.y)); (x - a).hypotenuse(y - b) }
     fn many(self) -> usize { if self.wide > 1. || self.from.is_some() { MANY } else { 1 } }
 }
+impl Player {
+    /// The stroke their staff gathers for, how near it is to letting go (0 to 1), and whether it is the second.
+    pub fn gathering(&self) -> Option<(Verb, f32, bool)> {
+        let g = self.craft.working.gather?;
+        let (verb, steps) = if g.done { (g.spell.then?, FOLLOWS) } else { (g.spell.first, GATHERS) };
+        Some((verb, g.steps as f32 / steps as f32, g.done))
+    }
+}
 impl World {
+    /// Both strokes at once, as a planted staff, a shot and a rehearsal have them.
     /// A pair never changes its aim. Recheck matter and stock at that aim after the first work.
     fn strokes(&mut self, s: Spell, x: f32, y: f32, face: f32, paid: bool) -> Result<(), String> {
-        s.check()?;
-        if !(x >= 0. && y >= 0. && x < self.floor.w as f32 && y < self.floor.h as f32 && face.is_finite()) { return Err("Out of reach.".into()); }
-        let from = (s.carrier == Carrier::Line).then_some((self.player.x, self.player.y));
-        let width = if self.player.weapon == Weapon::Staff && matches!(s.carrier, Carrier::Point | Carrier::Line) { self.player.handling().arc } else { 1. };
-        let aim = Aim { at: Spot { x, y, mob: None }, from, wide: s.facet.width() * width, face };
-        let pattern = self.known_pattern(s, aim);
-        let shut = if s.first == Verb::Mend && s.then == Some(Verb::Set) { self.broken_here(aim) } else { None };
-        if let Some(Broken::Door(i)) = shut {
-            let d = &self.floor.doors[i];
-            let (cx, cy) = d.center();
-            let clear = |x: f32, y: f32| (x - cx).hypotenuse(y - cy) > d.wide as f32 * 0.5 + PATH;
-            if d.locked || d.jammed || d.barred { return Err("The door is fastened.".into()); }
-            if self.anybody(|p| !clear(p.x, p.y)) || self.mobs.iter().any(|m| !m.gone && m.walks() && !clear(m.x, m.y)) {
-                return Err("Somebody is in the doorway.".into());
-            }
+        let aim = self.aims(s, (x, y), face, (self.player.x, self.player.y))?;
+        let pattern = self.first_stroke(s, aim, paid)?;
+        let mut takes = s.cost();
+        let mut then = s.then;
+        if let Some(next) = s.then && let Err(why) = self.stroke(next, Facet::Narrow, aim, paid) {
+            then = None;
+            if !paid { takes -= next.cost(); }
+            self.say(s.only_first(&why));
+        } else if let Some(i) = pattern {
+            self.player.craft.working.learnt |= 1 << i;
         }
+        if !paid {
+            self.player.ether -= takes;
+            self.noise(self.player.x, self.player.y, WORK_HEARD, true);
+        }
+        // One for each stroke that worked, marked as a staff's and not the bare hand's.
+        for v in [Some(s.first), then].into_iter().flatten() {
+            self.events.push(Event::worked(self.seated(), true, v as usize, x, y));
+        }
+        Ok(())
+    }
+    /// Where the strokes go, from whoever stood at `from`.
+    fn aims(&self, s: Spell, (x, y): (f32, f32), face: f32, from: (f32, f32)) -> Result<Aim, String> {
+        s.check()?;
+        let on = |x: f32, y: f32| x >= 0. && y >= 0. && x < self.floor.w as f32 && y < self.floor.h as f32;
+        if !(on(x, y) && on(from.0, from.1) && face.is_finite()) { return Err("Out of reach.".into()); }
+        let width = if self.player.weapon == Weapon::Staff && matches!(s.carrier, Carrier::Point | Carrier::Line) { self.player.handling().arc } else { 1. };
+        Ok(Aim { at: Spot { x, y, mob: None }, from: (s.carrier == Carrier::Line).then_some(from), wide: s.facet.width() * width, face })
+    }
+    /// The door that a mend and a chill would shut, if it can be shut now.
+    fn door_to_shut(&self, s: Spell, aim: Aim) -> Result<Option<usize>, String> {
+        if s.first != Verb::Mend || s.then != Some(Verb::Set) { return Ok(None); }
+        let Some(Broken::Door(i)) = self.broken_here(aim) else { return Ok(None) };
+        let d = &self.floor.doors[i];
+        let (cx, cy) = d.center();
+        let clear = |x: f32, y: f32| (x - cx).hypotenuse(y - cy) > d.wide as f32 * 0.5 + PATH;
+        if d.locked || d.jammed || d.barred { return Err("The door is fastened.".into()); }
+        if self.anybody(|p| !clear(p.x, p.y)) || self.mobs.iter().any(|m| !m.gone && m.walks() && !clear(m.x, m.y)) {
+            return Err("Somebody is in the doorway.".into());
+        }
+        Ok(Some(i))
+    }
+    /// What can be known at the press without touching anything. The rest is found out when the stroke lets go.
+    fn foresees_stroke(&self, s: Spell, aim: Aim) -> Result<(), String> {
+        self.door_to_shut(s, aim)?;
+        match s.first {
+            Verb::Set if !self.would_set(self.cold_at(aim)) => Err(Power::Set.nothing().into()),
+            Verb::Mend => self.can_mend(self.broken_here(aim).ok_or("Nothing broken at the mark.")?),
+            _ => Ok(()),
+        }
+    }
+    /// Says which pattern this is, if it is one. It is learnt once every stroke of it has worked.
+    fn first_stroke(&mut self, s: Spell, aim: Aim, paid: bool) -> Result<Option<usize>, String> {
+        let pattern = self.known_pattern(s, aim);
+        let shut = self.door_to_shut(s, aim)?;
         self.stroke(s.first, s.facet, aim, paid)?;
-        if let Some(Broken::Door(i)) = shut {
+        if let Some(i) = shut {
             let d = &mut self.floor.doors[i];
             let (cx, cy) = d.center();
             d.open = 0.;
@@ -497,32 +597,16 @@ impl World {
             self.sim.dirty = true;
             self.emit(Ev::DoorShut, cx, cy, 0.);
         }
-        let mut takes = s.cost();
-        let mut then = s.then;
-        if let Some(next) = s.then && let Err(why) = self.stroke(next, Facet::Narrow, aim, paid) {
-            then = None;
-            if !paid { takes -= next.cost(); }
-            self.say(format!("{:?} worked. {}.", s.first, why.trim_end_matches('.')));
-        } else if let Some(i) = pattern {
-            self.player.craft.working.learnt |= 1 << i;
-        }
-        if !paid {
-            let noise = if self.player.weapon == Weapon::Staff && matches!(s.carrier, Carrier::Point | Carrier::Line) { self.player.handling().noise } else { 1. };
-            self.player.ether -= takes;
-            self.noise(self.player.x, self.player.y, WORK_HEARD * noise, true);
-        }
-        // One for each stroke that worked, marked as a staff's and not the bare hand's.
-        for v in [Some(s.first), then].into_iter().flatten() {
-            self.events.push(Event::worked(self.seated(), true, v as usize, x, y));
-        }
-        Ok(())
+        Ok(pattern)
+    }
+    fn cold_at(&self, aim: Aim) -> Cold {
+        let sight = if aim.from.is_some() && self.staff_fit() == 1 { SIGHT } else { 1. };
+        Cold { at: aim.at, r: SET_REACH * aim.wide * sight, arm: aim.order(aim.at.x, aim.at.y) + NEAR, local: aim.from.is_none(), line: aim.from.is_some() }
     }
     fn stroke(&mut self, v: Verb, cut: Facet, aim: Aim, paid: bool) -> Result<(), String> {
-        let at = aim.at;
         let done = match v {
             Verb::Set => {
-                let sight = if aim.from.is_some() && self.staff_fit() == 1 { SIGHT } else { 1. };
-                let cold = Cold { at, r: SET_REACH * aim.wide * sight, arm: aim.order(at.x, at.y) + NEAR, local: aim.from.is_none(), line: aim.from.is_some() };
+                let cold = self.cold_at(aim);
                 if !self.would_set(cold) { return Err(Power::Set.nothing().into()); }
                 self.set_still(cold, SET_SECS / aim.wide);
                 true

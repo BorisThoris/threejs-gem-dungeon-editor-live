@@ -327,6 +327,9 @@ mod tests {
             (w.player.x, w.player.y, w.player.face, w.player.ether) = (9.5, 8.5, -std::f32::consts::FRAC_PI_2, 50.);
             w.events.clear();
             assert!(if staff { w.cast_spell() } else { w.lab_work() }, "staff {staff}: {}", w.notice);
+            let mut heard = std::mem::take(&mut w.events);
+            while w.player.gathering().is_some() { w.step(&Input::default()); heard.append(&mut w.events); }
+            w.events = heard;
             assert!(w.events.iter().any(|e| e.kind == Ev::Worked));
             h.events(&w, &w.events);
             h.said.contains(&Lesson::Turns)

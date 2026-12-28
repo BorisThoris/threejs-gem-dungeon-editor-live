@@ -290,6 +290,8 @@ impl World {
     }
     /// The blade has gone into somebody, with whatever it was dipped in. `lit`: and with fire on it.
     pub(crate) fn coat_lands(&mut self, m: &mut Mob, lit: bool) {
+        // What a blow cannot reach, the coat on the blade does not reach either.
+        if self.floor.courtyard_ward(m.x, m.y) { return; }
         let w = self.player.weapon as usize;
         let Some(mut c) = self.player.gear.bound.coats[w] else { return };
         if sickens(c.stuff) && !lit {

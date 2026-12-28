@@ -581,6 +581,8 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
                 use crate::pack::Pack;
                 let mut out = crate::pack::Out::default();
                 p.arms.put_for_tape(&mut out); p.craft.spell.put(&mut out); p.craft.working.put(&mut out);
+                // Only while there is something to gather for, so that a tape from before still holds.
+                if !p.craft.working.gathers() { out.0.pop(); }
                 for byte in out.0 { h.n(byte as u64); }
             }
             for (i, t) in p.gear.torches.iter().enumerate() { if let Some(t) = t { h.n(i as u64); h.f(&[t.left]); h.b(&[t.lit]); h.body(&t.piece.body); } }

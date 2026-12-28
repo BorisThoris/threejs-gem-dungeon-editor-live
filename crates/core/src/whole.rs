@@ -135,6 +135,11 @@ fn place_before_dust() -> u64 {
     static SHAPE: OnceLock<u64> = OnceLock::new();
     *SHAPE.get_or_init(before_dust::<Lifted>)
 }
+// Nobody holds a staff in a place that sleeps, so its shape is the same.
+fn world_before_gathers() -> u64 {
+    static SHAPE: OnceLock<u64> = OnceLock::new();
+    *SHAPE.get_or_init(|| shape_now(Shape::ungathered::<World>()))
+}
 
 /// The line of `save_sane` that said no last, for `save_why_not`.
 static NO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -246,9 +251,10 @@ impl World {
         let placed = no_drive || of == format!("{:016x}", world_before_pairs());
         let no_rejoin = placed || figure_shape_matches(of, &[world_before_wrought(), world_before_mob_rejoin()]);
         let dustless = no_rejoin || of == format!("{:016x}", world_before_dust());
-        if !dustless && of != format!("{:016x}", shape()) { return World::resume_floor(start, above); }
+        let no_gathers = dustless || of == format!("{:016x}", world_before_gathers());
+        if !no_gathers && of != format!("{:016x}", shape()) { return World::resume_floor(start, above); }
         let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
-        let (w, other) = World::save_unpack_version(&packed, old, no_motion, legacy, unlinked, no_drive, placed, no_rejoin, dustless);
+        let (w, other) = World::save_unpack_version(&packed, old, no_motion, legacy, unlinked, no_drive, placed, no_rejoin, dustless, no_gathers);
         // The world has the shape of ours, but somebody's figure is drawn otherwise since.
         if other { return World::resume_floor(start, above); }
         let mut w = w?;
@@ -270,8 +276,8 @@ impl World {
         Some(w)
     }
     /// The world out of `save_pack`, and whether it holds a body of a blueprint that this build does not have.
-    pub fn save_unpack(packed: &[u8]) -> (Option<World>, bool) { Self::save_unpack_version(packed, false, false, false, false, false, false, false, false) }
-    fn save_unpack_version(packed: &[u8], old: bool, no_motion: bool, legacy: bool, unlinked: bool, no_drive: bool, placed: bool, no_rejoin: bool, dustless: bool) -> (Option<World>, bool) {
+    pub fn save_unpack(packed: &[u8]) -> (Option<World>, bool) { Self::save_unpack_version(packed, false, false, false, false, false, false, false, false, false) }
+    fn save_unpack_version(packed: &[u8], old: bool, no_motion: bool, legacy: bool, unlinked: bool, no_drive: bool, placed: bool, no_rejoin: bool, dustless: bool, no_gathers: bool) -> (Option<World>, bool) {
         let mut i = In::new(packed);
         i.before_item_use = old;
         i.before_traversal = no_motion;
@@ -281,6 +287,7 @@ impl World {
         i.before_pairs = placed;
         i.before_mob_rejoin = no_rejoin;
         i.before_dust = dustless;
+        i.before_gathers = no_gathers;
         let w = World::get(&mut i).and_then(|mut w| {
             if legacy {
                 let old = crate::data::Item::Bomb as usize + 1;
@@ -695,6 +702,7 @@ mod version_tests {
             for (at, _) in &mut marks[k + 1..] { *at = *at - range.len() + old.0.len(); }
             out.0.splice(range, old.0);
         }
+        without_gathers(out);
     }
 
     #[test]
@@ -726,6 +734,32 @@ mod version_tests {
         let air = |w: &World| [&w.smoke, &w.asleep.0[0].smoke].map(|s| (s.thick.clone(), s.came, s.lost));
         assert!(air(&back) == air(&w), "the same air, awake and asleep");
         assert_eq!(World::resume(&back.save_exact()).map(|r| w.save_differs(&r)), Some(None), "and as it is saved now");
+    }
+
+    /// Without the byte that says nothing is being gathered. A place that sleeps has none.
+    fn without_gathers(out: &mut Out) {
+        let marks = out.1.as_mut().unwrap();
+        let Some(k) = marks.iter().position(|m| m.1 == "Working.gather") else { return };
+        let at = marks[k].0;
+        for (at, _) in &mut marks[k + 1..] { *at -= 1; }
+        assert_eq!(out.0.remove(at), 0);
+    }
+
+    #[test]
+    fn a_save_from_before_a_staff_gathered_opens_at_the_same_step() {
+        let mut w = World::new(7, Delver::Vagrant);
+        for _ in 0..12 { w.step(&Input::default()); }
+        w.player.lives -= 1;
+        let mut out = Out(vec![], Some(vec![]));
+        w.put(&mut out);
+        without_gathers(&mut out);
+        let packed = crate::writing::letters(&miniz_oxide::deflate::compress_to_vec(&out.0, 3));
+        let of = format!("{:016x}", world_before_gathers());
+        assert_ne!(of, format!("{:016x}", shape()));
+        let start = w.checkpoint_now();
+        let seal = sum(&[&of, &packed, "", &start]);
+        let old = World::resume(&format!("gem2 {of} {seal:016x} {packed} {start}")).expect("the older exact save");
+        assert_eq!(w.save_differs(&old), None);
     }
 
     #[test]

@@ -1693,6 +1693,8 @@ impl World {
 
     /// Puts fire to a creature at a height, or all over its feet.
     pub(crate) fn kindle(&mut self, m: &mut Mob, h: f32) {
+        // The ward that stops a blow stops the fire on the blade.
+        if self.floor.courtyard_ward(m.x, m.y) { return; }
         if self.shield_catches(m) { return; }
         if !burnable(m.kind) || m.mode == Mode::Dead { return; }
         if m.body.skin.is_empty() { m.body = Body::of(m.figure(), true, m.body.rev); }

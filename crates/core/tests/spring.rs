@@ -6,7 +6,8 @@ use gem_core::tuning::litter::PETALS;
 use gem_core::*;
 use gem_matter::{Figure, Stuff};
 
-fn land() -> World { let mut w = World::lab_land(7); w.mobs.clear(); w }
+/// Marek stays: a yard that is opened without him gets him back.
+fn land() -> World { let mut w = World::lab_land(7); w.mobs.retain(|m| m.kind == gem_core::map::MobKind::Outfitter); w }
 /// How much of them lies about.
 fn lying(w: &World) -> usize { w.litter.cells.iter().filter(|c| c.hue == PETALS).map(|c| c.deep as usize).sum() }
 fn bushes(w: &World) -> Vec<usize> { (0..w.floor.things.len()).filter(|i| w.floor.things[*i].kind == ThingKind::Bush && !w.floor.things[*i].gone).collect() }

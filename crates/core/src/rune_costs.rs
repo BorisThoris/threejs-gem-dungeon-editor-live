@@ -33,3 +33,7 @@ pub const INLAY_GRAINS: u16 = 40;
 pub const INLAY_ETHER: f32 = 20.;
 /// How much more a working costs, of its price, where nothing between the hand and the edge leads. Less of the way is less of it.
 pub const STRAINS: f32 = 0.5;
+/// Steps a staff gathers before its first stroke lets go, a sixtieth of a second each.
+pub const GATHERS: u8 = 12;
+/// And from there until the second follows.
+pub const FOLLOWS: u8 = 12;

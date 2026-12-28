@@ -2,7 +2,7 @@
 //! This is only a picture. What a stroke does and where it lands is settled before anybody looks.
 
 use super::fists::{Bare, guard};
-use gem_core::{Act, Player, powers::{Carrier, Spell, Verb}, wield::Hand};
+use gem_core::{Act, Player, powers::{Carrier, Spell, Verb}, tuning::{DT, runes::GATHERS}, wield::Hand};
 use gem_matter::{Act as Do, Figure, R, V, aim, hands::{grip, place}, lerp, smooth};
 
 /// Seconds from the hand coming up until it is gone again.
@@ -47,6 +47,21 @@ fn gesture(verb: Verb) -> Option<(Bare, Bare)> {
 /// The grip is drawn at the first of these shares of a cast and lands at the second, as every blow does. It turns home at the third.
 const BEATS: (f32, f32, f32) = (2. / 7., 3. / 7., 5. / 7.);
 
+/// Seconds from the drawn staff to the end of its stroke, once it lets go.
+const LETS_GO: f32 = 0.07;
+
+/// How far a cast is, `since` its windup was over. The staff stays drawn while it gathers, and strikes as the first stroke lets go.
+/// What is planted or armed needs no gathering, and keeps the time of a blow.
+pub(super) fn gathers(p: &Player, f: Figure, act: Do, u: f32, since: f32, recover: f32) -> f32 {
+    if f != Figure::ArmStaff || act != Do::Cast || !matches!(p.craft.spell.carrier, Carrier::Point | Carrier::Line) { return u; }
+    if since < 0. { return u * BEATS.0 / BEATS.1; }
+    let gone = since - GATHERS as f32 * DT;
+    if gone <= 0. || matches!(p.gathering(), Some((_, _, false))) { return BEATS.0; }
+    if gone < LETS_GO { return lerp(BEATS.0, BEATS.1, gone / LETS_GO); }
+    let home = (recover - GATHERS as f32 * DT - LETS_GO).max(0.1);
+    lerp(BEATS.1, 1., ((gone - LETS_GO) / home).min(1.))
+}
+
 /// The grip of a staff that is cast with. None leaves the hand to the jab, which is what a thrust looks like.
 pub(super) fn staff(f: Figure, act: Do, u: f32, spell: Spell) -> Option<(V, R)> {
     if f != Figure::ArmStaff || act != Do::Cast { return None; }
@@ -80,7 +95,7 @@ fn sweep(verb: Verb) -> Option<[(V, V); 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gem_core::{Ev, Weapon, World, powers::Power, tuning::DT};
+    use gem_core::{Ev, Input, Weapon, World, powers::Power};
 
     #[test]
     fn a_bare_hand_shows_each_power_and_goes_away() {
@@ -126,6 +141,27 @@ mod tests {
             (w.player.weapons, w.player.weapon) = (vec![Weapon::Greatsword], Weapon::Greatsword);
             assert!(bare(&w.player, verb, MOVES.1).is_none(), "{verb:?}: both hands are full");
         }
+    }
+
+    #[test]
+    fn the_staff_stays_drawn_while_it_gathers_and_then_lets_go() {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        (w.player.weapons, w.player.weapon, w.player.lamp_up, w.player.ether) = (vec![Weapon::Staff], Weapon::Staff, false, 50.);
+        // A pull over bare floor is only refused once it lets go.
+        w.player.craft.spell = Spell { first: Verb::Draw, then: None, ..Spell::default() };
+        for _ in 0..60 { w.step(&Input::default()); }
+        let (mut drawn, mut last) = (0, 0f32);
+        for k in 0..90 {
+            w.step(&Input { attack: k == 0, ..Default::default() });
+            if w.player.act != Act::Attack { continue; }
+            let (wind, recover) = w.player.swing_times();
+            let u = gathers(&w.player, Figure::ArmStaff, Do::Cast, super::super::stroke_phase(w.player.act_t, wind, recover), w.player.act_t - wind, recover);
+            assert!(u >= last - 1e-4, "it goes back from {last} to {u}");
+            if w.player.gathering().is_some() { drawn += 1; assert!((u - BEATS.0).abs() < 0.02, "{u}"); }
+            last = u;
+        }
+        assert!(drawn + 1 >= GATHERS as i32 && last > 0.9, "{drawn} steps drawn, and {last} at the end");
     }
 
     #[test]

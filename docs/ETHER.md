@@ -164,7 +164,9 @@ question of the wall, the loose pieces and anybody in the way.
 
 **What pays for a spell (`runes.rs`).** The ether that buys back a life also pays for strokes. A whole gem is spent
 only at the end of a bite. The price of both strokes must be in hand before the first can work. The second finds what
-the first left, and a stroke that finds nothing to work on costs nothing on a direct cast. An arrow takes the whole price
+the first left, and a stroke that finds nothing to work on costs nothing on a direct cast. A staff in hand gathers for a
+moment before the first stroke, and for another before the second. Each is paid for as it lets go. A wound, a fall or
+another weapon in hand breaks it off, and what has not let go is free. An arrow takes the whole price
 with it even if it misses. A rehearsal works on a copy of the room. The practice yard has its own floor, purse and book
 and leaves all three behind.
 

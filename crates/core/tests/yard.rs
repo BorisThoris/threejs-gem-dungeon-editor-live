@@ -27,6 +27,27 @@ fn a_blast_cannot_break_the_courtyard_ward_but_the_yard_still_breaks() {
     assert!(w.floor.things[first + 1].gone, "the practice crate beyond the ward still breaks");
 }
 
+/// The smith works beside the inn hearth, so a blade that goes through her there takes fire.
+#[test]
+fn a_burning_blade_harms_nobody_under_the_ward() {
+    let mut w = World::above(7, Delver::ALL[0]);
+    let smith = |w: &World| w.mobs.iter().find(|m| m.kind == MobKind::Smith).map(|m| (m.x, m.y, m.hp, m.mode, m.burning())).unwrap();
+    let was = smith(&w);
+    assert!(w.floor.courtyard_ward(was.0, was.1));
+    let mut lit = false;
+    for k in 0..60 * 20 {
+        let (x, y, ..) = smith(&w);
+        if k % 120 == 0 { w.lab_stand(x, y - 1.1); }
+        let aim = Some((y - w.player.y).atan2(x - w.player.x));
+        w.step(&Input { attack: k % 10 == 0, aim, ..Default::default() });
+        lit |= w.events.iter().any(|e| e.kind == Ev::BladeLit);
+        w.events.clear();
+        let now = smith(&w);
+        assert!(now.2 == was.2 && now.3 != Mode::Dead && !now.4, "after {k} steps: {now:?}");
+    }
+    assert!(lit, "the blade never took fire");
+}
+
 #[test]
 fn the_courtyard_ward_keeps_out_kicks_fire_spills_and_fumes() {
     use gem_core::courtyard_ward::{COURTYARD_SOCKET, LANDING_PADS};

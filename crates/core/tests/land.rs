@@ -626,6 +626,9 @@ fn a_run_is_begun_in_a_few_strides() {
     panic!("still above at {},{}: {:?}", w.player.x, w.player.y, w.prompt);
 }
 
+/// Looks down at the middle of a crate that stands there. A cut above it leaves it whole.
+fn down_at(w: &World, at: (f32, f32)) -> f32 { (-0.9f32).atan2((at.0 - w.player.x).hypot(at.1 - w.player.y)) }
+
 /// What anybody has from the first minute is enough: a blade, and patience. What breaks differs from seed to seed, and so does
 /// what is left lying in the gap.
 #[test]
@@ -641,7 +644,7 @@ fn a_blade_opens_each_way_out() {
             let way = w.player.face;
             let i = w.floor.idx(at.0, at.1);
             let mut k = 0;
-            while w.floor.flags[i] & SOLID != 0 && k < 60 * 60 { let aim = facing(&w, at); w.step(&Input { attack: k % 10 == 0, aim, pitch: -0.25, ..Default::default() }); w.events.clear(); k += 1; }
+            while w.floor.flags[i] & SOLID != 0 && k < 60 * 60 { let (aim, pitch) = (facing(&w, at), if at == STACKED[0] { down_at(&w, at) } else { -0.25 }); w.step(&Input { attack: k % 10 == 0, aim, pitch, ..Default::default() }); w.events.clear(); k += 1; }
             if k == 60 * 60 { stuck.push(format!("seed {seed}: {at:?} holds")); continue; }
             took.push(k as f32 * DT);
             let off = |w: &World| (w.player.x - beyond.0).hypot(w.player.y - beyond.1);
@@ -726,7 +729,8 @@ fn an_opened_wall_stays_open() {
     let mut w = above();
     stand(&mut w, (60.5, 56.4), STACKED[0]);
     let aim = Some(w.player.face);
-    for k in 0..240 { w.step(&Input { attack: k % 10 == 0, aim, pitch: -0.25, ..Default::default() }); }
+    let pitch = down_at(&w, STACKED[0]);
+    for k in 0..240 { w.step(&Input { attack: k % 10 == 0, aim, pitch, ..Default::default() }); }
     let k = stair(&w, 1);
     take(&mut w, k);
     let mut w = World::resume(w.checkpoint()).unwrap();

@@ -682,6 +682,7 @@ impl Hands {
         } else if p.act != Act::Attack || self.crossing.is_some_and(|(_, _, at)| time - at >= CROSSES) { self.crossing = None; }
         let crossed = self.crossing.filter(|&(from, to, at)| from != to && to == act && weapon == p.weapon && (0. ..CROSSES).contains(&(time - at)))
             .map(|(from, to, at)| gem_matter::hands::redrawn(f, from, to, u, smooth((time - at) / CROSSES)));
+        let u = power::gathers(p, f, act, u, t - wind, recover);
         // While the edge can touch somebody the hand neither sways nor keeps anything of its place at rest.
         let live = if gun || crossbow || kicking { 0. } else { live_share(act, u) };
         let fit = Fit::of(f, view.tan).in_blow(live);
