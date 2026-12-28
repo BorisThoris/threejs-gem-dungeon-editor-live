@@ -78,6 +78,8 @@ pub struct Game {
     primary_down: bool,
     item_press: bool,
     opening_pack: bool,
+    /// In a party, the step by which everybody has had the press that opens the satchel.
+    #[cfg(not(target_arch = "wasm32"))] pack_by: Option<u32>,
     /// The run set aside for a visit to the practice yard.
     pub(crate) waiting: Option<Box<Game>>,
 }
@@ -87,11 +89,16 @@ impl Game {
     fn from_ui(mut ui: Ui, store: Store) -> Game {
         ui.channel.memento = store.get("courtyard-memento").trim().chars().take(78).collect();
         let saved = store.get("settings");
-        let mut settings = settings_from(&saved);
+        let (mut settings, moved) = settings_and_moved(&saved);
         // Somebody who has asked their machine to hold still has asked us too.
         #[cfg(target_arch = "wasm32")]
         if saved.is_empty() { settings.calm = web_sys::window().and_then(|w| w.match_media("(prefers-reduced-motion: reduce)").ok().flatten()).is_some_and(|m| m.matches()); }
         crate::keys::fill(&mut settings.keys);
+        // Once they are written as they are now, nothing has moved any more, and it is not said again.
+        if !moved.is_empty() {
+            ui.say(&moved.into_iter().map(|m| m.says()).collect::<Vec<_>>().join(" "));
+            store.put("settings", &settings_text(&settings));
+        }
         let saved = store.get("run");
         let kept = World::resume(&saved);
         if let Some(w) = &kept { ui.kept = format!("{}, {} {}", w.place().0, w.player.lives, if w.player.lives == 1 { "life" } else { "lives" }); }
@@ -120,7 +127,7 @@ impl Game {
         Game {
             #[cfg(feature = "diagnostics")] evidence: Default::default(),
             #[cfg(not(target_arch = "wasm32"))] party: None, #[cfg(not(target_arch = "wasm32"))] parting: None,
-            #[cfg(not(target_arch = "wasm32"))] crossing_home: None,
+            #[cfg(not(target_arch = "wasm32"))] crossing_home: None, #[cfg(not(target_arch = "wasm32"))] pack_by: None,
             plane: None, world: None, ui, out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], far: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
             #[cfg(not(target_arch = "wasm32"))]
             trace: None,
@@ -369,10 +376,7 @@ impl Game {
             self.act(Action::Share(gem_core::share::Share::Offer(seat, place, item)));
             (frame_hands.input.slot, frame_hands.input.toss, frame_hands.press.belt_select) = (0, false, None);
         }
-        let solo = true;
-        #[cfg(not(target_arch = "wasm32"))]
-        let solo = solo && self.party.is_none();
-        if solo && self.bot.is_none() && self.playing() && !self.ui.packing() && hands.press.inventory
+        if self.bot.is_none() && self.playing() && !self.ui.packing() && hands.press.inventory
             && !hands.press.pause && let Some(w) = self.world.as_ref().filter(|w| w.phase == Phase::Play && w.player.stands() && w.player.act != Act::Dead
                 // Beside the outfitter in the yard a pad's button opens the pages, where the outfits are.
                 && (hands.device != Device::Pad || w.depth > 0 || !w.outfitter()))
@@ -382,8 +386,9 @@ impl Game {
                 frame_hands.press.inventory = false;
                 self.ui.ready = None;
             } else if worn {
+                // A second tap on the way there would put it straight on again.
+                frame_hands.input = Input { bag: !self.opening_pack, ..Default::default() };
                 self.opening_pack = true;
-                frame_hands.input = Input { bag: true, ..Default::default() };
                 frame_hands.look = (0., 0.);
                 frame_hands.press = Press::default();
                 self.ui.ready = None;
@@ -415,9 +420,12 @@ impl Game {
         if worn && self.bot.is_none() && let Some(i) = self.world.as_ref().and_then(World::open_pack) {
             self.ui.open_pack(i);
         }
-        let fallback_pack = self.opening_pack && !self.pending.bag && !self.ui.packing() && !self.paused
+        let given = self.pack_given();
+        let fallback_pack = self.opening_pack && given && !self.ui.packing() && !self.paused
             && self.world.as_ref().is_some_and(|w| w.phase == Phase::Play);
-        if !self.pending.bag || self.paused || self.ui.packing() { self.opening_pack = false; }
+        if given || self.paused || self.ui.packing() { self.opening_pack = false; }
+        // Whoever is struck looks up from the satchel, their own or another's, and has their hands free. It stays where it stands.
+        if self.ui.packing() && self.events.iter().any(|e| matches!(e.kind, Ev::Hurt | Ev::Plated)) { self.ui.leave_pack(); }
         if self.waiting.is_some() && self.world.as_ref().is_none_or(|w| w.phase != Phase::Play) {
             self.visit_yard();
             return;
@@ -455,6 +463,19 @@ impl Game {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(t) = &mut self.trace { t.game(self.held, self.owed, self.alpha, self.events.len()); }
         if let Some(t) = since { self.tools.work += (t.elapsed().as_secs_f32() * 1000. - self.tools.work) * 0.05; }
+    }
+
+    /// Whether the press that opens the satchel has had its step. In a party that comes a little after it was handed over, and until
+    /// then nobody knows whether there is room for the satchel.
+    fn pack_given(&mut self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))] {
+            let by = self.pack_by.take();
+            if self.opening_pack && !self.pending.bag && let Some(p) = &self.party {
+                let by = by.unwrap_or(p.session.at() + p.session.delay() + 1);
+                if p.session.at() < by { self.pack_by = Some(by); return false; }
+            }
+        }
+        !self.pending.bag
     }
 
     fn ready_item(&mut self, slot: usize) {
@@ -911,7 +932,10 @@ fn settings_text(s: &Settings) -> String {
     format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} sharp={} prefer={} rate={} heavy={} quick={} assist={} pad_deadzone={} left_touch={} kick={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality, s.sharp, s.prefer, s.rate, b(s.toggle_heavy), s.quick, b(s.assist), s.pad_deadzone, b(s.left_touch), crate::keys::VERSION,
         s.keys.map(|k| k.to_string()).join(","))
 }
-pub(crate) fn settings_from(t: &str) -> Settings {
+#[cfg(any(test, not(target_arch = "wasm32")))]
+pub(crate) fn settings_from(t: &str) -> Settings { settings_and_moved(t).0 }
+/// The same, and which of the player's keys are others than they were when that was written.
+fn settings_and_moved(t: &str) -> (Settings, Vec<crate::keys::Moved>) {
     let mut s = Settings::default();
     let (mut sharp, mut kicks) = (None, 0);
     for (k, v) in t.split(' ').filter_map(|p| p.trim().split_once('=')) {
@@ -933,10 +957,10 @@ pub(crate) fn settings_from(t: &str) -> Settings {
             _ => {}
         }
     }
-    crate::keys::moved(&mut s.keys, kicks);
+    let moved = crate::keys::moved(&mut s.keys, kicks);
     // Whoever chose to have less drawn before there was a choice of this keeps the picture that was chosen.
     s.sharp = sharp.unwrap_or(if s.quality > 1 { 4 } else { 0 });
-    s
+    (s, moved)
 }
 
 #[cfg(test)]
@@ -1174,6 +1198,41 @@ mod tests {
     }
 
     #[test]
+    fn being_struck_shuts_the_open_satchel_and_leaves_it_there() {
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        let p = &mut w.player;
+        (p.x, p.y, p.px, p.py) = (6.5, 7.5, 6.5, 7.5);
+        (p.items, p.gaps, p.slots) = (vec![Item::Healing, Item::Bomb], 0, 16);
+        g.world = Some(w);
+        g.view = View { yaw: 0., pitch: 0. };
+        let frame = |g: &mut Game, press| g.frame(1. / 60., &Hands { press, ..hands(Input::default(), (0., 0.)) });
+        frame(&mut g, Press::default());
+        frame(&mut g, Press { inventory: true, ..Press::default() });
+        for _ in 0..30 { frame(&mut g, Press::default()); }
+        assert!(g.ui.packing() && !g.paused);
+        let w = g.world.as_mut().unwrap();
+        let id = w.lab_guard(6.5, 8.5, false);
+        let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap();
+        m.face = -std::f32::consts::FRAC_PI_2;
+        m.set(gem_core::Mode::Windup);
+        let mut struck = false;
+        for _ in 0..120 {
+            frame(&mut g, Press::default());
+            struck = g.events.iter().any(|e| e.kind == Ev::Hurt);
+            assert_eq!(g.ui.packing(), !struck, "it is open until the blow lands");
+            if struck { break; }
+        }
+        assert!(struck, "it never hit");
+        g.world.as_mut().unwrap().mobs.clear();
+        for _ in 0..30 { frame(&mut g, Press::default()); }
+        assert!(g.playing() && !g.ui.packing() && g.out.pack.is_none(), "the hands are free");
+        let w = g.world.as_ref().unwrap();
+        assert!(!w.player.wears_satchel() && w.open_pack().is_some(), "it stands where it was set down");
+    }
+
+    #[test]
     fn forward_is_where_you_look() {
         let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
         g.start(Delver::ALL[0], Some(7));
@@ -1338,6 +1397,23 @@ mod tests {
     impl Drop for Away { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
     fn play(g: &mut Game, frames: u32) { for _ in 0..frames { g.frame(1. / 60., &hands(Input::default(), (0., 0.))); } }
     fn same(a: &Game, b: &Game) { assert_eq!(a.world.as_ref().unwrap().save_differs(b.world.as_ref().expect("there is a run to go on with")), None); }
+
+    #[test]
+    fn moved_keys_are_told_once() {
+        use gem_ui::Bind;
+        let away = Away::new("moved-keys");
+        let new = away.open();
+        assert!(!new.ui.says("is now"), "nothing has moved for somebody new");
+        let mut old = Settings { volume: 0.25, keys: new.settings.keys, ..Settings::default() };
+        old.keys[Bind::Kick as usize] = crate::keys::code(winit::keyboard::KeyCode::KeyK).unwrap();
+        new.store.put("settings", &settings_text(&old).replace(&format!("kick={}", crate::keys::VERSION), "kick=6"));
+        let told = away.open();
+        assert!(told.world.is_none() && told.ui.says("Kick is now F. It was K."));
+        let again = away.open();
+        assert!(!again.ui.says("is now"));
+        assert_eq!(again.settings, told.settings);
+        assert_eq!((again.settings.volume, crate::keys::name(again.settings.keys[Bind::Kick as usize]).as_str()), (0.25, "F"));
+    }
 
     /// So many pictures, and what has happened by then is written down.
     const WRITTEN: u32 = 25;

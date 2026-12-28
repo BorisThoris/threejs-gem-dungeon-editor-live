@@ -128,6 +128,21 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
                     play(w, l, 0.7, Input { attack: true, aim: Some(0.), pitch, ..still });
                     return;
                 }
+                // In a wall of timber some boards are gone, and it lies behind them: all along that wall, until a blow has met it.
+                Stuff::Earth => {
+                    *w = World::lab_walls(5, map::Biome::Timber, 1);
+                    w.player.safe_until = 0.;
+                    w.equip(if ball { Weapon::Pistol } else { Weapon::Sword });
+                    let eye = tuning::EYE_H - if ball { 0.1 } else { 0. };
+                    let spots: Vec<_> = (0..480).map(|k| (7.2 + (k % 48) as f32 * 0.1, 0.1 - (k / 48) as f32 * 0.08)).filter(|(y, pitch)| w.floor.shows_at(6.95, *y, eye + pitch.tan() * 0.7, (-1, 0)) == s).collect();
+                    assert!(!spots.is_empty(), "there is some in reach");
+                    for (y, pitch) in spots.into_iter().step_by(5) {
+                        if l.knows(s, t) { break; }
+                        (w.player.x, w.player.y, w.player.ready_at, w.player.charges) = (6.3, y, 0., 9);
+                        play(w, l, 0.7, Input { attack: true, aim: Some(0.), pitch, ..still });
+                    }
+                    return;
+                }
                 // The rock of a cave, high and low, until a blow meets the bed that was asked for.
                 Stuff::Flint | Stuff::Limestone | Stuff::Sandstone | Stuff::Slate | Stuff::Coal | Stuff::Granite => {
                     let x = { let (rock, x, _) = World::lab_rock(s).unwrap_or_else(|| panic!("no cave has a wall of {s:?}")); *w = rock; x };

@@ -21,11 +21,15 @@ impl World {
         let f = self.snow.at(x, y);
         1. - DRAGS * ((f.deep as f32 / FULL * (1. - f.packed as f32 / 255.) - ANKLE) / (1. - ANKLE)).clamp(0., 1.)
     }
-    /// A low blow into it: what was packed comes loose, and what is loose flies. Says whether there was any.
-    pub(crate) fn snow_dug(&mut self, x: f32, y: f32) -> bool {
+    /// Whether there is any for a low blow to go into.
+    pub(crate) fn snow_meets(&self, x: f32, y: f32) -> bool {
         // Where a ball has been taken out, or a blow has been already, it is the rim that comes away: but what is wet there is struck itself.
         let r = if self.pools.at(x, y).is_some() || self.watery(x, y) { 0. } else { SPADE };
-        if !self.snow_round(x, y, r).into_iter().any(|c| self.snow.cells[c].deep >= CRUMB as u8) { return false; }
+        self.snow_round(x, y, r).into_iter().any(|c| self.snow.cells[c].deep >= CRUMB as u8)
+    }
+    /// A low blow into it: what was packed comes loose, and what is loose flies. Says whether there was any.
+    pub(crate) fn snow_dug(&mut self, x: f32, y: f32) -> bool {
+        if !self.snow_meets(x, y) { return false; }
         for c in self.snow_round(x, y, SPADE) { let f = self.snow.cells[c]; self.snow.set(c, Flakes { packed: f.packed.saturating_sub(LOOSENS), ..f }); }
         self.snow_flung(x, y, SPADE, THROWN, SPADE_FLINGS);
         true

@@ -29,7 +29,7 @@ WebAssembly for the browser (WebGPU, or WebGL 2 where there is none).
 | Throw held weapon | G | Hold L3 and press X |
 | Throw a supply | Y to charge and release, or choose Throw in Inventory | Choose Throw in Inventory |
 | Work ether: tap to use, hold for the next power | C | hold L3 and press RB |
-| Mark a room, drop a key | J, X | Hold R3, tap L3 |
+| Mark a room, drop a key | J, X | Hold R3, hold L3 and press LT |
 
 Tap **I** to set the satchel down and open it. Left-click a weapon’s name to draw it into your left hand, or right-click for your right hand. Use the **L** and **R** buttons on touch or controller. The back button secures an oversized weapon diagonally across your back. Choose **Close and wear** to take the bag with you or **Leave here** to set out without it. The satchel shows the weight you still carry and how it affects your run.
 

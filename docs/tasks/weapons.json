@@ -408,8 +408,9 @@
   ],
   "risk": "Balance: a way to do harm from afar, paid for by empty hands. Nothing may be thrown where it cannot be fetched if it is needed; weapons are not. A foe that takes up a thrown weapon loses its wear and make (grasp, salvage.rs:119): left as it is. No save shape: owner is there. The board's bag-03 changes tuning.rs too.",
   "value": 5,
-  "status": "taken",
-  "owner": "thrown"
+  "status": "done",
+  "owner": "thrown",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "dir-01",

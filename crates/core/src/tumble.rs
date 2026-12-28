@@ -795,11 +795,15 @@ impl World {
     pub(crate) fn fells(&mut self, m: &Mob, angle: f32, push: f32, cut: Option<crate::ether::Cut>) {
         let Some(k) = self.lost.iter().rposition(|l| l.owner == m.id && l.t == 0. && l.limp.is_some()) else { return };
         let blow = cut.map(|cut| (cut, self.pushed_from(&cut, self.lost[k].limp.as_ref().map_or(V::default(), |l| l.middle()), angle)));
+        let blunt = self.sim.force.map_or(0., |f| f.blunt);
         let Some(limp) = &mut self.lost[k].limp else { return };
         let light = (A_MAN / m.heft().larger(limp.mass()).larger(1.)).clamp(0.25, 1.6);
         limp.tips = (angle.cosine(), angle.sine());
         if let Some((cut, (at, way))) = blow {
-            limp.struck(at, V(way.0, way.1, way.2 + 0.1) * (limp.mass() * if matches!(cut, crate::ether::Cut::None) { SENT * push * light } else { (SENT * push * light).smaller(CARRIES) }));
+            let sent = SENT * push * light;
+            // A pull is held to the same as a push. What of the blow lands as weight takes them further than what goes in.
+            let fast = if matches!(cut, crate::ether::Cut::None) { sent } else { gem_matter::lerp(sent.clamp(-CARRIES, CARRIES), sent.clamp(-HURLS, HURLS), blunt) };
+            limp.struck(at, V(way.0, way.1, way.2 + 0.1) * (limp.mass() * fast));
         }
         // However heavy it is, it does not stay on its feet for being struck from there: it leans the way of the blow.
         for q in &mut limp.limbs { q.v = q.v + V(angle.cosine(), angle.sine(), 0.) * (LEANS * q.at.2.larger(0.)); q.spin = q.spin + V(-angle.sine(), angle.cosine(), 0.) * LEANS; }
@@ -936,5 +940,38 @@ mod slip_tests {
         }
         assert!(clear.mobs[0].y < panel.1 - 0.04, "the unobstructed blast takes the guard to {}", clear.mobs[0].y);
         assert!(w.mobs[0].y > panel.1 + 0.08 && w.mobs[0].y <= start, "the open leaf holds the guard on its side, at {}", w.mobs[0].y);
+    }
+}
+
+#[cfg(test)]
+mod carried_tests {
+    use super::*;
+    use crate::ether::Cut;
+
+    /// How fast all of a guard goes that way when a blow has just ended it, tiles a second.
+    fn sent(force: gem_matter::arms::Force, push: f32) -> f32 {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        w.lab_guard(9.5, 6., false);
+        for _ in 0..60 { w.mobs[0].reel(1.); w.step(&Input::default()); }
+        let mut m = w.mobs.remove(0);
+        m.hp = 1;
+        w.sim.force = Some(force);
+        let eye = V(m.x - 1.2, m.y, 1.);
+        w.wound(&mut m, 2, 0., push, Cut::Ball { eye, dir: V(1., 0., 0.) });
+        assert_eq!(m.mode, Mode::Dead);
+        let l = w.lost.iter().find_map(|l| l.limp.as_ref()).expect("a body");
+        l.limbs.iter().map(|q| q.v.0 * q.mass).sum::<f32>() / l.mass()
+    }
+
+    #[test]
+    fn no_pull_carries_the_dead_faster_than_a_push() {
+        use gem_matter::arms::Force;
+        for force in [Force::EDGE, Force::POINT, Force::BLUNT] {
+            let (on, back) = (sent(force, 1.25), sent(force, -1.25));
+            println!("{force:?}: {on:.2} on, {back:.2} back");
+            assert!(on > 0. && back < 0. && back.abs() <= on, "{force:?}: {on} on, {back} back");
+        }
+        assert!(sent(Force::BLUNT, 1.25) > sent(Force::EDGE, 1.25) * 2., "weight carries them off, and an edge does not");
     }
 }

@@ -1343,6 +1343,7 @@ impl World {
         if n > 0 { self.bleeds_out(n, fx, fy); }
         self.lose(n, by, s.stuff, fx, fy);
         self.wounded(&s, n, fx, fy);
+        self.satchel_shaken(s.force.weight, fx, fy);
         true
     }
     /// The same from something that does a second thing to whoever it hits.

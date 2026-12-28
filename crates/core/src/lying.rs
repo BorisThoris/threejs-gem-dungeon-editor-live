@@ -200,7 +200,7 @@ impl World {
         if !clear(&self.floor, x, y, at.0, at.1, false) { return false; }
         // What stands in an open satchel goes with what is about it. A heavy head shakes out more than a light one.
         if let Some(bag) = self.satchel_at(at.0, at.1) {
-            let speed = if kick { FLINGS.1 } else if self.sim.fist { FLINGS.0 } else { (FLINGS.0 * self.sim.force.unwrap_or_else(|| self.wields()).weight.larger(0.).sqrt()).clamp(FLINGS.0, FLINGS.1) };
+            let speed = if kick { FLINGS.1 } else if self.sim.fist { FLINGS.0 } else { crate::bags::flung(self.sim.force.unwrap_or_else(|| self.wields()).weight) };
             return self.satchel_jolted(bag, at, face, speed);
         }
         if !self.goods_knocked(i, face, KNOCKED.0, KNOCKED.1) { return false; }

@@ -1390,6 +1390,28 @@ fn a_pad_moves_a_thing_from_the_belt_into_the_open_satchel() {
 }
 
 #[test]
+fn a_guest_with_a_pad_asks_for_the_lit_find() {
+    use gem_core::share::Share;
+    let mut s = PadAtSatchel::new((640., 360.));
+    let bag = s.bag;
+    let w = s.sc.world.as_mut().unwrap();
+    assert_eq!(w.joins(Delver::Courier), Some(1));
+    w.sit(1);
+    w.lab_stand(7.5, 8.5);
+    assert!(w.visiting_pack(bag), "near enough to look in");
+    s.ui.inspect_pack(bag);
+    for _ in 0..2 { assert!(s.press(Press::default()).is_empty()); }
+    assert!(s.lights().all().iter().all(|a| a.0 >= 4), "nobody chooses from their own belt here");
+    s.go(5);
+    let asks = Share::Request(bag, 1, Item::Mapping);
+    assert_eq!(s.press(Press { accept: true, ..Press::default() }), [Action::Share(asks)]);
+    let w = s.sc.world.as_mut().unwrap();
+    assert!(w.share(asks));
+    w.sit(0);
+    assert!(w.share_waiting().is_some_and(|h| (h.receiver, h.place, h.item) == (1, 1, Item::Mapping)), "the owner is asked");
+}
+
+#[test]
 fn every_place_in_the_open_satchel_can_be_reached_without_a_pointer() {
     for size in SIZES {
         let mut s = PadAtSatchel::new(size);

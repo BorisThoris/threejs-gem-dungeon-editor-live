@@ -243,6 +243,30 @@ fn a_kick_empties_part_of_an_open_satchel_and_nothing_is_lost() {
     bag(&mut w);
     assert!(w.player.wears_satchel() && w.player.items.len() == 4 + left);
 }
+/// Whoever sorts it beside a foe pays for that in more than hearts. Out of reach of it nothing happens to it.
+#[test]
+fn a_blow_taken_over_the_open_satchel_spills_it() {
+    for (near, from) in [(true, (6.5, 8.5)), (false, (11.5, 7.5))] {
+        let mut w = lab(&ALL);
+        bag(&mut w);
+        let i = satchel(&w);
+        let (had, many, stood) = (w.satchel_holds(i).len(), drops(&w), (w.floor.things[i].x, w.floor.things[i].y));
+        if !near { stand(&mut w, 12.5, 7.5); }
+        let id = w.lab_guard(from.0, from.1, false);
+        let to = (w.player.y - from.1).atan2(w.player.x - from.0);
+        let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap();
+        m.face = to;
+        m.set(Mode::Windup);
+        let struck = (0..90).any(|_| { step(&mut w, Input::default()); w.events.iter().any(|e| e.kind == Ev::Hurt) });
+        assert!(struck, "it never hit, near {near}");
+        w.mobs.clear();
+        let left = w.satchel_holds(i).len();
+        assert!(if near { 0 < left && left < had } else { left == had }, "near {near}: {left} of {had} are still in it");
+        for _ in 0..600 { step(&mut w, Input::default()); }
+        assert!(drops(&w) == many && (w.floor.things[i].x, w.floor.things[i].y) == stood && !w.player.wears_satchel(), "near {near}");
+        assert!(w.floor.things.iter().filter(|t| t.kind == ThingKind::Drop && !t.gone).all(|t| !w.goes(t.id) && w.floor.tile(t.x, t.y).open()), "each lies where it can be got at");
+    }
+}
 /// A blade or a boot in an open satchel shakes out some of it and a blast more, and nothing is lost.
 #[test]
 fn a_blow_spares_it_and_a_blast_does_not_lose_anything() {

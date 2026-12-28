@@ -382,16 +382,18 @@ impl World {
             (piece, wear)
         };
         let sent = self.sends(piece.figure, 2);
+        let (v, spin) = crate::lost::hurled::leaves(&piece, sent.v);
         let (s, c) = self.player.face.sine_cosine();
-        let turn = R(V(0., 0., 1.), V(s, -c, 0.), V(c, s, 0.));
-        let parts = lying(piece.figure, piece.grip, turn);
+        // It points the way it goes, with its flat upright.
+        let (side, on) = (V(s, -c, 0.), v.norm());
+        let parts = lying(piece.figure, piece.grip, R(side.cross(on), side, on));
         let (x, y) = sent.at;
         let at = (self.player.x, self.player.y);
-        let seat = self.seated();
+        let (seat, thrower) = (self.seated(), self.party.feet());
         let k = self.lost.len();
-        self.throws_piece(piece.figure, piece.body, parts, V(x, y, sent.h), (sent.v.0, sent.v.1), Some(Wear { laid: true, ..wear }));
+        self.throws_piece(piece.figure, piece.body, parts, V(x, y, sent.h), (v.0, v.1), Some(Wear { laid: true, ..wear }));
         let release = self.lost.get_mut(k).and_then(|l| {
-            (l.v, l.spin) = (sent.v, sent.spin);
+            (l.v, l.spin, l.owner) = (v, spin, thrower);
             hand.filter(|_| w != Weapon::Found).map(|hand| crate::wield::WeaponLay { seat, hand, weapon: w, loose: l.id })
         });
         if let Some(release) = release { self.events.push(release.thrown(at)); }

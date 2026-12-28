@@ -2,6 +2,7 @@
 
 use gem_core::map::{Floor, MobKind, OPAQUE, SOLID, Tile};
 use gem_core::state::{Input, Mode};
+use gem_core::data::Weapon;
 use gem_core::World;
 use gem_core::tuning::DT;
 use gem_matter::{Part, V, plan};
@@ -254,6 +255,24 @@ fn a_kicked_guard_keeps_its_feet_on_the_floor() {
         }
         assert!(lowest < 0.12, "its feet are {lowest} over the floor in step {n}");
     }
+}
+
+#[test]
+fn a_maul_throws_the_dead_further_than_a_sword_does() {
+    let far = |arm: Weapon| {
+        let mut w = alone(MobKind::Bonehand, false);
+        if arm != Weapon::Sword {
+            w.player.weapons.push(arm);
+            assert!(w.equip(arm).is_empty());
+        }
+        let was = w.mobs[0].y;
+        felled(&mut w, (0., 1.35));
+        for _ in 0..90 { w.step(&Input::default()); }
+        was - body(&w).expect("a body").at.1
+    };
+    let (sword, maul) = (far(Weapon::Sword), far(Weapon::Maul));
+    println!("a sword sends them {sword:.2} tiles and a maul {maul:.2}");
+    assert!(maul > sword + 0.3, "{maul} and {sword}");
 }
 
 #[test]

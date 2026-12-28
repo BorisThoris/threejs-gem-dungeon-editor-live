@@ -507,7 +507,9 @@ fn the_same_pick_and_bomb_cut_iron_less_than_ordinary_ground() {
     let blast = |w: &mut World, x, y| {
         w.lab_stand(x, y);
         (w.player.items, w.player.gaps, w.player.lives, w.player.max_lives) = (vec![Item::Bomb], 0, 99, 99);
+        // The hands take a moment to light it.
         w.step(&Input { slot: 1, ..Default::default() });
+        for _ in 0..gem_core::tuning::item_use::LIGHT.0 { w.step(&Input::default()); }
         assert!(w.events.iter().any(|e| e.kind == Ev::BombLit));
         for _ in 0..260 {
             w.step(&Input::default());

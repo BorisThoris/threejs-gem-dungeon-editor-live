@@ -69,6 +69,9 @@ fn place_in((foot, turn): (V, R), x: f32, y: f32) -> Option<usize> {
     (a >= 0. && b >= 0. && a < DEEP as f32 && b < WIDE as f32).then_some(a as usize * WIDE + b as usize)
 }
 
+/// How fast what stands in a satchel flies from a blow with so much behind it.
+pub(crate) fn flung(weight: f32) -> f32 { (FLINGS.0 * weight.larger(0.).sqrt()).clamp(FLINGS.0, FLINGS.1) }
+
 fn bags_go(floor: &mut Floor, lying: &mut Vec<Lies>, lost: &mut Vec<Lost>, who: impl Fn(usize) -> bool) {
     let bags: Vec<_> = floor.things.iter().filter(|t| t.kind == ThingKind::Satchel && !t.gone)
         .map(|t| (t.id, who(t.state as usize), stands_open(t, lying, lost))).collect();
@@ -450,7 +453,8 @@ impl World {
     pub(crate) fn satchel_jolted(&mut self, i: usize, at: (f32, f32), face: f32, speed: f32) -> bool {
         let off = |k: usize| { let t = &self.floor.things[k]; (t.x - at.0, t.y - at.1) };
         // Of two as near, the one in the earlier place goes first.
-        let mut near: Vec<(usize, f32)> = self.satchel_holds(i).into_iter().map(|(k, _)| { let (dx, dy) = off(k); (k, dx.hypotenuse(dy)) }).collect();
+        // One that is in the air over it has gone already.
+        let mut near: Vec<(usize, f32)> = self.satchel_holds(i).into_iter().filter(|(k, _)| self.lying.iter().any(|l| l.thing == *k)).map(|(k, _)| { let (dx, dy) = off(k); (k, dx.hypotenuse(dy)) }).collect();
         near.sort_by(|a, b| a.1.against(&b.1));
         near.truncate(((speed * EMPTIES).round() as usize).larger(1));
         let (s, c) = face.sine_cosine();
@@ -464,6 +468,15 @@ impl World {
             any = true;
         }
         any
+    }
+    /// Whoever is struck from there while their own satchel stands open within reach is knocked against it: what stands nearest to
+    /// them flies on the way that the blow went.
+    pub(crate) fn satchel_shaken(&mut self, weight: f32, fx: f32, fy: f32) {
+        let Some(i) = self.open_pack() else { return };
+        let (x, y) = (self.player.x, self.player.y);
+        // What comes from right underfoot has no way of its own.
+        let way = if (x - fx).hypotenuse(y - fy) > GRAIN { (y - fy).arctangent2(x - fx) } else { self.player.face };
+        self.satchel_jolted(i, (x, y), way, flung(weight));
     }
     /// The empty place of an open satchel that is nearest to one of them. `but` does not count: it is about to be put there.
     fn satchel_empty(&self, i: usize, near: usize, but: usize) -> Option<usize> {

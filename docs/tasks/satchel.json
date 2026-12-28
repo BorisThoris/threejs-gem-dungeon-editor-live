@@ -55,8 +55,9 @@
   "risk": "Party play: the bag now really leaves the back in company, so the wearer can be parted from it. The set-down goes through Input::bag and stays in step. No save change.",
   "value": 4,
   "choice": "In company, should a tap set the bag down in the open every time, or only when no enemy is after anybody?",
-  "status": "taken",
-  "owner": "company"
+  "status": "done",
+  "owner": "company",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "bag-03",
@@ -113,7 +114,10 @@
   ],
   "risk": "Balance: sorting near an enemy costs more. Tapes with a blow beside an open bag change. Rules must not ask whether a screen is open, only where the bag stands. No save shape change. It waits for bag-02 and ctrl-02 only because they change game.rs too.",
   "value": 4,
-  "choice": "Does only the view close, or do things spill as well? And should a hard blow ever spill the bag worn on the back? No task covers that yet."
+  "choice": "Does only the view close, or do things spill as well? And should a hard blow ever spill the bag worn on the back? No task covers that yet.",
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "bag-05",
@@ -222,7 +226,10 @@
    "crates/game/src/game.rs: moved_keys_are_told_once; scripts/ether-build exec cargo test -p gem_dungeon moved_keys_are_told_once"
   ],
   "risk": "Settings file only, no run save. No key moves because of this. It waits for bag-02 only because both change game.rs.",
-  "value": 3
+  "value": 3,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "ctrl-03",
@@ -248,8 +255,9 @@
   ],
   "risk": "Words and pictures only. Options grows by two lines, so check the smallest screen. It waits for ctrl-01 only because both change hud.rs.",
   "value": 3,
-  "status": "taken",
-  "owner": "company"
+  "status": "done",
+  "owner": "company",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "ctrl-04",

@@ -577,7 +577,8 @@ mod tests {
         let land = World::above(crate::land::LAND, crate::Delver::ALL[0]);
         let ridge = (0..land.floor.tiles.len()).find(|&i| {
             let f = &land.floor;
-            f.tiles[i] == Tile::Floor && f.room_at[i] == crate::land::Spot::Yard as i16
+            // The ward keeps the roof of the inn whole.
+            f.tiles[i] == Tile::Floor && f.room_at[i] == crate::land::Spot::Yard as i16 && !f.courtyard_ward_tile(i)
                 && f.over[i] - f.ceil[i] > gem_matter::ROOF_TILE_LAYERS as f32 * GRAIN
                 && f.roof_grains(tile_xy(f, i).0, tile_xy(f, i).1).is_some_and(|g| !g.is_empty())
         }).expect("the thick generated courtyard ridge");

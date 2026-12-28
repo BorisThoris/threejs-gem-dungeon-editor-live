@@ -231,10 +231,12 @@ impl World {
         let sets = |o: Stuff| match meet(s, o) { Some((Meet::Set(into), _)) => Some(into), _ => None };
         if let Some(into) = sets(c.stuff) { return self.flow_sets(at, s, (c.stuff, c.deep), false, into, much); }
         if let Some(u) = c.under && let Some(into) = sets(u.0).filter(|_| !hard(c.stuff)) { return self.flow_sets(at, s, u, true, into, much); }
-        // Each is spent on the other.
-        let cures = |o: Stuff| matches!(meet(s, o), Some((Meet::Cure, _)));
-        if let Some((o, deep, below)) = c.bare(&cures) {
+        // Each is spent on the other: what undoes the other, and what eats it. Of a heap only whole units go.
+        let spends = |o: Stuff| matches!(meet(s, o), Some((Meet::Cure | Meet::Eat, _)));
+        if let Some((o, deep, below)) = c.bare(&spends) {
             let n = deep.smaller(much);
+            let n = if rests(s).is_some() || rests(o).is_some() { crate::sands::whole(n) } else { n };
+            if n <= 0. { return 0.; }
             let (x, y) = self.pools.spot(at);
             self.pools.draw(at, below, n);
             self.came(s, o, x, y);

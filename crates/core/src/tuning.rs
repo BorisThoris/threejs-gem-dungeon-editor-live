@@ -626,6 +626,44 @@ pub mod tossing {
     pub const RING: usize = 12;
     pub const ROUND: f32 = 0.2;
 }
+/// Weapons that are thrown: see `crate::lost::hurled`. Weights are in grains of stone, a knife being 350, a sword 690 and a maul 1900.
+pub mod hurled {
+    /// Tiles a second of what weighs `EASY` less what the arm itself weighs in a throw, which is `ARM_WEIGHS`.
+    pub const SPEED: f32 = 9.8;
+    pub const EASY: f32 = 650.;
+    pub const ARM_WEIGHS: f32 = 350.;
+    /// How far it turns on a tile of its way, in radians, for each time it is as hard to swing as `gem_matter::arms::Shape` counts, where a
+    /// knife is 36 and a maul 680: twice as hard is half as far. And the furthest anything turns.
+    pub const TURNS: f32 = 94.;
+    pub const TURNS_MOST: f32 = 3.;
+    /// With more than this share of its weight at the far end of it, what is long and pointed goes point first.
+    pub const LEADS: f32 = 0.5;
+    /// Slower than this, in tiles a second, it does nobody any harm. How far from its line somebody is still met, in tiles.
+    pub const HARMLESS: f32 = 3.2;
+    pub const THICK: f32 = 0.08;
+    /// Weight times the square of the speed for one of harm with a point or an edge. The most it ever does.
+    pub const HARMS: f32 = 14000.;
+    pub const MOST: i32 = 6;
+    /// The share of that which is left where it lands blunt: with no head to speak of, and with one that weighs `HEAD` times a blade.
+    pub const CLUBS: (f32, f32) = (0.5, 0.8);
+    pub const HEAD: f32 = 8.;
+    /// So many grains of what is nothing but blunt count for a sword's blade.
+    pub const BLADE: f32 = 690.;
+    /// Weight times speed that pushes somebody back by a tile.
+    pub const SHOVES: f32 = 25000.;
+    /// How far before the place it meets the line of it is looked along, in tiles.
+    pub const EYE: f32 = 0.75;
+    /// How far it is heard for each of harm it could have done, in tiles, and the share of that a point keeps to itself in what is soft.
+    pub const RINGS: f32 = 2.;
+    pub const HUSHED: f32 = 0.6;
+    /// The share of its speed that what is blunt has left, back the way it came.
+    pub const REBOUNDS: f32 = 0.25;
+    /// How fast a long one goes over that came down on its end, in radians a second. After so many seconds it stays as it is.
+    pub const TIPS: f32 = 3.;
+    pub const SETTLES: f32 = 2.5;
+    /// What is lower than so many grains touches the ground, for one that goes over.
+    pub const FLAT: f32 = 1.5;
+}
 pub mod shards {
     /// How many there may be at once, and how many grains it takes to be one.
     pub const MOST: usize = 40;
@@ -4395,6 +4433,8 @@ pub mod tumble {
     pub const SENT: f32 = 8.;
     /// An edge, a point or a ball sends all of somebody no faster than this, tiles a second: they fall where they stood, and are not carried off.
     pub const CARRIES: f32 = 2.2;
+    /// And what lands with nothing but its weight, no faster than this: a hammer does carry them off.
+    pub const HURLS: f32 = 8.;
     pub const A_MAN: f32 = 2600.;
     /// What one bone can take of it, tiles a second. The fastest a bone goes, and turns, in radians.
     pub const FLUNG: f32 = 5.;

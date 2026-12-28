@@ -49,9 +49,11 @@ impl World {
     pub(crate) fn digs_down(&self, reach: f32) -> Option<f32> {
         self.floor_ahead(reach).filter(|&(x, y)| self.frozen_over(x, y)
             || self.pools.at(x, y).is_some_and(|(s, _)| s.row().warmth.melts.is_some())
-            || self.surface_bite(self.floor_impact_stuff(x, y, self.underfoot(x, y).stuff)) > 0.)
+            || !self.snow_stops(x, y) && self.surface_bite(self.floor_impact_stuff(x, y, self.underfoot(x, y).stuff)) > 0.)
             .map(|(x, y)| (x - self.player.x).hypotenuse(y - self.player.y))
     }
+    /// Whether a blow is spent in the snow over the ground. Only a point goes through it.
+    fn snow_stops(&self, x: f32, y: f32) -> bool { self.digs() == 0. && self.snow_meets(x, y) }
     /// Whether what stands so far from the player is out of the way of a blow that comes down `far` before them.
     pub(crate) fn beside_the_pit(&self, far: f32, dx: f32, dy: f32) -> bool {
         let (s, c) = self.player.face.sine_cosine();
@@ -187,6 +189,8 @@ impl World {
     }
     /// The floor thins where a blow has met material that it can break.
     pub(crate) fn floor_hewn(&mut self, x: f32, y: f32, damage: i32) -> bool {
+        // The sweep goes on and digs the snow: see `swept`.
+        if self.snow_stops(x, y) { return false; }
         if self.floor.courtyard_ward(x, y) { self.say(WARDED); return true; }
         let g = self.underfoot(x, y);
         let at = self.floor.idx(x, y);
@@ -194,6 +198,8 @@ impl World {
         let work = self.surface_bite(of);
         if work <= 0. { return false; }
         if g.wet.is_some() || self.pool_touch(x, y).is_some_and(|(s, deep)| deep > 0.05 && gem_matter::bank::rests(s).is_none()) {
+            // What does not dig goes into what stands there, and `swept` says what comes of the two.
+            if self.digs() == 0. { return false; }
             self.say("The water takes the blow.");
             return true;
         }

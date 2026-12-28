@@ -708,8 +708,8 @@ fn both_break_one_wall_from_its_two_sides() {
     use gem_core::{map::Biome, paving::TILE, tuning::EYE_H};
     // What stands there, in grains. Nobody has counted a wall that was never struck.
     let stands = |w: &World| w.floor.walls.at(7, 8).map_or(0, |b| w.floor.walls.left(b).map(|q| (0..3).map(|k| (q.to[k] - q.from[k]) as i64).product::<i64>()).sum::<i64>());
-    let blows = |who: [bool; 2]| {
-        let mut w = World::lab_walls(5, Biome::Stone, 1);
+    let blows = |seed: u32, who: [bool; 2]| {
+        let mut w = World::lab_walls(seed, Biome::Stone, 1);
         assert_eq!(w.joins(Delver::ALL[1]), Some(1));
         for k in 0..2 { w.by(k, |w| w.lab_pick()); }
         let mut first = 0;
@@ -730,11 +730,16 @@ fn both_break_one_wall_from_its_two_sides() {
             w.audit().unwrap();
             if n == 0 { first = stands(&w); }
         }
-        panic!("{who:?} never got through");
+        panic!("seed {seed}: {who:?} never got through");
     };
-    let (a, b, both) = (blows([true, false]), blows([false, true]), blows([true, true]));
-    assert!(both.1 > 0 && both.1 < a.1.min(b.1), "left after the first blow: one {a:?}, the other {b:?}, both {both:?}");
-    assert!(both.0 < a.0.min(b.0), "blows: one {a:?}, the other {b:?}, both {both:?}");
+    let mut all = (0, 0, 0);
+    for seed in 5..13 {
+        let (a, b, both) = (blows(seed, [true, false]), blows(seed, [false, true]), blows(seed, [true, true]));
+        assert!(both.1 > 0 && both.1 < a.1.min(b.1), "seed {seed}, left after the first blow: one {a:?}, the other {b:?}, both {both:?}");
+        all = (all.0 + a.0, all.1 + b.0, all.2 + both.0);
+    }
+    // Which stones are left to aim at differs from wall to wall, and one alone may be lucky with one.
+    assert!(all.2 < all.0.min(all.1), "blows: one {}, the other {}, both {}", all.0, all.1, all.2);
 }
 
 /// Whoever goes along sees the leg come up, in the step in which it does, and whoever was in front of it go: there is one world.

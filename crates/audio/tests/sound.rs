@@ -19,7 +19,8 @@ fn sound(b: &[f32]) { assert!(b.iter().all(|x| x.is_finite() && x.abs() <= CEILI
 
 #[test]
 fn every_event_is_heard_and_then_over() {
-    let once = patches::every().map(|e| (e, 1.));
+    // A weapon that is laid down is heard as the loose thing that it then is.
+    let once = patches::every().filter(|e| *e != Ev::WeaponLay).map(|e| (e, 1.));
     for (ev, n) in once.chain((0..6).map(|v| (Ev::Worked, v as f32))) {
         let mut a = Audio::new(SR, 3);
         a.apply(Cmd::Scene(Scene { alarm: 3., ..scene() }));

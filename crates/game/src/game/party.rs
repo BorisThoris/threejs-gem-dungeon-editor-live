@@ -434,6 +434,32 @@ mod tests {
         assert_eq!(with, without);
     }
 
+    /// It is set down for everybody to see. The flat window is only for where there is no room for it.
+    #[test]
+    fn in_company_the_bag_button_opens_the_same_satchel() {
+        let (mut all, mut now) = two([60., 60.], false);
+        let press = |s: &mut Seat, press: Press| s.g.frame(1. / 60., &Hands { input: Input::default(), look: (0., 0.), press, device: Device::Keyboard, ui: (640., 360.), to_ui: &|_, _, _| (0., 0.), key_name: &|_| String::new() });
+        let worn = |s: &Seat| s.g.world.as_ref().unwrap().seat(0).wears_satchel();
+        for way in 0..8 {
+            all[0].g.view.yaw = way as f32 * std::f32::consts::FRAC_PI_4;
+            run(&mut all, &mut now, 0.5, |_, _| Input::default());
+            // The second tap comes before the first has had its step.
+            for _ in 0..2 {
+                press(&mut all[0], Press { inventory: true, ..Press::default() });
+                assert!(!all[0].g.paused, "no window comes before the answer, looking way {way}");
+            }
+            run(&mut all, &mut now, 1.5, |_, _| Input::default());
+            if all[0].g.ui.packing() { break; }
+            assert!(all[0].g.paused && worn(&all[0]), "looking way {way}: it was set down and not opened");
+            all[0].g.act(Action::Pause(false));
+        }
+        assert!(all[0].g.ui.packing() && !all[0].g.paused, "there was room for it nowhere");
+        assert!(all.iter().all(|s| !worn(s)) && !all[1].g.ui.packing(), "it stands there for both, and is open before the one");
+        press(&mut all[0], Press { back: true, ..Press::default() });
+        run(&mut all, &mut now, 1.5, |_, _| Input::default());
+        assert!(!all[0].g.ui.packing() && !all[0].g.paused && all.iter().all(worn));
+    }
+
     #[test]
     fn what_goes_with_the_focus_is_what_has_not_been_sent() {
         // At 240 a second a step is due only with every fourth picture.

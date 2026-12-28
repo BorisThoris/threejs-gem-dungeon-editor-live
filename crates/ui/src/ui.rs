@@ -275,7 +275,7 @@ impl Ui {
         let mut y = if self.top() == Screen::Hud { self.hud.low } else { 8. };
         for (text, age) in &mut self.toasts {
             *age += ctx.dt;
-            let a = ease(*age / 0.2) * (1. - smooth((*age - 4.2) / 0.5));
+            let a = ease(*age / 0.2) * (1. - smooth((*age - stays(text)) / 0.5));
             let w = (pen.width(text) + 30.).min(ctx.w - 24.);
             let h = pen.height(text, w - 28.) + 8.;
             pen.alpha = a;
@@ -287,7 +287,7 @@ impl Ui {
             pen.alpha = 1.;
             y += h + 3.;
         }
-        self.toasts.retain(|t| t.1 < 4.8);
+        self.toasts.retain(|t| t.1 < stays(&t.0) + 0.6);
     }
 
     // ------------------------------------------------------------ parts of a screen
@@ -399,6 +399,8 @@ impl Ui {
         (gone || ctx.press.back) && self.listen.is_none()
     }
 }
+/// Seconds that something said stays: long enough for a line, and longer for more than that, as one reads.
+fn stays(text: &str) -> f32 { 4.2 + 0.05 * text.chars().count().saturating_sub(100) as f32 }
 fn hint_width(pen: &Pen, ctx: &Ctx, accept: bool) -> f32 {
     match ctx.device { Device::Pad => 11., Device::Touch => 5., _ => pen.width(if accept { "Enter" } else { "Esc" }) + 8. }
 }

@@ -51,9 +51,16 @@ pub fn fill(keys: &mut [u16; Bind::ALL.len()]) {
     }
 }
 
-/// Retire the old defaults together so that hand and movement keys can trade places.
-pub fn moved(keys: &mut [u16; Bind::ALL.len()], version: u8) {
-    if version >= VERSION { return; }
+/// What a player's key was, and what it is now, by the code of each.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Moved { pub bind: Bind, pub old: u16, pub new: u16 }
+impl Moved { pub fn says(self) -> String { format!("{} is now {}. It was {}.", self.bind.name(), name(self.new), name(self.old)) } }
+
+/// Retire the old defaults together so that hand and movement keys can trade places. Says which keys somebody had are others once
+/// the empty binds are filled.
+pub fn moved(keys: &mut [u16; Bind::ALL.len()], version: u8) -> Vec<Moved> {
+    if version >= VERSION { return vec![]; }
+    let had = *keys;
     let old_throw = keys[Bind::Throw as usize];
     if version < 5 && old_throw != 0 && old_throw != default_for(Bind::Throw) && keys[Bind::ThrowItem as usize] == 0 {
         keys[Bind::ThrowItem as usize] = old_throw;
@@ -76,6 +83,10 @@ pub fn moved(keys: &mut [u16; Bind::ALL.len()], version: u8) {
     if version < 7 && is(keys, Bind::Kick, KeyK) && !keys.contains(&default_for(Bind::Kick)) {
         keys[Bind::Kick as usize] = default_for(Bind::Kick);
     }
+    let mut now = *keys;
+    fill(&mut now);
+    Bind::ALL.into_iter().map(|bind| Moved { bind, old: had[bind as usize], new: now[bind as usize] })
+        .filter(|m| m.old != m.new && (1..=KEYS.len()).contains(&(m.old as usize))).collect()
 }
 
 /// The inspector's keys. None of them is in `KEYS`, so nobody can have bound one to anything else.
@@ -178,6 +189,37 @@ mod tests {
         assert_eq!(old[Bind::Kick as usize], c(KeyF));
         assert_eq!(old[Bind::Throw as usize], c(KeyM));
         assert_eq!(load(super::VERSION)[Bind::Kick as usize], c(KeyK));
+    }
+
+    #[test]
+    fn whatever_key_is_moved_is_named() {
+        use gem_ui::Bind;
+        use winit::keyboard::KeyCode::*;
+        let c = |k| super::code(k).unwrap();
+        let none = [0; Bind::ALL.len()];
+        let mut kick = none;
+        kick[Bind::Kick as usize] = c(KeyK);
+        let told: Vec<String> = super::moved(&mut { kick }, 6).into_iter().map(|m| m.says()).collect();
+        assert_eq!(told, ["Kick is now F. It was K."]);
+        assert!(super::moved(&mut { kick }, super::VERSION).is_empty() && super::moved(&mut { none }, 0).is_empty());
+        // A key that was chosen stays, and nothing is said of it. Those that came with the game before are all named.
+        let mut old = none;
+        super::fill(&mut old);
+        for (bind, key) in [(Bind::Lamp, KeyL), (Bind::Mark, KeyH), (Bind::Slot1, Digit1), (Bind::Slot2, Digit2), (Bind::Slot3, KeyM), (Bind::Slot4, Digit4),
+            (Bind::LeftWeapon, F24), (Bind::BackWeapon, F24), (Bind::RightWeapon, F24), (Bind::Sheath, F24)]
+        {
+            old[bind as usize] = super::code(key).unwrap_or(0);
+        }
+        for version in 0..super::VERSION {
+            let mut keys = old;
+            let told = super::moved(&mut keys, version);
+            super::fill(&mut keys);
+            for bind in Bind::ALL {
+                let (was, now) = (old[bind as usize], keys[bind as usize]);
+                assert_eq!(told.iter().any(|m| (m.bind, m.old, m.new) == (bind, was, now)), was != 0 && was != now, "{bind:?}, saved by version {version}");
+            }
+            assert!(told.iter().any(|m| m.bind == Bind::Lamp) && told.iter().all(|m| m.bind != Bind::Slot3), "version {version}: {told:?}");
+        }
     }
 
     #[test]

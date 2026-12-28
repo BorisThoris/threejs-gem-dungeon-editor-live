@@ -155,6 +155,11 @@ pub use crate::glyphs::{pad_glyph, pad_width};
 /// Mouse buttons are drawn, not named: the shell calls them "Left mouse" and "Right mouse".
 fn mouse(name: &str) -> Option<Icon> { match name { "Left mouse" => Some(Icon::MouseL), "Right mouse" => Some(Icon::MouseR), _ => None } }
 
+/// What the two buttons of a mouse do in play: the left one is the right hand, and the right one guards. No setting changes it.
+pub(crate) const MOUSE: [(Icon, Bind); 2] = [(Icon::MouseL, Bind::Attack), (Icon::MouseR, Bind::Guard)];
+/// The button of the mouse that does this, for whoever plays with one.
+fn clicks(d: Device, b: Bind) -> Option<Icon> { MOUSE.iter().find(|m| d == Device::Keyboard && m.1 == b).map(|m| m.0) }
+
 /// The button for an action on whatever the player is holding. Returns its width; `draw` false only measures.
 pub fn bind_glyph(pen: &mut Pen, ctx: &Ctx, s: &Settings, b: Bind, x: f32, y: f32, draw: bool) -> f32 {
     if b.keyboard_only() && ctx.device != Device::Keyboard { return 0.; }
@@ -354,13 +359,15 @@ impl Ui {
         }
         if let Some((_, item)) = self.ready.filter(|_| self.throw_force == 0 && w.player.using.is_none()) {
             let name = w.short_name(item);
-            let glyph = bind_glyph(pen, ctx, s, Bind::Attack, 0., 0., false);
+            let click = clicks(ctx.device, Bind::Attack);
+            let glyph = if click.is_some() { 9. } else { bind_glyph(pen, ctx, s, Bind::Attack, 0., 0., false) };
             let width = (pen.width(&name) + pen.width("Use") + glyph + 42.).min(ctx.w - 24.);
             let y = if touch { ctx.h * 0.43 } else { ctx.h - crate::strip(ctx.w) - 30. };
             let at = r(((ctx.w - width) / 2.).round(), y.round(), width, 18.);
             pen.nine(Nine::Tag, at, WHITE);
             pen.line(r(at.x + 7., at.y, at.w - glyph - 42., at.h), Al::Left, &name, GOLD, On::Shade);
-            bind_glyph(pen, ctx, s, Bind::Attack, at.right() - glyph - 29., at.y + 2., true);
+            let x = at.right() - glyph - 29.;
+            if let Some(i) = click { pen.icon(i, x, at.y + 3.); } else { bind_glyph(pen, ctx, s, Bind::Attack, x, at.y + 2., true); }
             pen.line(r(at.right() - 24., at.y, 23., at.h), Al::Left, "Use", TEXT, On::Shade);
         }
         if let Some(work) = w.player.using {
@@ -551,6 +558,14 @@ fn what_strikes_from_behind_has_an_arrow() {
     use std::f32::consts::PI;
     assert!(side(PI, 1.1) == Icon::ArrowD && side(-PI / 2., 0.8) == Icon::ArrowL && side(0., 9.) == Icon::ArrowU);
     assert!(side(PI, 0.1) == Icon::Dot, "what is underfoot has no side");
+}
+
+#[test]
+fn a_ready_supply_shows_the_mouse_on_a_desk_and_the_trigger_on_a_pad() {
+    assert_eq!(clicks(Device::Keyboard, Bind::Attack), Some(Icon::MouseL));
+    assert_eq!((clicks(Device::Pad, Bind::Attack), pad_button(Bind::Attack)), (None, PadButton::Rt));
+    assert_eq!(clicks(Device::Touch, Bind::Attack), None);
+    assert_eq!(clicks(Device::Keyboard, Bind::Kick), None, "a key is still shown for what the mouse does not do");
 }
 
 #[test]

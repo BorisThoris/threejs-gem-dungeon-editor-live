@@ -1,7 +1,7 @@
 //! Options: one list, one line of plain words about whatever is lit.
 
 use crate::draw::*;
-use crate::hud::{bar, keycap, pad_button, pad_glyph, pad_width};
+use crate::hud::{MOUSE, bar, keycap, pad_button, pad_glyph, pad_width};
 use crate::icons::Icon;
 use crate::nav::Id;
 use crate::sheet::Nine;
@@ -20,14 +20,14 @@ impl Bind {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Row { Head(&'static str), Slide(Id), Switch(Id), Scale, Wounds, Quality, Key(usize), Reset, Sharp, Prefer, Rate }
-const ROWS: [Row; 63] = [
+enum Row { Head(&'static str), Slide(Id), Switch(Id), Scale, Wounds, Quality, Key(usize), Reset, Sharp, Prefer, Rate, Mouse(usize) }
+const ROWS: [Row; 65] = [
     Row::Head("Sound"), Row::Slide(0), Row::Slide(1), Row::Switch(18), Row::Switch(2),
     Row::Head("Sight"), Row::Switch(14), Row::Slide(10), Row::Switch(11), Row::Switch(15), Row::Switch(3), Row::Switch(4), Row::Switch(5), Row::Scale, Row::Switch(7),
     Row::Sharp, Row::Quality, Row::Prefer, Row::Rate,
     Row::Head("Hands"), Row::Slide(12), Row::Switch(13), Row::Switch(8), Row::Switch(9), Row::Switch(24), Row::Slide(25),
     Row::Head("Harm"), Row::Wounds,
-    Row::Head("Keys"), Row::Key(0), Row::Key(1), Row::Key(2), Row::Key(3), Row::Key(4), Row::Key(5), Row::Key(6), Row::Key(Bind::Guard as usize), Row::Key(7), Row::Key(8), Row::Key(9), Row::Key(10), Row::Key(11), Row::Key(12), Row::Key(13), Row::Key(14), Row::Key(15), Row::Key(16), Row::Key(17), Row::Key(18), Row::Key(19), Row::Key(20), Row::Key(21), Row::Key(22), Row::Key(23), Row::Key(24), Row::Key(Bind::ThrowItem as usize),
+    Row::Head("Keys"), Row::Mouse(0), Row::Mouse(1), Row::Key(0), Row::Key(1), Row::Key(2), Row::Key(3), Row::Key(4), Row::Key(5), Row::Key(6), Row::Key(Bind::Guard as usize), Row::Key(7), Row::Key(8), Row::Key(9), Row::Key(10), Row::Key(11), Row::Key(12), Row::Key(13), Row::Key(14), Row::Key(15), Row::Key(16), Row::Key(17), Row::Key(18), Row::Key(19), Row::Key(20), Row::Key(21), Row::Key(22), Row::Key(23), Row::Key(24), Row::Key(Bind::ThrowItem as usize),
     Row::Key(Bind::LeftWeapon as usize), Row::Key(Bind::BackWeapon as usize), Row::Key(Bind::RightWeapon as usize), Row::Key(Bind::Sheath as usize),
     Row::Switch(22), Row::Switch(23),
     Row::Reset,
@@ -61,6 +61,11 @@ const WORDS: [(&str, &str); 26] = [
     ("Left-handed touch", "Put combat on the left and movement on the right."),
     ("Stick dead zone", "Raise it to stop drift or lower it for smaller stick movements."),
 ];
+
+/// What a button of the mouse is called, and what it does. These two lines only tell: neither can be changed.
+fn mouse_words(i: usize) -> (&'static str, &'static str) {
+    (["Left mouse button", "Right mouse button"][i], match MOUSE[i].1 { Bind::Attack => "Right hand", Bind::Guard => "Guard", b => b.name() })
+}
 
 /// Where a key ends, from the right: they stand in a column, but clear of the button beside them.
 fn beside(p: crate::hud::PadButton) -> f32 { (pad_width(p) + 5.).max(24.) }
@@ -98,6 +103,12 @@ impl Ui {
             };
             match *row {
                 Row::Head(name) => if shown { pen.line(at.moved(4., 3.), Al::Left, name, GOLD, On::Shade); let w = pen.width(name); pen.rect(r(at.x + w + 12., at.y + 13., at.w - w - 18., 1.), fade(GOLD, 0.3)); },
+                Row::Mouse(i) => if shown {
+                    let (name, does) = mouse_words(i);
+                    pen.line(r(at.x + 14., at.y, right.x - at.x - 16., at.h), Al::Left, name, TEXT, On::Shade);
+                    pen.icon(MOUSE[i].0, right.right() - 9., right.y + 3.);
+                    pen.line(r(right.x, right.y, right.w - 14., right.h), Al::Right, does, DIM, On::Shade);
+                },
                 Row::Slide(id) => {
                     let hit = begin(self, pen, id, WORDS[id as usize].0, true);
                     let track = r(right.x, right.y + 5., right.w - 30., 7.);
@@ -221,3 +232,10 @@ impl Ui {
 #[cfg(test)]
 #[test]
 fn a_key_stands_clear_of_the_button_beside_it() { for b in Bind::ALL { assert!(beside(pad_button(b)) >= pad_width(pad_button(b)) + 5., "{b:?}"); } }
+#[cfg(test)]
+#[test]
+fn the_mouse_buttons_are_listed_with_the_keys() {
+    let keys = ROWS.iter().position(|r| *r == Row::Head("Keys")).unwrap();
+    assert!(ROWS[keys + 1] == Row::Mouse(0) && ROWS[keys + 2] == Row::Mouse(1) && matches!(ROWS[keys + 3], Row::Key(_)));
+    assert_eq!([0, 1].map(|i| (MOUSE[i].0, mouse_words(i))), [(Icon::MouseL, ("Left mouse button", "Right hand")), (Icon::MouseR, ("Right mouse button", "Guard"))]);
+}

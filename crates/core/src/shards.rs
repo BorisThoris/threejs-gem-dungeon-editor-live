@@ -7,7 +7,6 @@
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
-use crate::contact::Point;
 use crate::ether::{Blow, Body, Cut};
 use crate::lost::Lost;
 use crate::map::*;
@@ -1442,37 +1441,23 @@ impl World {
             |stop| (stop.at, stop.v, stop.spin));
         let span = (to - from).len();
         if span <= 1e-4 || v.len() < STAR_HIT_MIN { return false; }
-        let line = Point::segment(from, to);
         // It spins flat. Use the spread of its points for a trace across the existing body's pose.
         let reach = s.reach;
         let mut mobs = std::mem::take(&mut self.mobs);
-        let first = mobs.iter().enumerate().filter(|(_, m)| m.fightable() && !matches!(m.kind, MobKind::Warden | MobKind::Crown))
-            .filter_map(|(i, m)| {
-                let (wide, tall) = plan(m.figure()).size;
-                if (m.x - from.0).hypotenuse(m.y - from.1) > wide.larger(tall) + span + reach { return None; }
-                let met = self.line_meets_body(line, m, reach, m.z, |floor, at| {
-                    // A body near the same point may be in front of the surface, even on the last bit of flight.
-                    if stop.is_some_and(|stop| (at - stop.plane).dot(stop.normal) < 0.) { return false; }
-                    let V(x, y, z) = at - from;
-                    let ray = nav::shot(floor, (from.0, from.1, from.2), (x, y, z), 1.);
-                    ray.line() >= 1. && ray.stone.is_none()
-                })?;
-                Some((i, m.id, met.far))
-            }).min_by(|a, b| a.2.against(&b.2).then(a.1.cmp(&b.1)));
-        if let Some((i, _, far)) = first {
-            let at = from + (to - from) * (far / span);
+        let first = self.first_met(&mobs, &[(from, to)], reach, |m| !matches!(m.kind, MobKind::Warden | MobKind::Crown), |floor, at| {
+            // A body near the same point may be in front of the surface, even on the last bit of flight.
+            stop.is_none_or(|stop| (at - stop.plane).dot(stop.normal) >= 0.) && crate::lost::hurled::nothing_between(floor, from, at)
+        });
+        if let Some(met) = &first {
+            let at = from + (to - from) * met.share;
             l.at = at - V(0., 0., self.floor.ground_at(at.0, at.1));
-            let m = &mut mobs[i];
+            let m = &mut mobs[met.who];
             let dir = (to - from) * (1. / span);
             let eye = at - V(0., 0., m.z) - dir * 0.75;
             let seats = self.seats();
             // The loose star keeps its thrower's player ID until the flight ends. Older
             // saves have no ID there, so only a solo flight has an unambiguous owner.
-            let thrower = match l.owner {
-                0 => Some(0),
-                who if who != u32::MAX && crate::party::walks(who) => Some((u32::MAX - who) as usize),
-                _ => None,
-            }.filter(|&seat| seat < seats).or_else(|| (seats == 1).then_some(0));
+            let thrower = crate::lost::hurled::thrower(l.owner).filter(|&seat| seat < seats).or_else(|| (seats == 1).then_some(0));
             let (angle, cut) = (dir.1.arctangent2(dir.0), Cut::Ball { eye, dir });
             let was = self.sim.force.replace(Force::POINT);
             if let Some(seat) = thrower { self.wound_from_seat(m, STAR_HARM, angle, 0.10, cut, seat); }
