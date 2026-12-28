@@ -875,9 +875,11 @@ impl World {
         for (i, _) in &off[down..] { goes(b, *i); }
         for (i, heat, frail) in &warm { (b.skin[*i].heat, b.skin[*i].frail) = (*heat, *frail); }
         let cool = |b: &mut Body, warm: &[(usize, u8, u8)]| for (i, ..) in warm { if !b.skin[*i].held { (b.skin[*i].heat, b.skin[*i].frail) = (0, 0); } };
+        // Before what is left goes down as one body: that would take the gland along, and nobody could have it any more.
+        if let Some((_, id)) = blow.who { self.gland_goes(f, b, id, &mut off, &s.spots, blow); }
         if big { if let Some((_, id)) = blow.who { self.crown_sheds(f, b, id, &mut off, &s.spots, blow); } }
         else if done && !self.goes_down(f, b, &mut off, blow) { self.leave_suit(f, b, &mut off, blow, share >= 1.); }
-        if let Some((_, id)) = blow.who { self.let_go(f, b, id, &mut off, &s.spots, blow); self.gland_goes(f, b, id, &mut off, &s.spots, blow); }
+        if let Some((_, id)) = blow.who { self.let_go(f, b, id, &mut off, &s.spots, blow); }
         let rings = stopped > 0.25;
         if let Some((at, stuff)) = plate_hit.filter(|_| rings) {
             let back = push.1.arctangent2(push.0) + std::f32::consts::PI;

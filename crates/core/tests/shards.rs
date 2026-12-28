@@ -99,11 +99,19 @@ fn there_are_never_too_many() {
     for (x, y) in [(7.5, 6.5), (9.5, 6.5), (7.5, 8.5), (9.5, 8.5)] { w.lab_pillar(x, y); }
     w.lab_bomb(8.5, 7.5);
     let roof = w.floor.ceil_at(8.5, 7.5);
-    let (mut most, mut high) = (0, 0f32);
-    for _ in 0..900 { w.player.lives = 9; w.step(&Input::default()); most = most.max(shards(&w).count()); high = shards(&w).map(|l| l.at.2).fold(high, f32::max); }
-    // The roof itself comes down too, and that starts out as high as it was: four grains thick, with its middle two over its underside.
-    // Nothing is thrown over that.
-    assert!(high < roof + 2. * gem_matter::GRAIN + 0.05, "one flew {high} up");
+    // The roof itself comes down too, as thick as it was laid, and each piece of it starts out where it lay. Nothing is thrown over
+    // where it started, or over the underside of the roof if it started lower.
+    let (mut most, mut from) = (0, std::collections::BTreeMap::new());
+    for _ in 0..900 {
+        w.player.lives = 9;
+        w.step(&Input::default());
+        most = most.max(shards(&w).count());
+        for l in shards(&w) {
+            let start = *from.entry(l.id).or_insert(l.at.2);
+            assert!(l.at.2 < start.max(roof) + 0.05, "one that started {start} up flew {} up", l.at.2);
+            assert!(start < roof + gem_matter::ROOF_TILE_LAYERS as f32 * gem_matter::GRAIN, "one started {start} up, over a roof at {roof}");
+        }
+    }
     println!("{most} at most, {} after, {} moving", shards(&w).count(), shards(&w).filter(|l| !l.rests).count());
     assert!(most <= MOST && shards(&w).all(|l| l.rests));
     sound(&w);

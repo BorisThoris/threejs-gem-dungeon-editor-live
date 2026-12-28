@@ -431,6 +431,7 @@ impl World {
         self.clear_tile(x, y);
         self.wall_forget(x, y);
         self.floor.close_up(k);
+        self.gas_shut(k);
         self.sim.dirty = true;
     }
     /// Its bonds grow again, and what they are made of is the ether that was paid.

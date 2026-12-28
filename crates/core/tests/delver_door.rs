@@ -150,6 +150,22 @@ fn a_delver_walks_past_an_open_leaf_on_the_side_of_its_pin() {
     }
 }
 
+/// An open leaf ends in the middle of a tile, and what leads anybody about the floor knows only of tiles. Nobody hangs on its end.
+#[test]
+fn a_delver_who_comes_up_against_the_end_of_an_open_leaf_gets_round_it() {
+    let w = leaf(Biome::Timber, 1.);
+    let (panel, _) = placement(&w.floor, &w.floor.doors[0], 1.);
+    let cx = w.floor.doors[0].center().0;
+    let (out, end) = ((panel.0 - cx).signum(), 2. * panel.0 - cx);
+    // Straight at it a little inside its end, and slantwise with the corner in the way of both axes.
+    for (inside, off, mx, my) in [(0., 0.6, 0., -1.), (0.06, 0.41, 0.76, -0.65)] {
+        let mut w = w.clone();
+        puts_delver(&mut w, end - out * inside, panel.1 + off);
+        steps(&mut w, &Input { mx: out * mx, my, ..Input::default() }, 90);
+        assert!(w.player.y < panel.1 - 0.4, "towards {mx}, {my}: the delver hangs at {}, {}, and the leaf ends at {end}, {}", w.player.x, w.player.y, panel.1);
+    }
+}
+
 #[test]
 fn a_delver_left_inside_an_open_leaf_can_step_out_but_cannot_walk_back_in() {
     let mut w = leaf(Biome::Timber, 1.);

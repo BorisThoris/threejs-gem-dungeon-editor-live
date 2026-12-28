@@ -149,7 +149,7 @@ impl World {
         };
         // What is held up to one side does not come down but swings, and that can be seen for long enough.
         if self.floor.things[thing].kind == ThingKind::Pendulum { self.building.rests.retain(|q| *q != r); self.blade_goes(thing); return self.rope_falls(thing); } // kind: a blade swings on when its rope goes, and does not drop where it hung
-        if self.floor.things[thing].kind == ThingKind::Grate { self.building.rests.retain(|q| *q != r); self.grate_goes(thing); return self.rope_falls(thing); }
+        if self.floor.things[thing].kind == ThingKind::Grate { self.building.rests.retain(|q| *q != r); self.grate_goes(thing); return self.rope_falls(thing); } // kind: a grate runs down its own slot, and does not drop where it hung
         let (warns, say) = match r.load { Load::Roof | Load::Bay(_) => return, Load::Hangs(_) => (DROPS_IN, ""), Load::Boards(_) => (BOARDS_IN, "The boards are going.") };
         if self.propped(x, y) || self.mason_braces(x, y) { return; }
         self.building.falls.push(Fall { thing, x, y, at: self.time + warns, load: r.load, loose: false });
@@ -205,8 +205,7 @@ impl World {
         for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && (m.x - x).hypotenuse(m.y - y) < r + if m.kind == MobKind::Crown { 1.2 } else { 0. }) {
             if self.floor.sheltered(m.x, m.y, m.z) { continue; }
             let roof = damage >= crate::tuning::building::ROOF_HURTS;
-            if m.kind == MobKind::Warden { if roof { self.trap(m, false); } }
-            else if m.kind == MobKind::Crown { if roof && self.time > self.sim.buried { self.sim.buried = self.time + 2.; self.crown_buried(m); } }
+            if m.vast() { if roof { self.weighed_down(m); } }
             else if m.fightable() { self.wound(m, damage, (m.y - y).arctangent2(m.x - x), 0.2, Cut::Ball { eye: V(m.x, m.y, 2.5), dir: V(0., 0., -1.) }); }
         }
         self.sim.force = None;

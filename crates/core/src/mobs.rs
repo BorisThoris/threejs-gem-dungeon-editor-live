@@ -793,7 +793,7 @@ impl World {
                 // It only comes on while you are not looking, and only takes from someone standing still.
                 let watched = d < 5. && angle_gap(dir + PI, self.player.face) < 0.7 && self.player.exposure > 0.3 && self.sees_player(m, true);
                 if watched && self.sim.still < 0.8 { if d < 2.5 { self.follow(m, Way::FromPlayer, 5. * legs, 0.25); } else { self.turn_toward(m, dir); } return; }
-                if d < 0.95 && !m.blind() && self.sim.still > 0.7 && self.player.gems > 0 && self.turn_toward(m, dir) {
+                if d < THIEF_REACH && !m.blind() && self.sim.still > 0.7 && self.player.gems > 0 && self.turn_toward(m, dir) {
                     self.player.gems -= 1;
                     m.set(Mode::Carry);
                     // Its fist stays shut until it is shaken or it loses its grip.
@@ -1056,6 +1056,19 @@ impl World {
         if pushed || dealt {
             self.reels_from(m, angle, push, pushed, if fitted { ReelAt::FittedKick } else { ReelAt::Cut(cut) });
         }
+    }
+
+    /// Stone comes down on one that is too big to be felled by it: the Warden's plates are driven in, and what wears the crown is buried for
+    /// a while, once. Says whether it was felt.
+    pub(crate) fn weighed_down(&mut self, m: &mut Mob) -> bool {
+        if m.kind == MobKind::Warden { self.trap(m, false); return true; }
+        if self.time <= self.sim.buried { return false; }
+        self.sim.buried = self.time + 2.;
+        // Nothing about it is sharp.
+        let had = self.sim.force.replace(gem_matter::arms::Force::BLUNT);
+        self.crown_buried(m);
+        self.sim.force = had;
+        true
     }
 
     /// The floor's own teeth. `spikes`, or else a dart.

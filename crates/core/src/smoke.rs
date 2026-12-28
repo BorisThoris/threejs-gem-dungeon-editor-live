@@ -430,19 +430,11 @@ impl World {
         let mut seeped = Vec::new();
         let n = s.n();
         let had = s.on.len();
+        let mut fell = vec![];
         let there: [bool; KINDS] = std::array::from_fn(|k| s.on.iter().any(|i| s.thick[k * n + *i as usize] > 0.));
         for l in 0..had {
             let i = s.on[l] as usize;
-            if !self.gas_room(i) {
-                // A door came down on it: it is pushed out to the sides, and what finds no room there is gone.
-                for k in 0..KINDS {
-                    let all = s.thick[k * n + i];
-                    if all <= 0. { continue; }
-                    s.lose(k, i, all);
-                    let to: Vec<usize> = self.floor.beside(i).filter(|j| self.gas_room(*j) && !self.gas_kept(*j)).collect();
-                    for j in &to { let got = s.hangs_more(k, *j, all / to.len() as f32) as f64; s.came[k] -= got; s.lost[k] -= got; }
-                }
-            }
+            if !self.gas_room(i) { self.gas_pushed(&mut s, i, &mut fell); }
         }
         for l in 0..s.on.len() {
             let i = s.on[l] as usize;
@@ -478,7 +470,6 @@ impl World {
         let keeps: [f32; KINDS] = std::array::from_fn(|k| 0.5f32.power_of(secs / airs(k).lasts));
         let aired = self.gas_aired();
         let falls: [Option<Stuff>; KINDS] = std::array::from_fn(settles);
-        let mut fell = vec![];
         for l in 0..s.on.len() {
             let i = s.on[l] as usize;
             let (kept, ways) = (self.gas_kept(i), aired.get(self.floor.room_at[i] as usize).copied().unwrap_or(0f32).smaller(AIRED_MOST));
@@ -507,6 +498,32 @@ impl World {
         (s.any, s.others, s.burns) = (!s.on.is_empty(), (1..KINDS).any(is), (0..KINDS).any(|k| airs(k).fuel > 0. && is(k)));
         s.rev += 1;
         self.smoke = s;
+        self.dust_lands(fell);
+    }
+    /// A door came down on a tile, or a wall stands in it again: what hung there is pushed out to the sides, and what finds no room is gone.
+    /// Of dust that comes down beside it.
+    fn gas_pushed(&self, s: &mut Smoke, i: usize, fell: &mut Vec<(usize, Stuff, f32, usize)>) {
+        for k in 0..KINDS {
+            let (all, had) = (s.of_kind(k, i), s.lost[k]);
+            if all <= 0. { continue; }
+            s.lose(k, i, all);
+            let to: Vec<usize> = self.floor.beside(i).filter(|j| self.gas_room(*j) && !self.gas_kept(*j)).collect();
+            for j in &to { let got = s.hangs_more(k, *j, all / to.len() as f32) as f64; s.came[k] -= got; s.lost[k] -= got; }
+            let (was, is) = (grains(had), grains(s.lost[k]));
+            if is > was && let (Some(of), Some(j)) = (settles(k), to.first()) { fell.push((*j, of, (is - was) as f32, is as usize)); }
+        }
+    }
+    /// The same at once, for whoever has just shut one.
+    pub(crate) fn gas_shut(&mut self, i: usize) {
+        if !self.smoke.any { return; }
+        let (mut s, mut fell) = (std::mem::take(&mut self.smoke), vec![]);
+        self.gas_pushed(&mut s, i, &mut fell);
+        s.rev += 1;
+        self.smoke = s;
+        self.dust_lands(fell);
+    }
+    /// So many grains of a stuff come down on each of these tiles, and which of all of them the last is.
+    fn dust_lands(&mut self, fell: Vec<(usize, Stuff, f32, usize)>) {
         // One after another into other cells of the tile, so that it lies even.
         let (wide, across) = (self.floor.w as usize, CELLS as usize);
         for (i, of, much, nth) in fell {

@@ -478,8 +478,10 @@ fn some_ground_was_laid_to_stay() {
     w.lab_pick();
     let (x, y) = stands_on(2, &w).unwrap();
     (w.player.x, w.player.y) = (x, y);
-    down(&mut w, 1.);
+    // The flag that lies on it chips first, and nothing is said of what is under it before a blow gets there.
+    for _ in 0..12 { down(&mut w, 1.); if w.notice.contains("nothing but rock") { break; } }
     assert!(w.notice.contains("nothing but rock"), "{}", w.notice);
+    assert!(slab(&w, x + 1., y).is_none(), "somebody has begun to dig there");
 }
 
 #[test]

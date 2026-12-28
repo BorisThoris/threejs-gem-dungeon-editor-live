@@ -61,8 +61,12 @@ fn chops(w: &mut World, i: usize) {
     let to = (w.player.x + aim.cos(), w.player.y + aim.sin());
     act_at(w, Weapon::Axe, false, to, pitch);
 }
-/// Strikes it until it is gone. Says how many blows that took.
-fn fell(w: &mut World, i: usize) -> usize { for n in 1..60 { let p = behind(w, i, 0.); stand(w, p.0, p.1); chops(w, i); if w.floor.things[i].gone { return n; } } let t = &w.floor.things[i]; panic!("{:?} stands for ever: n {} state {}, prop {:?}; you {} {} act {:?} phase {:?} lives {} weapon {:?}, seed {} depth {} time {}, it is at {} {}, about: {:?}, said {:?}", t.kind, t.n, t.state, w.prop(i).map(|p| (p.body.left, p.body.skin.len())), w.player.x, w.player.y, w.player.act, w.phase, w.player.lives, w.player.weapon, w.floor.seed, w.depth, w.time, t.x, t.y, w.floor.things.iter().filter(|o| (o.x - t.x).hypot(o.y - t.y) < 2.).map(|o| (o.kind, o.x, o.y, o.gone)).collect::<Vec<_>>(), w.events.iter().rev().take(30).map(|e| e.kind).collect::<Vec<_>>()) }
+/// Strikes it until it is gone. Says how many blows that took. Where the axe catches on what stands beside there, it is struck from another side.
+fn fell(w: &mut World, i: usize) -> usize { let (mut n, mut a) = (0, 0.); for _ in 0..60 {
+    let p = behind(w, i, a); stand(w, p.0, p.1); w.notice.clear(); chops(w, i);
+    if w.floor.things[i].gone { return n + 1; }
+    if w.notice == "There is no room for that swing." { a += TAU * 3. / 16.; } else { n += 1; }
+} let t = &w.floor.things[i]; panic!("{:?} stands for ever: n {} state {}, prop {:?}; you {} {} act {:?} phase {:?} lives {} weapon {:?}, seed {} depth {} time {}, it is at {} {}, about: {:?}, said {:?}", t.kind, t.n, t.state, w.prop(i).map(|p| (p.body.left, p.body.skin.len())), w.player.x, w.player.y, w.player.act, w.phase, w.player.lives, w.player.weapon, w.floor.seed, w.depth, w.time, t.x, t.y, w.floor.things.iter().filter(|o| (o.x - t.x).hypot(o.y - t.y) < 2.).map(|o| (o.kind, o.x, o.y, o.gone)).collect::<Vec<_>>(), w.events.iter().rev().take(30).map(|e| e.kind).collect::<Vec<_>>()) }
 /// A run of clear floor with a stop within four seconds of sliding, even in a very wide room.
 fn drops(w: &mut World, s: f32) -> ((f32, f32), (f32, f32)) {
     let (at, d) = (place(w, stone(w)), way(w));
@@ -299,7 +303,8 @@ fn whoever_is_struck_comes_towards_the_blow() {
         if broken { fell(&mut w, i); }
         // Across the pull, so that it neither helps nor hinders.
         let (cx, cy) = (-d.1, d.0);
-        let Some(me) = [(1.5, -1.), (1.5, 0.), (-1.5, -1.), (-1.5, 0.), (-2., -2.)].into_iter().map(|(u, v)| (at.0 + d.0 * u + cx * v, at.1 + d.1 * u + cy * v)).find(|p| (0..=20).all(|k| { let k = k as f32 * 0.2; open(&w, p.0 + cx * k, p.1 + cy * k) })) else { continue };
+        // With room for a whole body beside that line: whoever is put half into the rock is held there by their own limbs.
+        let Some(me) = [(1.5, -1.), (1.5, 0.), (-1.5, -1.), (-1.5, 0.), (-2., -2.), (2., -1.), (2., 0.), (-2., -1.), (-2., 0.)].into_iter().map(|(u, v)| (at.0 + d.0 * u + cx * v, at.1 + d.1 * u + cy * v)).find(|p| (0..=20).all(|k| [-0.4, 0., 0.4].iter().all(|o| { let k = k as f32 * 0.2; open(&w, p.0 + cx * k + d.0 * o, p.1 + cy * k + d.1 * o) }))) else { continue };
         stand(&mut w, me.0, me.1);
         let id = w.lab_guard(me.0 + cx * 1.9, me.1 + cy * 1.9, false);
         w.mobs[0].mode = Mode::Stagger; w.mobs[0].timer = 9.;

@@ -221,9 +221,12 @@ fn a_guard_killed_there_holds_them_up_too() {
     }
     assert!(dead(&w));
     put(&mut w, AWAY, PI);
-    wait(&mut w, 3.);
+    // A body rolls before it lies, and weighs on the pan from then on.
+    let up = until(&mut w, 8., |w| !shut(w));
     println!("a dead guard: {} of {LIFTS}", w.weight_on(7, 5));
-    assert!(!shut(&w) && !w.floor.things[b].gone);
+    assert!(up && !w.floor.things[b].gone);
+    wait(&mut w, 3.);
+    assert!(!shut(&w), "the bars stay up over a body that lies still: {} of {LIFTS}", w.weight_on(7, 5));
 }
 
 #[test]

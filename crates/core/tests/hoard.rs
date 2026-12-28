@@ -59,6 +59,7 @@ fn they_stand_where_somebody_put_them_and_there_are_few() {
             assert!(reach[w.floor.idx(t.x + o.0, t.y + o.1)] && !w.floor.tile(t.x - o.0, t.y - o.1).open(), "{at}");
             assert!(c.holds.len() >= 2 && c.holds.iter().all(|h| !matches!(h, What::Item(k) if Item::from_index(*k as usize).unwrap().info().cruel)), "{at}");
             assert!(!w.secrets.hollows.iter().any(|h| (h.crack().0 - t.x).hypot(h.crack().1 - t.y) < 1.), "{at}: in front of a crack");
+            assert!(!w.secrets.mouth.is_some_and(|m| (m.lip().0 - t.x).hypot(m.lip().1 - t.y) < 1.5), "{at}: in front of a mouth");
             if c.whose == Whose::Thief { assert!(w.grains.iter().any(|g| g.stuff == Stuff::Gold), "{at}: nothing was dropped"); }
         }
     }

@@ -2311,7 +2311,8 @@ fn a_ball_and_an_arrow_can_cross_a_slit_in_stone() {
         for (mut w, open) in [(w.clone(), false), (kept.clone(), true)] {
             let y = (row as f32 + if open { 0.5 } else { 8.5 }) * GRAIN;
             w.lab_stand(6.5, y);
-            w.lab_guard(8.7, y, false);
+            // A little to the side: an arrow that has fallen so far goes between his bones, and touches none of them.
+            w.lab_guard(8.7, y - 0.07, false);
             w.mobs[0].set(crate::Mode::Stagger);
             w.mobs[0].timer = 10.;
             w.player.weapons.push(weapon);

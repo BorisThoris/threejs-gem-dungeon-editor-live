@@ -788,7 +788,11 @@ fn air_ends_at_the_edge_of_the_land() {
     let at = |p: (i32, i32)| (p.0 as f32 + 0.5, p.1 as f32 + 0.5);
     for foul in [false, true] {
         let mut w = land.clone();
-        if foul { let (x, y) = at(open[0]); put(&mut w, Stuff::Damp, x, y, 40., 1.); } else { for p in open.iter().take(40) { let (x, y) = at(*p); w.lab_light(x, y); } }
+        if !foul { for p in open.iter().take(40) { let (x, y) = at(*p); w.lab_light(x, y); } }
+        // And as much again over the sea, a few steps short of the edge: only so many tiles have any of it, and what comes that far from the shore is the
+        // thinnest, which makes way first.
+        let (x, y) = at((wide - 5, open[0].1));
+        put(&mut w, if foul { Stuff::Damp } else { Stuff::Ash }, x, y, 40., 1.);
         let (mut last, mut over) = (0, 0);
         for _ in 0..160 {
             wait(&mut w, 0.25);

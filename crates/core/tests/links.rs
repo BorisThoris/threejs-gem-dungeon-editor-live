@@ -21,8 +21,9 @@ fn two(seed: u32) -> (World, [PlaceId; 2]) {
     (w, ids)
 }
 /// Every grain of the `rain`, by what it is worth: each has a worth of its own, so that is its name. What a creature loses is worth more by far.
+/// A rat takes bone into its mouth and carries it about: there it is whole, and drops out again.
 fn named(w: &mut World, id: PlaceId) -> BTreeMap<u32, u32> {
-    w.place_within(id, |w| w.grains.iter().filter(|g| (0.9e-4..1.3e-4).contains(&g.worth)).fold(BTreeMap::new(), |mut all, g| { *all.entry(g.worth.to_bits()).or_default() += 1; all })).unwrap()
+    w.place_within(id, |w| w.grains.iter().chain(w.mobs.iter().flat_map(|m| &m.maw)).filter(|g| (0.9e-4..1.3e-4).contains(&g.worth)).fold(BTreeMap::new(), |mut all, g| { *all.entry(g.worth.to_bits()).or_default() += 1; all })).unwrap()
 }
 /// So many of them over the hole, each with a name.
 fn rain(w: &mut World, from: usize, n: usize) {

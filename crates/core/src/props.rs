@@ -161,7 +161,8 @@ impl World {
         let bores = kind == ThingKind::Icefast && matches!(cut, Cut::Ball { .. });
         let bite = if bores { bite.smaller(crate::tuning::icehouse::CHIP * all) } else { bite };
         // The ribs take the force and the heart yields under the edge. It still falls when the last connection is cut.
-        let bite = if kind == ThingKind::Gland { bite * crate::tuning::gullet::YIELDS } else { bite };
+        let yields = if kind == ThingKind::Gland { crate::tuning::gullet::YIELDS } else { 1. };
+        let bite = bite * yields;
         let share = (damage as f32 * bite * bite_scale / p.body.left.max(1) as f32).smaller(1.);
         let share = if matches!(kind, ThingKind::Bars | ThingKind::Cage) { crate::cages::bite(&self.floor.things[i], &p.body, damage) } else { share };
         let blow = Blow { share, cut, push: (angle.cosine(), angle.sine()), at: V(x, y, 0.4), iron: false, built: true, apart: !is_set(kind), weight: 0, who: None };
@@ -172,7 +173,7 @@ impl World {
         if !is_set(kind) {
             let face = yaw(stance(&self.floor.things[i]).expect("furniture").1);
             let roof = self.frame_on(i).unwrap_or(0.);
-            let knock = damage as f32 * KNOCKS * if bores { crate::tuning::icehouse::IMPULSE } else if kind == ThingKind::Gland { crate::tuning::gullet::YIELDS } else { 1. };
+            let knock = damage as f32 * KNOCKS * if bores { crate::tuning::icehouse::IMPULSE } else { yields };
             let weak = self.comes_apart(f, &mut p.body, face, V(angle.cosine(), angle.sine(), 0.), roof, knock);
             p.strain = weak.share;
             self.weakened(i, &weak);

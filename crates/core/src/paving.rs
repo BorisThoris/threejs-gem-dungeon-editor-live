@@ -714,6 +714,10 @@ impl Floor {
     pub(crate) fn paving_recess(&self, tile: usize, x: f32, y: f32, roof: bool) -> f32 {
         let cuts = self.walls.paving_cut(tile, roof);
         let pierced = if roof { self.walls.roof_grain_cut(tile) } else { &[] };
+        Self::recess(cuts, pierced, x, y)
+    }
+    /// The same for whoever has the cuts of that tile to hand.
+    pub(crate) fn recess(cuts: &[[i32; 3]], pierced: &[[i32; 3]], x: f32, y: f32) -> f32 {
         if cuts.is_empty() && pierced.is_empty() { return 0.; }
         let (u, v) = ((x * TILE as f32).floor() as i32, (y * TILE as f32).floor() as i32);
         let mut depth = Self::paving_depth(cuts, u, v);

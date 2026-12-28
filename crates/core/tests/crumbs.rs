@@ -243,10 +243,14 @@ fn what_is_struck_out_of_a_wall_lies_at_its_foot_and_no_more_than_that() {
     let (more, lies, chips) = struck(&w);
     println!("{more} after a bomb, {lies:.1} and {chips}");
     assert!(more > out * 5. && (more - lies - chips as f32).abs() < more * 0.02, "{more} are out, {lies} and {chips} are there");
-    // Nobody took a chip, and in the end they are of the heap.
+    // Nobody took a chip, and in the end they are of the heap. The floor that the bomb cracked gives by then, and what lay on it goes down.
+    let used = |w: &World| w.pools.gone(Stuff::Gravel, flow::Why::Used) / (GRAIN.powi(3) * (CELLS * CELLS) as f32 / tuning::heaps::HIGH);
+    let had = used(&w);
     wait(&mut w, tuning::drifts::SETTLES * 1.6);
-    let (_, all, left) = struck(&w);
-    assert!(left == 0 && (all - lies - chips as f32).abs() < 1., "{left} chips left; {all}, of {lies} and {chips}");
+    let ((_, all, left), down) = (struck(&w), used(&w) - had);
+    println!("{down:.1} of it went down a hole");
+    assert!(down == 0. || w.ways_down().next().is_some(), "{down} are gone, and there is no hole");
+    assert!(left == 0 && (all + down - lies - chips as f32).abs() < 1., "{left} chips left; {all} and {down} below, of {lies} and {chips}");
 }
 
 #[test]

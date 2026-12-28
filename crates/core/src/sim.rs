@@ -2396,6 +2396,8 @@ impl Mob {
     pub(crate) fn leave(&mut self, did: (gem_matter::Act, f32)) { if self.since >= 0.06 { self.was = did; } self.since = 0.; }
     /// Knocked back into the start of its stagger, whatever it was at.
     pub fn reel(&mut self, long: f32) { self.leave(self.act()); self.mode = Mode::Stagger; self.t = 0.; self.timer = long; }
+    /// Too big for what falls or flies to fell it as it does the others.
+    pub(crate) fn vast(&self) -> bool { matches!(self.kind, MobKind::Warden | MobKind::Crown) }
     /// Can be struck: whatever comes apart, and the Keeper.
     pub fn fightable(&self) -> bool { !self.gone && self.mode != Mode::Dead && !self.ducks() && (crate::ether::parts(self.kind) || self.kind == MobKind::Keeper) }
     /// Opens doors and blocks doorways.

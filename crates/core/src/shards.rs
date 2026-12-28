@@ -1453,7 +1453,7 @@ impl World {
         // It spins flat. Use the spread of its points for a trace across the existing body's pose.
         let reach = s.reach;
         let mut mobs = std::mem::take(&mut self.mobs);
-        let first = self.first_met(&mobs, &[(from, to)], reach, |m| !matches!(m.kind, MobKind::Warden | MobKind::Crown), |floor, at| {
+        let first = self.first_met(&mobs, &[(from, to)], reach, |m| !m.vast(), |floor, at| {
             // A body near the same point may be in front of the surface, even on the last bit of flight.
             stop.is_none_or(|stop| (at - stop.plane).dot(stop.normal) >= 0.) && crate::lost::hurled::nothing_between(floor, from, at)
         });
@@ -1523,15 +1523,9 @@ impl World {
         }
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead) {
-            if matches!(m.kind, MobKind::Warden | MobKind::Crown) {
+            if m.vast() {
                 if !laid || !on(m.x, m.y, m.z, m.girth(), plan(m.figure()).size.1).is_some_and(|(v, _)| s.mass * v > HURTS_YOU) { continue; }
-                if m.kind == MobKind::Warden { self.trap(m, false); struck = true; }
-                else if self.time > self.sim.buried {
-                    self.sim.buried = self.time + 2.;
-                    self.sim.force = Some(Force::BLUNT);
-                    self.crown_buried(m);
-                    struck = true;
-                }
+                struck |= self.weighed_down(m);
                 continue;
             }
             if !m.fightable() || m.h >= 1.2 { continue; }

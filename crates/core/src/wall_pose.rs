@@ -696,17 +696,24 @@ impl Fitting<'_> {
         let stretch = p.turn.0.len().larger(p.turn.1.len()).larger(p.turn.2.len());
         let mut hit = None;
         let (mut zones, mut held_zones) = (0, 0);
-        for &k in &self.shape.slots[i] {
-            if self.body.skin.get(k).is_some_and(|s| !s.held) { continue; }
-            let s = &plan.slots[k];
-            held_zones |= 1 << s.zone as u8;
-            let at = p.put(s.at);
-            if let Some(h) = self.room.hit(at, plan.grain * s.big * SKIN * stretch, self.root, true) {
-                zones |= 1 << s.zone as u8;
-                if hit.is_none_or(|best: Hit| h.by.len() > best.by.len()) { hit = Some(h); }
+        for c in &clusters(self.figure)[i] {
+            // A patch with nothing near it has no grain that meets anything. Three scaled axes bound it even where a blended frame leans.
+            let near = self.room.near(Bounds::around(p.put(c.at), c.reach * stretch * 3f32.sqrt() + GRAIN), true);
+            for &k in &c.slots {
+                if self.body.skin.get(k).is_some_and(|s| !s.held) { continue; }
+                let s = &plan.slots[k];
+                held_zones |= 1 << s.zone as u8;
+                if !near { continue; }
+                let at = p.put(s.at);
+                if let Some(h) = self.room.hit(at, plan.grain * s.big * SKIN * stretch, self.root, true) {
+                    zones |= 1 << s.zone as u8;
+                    // Of two as deep the one that comes first in the plan, whichever patch it is in.
+                    let deep = h.by.len();
+                    if hit.is_none_or(|(best, first): (Hit, usize)| deep > best.by.len() || deep == best.by.len() && k < first) { hit = Some((h, k)); }
+                }
             }
         }
-        if let Some(h) = hit { return Some((h, zones)); }
+        if let Some((h, _)) = hit { return Some((h, zones)); }
         if held_zones == 0 { return None; }
         // A far part can be on the other side of a thin leaf even when it touches no grain there.
         self.room.sweep(joint, p.at, GRAIN * SKIN).map(|safe| (Hit { at: p.at, by: safe - p.at, surface: Surface::Fixed }, held_zones))

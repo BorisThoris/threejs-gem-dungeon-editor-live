@@ -34,8 +34,13 @@ fn too_many_bring_it_down_after_it_has_creaked() {
         let mut w = hall();
         let all = planks(&w);
         let on = guards(&mut w, n);
-        let creaks = wait(&mut w, 6.);
-        let low = w.mobs.iter().filter(|m| on.contains(&m.id) && m.z < 0.).count();
+        // Whoever has come down picks themselves up and walks out of the hollow, so it is asked in every step.
+        let (mut creaks, mut fell) = (0, std::collections::BTreeSet::new());
+        for _ in 0..(6. / DT) as i32 {
+            creaks += wait(&mut w, DT);
+            fell.extend(w.mobs.iter().filter(|m| on.contains(&m.id) && m.z < 0.).map(|m| m.id));
+        }
+        let low = fell.len();
         println!("{n} on it: {} of {all} planks left, {creaks} creaks, {low} below, {:.2}", planks(&w), most(&w));
         if n == 2 { assert_eq!((planks(&w), low), (all, 0)); } else { assert!(planks(&w) < all && creaks > 0 && low > 0); }
     }

@@ -164,16 +164,23 @@ fn slide_delver(f: &Floor, leaves: &[Leaf], at: Point, probe: f32, dx: f32, dy: 
     // The shoulder has caught on the edge of a leaf. If there is a way past close beside it, that is where the step goes.
     let here = (x1, y1, probe);
     let far = length.larger(EASES_PAST);
-    for k in 1..=EASE_TRIES { for side in [1., -1.] {
+    // A step goes along one axis and then along the other. Where the corner of the leaf is in the way of the one, the other goes first.
+    let aside = |sx: f32, sy: f32, other: bool, mut path: Option<&mut crate::delver_path::Track>| {
+        if !other { return goes(here, sx, sy, path); }
+        let (x, y, hit, caught) = goes(here, 0., sy, path.as_deref_mut());
+        let (x, y, hits, catches) = goes((x, y, probe), sx, 0., path);
+        (x, y, hit || hits, caught || catches)
+    };
+    for k in 1..=EASE_TRIES { for side in [1., -1.] { for other in [false, true] {
         let shift = EASES_PAST * k as f32 / EASE_TRIES as f32;
         let (sx, sy) = (-ahead.1 * side, ahead.0 * side);
-        let (bx, by, _, snags) = goes(here, sx * shift, sy * shift, None);
+        let (bx, by, _, snags) = aside(sx * shift, sy * shift, other, None);
         if snags || (bx - x1 - sx * shift).hypotenuse(by - y1 - sy * shift) > GAP { continue; }
         let (cx, cy, _, snags) = goes((bx, by, probe), ahead.0 * far, ahead.1 * far, None);
         if snags || (cx - bx) * ahead.0 + (cy - by) * ahead.1 < length * STOPPED { continue; }
         let step = shift.smaller(length);
-        let (x2, y2, ..) = goes(here, sx * step, sy * step, Some(&mut *path));
+        let (x2, y2, ..) = aside(sx * step, sy * step, other, Some(&mut *path));
         return (x2, y2, true);
-    } }
+    } } }
     (x1, y1, hit)
 }

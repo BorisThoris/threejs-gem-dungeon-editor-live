@@ -22,6 +22,8 @@ fn room(seed: u32) -> World {
 fn still(a: f32) -> Input { Input { aim: Some(a), ..Default::default() } }
 fn go(w: &mut World, i: &Input, s: f32) { for _ in 0..(s * 60.) as u32 { w.step(i); w.audit().unwrap(); } }
 fn stand(w: &mut World, x: f32, y: f32) { let z = w.floor.ground_at(x, y); let p = &mut w.player; (p.x, p.y, p.px, p.py) = (x, y, x, y); (p.z, p.pz, p.vz, p.stood) = (z, z, 0., (x, y)); }
+/// Whether there is room for a wide swing there: nothing solid within half a tile.
+fn swings(w: &World, x: f32, y: f32) -> bool { [(-0.49, -0.49), (0.49, -0.49), (-0.49, 0.49), (0.49, 0.49)].iter().all(|o| { let i = w.floor.idx(x + o.0, y + o.1); w.floor.tiles[i].open() && w.floor.flags[i] & SOLID == 0 }) }
 fn heart(w: &World) -> usize { w.floor.things.iter().position(|t| t.kind == ThingKind::Gland).unwrap() }
 fn rinds(w: &World) -> Vec<usize> { (0..w.floor.things.len()).filter(|&i| w.floor.things[i].kind == ThingKind::Rind).collect() }
 fn left(w: &World, i: usize) -> f32 { if w.floor.things[i].gone { 0. } else { w.prop(i).map_or(1., |p| p.body.left as f32 / p.body.skin.len() as f32) } }
@@ -281,7 +283,7 @@ fn the_heart_stops_and_all_of_it_does() {
         let was = w.lights.iter().filter(|l| l.kind == LightKind::Heart).count();
         let (x, y) = (w.floor.things[h].x, w.floor.things[h].y);
         // From whichever side there is room.
-        let a = (0..16).map(|k| k as f32 * std::f32::consts::FRAC_PI_8).find(|a| { let (px, py) = (x - a.cos() * 1.25, y - a.sin() * 1.25); w.floor.flags[w.floor.idx(px, py)] & SOLID == 0 && gem_core::nav::clear(&w.floor, px, py, x - a.cos() * 0.8, y - a.sin() * 0.8, false) }).unwrap();
+        let a = (0..16).map(|k| k as f32 * std::f32::consts::FRAC_PI_8).find(|a| { let (px, py) = (x - a.cos() * 1.25, y - a.sin() * 1.25); swings(&w, px, py) && gem_core::nav::clear(&w.floor, px, py, x - a.cos() * 0.8, y - a.sin() * 0.8, false) }).unwrap();
         let mut n = 0;
         while !w.floor.things[h].gone { stand(&mut w, x - a.cos() * 1.25, y - a.sin() * 1.25); w.player.lives = 9; hit_at(&mut w, h); n += 1; assert!(n < 25, "seed {seed}: {}", left(&w, h)); }
         assert!(n >= 4, "seed {seed}: {n} blows");
@@ -345,7 +347,7 @@ fn the_heart_is_not_had_for_nothing() {
         let mut w = room(seed);
         let h = heart(&w);
         let (x, y) = (w.floor.things[h].x, w.floor.things[h].y);
-        let Some(a) = (0..32).map(|k| k as f32 * 0.19635).find(|a| (2..=10).all(|j| { let d = from * j as f32 / 10.; d < 0.6 || w.floor.flags[w.floor.idx(x - a.cos() * d, y - a.sin() * d)] & SOLID == 0 })) else { continue };
+        let Some(a) = (0..32).map(|k| k as f32 * 0.19635).find(|a| (from > 2. || swings(&w, x - a.cos() * from, y - a.sin() * from)) && (2..=10).all(|j| { let d = from * j as f32 / 10.; d < 0.6 || w.floor.flags[w.floor.idx(x - a.cos() * d, y - a.sin() * d)] & SOLID == 0 })) else { continue };
         stand(&mut w, x - a.cos() * from, y - a.sin() * from);
         w.equip(what);
         go(&mut w, &still(a), 0.8);

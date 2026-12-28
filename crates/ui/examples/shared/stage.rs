@@ -104,7 +104,9 @@ fn all_known(w: &mut World) {
 
 pub fn scenes() -> Vec<Scene> {
     let s = |name, world: Option<World>, paused, script: Vec<Press>| Scene { name, world, paused, device: Device::Keyboard, records: some_records(), settings: keyed(), resume: true, script, events: vec![], toast: None, late: None, then: |_| {}, panel: None };
-    let base = || run(404, Delver::Robber);
+    // Played once: every scene has the same four seconds behind it, and some forty of them begin there.
+    let played = run(404, Delver::Robber);
+    let base = || played.clone();
     let mut v = vec![
         s("title", None, false, vec![down()]),
         s("friends", None, false, vec![]),

@@ -147,7 +147,10 @@ impl World {
         rng.shuffle(&mut all);
         // Nothing is shut off by it but the tile it stands on.
         let whole = f.reachable(false);
-        all.into_iter().take(TRIES).find(|p| {
+        // Nor before a crack that drinks: whatever is let fall there would slip off the lid, out of its reach.
+        let mouth = self.secrets.mouth.map(|m| m.lip());
+        let drinks = |p: &(f32, f32, f32)| mouth.is_some_and(|c| (c.0 - p.0).hypotenuse(c.1 - p.1) < 1.6);
+        all.into_iter().filter(|p| !drinks(p)).take(TRIES).find(|p| {
             let mut with = f.clone();
             let i = with.idx(p.0, p.1);
             with.flags[i] |= SOLID;

@@ -36,11 +36,15 @@ fn a_fight_without_it_has_none_of_it() {
 fn balm_is_a_little_slick() {
     let coasts = |s: Option<Stuff>| {
         let mut w = lab();
-        if let Some(s) = s { for i in 0..9 { w.lab_pour(s, 6.5 + i as f32, 7.); } }
+        if let Some(s) = s { for i in 0..18 { w.lab_pour(s, 6.5 + i as f32 * 0.5, 7.); } }
         (w.player.x, w.player.y) = (7., 7.);
         for _ in 0..40 { w.step(&Input { mx: 1., sprint: true, aim: Some(0.), ..Default::default() }); }
         let from = w.player.x;
-        for _ in 0..80 { w.step(&Input { aim: Some(0.), ..Default::default() }); }
+        for _ in 0..80 {
+            w.step(&Input { aim: Some(0.), ..Default::default() });
+            // One dry cell on the way stops them as stone does.
+            assert_eq!(w.pools.at(w.player.x, w.player.y).map(|c| c.0), s, "underfoot at {}", w.player.x);
+        }
         w.player.x - from
     };
     let (stone, balm, oil) = (coasts(None), coasts(Some(Stuff::Balm)), coasts(Some(Stuff::Oil)));

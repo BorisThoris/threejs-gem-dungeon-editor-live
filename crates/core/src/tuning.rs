@@ -181,6 +181,9 @@ pub const BONE_CLAWS: f32 = 0.8;
 pub const BONE_WINDUP: f32 = 0.5;
 /// Slower than a sprint and faster than a walk: catching it means running.
 pub const THIEF_SPEED: f32 = 6.;
+/// How far off, in tiles, a thief gets its hand into somebody's purse: further than anybody has to stay out of their face.
+pub const THIEF_REACH: f32 = 1.1;
+const _: () = assert!(THIEF_REACH > fair::APART * fair::APART_MOST);
 /// When it comes, and once it has been out for so many seconds: just past a sprint, so running buys time and nothing else.
 pub const REAPER_SPEED: f32 = 6.5;
 pub const REAPER_LAST: f32 = 8.4;
@@ -4516,8 +4519,6 @@ pub mod tumble {
     /// How far to one side a walker sets their feet to bring the body round what caught it, and how far feet and trunk can be apart
     /// before the feet go after it, in tiles.
     pub const STEPS_ROUND: f32 = 0.3;
-    /// For so many seconds they keep to the side that looks shorter, and for so many they try the other.
-    pub const KEEPS_SIDE: (f32, f32) = (3., 1.);
     pub const PARTED: f32 = 0.5;
     /// Side of a bin of nearby contact grains, in tiles.
     pub const WALL_CELL: f32 = 0.25;
@@ -5668,7 +5669,8 @@ pub mod wall_pose {
     pub const GAP: f32 = 0.001;
     pub const FITS: usize = 4;
     /// How far a delver shifts to one side to get past the edge of an open leaf, in tiles, and in how many tries that is looked for.
-    pub const EASES_PAST: f32 = 0.3;
+    /// As wide as they are: whoever makes for the middle of the tile that the leaf ends in gets round it.
+    pub const EASES_PAST: f32 = 0.6;
     pub const EASE_TRIES: usize = 6;
     /// Whoever gets less than this share of a step forward has been stopped by the leaf.
     pub const STOPPED: f32 = 0.25;

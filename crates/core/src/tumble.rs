@@ -767,8 +767,10 @@ impl World {
             loaded = palm.and_then(|p| p.held).map(|p| PalmLoad { at: p.at + rise, floor: p.floor + z, ..p });
             if met && let Some((body, (target, _))) = l.limbs.first().zip(pull.to.first()).filter(|(l, _)| l.mass > 0.) {
                 // A step can run out of room at the trunk. Do not let the mind go on ahead of the body. Whoever is steady and goes
-                // quietly about keeps the step: there is room for the feet, and the trunk turns itself through behind them.
-                let quiet = matches!(m.mode, Mode::Idle | Mode::Wander) && m.flung == (0., 0.) && l.dazed <= 0. && l.firm >= 1.;
+                // quietly about keeps the step: there is room for the feet, and the trunk turns itself through behind them. Where it does
+                // not, and the feet would have to come back for it at every step, they go round like anybody else.
+                let behind = (target.0 - body.at.0).hypotenuse(target.1 - body.at.1) > PARTED;
+                let quiet = !behind && matches!(m.mode, Mode::Idle | Mode::Wander) && m.flung == (0., 0.) && l.dazed <= 0. && l.firm >= 1.;
                 let travel = V(m.x - m.px, m.y - m.py, 0.);
                 let direction = travel.norm();
                 let lags = *target - body.at;
@@ -782,10 +784,7 @@ impl World {
                         && m.flung == (0., 0.) && l.dazed <= 0. && l.firm >= crate::tuning::footing::CONTROL;
                     let left = V(-direction.1, direction.0, 0.);
                     let strays = lags.dot(left);
-                    // Whoever is caught there still has gone as far as that side lets them, and tries the other for a while.
-                    let other = (self.time + m.id as f32) % (KEEPS_SIDE.0 + KEEPS_SIDE.1) >= KEEPS_SIDE.0;
-                    let round = if (stop - body.at).dot(left) > 0. { -1. } else { 1. };
-                    let side = if other { -round } else if strays.abs() > GRAIN { strays.signum() } else { round };
+                    let side = if strays.abs() > GRAIN { strays.signum() } else if (stop - body.at).dot(left) > 0. { -1. } else { 1. };
                     if walks && strays * side < STEPS_ROUND { self.mob_slides(m, left.0 * side * took, left.1 * side * took, 0.3, true); }
                 }
                 // Something can push the bones aside, as a door does. The feet go after them, or a leaf would come to lie between the two.
