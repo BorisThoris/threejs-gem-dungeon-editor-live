@@ -117,7 +117,8 @@ fn a_ball_goes_through_a_hole_and_not_through_what_is_beside_it() {
         w.lab_blocks_out(7, 8, hole.0, hole.1);
         go(&mut w, &Input::default(), 1.);
         w.lab_guard(10.5, 8.5, false);
-        for m in &mut w.mobs { m.set(Mode::Sleep); }
+        // On its feet: who sleeps lies lower than the hole.
+        for m in &mut w.mobs { m.set(Mode::Idle); }
         (w.player.x, w.player.y, w.player.weapon) = (4.5, 8.5, Weapon::Pistol);
         let (hp, had) = (w.mobs[0].hp, w.mobs[0].body.left);
         assert_eq!(gem_core::masonry::room_in(&w.floor, 7.3, 8.3).map(|r| (r.0 <= hole.0 + 0.01, r.1 >= hole.1 - 0.01)), Some((true, true)));
@@ -176,13 +177,14 @@ fn a_wall_that_has_lost_one_block_stands() {
     for n in gem_asked::seeds(12) {
         let mut w = World::new(seed(n), Delver::ALL[0]);
         w.mobs.clear();
-        assert!(w.floor.walls.of.is_empty());
+        // Some walls are torn before anybody comes.
+        let torn = out(&w).len();
         let may: Vec<(i32, i32)> = (0..w.floor.tiles.len()).map(|i| (i as i32 % w.floor.w, i as i32 / w.floor.w)).filter(|p| w.wall_gives(p.0, p.1) && w.building.weak_at(p.0, p.1).is_none() && SIDES.iter().any(|s| open(&w, p.0 + s.0, p.1 + s.1))).step_by(5).collect();
         let mut one = w.clone();
         // The one that lies at a man's chest, on whichever side.
         for (i, p) in may.iter().enumerate() { one.lab_block_out([p.0 as f32 + 0.25 + 0.5 * (i % 2) as f32, p.1 as f32 + 0.25 + 0.5 * (i / 2 % 2) as f32, 1.2]); }
         let had = out(&one);
-        assert!(had.len() * 3 > may.len() * 2, "{} of {}", had.len(), may.len());
+        assert!((had.len() - torn) * 3 > may.len() * 2, "{} of {}, and {torn} before", had.len() - torn, may.len());
         go(&mut one, &Input::default(), 6.);
         assert_eq!(out(&one), had, "one block each, seed {n}");
         let mut apart: Vec<(i32, i32)> = vec![];
@@ -337,7 +339,8 @@ fn a_hundred_open_walls_are_cheap_to_keep() {
     let (bytes, tiles) = w.floor.walls.weighs();
     println!("{tiles} tiles in {bytes} bytes; {idle:.3} ms a step before, {after:.3} after; the save is {save} bytes, and {} now", w.checkpoint().len());
     assert!(bytes < 600_000 && w.checkpoint().len() == save);
-    let lie = w.lost.iter().filter(|l| l.shard.is_some()).count();
+    // Laid roof keeps its body until its grains find somewhere to settle. All else gives way to the budget.
+    let lie = w.lost.iter().filter(|l| l.shard.is_some() && l.figure != gem_matter::Figure::RoofTile).count();
     assert!(lie <= gem_core::tuning::shards::MOST, "{lie}");
 }
 

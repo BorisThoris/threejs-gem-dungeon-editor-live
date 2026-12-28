@@ -117,9 +117,12 @@ fn every_place_has_an_answer() {
     let i = (0..f.tiles.len()).find(|i| f.tiles[*i] == map::Tile::Floor && f.deck_over(*i).is_none()).unwrap();
     let (x, y) = ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5);
     assert!(f.stands_at([x, y, f.ground[i] + 0.5]).is_none());
-    assert_eq!(f.stands_at([x, y, f.ground[i] - 0.5]).unwrap().0.kind, Kind::Rock);
-    assert_eq!(f.stands_at([x, y, f.ceil[i] + 5.]).unwrap().0.kind, Kind::Rock);
-    assert_eq!(f.stands_at([-3., 5., 0.]).unwrap().0.kind, Kind::Rock);
+    // Under it, over it and off the map nobody laid anything, and it is earth or rock as its bed is.
+    for at in [[x, y, f.ground[i] - 0.5], [x, y, f.ceil[i] + 5.], [-3., 5., 0.]] {
+        let p = f.stands_at(at).unwrap().0;
+        let kind = if matches!(p.of, Stuff::Earth | Stuff::Sand | Stuff::Clay | Stuff::Gravel) { Kind::Earth } else { Kind::Rock };
+        assert!(p.id.ground() && p.kind == kind, "{p:?} at {at:?}");
+    }
     // A shaft from under the floor to over the roof: rock, air, rock, and nothing twice.
     let all = f.stands_in([x - 0.1, y - 0.1, f.ground[i] - 3.], [x + 0.1, y + 0.1, f.ceil[i] + 3.], true);
     let mut ids: Vec<_> = all.pieces.iter().map(|p| p.id).collect();
@@ -259,7 +262,7 @@ fn floors_and_roofs_are_pieces_too() {
                     assert!(own.iter().any(|j| j.side as usize == UP && j.to.is_some() == bearer), "it is walked on, or bears what is: {own:?}");
                     let under = f.stands_at([m[0], m[1], p.from[2] - 0.01]).unwrap().0;
                     // A board may have its middle over a bearer, and then lies on that; whatever else there is lies on the ground.
-                    if under.kind != Kind::Rock { on_bearers += 1; assert!(!bearer && p.of == Stuff::Wood && under.of == Stuff::Wood && under.kind == Kind::Laid && (under.to[2] - p.from[2]).abs() < 0.001 && under.id != p.id, "{p:?} lies on {under:?}"); }
+                    if !under.id.ground() { on_bearers += 1; assert!(!bearer && p.of == Stuff::Wood && under.of == Stuff::Wood && under.kind == Kind::Laid && (under.to[2] - p.from[2]).abs() < 0.001 && under.id != p.id, "{p:?} lies on {under:?}"); }
                 }
             }
         }

@@ -14,6 +14,8 @@ fn worlds(n: u32) -> impl Iterator<Item = World> { gem_asked::seeds(n).flat_map(
 fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { w.player.lives = 9; w.step(&Input { aim: Some(w.player.face), ..Default::default() }); w.audit().unwrap(); } }
 fn press(w: &mut World, i: Input, s: f32) { w.player.lives = 9; w.step(&Input { aim: Some(w.player.face), ..i }); wait(w, s); }
 fn hit(w: &mut World) { press(w, Input { attack: true, ..Default::default() }, 0.8); }
+/// The same, down at the side of a crate or a barrel a tile off: a level blow goes over it.
+fn hit_low(w: &mut World) { press(w, Input { attack: true, pitch: ((0.4 - tuning::EYE_H) / 0.65).atan(), ..Default::default() }, 0.8); }
 fn put(w: &mut World, x: f32, y: f32, at: (f32, f32)) { let p = &mut w.player; (p.x, p.y, p.px, p.py, p.face) = (x, y, x, y, (at.1 - y).atan2(at.0 - x)); }
 /// On the tile in front of a hollow, looking at it.
 fn before(w: &mut World, k: usize) -> (f32, f32) { let h = &w.secrets.hollows[k]; let (c, o) = (h.crack(), h.out); put(w, c.0 + o.0 as f32 * 0.7, c.1 + o.1 as f32 * 0.7, c); c }
@@ -312,6 +314,7 @@ fn what_is_in_a_thing_is_heard_and_comes_out_of_it_once() {
     // Kicked, and struck with a blade: a kick may well be the end of it, and what was in it comes out of it as well.
     for kind in ["Statue", "Pillar", "Crate", "Barrel"] { for kick in [true, false] {
         let (mut w, at) = World::lab_secret(1, kind);
+        let blow = if matches!(kind, "Crate" | "Barrel") { hit_low } else { hit };
         let s = *w.secrets.stowed.iter().find(|s| (w.floor.things[s.thing].x, w.floor.things[s.thing].y) == at).unwrap();
         let near = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].into_iter().map(|d| (at.0 + d.0, at.1 + d.1)).find(|p| w.floor.tile(p.0, p.1).open() && w.floor.flags[w.floor.idx(p.0, p.1)] & SOLID == 0).unwrap();
         // A torch within reach would get the kick instead.
@@ -323,12 +326,12 @@ fn what_is_in_a_thing_is_heard_and_comes_out_of_it_once() {
             press(&mut w, Input { kick: true, ..Default::default() }, 0.7);
             assert!(w.events.iter().any(|e| e.kind == Ev::Shift && e.n == 1.), "{kind} says nothing");
             // It may lie there whole.
-            for _ in 0..6 { if w.floor.things[s.thing].gone { break; } hit(&mut w); }
+            for _ in 0..6 { if w.floor.things[s.thing].gone { break; } blow(&mut w); }
             wait(&mut w, 3.);
             while let Some(b) = w.bowled.first().map(|b| b.id) { w.lost.retain(|l| l.id != b); wait(&mut w, 0.1); }
         }
         let mut blows = 0;
-        while !w.floor.things[s.thing].gone && blows < 60 { hit(&mut w); blows += 1; }
+        while !w.floor.things[s.thing].gone && blows < 60 { blow(&mut w); blows += 1; }
         println!("{kind}: {blows} blows, {:?}", s.what);
         assert!(kick || (1..30).contains(&blows), "{kind}: {blows}");
         wait(&mut w, 0.3);

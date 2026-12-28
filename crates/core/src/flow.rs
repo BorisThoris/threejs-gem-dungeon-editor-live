@@ -195,8 +195,10 @@ impl World {
         let stamp = self.pools.run.stamp;
         seen[from as usize] = stamp;
         let (mut left, mut edge, mut been) = (much, vec![(0f32, from)], 1);
+        // What heaps is counted to the last unit.
+        let least = if rests(stuff).is_some() { 0. } else { REST };
         // Nearest first, so it spreads round; walls turn it, doors do not.
-        while left > REST && been < REACHES {
+        while left > least && been < REACHES {
             let Some(k) = (0..edge.len()).min_by(|a, b| edge[*a].0.against(&edge[*b].0)) else { break };
             let (_, at) = edge.swap_remove(k);
             // What heaps comes a full cell deep to each, and slides from there.
@@ -209,7 +211,7 @@ impl World {
         }
         self.pools.run.seen = seen;
         // So little is what the sums leave over: all of it has found room.
-        if left > REST { left } else { 0. }
+        if left > least { left } else { 0. }
     }
 
     /// As much of `s` as there is room for goes into a cell, on or under what lies there or against it, as the bank says. Says

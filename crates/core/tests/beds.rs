@@ -70,8 +70,25 @@ fn wet(beds: &[(Ground, f32)], water: Option<(f32, f32)>, hole: (i32, i32, i32, 
     w.lab_unroof(hole.0, hole.1, hole.2, hole.3);
     w
 }
-/// What the pools of the room have in them of what fell is as much as fell, to the last grain, and nothing else is heaped there.
-fn adds_up(w: &World) { for (k, (lies, fell)) in heaped(w).into_iter().enumerate() { assert_eq!((lies, w.pools.over(HEAPS[k])), (fell, 0.), "{:?}", HEAPS[k]); } }
+/// What the pools of the room have in them of what fell is as much as fell, to the last grain. Nothing else is heaped there but
+/// gravel of the laid roof, and of that no more than its slabs have lost.
+fn adds_up(w: &World) {
+    for (k, (lies, fell)) in heaped(w).into_iter().enumerate() {
+        let s = HEAPS[k];
+        assert_eq!(w.pools.over(s), 0., "{s:?}");
+        if s != gem_matter::Stuff::Gravel { assert_eq!(lies, fell, "{s:?}"); continue; }
+        let (more, lost) = (lies - fell, roof_lost(w));
+        assert!((-0.01..=lost + 0.01).contains(&more), "{s:?}: {lies} lies, {fell} fell, and the roof lost {lost}");
+    }
+}
+/// How much the slabs that came down have lost of all they can be made of, as it would lie in the pools.
+fn roof_lost(w: &World) -> f32 {
+    use gem_core::tuning::{heaps::HIGH, wet::CELLS};
+    use gem_matter::{Figure, GRAIN, plan};
+    let had = w.building.fallen.len() * plan(Figure::RoofTile).slots.len();
+    let holds: usize = w.lost.iter().filter(|l| l.figure == Figure::RoofTile).map(|l| l.body.left as usize).sum();
+    had.saturating_sub(holds) as f32 * GRAIN * GRAIN * GRAIN * (CELLS * CELLS) as f32 / HIGH
+}
 const HEAPS: [gem_matter::Stuff; 4] = { use gem_matter::Stuff::*; [Gravel, Clay, Earth, Sand] };
 /// Of each of them how much lies in the pools, and how much fell.
 fn heaped(w: &World) -> [(f32, f32); 4] {

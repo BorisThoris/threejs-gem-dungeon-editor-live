@@ -441,9 +441,14 @@ fn mend_hangs_a_door_again_for_wood() {
     look(&mut w, 1., a);
     assert!(w.floor.doors[i].open > 0.9);
 }
+/// Before a cracked wall that is faced with stone.
+fn weak_stone() -> World {
+    let stone = |w: &World| { let k = &w.building.weak[0]; w.floor.faced((k.y * w.floor.w + k.x) as usize) == Stuff::Stone };
+    (1..80).map(World::lab_weak).find(stone).expect("a cracked wall of stone")
+}
 #[test]
 fn mend_closes_a_gap_that_can_be_opened_again() {
-    let mut w = World::lab_weak(1);
+    let mut w = weak_stone();
     let a = w.player.face;
     let k = *w.building.weak.iter().min_by(|p, q| { let d = |k: &building::Weak| (k.x as f32 + 0.5 - w.player.x).hypot(k.y as f32 + 0.5 - w.player.y); d(p).total_cmp(&d(q)) }).unwrap();
     let (kx, ky) = (k.x as f32 + 0.5, k.y as f32 + 0.5);
@@ -540,7 +545,7 @@ fn wounding_and_mending_an_enemy_fills_no_store() {
 fn breaking_and_mending_never_pays() {
     let mut crates = empty();
     at(&mut crates, 6.5, 8.2);
-    let mut weak = World::lab_weak(1);
+    let mut weak = weak_stone();
     let a = weak.player.face;
     let d = nav::ray(&weak.floor, weak.player.x, weak.player.y, a, 9.);
     let (x, y) = (weak.player.x + a.cos() * (d - 0.8), weak.player.y + a.sin() * (d - 0.8));

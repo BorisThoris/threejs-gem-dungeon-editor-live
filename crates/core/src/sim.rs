@@ -386,6 +386,8 @@ impl World {
         if !spoil.is_empty() {
             for pile in spoil { self.pour(pile.stuff, pile.x, pile.y, pile.much); }
             self.heaps_rest();
+            // What came out of the walls may lie on crumbs, and what that adds on the next tile's.
+            for _ in 0..8 { self.crumbs_covered(true); }
         }
         self.roots_bedded();
         self.furnish_works();

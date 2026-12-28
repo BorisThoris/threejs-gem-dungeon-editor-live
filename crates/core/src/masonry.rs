@@ -938,8 +938,11 @@ impl World {
         for ((n, k), (lost, faces)) in per_stone {
             let walls = &mut self.floor.walls;
             let b = &mut walls.of[n].blocks[k];
+            let was = b.worn();
             b.sound = (b.sound - lost as f32 / b.volume()).larger(0.);
-            walls.loose |= b.sound <= 0.;
+            let (worn, out) = (b.worn() != was, b.sound <= 0.);
+            walls.wears += worn as u32;
+            walls.loose |= out;
             walls.moves(n);
             if faces != 0 { self.wall_cut_ties(n, k, faces); }
         }

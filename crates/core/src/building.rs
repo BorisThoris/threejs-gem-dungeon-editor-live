@@ -236,8 +236,9 @@ impl World {
         }
         self.strikes_fire(of, (at.0, at.1, h), Some(way), (0.05 * force).larger(crate::tuning::flakes::DULL_RING));
         self.strain(m.x, m.y, (-s.0, -s.1), V(at.0, at.1, chip.h), force);
-        // A shallow scrape spends the same reduced share of work on cracking the stone.
-        if !weak && !yard && !(stone && of == Stuff::Gem && cuts_grains) && self.wall_gives(m.x, m.y) { self.wall_struck(m.x, m.y, m.side as usize, m.along, g + h, force * scar.raised(3)); }
+        // Cave rock takes only the share that its shallow scar shows. What was laid takes the whole blow at its joints.
+        let work = if cave { force * scar.raised(3) } else { force };
+        if !weak && !yard && !(stone && of == Stuff::Gem && cuts_grains) && self.wall_gives(m.x, m.y) { self.wall_struck(m.x, m.y, m.side as usize, m.along, g + h, work); }
     }
 
     fn yard_grain_wall(&self, x: i32, y: i32) -> bool {

@@ -381,6 +381,8 @@ fn a_heap_covers_what_is_low_behind_it() {
         w.player.weapon = data::Weapon::Pistol;
         w.player.weapons = vec![data::Weapon::Pistol];
         let id = w.lab_beast(kind, 9.5, 4.9);
+        // Up and about: who sleeps lies low.
+        w.mobs.iter_mut().find(|m| m.id == id).unwrap().set(Mode::Idle);
         let lives = |w: &World| w.mobs.iter().find(|m| m.id == id && m.fightable()).map_or(0, |m| m.hp);
         let was = lives(&w);
         w.step(&Input { attack: true, aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() });
