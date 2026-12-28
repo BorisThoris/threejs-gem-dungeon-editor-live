@@ -51,7 +51,8 @@ pub enum Between { UseItem(usize), Swap(usize, usize), Equip(Weapon), EquipIn(cr
     Anew(u32), /// Floors break open in this run onto what lies under them, and so places stay as well: said once, before its first step.
     Breaks, /// The run becomes the lab's two rooms, one under the other: only a tape for proving begins so.
     Two,
-    Pack(usize, usize, usize, Item), ChooseFind(Weapon, u32), Share(crate::share::Share), Locker(crate::locker::Locker), ToLocker, Strap(Weapon), ReadySupport(crate::wield::Hand, crate::wield::Support), LayArm(Weapon), StowArm(Weapon), ThrowArm, Unarmed }
+    Pack(usize, usize, usize, Item), ChooseFind(Weapon, u32), Share(crate::share::Share), Locker(crate::locker::Locker), ToLocker, Strap(Weapon), ReadySupport(crate::wield::Hand, crate::wield::Support), LayArm(Weapon), StowArm(Weapon), ThrowArm, Unarmed,
+    SheathLoadout, AssignLoadout(crate::wield::Hand, Weapon), AssignBack(Weapon) }
 impl Between {
     pub fn on(&self, w: &mut World) {
         match self {
@@ -66,6 +67,9 @@ impl Between {
             Between::Strap(who) => { w.player.strap(*who); }
             Between::ThrowArm => { w.throw_held_arm(); }
             Between::Unarmed => { w.go_unarmed(); }
+            Between::SheathLoadout => { let said = w.sheath_loadout(); w.loadout_notice(said); }
+            Between::AssignLoadout(hand, weapon) => { let said = w.assign_loadout(*hand, *weapon); w.loadout_notice(said); }
+            Between::AssignBack(weapon) => { let said = w.assign_back(*weapon); w.loadout_notice(said); }
             Between::StowArm(who) => { w.stow_arm(*who); }
             Between::LayArm(who) => { w.lay_arm(*who); }
             Between::EquipIn(hand, k) => { w.equip_in(*hand, *k); }
@@ -97,6 +101,9 @@ impl Between {
             Between::Strap(w) => write!(o, "do strap {}", *w as usize),
             Between::ThrowArm => write!(o, "do throw-arm"),
             Between::Unarmed => write!(o, "do unarmed"),
+            Between::SheathLoadout => write!(o, "do sheath"),
+            Between::AssignLoadout(hand, w) => write!(o, "do assign {} {}", *hand as u8, *w as usize),
+            Between::AssignBack(w) => write!(o, "do shoulder {}", *w as usize),
             Between::StowArm(w) => write!(o, "do stow {}", *w as usize),
             Between::LayArm(w) => write!(o, "do lay {}", *w as usize),
             Between::Share(s) => match s {
@@ -140,6 +147,8 @@ impl Between {
             "strap" => Between::Strap(Weapon::from_index(of.parse().ok()?)?),
             "throw-arm" if of.is_empty() => Between::ThrowArm,
             "unarmed" if of.is_empty() => Between::Unarmed,
+            "sheath" if of.is_empty() => Between::SheathLoadout,
+            "shoulder" => Between::AssignBack(Weapon::from_index(of.parse().ok()?)?),
             "stow" => Between::StowArm(Weapon::from_index(of.parse().ok()?)?),
             "lay" => Between::LayArm(Weapon::from_index(of.parse().ok()?)?),
             "offer" | "ask" => {
@@ -150,10 +159,11 @@ impl Between {
             "answer" => { let (id, yes) = of.split_once(' ')?; Between::Share(crate::share::Share::Answer(id.parse().ok()?, yes == "1")) }
             "find" => { let (w, mark) = of.split_once(' ')?; Between::ChooseFind(Weapon::from_index(w.parse().ok()?)?, mark.parse().ok()?) }
             "equip" => Between::Equip(Weapon::from_index(of.parse().ok()?)?),
-            "grip" => {
+            "grip" | "assign" => {
                 let (hand, k) = of.split_once(' ')?;
                 let hand = match hand { "0" => crate::wield::Hand::Right, "1" => crate::wield::Hand::Left, _ => return None };
-                Between::EquipIn(hand, Weapon::from_index(k.parse().ok()?)?)
+                let weapon = Weapon::from_index(k.parse().ok()?)?;
+                if what == "grip" { Between::EquipIn(hand, weapon) } else { Between::AssignLoadout(hand, weapon) }
             }
             "hold" => {
                 use crate::wield::{Hand, Support};
@@ -192,16 +202,17 @@ pub struct Given { mx: u32, my: u32, pitch: u32, aim: Option<u32>, /// The butto
 impl From<&Input> for Given {
     fn from(i: &Input) -> Given {
         // Every field by name: a new one that is not on the tape would be a run that does not play back.
-        let Input { mx, my, pitch, aim, sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, slot, toss, toss_force, bag, power, heavy, offhand, bench, combat, jump, low, offhand_draw, throw_arm, use_held } = *i;
-        let down = [sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, power, toss, bag, heavy, offhand, combat].iter().enumerate().fold(((slot & 63 | (toss_force & 3) << 6) as u64) << 16 | (bench as u64) << 24 | (jump as u64) << 32 | (low as u64) << 33 | (offhand_draw as u64) << 34 | (throw_arm as u64) << 35 | (use_held as u64) << 36, |n, (k, on)| n | (*on as u64) << k);
+        let Input { mx, my, pitch, aim, sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, slot, toss, toss_force, bag, power, heavy, offhand, bench, combat, jump, low, offhand_draw, throw_arm, use_held, loadout } = *i;
+        let loadout = if loadout <= 4 { loadout } else { 0 };
+        let down = [sprint, attack, kick, use_, lamp, bar, mark, drop_key, next, prev, power, toss, bag, heavy, offhand, combat].iter().enumerate().fold(((slot & 63 | (toss_force & 3) << 6) as u64) << 16 | (bench as u64) << 24 | (jump as u64) << 32 | (low as u64) << 33 | (offhand_draw as u64) << 34 | (throw_arm as u64) << 35 | (use_held as u64) << 36 | (loadout as u64) << 37, |n, (k, on)| n | (*on as u64) << k);
         Given { mx: mx.to_bits(), my: my.to_bits(), pitch: pitch.to_bits(), aim: aim.map(f32::to_bits), down }
     }
 }
 impl Given {
-    fn read_down(v: &str) -> Option<u64> { u64::from_str_radix(v, 16).ok().filter(|n| *n < 1 << 37) }
+    fn read_down(v: &str) -> Option<u64> { u64::from_str_radix(v, 16).ok().filter(|n| *n >> 37 <= 4) }
     pub fn input(&self) -> Input {
         let (f, d) = (f32::from_bits, |k: u32| self.down >> k & 1 == 1);
-        Input { mx: f(self.mx), my: f(self.my), pitch: f(self.pitch), aim: self.aim.map(f), sprint: d(0), attack: d(1), kick: d(2), use_: d(3), lamp: d(4), bar: d(5), mark: d(6), drop_key: d(7), next: d(8), prev: d(9), power: d(10), toss: d(11), bag: d(12), heavy: d(13), offhand: d(14), combat: d(15), jump: d(32), low: d(33), offhand_draw: d(34), throw_arm: d(35), use_held: d(36), bench: (self.down >> 24) as u8, slot: (self.down >> 16 & 63) as u8, toss_force: (self.down >> 22 & 3) as u8 }
+        Input { mx: f(self.mx), my: f(self.my), pitch: f(self.pitch), aim: self.aim.map(f), sprint: d(0), attack: d(1), kick: d(2), use_: d(3), lamp: d(4), bar: d(5), mark: d(6), drop_key: d(7), next: d(8), prev: d(9), power: d(10), toss: d(11), bag: d(12), heavy: d(13), offhand: d(14), combat: d(15), jump: d(32), low: d(33), offhand_draw: d(34), throw_arm: d(35), use_held: d(36), loadout: (self.down >> 37) as u8, bench: (self.down >> 24) as u8, slot: (self.down >> 16 & 63) as u8, toss_force: (self.down >> 22 & 3) as u8 }
     }
 }
 

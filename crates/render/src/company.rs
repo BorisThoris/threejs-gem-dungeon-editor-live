@@ -35,8 +35,8 @@ const WITHIN: f32 = 0.5;
 pub(crate) const LOOK_AT_BODY: f32 = -0.62;
 
 type Held = (Figure, Body, Option<(V, R)>);
-struct One { id: u32, own: bool, used: bool, arrival: f32, slung: [Option<Slung>; 2], at: (f32, f32), now: Moves, since: f32, weapon: Weapon, shows: Option<Shows>, body: Body, blades: [Option<Held>; 2], draws: draw::Draws, blades_in_motion: dual::Blades, support: support::Passes, brace: f32, caught: Option<(Weapon, Hand, f32)>, shield_jolt: [f32; 2], moved: [Option<(Weapon, Held)>; 2], held: [Option<(Weapon, Grip)>; 2], putting: Option<Transfer> }
-struct Slung { weapon: Weapon, wear: (u32, u32), figure: Figure, body: Body }
+struct One { id: u32, own: bool, used: bool, arrival: f32, slung: [Option<Slung>; 3], at: (f32, f32), now: Moves, since: f32, weapon: Weapon, shows: Option<Shows>, body: Body, blades: [Option<Held>; 2], draws: draw::Draws, blades_in_motion: dual::Blades, support: support::Passes, brace: f32, caught: Option<(Weapon, Hand, f32)>, shield_jolt: [f32; 2], moved: [Option<(Weapon, Held)>; 2], held: [Option<(Weapon, Grip)>; 2], putting: Option<Transfer> }
+struct Slung { weapon: Weapon, wear: (u32, u32), held: Held }
 
 #[derive(Default)]
 pub struct Company { all: Vec<One>, parts: Vec<Part>, /// Newer than any body there was.
@@ -141,19 +141,20 @@ impl Company {
             one.draws.stows.step(p, s.dt, show);
             Hand::ALL.map(|h| one.draws.moving(h))
         };
+        let bend = moving.iter().flatten().map(|m| m.reach.bending()).fold(0., f32::max);
+        if bend > 0. {
+            pose.low = pose.low.max(bend);
+            (pose.does, pose.u) = (moves::Does::Tend, bend);
+        }
+        let mounts = draw::Mounts::new(bob, item::satchel(f, &pose, bob), p.wears_satchel());
         let mut fixed = [None; 2];
         if moving.iter().any(Option::is_some) {
-            let bend = moving.iter().flatten().map(|m| m.reach.bending()).fold(0., f32::max);
-            if bend > 0. {
-                pose.low = pose.low.max(bend);
-                (pose.does, pose.u) = (moves::Does::Tend, bend);
-            }
             let ready = moves::hand_grips(f, &pose);
             for h in Hand::ALL {
                 if let Some(m) = moving[h.index()] {
                     let floor = m.floor.map(|grip| draw::in_body(grip, V(x, y, g), face));
-                    pose.reach[h.other().index()] = Some(m.reach.grip(h, ready, bob, floor));
-                    fixed[h.index()] = m.fixed.map(|place| draw::Reach::Place(place, 1.).grip(h, ready, bob, floor));
+                    pose.reach[h.other().index()] = Some(m.reach.grip(h, ready, mounts, floor));
+                    fixed[h.index()] = m.fixed.map(|place| draw::Reach::Place(place, 1.).grip(h, ready, mounts, floor));
                 }
             }
         }
@@ -282,23 +283,26 @@ impl Company {
                 });
                 trim(out);
             }
-            for (slot, (w, cached)) in p.slung_arms().into_iter().zip(&mut one.slung).enumerate() {
+            let [hip, strap] = p.slung_arms();
+            let mounted = [(DrawFrom::Hip, hip, mounts.hip), (DrawFrom::Back, strap, mounts.satchel),
+                (DrawFrom::Shoulder, p.back_weapon(), mounts.shoulder)];
+            for (slot, ((place, w, grip), cached)) in mounted.into_iter().zip(&mut one.slung).enumerate() {
                 let Some(w) = w else { *cached = None; continue };
-                let place = if slot == 0 { DrawFrom::Hip } else { DrawFrom::Back };
                 if moving.iter().flatten().any(|m| m.weapon == Some(w) && m.putting == Some(place)) { continue; }
                 let wear = (p.gear.nicked(w), p.gear.look_of(w));
                 if cached.as_ref().is_none_or(|a| a.weapon != w || a.wear != wear) {
-                    let (figure, body, _) = seen::blade_of(p, w, self.rev);
-                    self.rev = body.rev;
-                    *cached = Some(Slung { weapon: w, wear, figure, body });
+                    let held = seen::blade_of(p, w, self.rev);
+                    self.rev = held.1.rev;
+                    *cached = Some(Slung { weapon: w, wear, held });
                 }
-                let arm = cached.as_ref().unwrap();
-                let grip = draw::mount(slot, bob);
-                out.body(CARRY | seat << 2 | slot as u32, arm.figure, &arm.body, g, flash, 0., |parts, _| {
-                    moves::hold(arm.figure, &grip, parts);
-                    turn(parts);
-                });
-                trim(out);
+                let (figure, body, held) = &cached.as_ref().unwrap().held;
+                if let Some(way) = held { self.parts = in_grip(*figure, *way, grip.at, grip.turn, 1.); }
+                else { moves::hold(*figure, &grip, &mut self.parts); }
+                turn(&mut self.parts);
+                if coming < 1. || flash > 0. || !out.loose_weapon(*figure, body, &self.parts, g, 1.) {
+                    out.body(CARRY | seat << 3 | slot as u32, *figure, body, g, flash, 0., |parts, _| std::mem::swap(parts, &mut self.parts));
+                    trim(out);
+                }
             }
         }
         if let Some((f, b)) = p.gear.plates.as_ref().filter(|(f, _)| *f == Figure::Ironhand) {
@@ -347,8 +351,8 @@ impl Company {
                 if let Some(way) = held { self.parts = in_grip(*arm, *way, by.at, by.turn, 1.); }
                 else { moves::hold(*arm, &by, &mut self.parts); }
                 turn(&mut self.parts);
-                // The two mount slots use the lower two carry IDs for this seat.
-                let waiting = CARRY | seat << 2 | (2 + hand as u32);
+                // The mount slots use the lower three carry IDs for this seat.
+                let waiting = CARRY | seat << 3 | (3 + hand as u32);
                 out.body(waiting, *arm, blade, g, 0., 0., |parts, _| std::mem::swap(parts, &mut self.parts));
             }
             if let Some(t) = p.torch_held(h).filter(|_| moving[hand].is_none()) {

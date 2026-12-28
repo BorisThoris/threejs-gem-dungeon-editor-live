@@ -20,18 +20,22 @@ WebAssembly for the browser (WebGPU, or WebGL 2 where there is none).
 | Heavy move or draw a bow | V | hold Y |
 | Quick action | Z | hold Back |
 | Interact, hold for oversized weapons | E | X |
-| Raise or lower the lantern | L | Hold L3 and press A |
+| Raise or lower the lantern | `~` | Hold L3 and press A |
 | Bar a doorway | B | Hold L3 and press B |
-| Equip belt item | 1 to 4 | D-pad |
+| Draw or stow a weapon | 1 left, 2 back, 3 right | Satchel |
+| Stow all weapons | H | Satchel |
+| Equip belt item | 4 to 7 | D-pad |
 | Inventory, cycle map, pause | Tap I, Tab or M, Esc | Tap Back, hold L3 and press Y, Start |
 | Throw held weapon | G | Hold L3 and press X |
 | Throw a supply | Y to charge and release, or choose Throw in Inventory | Choose Throw in Inventory |
 | Work ether: tap to use, hold for the next power | C | hold L3 and press RB |
-| Mark a room, drop a key | H, X | Hold R3, tap L3 |
+| Mark a room, drop a key | J, X | Hold R3, tap L3 |
 
-Tap **I** to open Inventory. Hold it to take off or put on the satchel. Select a belt slot or choose **Equip** on a supply in Inventory to put it in your hand. Press the right-hand action to use it. Selecting the same slot again puts it away.
+Tap **I** to set the satchel down and open it. Left-click a weapon’s name to draw it into your left hand, or right-click for your right hand. Use the **L** and **R** buttons on touch or controller. The back button secures an oversized weapon diagonally across your back. Choose **Close and wear** to take the bag with you or **Leave here** to set out without it. The satchel shows the weight you still carry and how it affects your run.
 
-**Arms and runes** shows both hands, the hip loop and the back strap. Equip a weapon in either hand, stow it on a free strap, or set it down. Choose **Unarmed** to stow what fits and set down the weapons named in the menu. Hold **Interact** to pick up or swap an oversized weapon. Weapons go to free straps, and the prompt names anything you’ll set down. **Throw** in Arms and runes also works without a controller chord.
+Press **1**, **2**, or **3** to draw or stow that slot’s weapon. **H** puts your weapons away so you can fight with your fists. A weapon still weighs the same when you sheath it. To lighten your load, leave weapons in courtyard storage or intentionally set them down. Hold **Interact** to pick up or swap an oversized weapon.
+
+Select a belt slot or choose **Equip** on a supply in the inventory to ready it. Use the right-hand action to use it. Selecting the same belt slot again puts it away.
 
 While unarmed, tap **Attack** to punch or hold and release for a power punch. **Right click** or the controller’s **RB** shoves. On touch, use **Punch** and **Shove**.
 

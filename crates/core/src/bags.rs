@@ -77,8 +77,12 @@ impl Player {
 
     /// The shorter arm on a hip loop and a longer one cinched to the bag. Polearms and odd pieces need a hand.
     pub fn slung_arms(&self) -> [Option<crate::Weapon>; 2] {
+        self.slung_without(None)
+    }
+
+    pub(crate) fn slung_without(&self, drawing: Option<crate::Weapon>) -> [Option<crate::Weapon>; 2] {
         let mut mounts = [None; 2];
-        for &weapon in self.weapons.iter().filter(|&&w| !self.arm_assigned(w)) {
+        for &weapon in self.weapons.iter().filter(|&&w| Some(w) != drawing && !self.arm_assigned(w)) {
             let Some(slot) = weapon.sling() else { continue };
             if slot == 1 && !self.wears_satchel() { continue; }
             mounts[slot].get_or_insert(weapon);
@@ -192,12 +196,15 @@ impl World {
     }
 
     pub fn arm_on_floor(&self) -> Option<crate::Weapon> {
-        if self.player.wears_satchel() { return None; }
-        if let Some(i) = self.satchel_left() { return self.satchel_arm(i); }
-        self.asleep.0.iter().flat_map(|l| &l.floor.things).find_map(|t| {
-            (t.kind == ThingKind::Satchel && !t.gone && t.state as usize == self.seated())
-                .then(|| crate::Weapon::from_index(t.v.checked_sub(1)? as usize)).flatten()
-        })
+        self.arm_on_floor_for(self.seated())
+    }
+
+    pub(crate) fn arm_on_floor_for(&self, seat: usize) -> Option<crate::Weapon> {
+        if self.seat(seat).wears_satchel() { return None; }
+        let owns = |t: &&Thing| t.kind == ThingKind::Satchel && !t.gone && t.state as usize == seat;
+        if let Some(satchel) = self.floor.things.iter().find(owns) { return crate::Weapon::from_index(satchel.v.checked_sub(1)? as usize); }
+        self.asleep.0.iter().flat_map(|l| &l.floor.things).filter(owns)
+            .find_map(|t| crate::Weapon::from_index(t.v.checked_sub(1)? as usize))
     }
 
     pub(crate) fn foreign_satchel_at(&self, x: f32, y: f32) -> bool {

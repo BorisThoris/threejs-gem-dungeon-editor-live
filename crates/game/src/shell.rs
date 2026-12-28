@@ -445,7 +445,8 @@ impl ApplicationHandler for App {
                 if down { self.sound.start(); }
                 #[cfg(not(target_arch = "wasm32"))]
                 if down && button == MouseButton::Left && let Some(t) = &mut self.game.trace { t.blow(Instant::now()); }
-                match button { MouseButton::Left => self.hands.click(0, down), MouseButton::Right => self.hands.click(1, down), _ => {} }
+                let play = self.game.playing() && !self.game.ui.packing();
+                match button { MouseButton::Left => self.hands.click_here(0, down, play), MouseButton::Right => self.hands.click_here(1, down, play), _ => {} }
             }
             WindowEvent::MouseWheel { delta, .. } => self.hands.scroll(match delta { MouseScrollDelta::LineDelta(_, y) => y, MouseScrollDelta::PixelDelta(p) => p.y as f32 / 60. }),
             WindowEvent::Touch(t) => { self.sound.start(); self.hands.finger(t.id, t.location.x as f32, t.location.y as f32, t.phase); }

@@ -64,7 +64,7 @@ impl World {
         let me = crate::heft::figure(self.delver);
         let tall = crate::smoke::tall(me);
         // What is hung on them pulls them lower, but never so low that keeping still would not help.
-        let floats = (dense(me) / QUICK * p.heft(self.delver) / crate::heft::bare(self.delver) * tall).smaller(tall * MOUTH - SPARE);
+        let floats = (dense(me) / QUICK * self.player_heft() / crate::heft::bare(self.delver) * tall).smaller(tall * MOUTH - SPARE);
         let fights = matches!(p.act, Act::Attack | Act::Kick);
         // Set down somewhere else is not dragged there.
         let far = (p.x - p.px).hypotenuse(p.y - p.py) > 1.;

@@ -71,6 +71,7 @@ pub struct Game {
     below: bool,
     primary_down: bool,
     item_press: bool,
+    opening_pack: bool,
     /// The run set aside for a visit to the practice yard.
     pub(crate) waiting: Option<Box<Game>>,
 }
@@ -116,7 +117,7 @@ impl Game {
             #[cfg(not(target_arch = "wasm32"))]
             trace: None,
             home, store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, writes: None, exact: false, hub: false, breaks: false, signs: 0, begins: None, dives: 0, taken: 0, lab: false, tools: Tools::default(),
-            waiting: None, taping: false, tape: None, day: None, ears: None, spoken: 0, yard_voice: Default::default(), step, below, primary_down: false, item_press: false, others: vec![],
+            waiting: None, taping: false, tape: None, day: None, ears: None, spoken: 0, yard_voice: Default::default(), step, below, primary_down: false, item_press: false, opening_pack: false, others: vec![],
         }
     }
 
@@ -173,6 +174,7 @@ impl Game {
     fn enter(&mut self, mut w: World) {
         self.ui.ready = None;
         self.item_press = false;
+        self.opening_pack = false;
         // What was being written is still that of the run that is left.
         if let Some(l) = self.writes.take() { self.written(l.ends()); }
         // The same floor again is not the one that has been drawn on.
@@ -306,7 +308,8 @@ impl Game {
         // The dungeon still runs while the hands sort the satchel. A click there cannot also be a blow.
         let worn = self.world.as_ref().is_some_and(|w| w.player.wears_satchel());
         let mut frame_hands = *hands;
-        if hands.input.use_ && !self.paused && self.world.as_ref().is_some_and(World::looking_at_locker) {
+        let packing_before = self.ui.packing();
+        if !packing_before && hands.input.use_ && !self.paused && self.world.as_ref().is_some_and(World::looking_at_locker) {
             self.ui.open_locker();
             self.paused = true;
             frame_hands.input.use_ = false;
@@ -315,20 +318,38 @@ impl Game {
             self.act(Action::Share(gem_core::share::Share::Answer(h.id, !hands.press.back)));
             frame_hands.input.use_ = false;
             (frame_hands.press.accept, frame_hands.press.back, frame_hands.press.pause) = (false, false, false);
-        } else if hands.input.use_ && !self.paused && let Some(i) = self.world.as_ref().and_then(World::guest_pack) {
+        } else if !packing_before && hands.input.use_ && !self.paused && let Some(i) = self.world.as_ref().and_then(World::guest_pack) {
             self.ui.inspect_pack(i);
             frame_hands.input.use_ = false;
         }
-        if hands.input.toss && hands.input.toss_force == 0 && !self.paused && let Some((seat, place, item)) = self.world.as_ref().and_then(|w| {
+        if !self.ui.packing() && hands.input.toss && hands.input.toss_force == 0 && !self.paused && let Some((seat, place, item)) = self.world.as_ref().and_then(|w| {
             let from = hands.press.belt_select?;
             Some((w.share_target()?, from, w.player.at(from)?))
         }) {
             self.act(Action::Share(gem_core::share::Share::Offer(seat, place, item)));
             (frame_hands.input.slot, frame_hands.input.toss, frame_hands.press.belt_select) = (0, false, None);
         }
+        let solo = true;
+        #[cfg(not(target_arch = "wasm32"))]
+        let solo = solo && self.party.is_none();
+        if solo && self.bot.is_none() && self.playing() && !self.ui.packing() && hands.device != Device::Pad && hands.press.inventory
+            && !hands.press.pause && let Some(w) = self.world.as_ref().filter(|w| w.phase == Phase::Play && w.player.stands() && w.player.act != Act::Dead)
+        {
+            if let Some(i) = w.open_pack() {
+                self.ui.open_pack(i);
+                frame_hands.press.inventory = false;
+                self.ui.ready = None;
+            } else if worn {
+                self.opening_pack = true;
+                frame_hands.input = Input { bag: true, ..Default::default() };
+                frame_hands.look = (0., 0.);
+                frame_hands.press = Press::default();
+                self.ui.ready = None;
+            }
+        }
         self.item_in_hand(&mut frame_hands);
-        let hands = &frame_hands;
         let packing = self.ui.packing();
+        let hands = &frame_hands;
         let outfits = !packing && !self.paused && self.world.as_ref().is_some_and(|w| w.depth == 0 && w.outfitter()
             && hands.input.use_ && w.looking_at_outfitter());
         if outfits {
@@ -341,14 +362,20 @@ impl Game {
             let guest = self.ui.visiting_pack();
             if guest && (hands.input.bag || hands.press.inventory) { self.ui.leave_pack(); }
             let input = Input { bag: !guest && (hands.input.bag || hands.press.inventory), ..Default::default() };
-            let press = Press { blow: false, power: false, heavy: false, combat: false, ..hands.press };
-            self.step(dt.min(0.1), &Hands { input, press, look: (0., 0.), ..*hands });
-            if hands.input.mx != 0. || hands.input.my != 0. { self.ui.leave_pack(); }
+            self.pending = Input { bag: self.pending.bag, ..Default::default() };
+            self.step(dt.min(0.1), &Hands { input, press: Press::default(), look: (0., 0.), ..*hands });
+        } else if self.opening_pack {
+            self.pending = Input { bag: self.pending.bag, ..Default::default() };
+            let input = Input { bag: hands.input.bag, ..Default::default() };
+            self.step(dt.min(0.1), &Hands { input, press: Press::default(), look: (0., 0.), ..*hands });
         } else { self.step(dt.min(0.1), hands); }
         if packing && !worn && self.world.as_ref().is_some_and(|w| w.player.wears_satchel()) { self.ui.putting_on_pack(); }
         if worn && self.bot.is_none() && hands.device != Device::Pad && let Some(i) = self.world.as_ref().and_then(World::open_pack) {
             self.ui.open_pack(i);
         }
+        let fallback_pack = self.opening_pack && !self.pending.bag && !self.ui.packing() && !self.paused
+            && self.world.as_ref().is_some_and(|w| w.phase == Phase::Play);
+        if !self.pending.bag || self.paused || self.ui.packing() { self.opening_pack = false; }
         if self.waiting.is_some() && self.world.as_ref().is_none_or(|w| w.phase != Phase::Play) {
             self.visit_yard();
             return;
@@ -361,7 +388,7 @@ impl Game {
             Some(gem_ui::Speech { who: l.who.name(), text: &l.text, near: (at.0 - w.player.x).hypot(at.1 - w.player.y) < 8. })
         }));
         let ctx = Ctx {
-            w: hands.ui.0, h: hands.ui.1, time: self.time, dt, press: Press { inventory: !packing && hands.press.inventory, ..hands.press }, device: hands.device, world: self.world.as_ref(), paused: self.paused, view: self.shown_view(), records: &self.records,
+            w: hands.ui.0, h: hands.ui.1, time: self.time, dt, press: Press { inventory: !packing && (hands.press.inventory || fallback_pack), ..hands.press }, device: hands.device, world: self.world.as_ref(), paused: self.paused, view: self.shown_view(), records: &self.records,
             can_resume: !self.saved.is_empty(), version: env!("GEM_VERSION"), key_name: hands.key_name, to_screen: hands.to_ui, can_exit: cfg!(not(target_arch = "wasm32")), panel: panel.as_ref(), tools: self.may_look(), speech,
         };
         let was = self.paused;
@@ -402,7 +429,7 @@ impl Game {
         let pressed = attack && !self.primary_down;
         self.primary_down = attack;
         if !attack { self.item_press = false; }
-        if !self.playing() { return; }
+        if !self.playing() || self.ui.packing() { return; }
         if self.ui.ready.is_some_and(|(slot, item)| self.world.as_ref().is_none_or(|w| w.phase != Phase::Play || w.player.at(slot) != Some(item))) {
             self.ui.ready = None;
         }
@@ -414,7 +441,7 @@ impl Game {
             self.item_press |= attack;
         }
         if self.ui.ready.is_some() && (input.kick || input.offhand || input.combat && !attack || input.throw_arm
-            || input.next || input.prev || input.bag || hands.press.pause || hands.press.inventory)
+            || input.next || input.prev || input.bag || input.loadout != 0 || hands.press.pause || hands.press.inventory)
         {
             self.ui.ready = None;
         }
@@ -589,7 +616,7 @@ impl Game {
         if self.party_acts(&a) { return; }
         // What is done from a menu happens between steps, and is as final.
         if let Action::ReadyItem(slot) = a { self.ready_item(slot); return; }
-        self.due |= matches!(a, Action::UseItem(_) | Action::Pack(..) | Action::Locker(_) | Action::ToLocker | Action::Strap(_) | Action::LayArm(_) | Action::StowArm(_) | Action::ThrowArm | Action::Unarmed | Action::Swap(..) | Action::Equip(_) | Action::EquipIn(..) | Action::ReadySupport(..) | Action::Guess(_) | Action::FaceCrown | Action::ClimbOut | Action::ContinueCycle);
+        self.due |= matches!(a, Action::UseItem(_) | Action::Pack(..) | Action::Locker(_) | Action::ToLocker | Action::Strap(_) | Action::LayArm(_) | Action::StowArm(_) | Action::ThrowArm | Action::Unarmed | Action::AssignLoadout(..) | Action::AssignBack(_) | Action::SheathLoadout | Action::Swap(..) | Action::Equip(_) | Action::EquipIn(..) | Action::ReadySupport(..) | Action::Guess(_) | Action::FaceCrown | Action::ClimbOut | Action::ContinueCycle);
         let does = self.tape.as_ref().and_then(|_| between(&a));
         match (a, &mut self.world) {
             (Action::Practice, _) => self.visit_yard(),
@@ -708,6 +735,21 @@ impl Game {
                 if !e.is_empty() { self.ui.say(&e); }
                 self.events.append(&mut w.events);
             }
+            (Action::AssignLoadout(hand, k), Some(w)) => {
+                let why = w.assign_loadout(hand, k);
+                if why.is_empty() { self.ui.ready = None; } else { self.ui.say(&why); }
+                self.events.append(&mut w.events);
+            }
+            (Action::AssignBack(k), Some(w)) => {
+                let why = w.assign_back(k);
+                if !why.is_empty() { self.ui.say(&why); }
+                self.events.append(&mut w.events);
+            }
+            (Action::SheathLoadout, Some(w)) => {
+                let why = w.sheath_loadout();
+                if why.is_empty() { self.ui.ready = None; } else { self.ui.say(&why); }
+                self.events.append(&mut w.events);
+            }
             (Action::Guess(n), Some(w)) => { let e = w.guess(&n); self.ui.say(if e.is_empty() { "All three are right, and settle." } else { &e }); }
             (Action::FaceCrown, Some(w)) => { w.face_crown(); self.view = View { yaw: w.player.face, pitch: 0. }; }
             (Action::ClimbOut, Some(w)) => w.climb_out(),
@@ -721,7 +763,7 @@ impl Game {
     pub fn read_again(&mut self) { let saved = self.store.get("run"); self.saved = if World::resume(&saved).is_some() { saved } else { String::new() }; }
     pub fn store(&self) -> &Store { &self.store }
     /// A tap still waiting for its first step belongs to the window that received it.
-    pub(crate) fn lost_focus(&mut self) { self.pending = Input::default(); self.ui.ready = None; self.primary_down = false; self.item_press = false; }
+    pub(crate) fn lost_focus(&mut self) { self.pending = Input::default(); self.ui.ready = None; self.primary_down = false; self.item_press = false; self.opening_pack = false; }
 
     /// Leaving the program mid-run, or only looking away, keeps the run as it stands. The page may never be heard of again.
     pub fn leave(&mut self) { if !self.keeps_all() || self.due || self.since > 0. || self.writes.is_some() { self.save(); } }
@@ -750,6 +792,9 @@ fn between(a: &Action) -> Option<Between> {
         Action::Share(s) => Between::Share(*s),
         Action::ChooseFind(w, mark) => Between::ChooseFind(*w, *mark),
         Action::EquipIn(hand, k) => Between::EquipIn(*hand, *k),
+        Action::AssignLoadout(hand, k) => Between::AssignLoadout(*hand, *k),
+        Action::AssignBack(k) => Between::AssignBack(*k),
+        Action::SheathLoadout => Between::SheathLoadout,
         Action::ReadySupport(hand, of) => Between::ReadySupport(*hand, *of),
         Action::Guess(n) => Between::Guess(n.clone()),
         Action::FaceCrown => Between::FaceCrown,
@@ -779,6 +824,7 @@ fn pressed(w: &World, view: &View, p: &Input, hands: &Hands, playing: bool, help
     Input {
         mx: -s * h.mx - c * h.my, my: c * h.mx - s * h.my, pitch: view.pitch, aim: Some(view.yaw + if hands.device == Device::Keyboard || !helps { 0. } else { assist(w, view.yaw) }), sprint: h.sprint, jump: p.jump | h.jump, low: p.low | h.low, attack, combat: p.combat | h.combat, offhand: p.offhand | h.offhand, offhand_draw: p.offhand_draw | h.offhand_draw, throw_arm: p.throw_arm | h.throw_arm, kick: p.kick | h.kick, use_: p.use_ | h.use_, use_held: h.use_held, lamp: p.lamp | h.lamp,
         bar: p.bar | h.bar, mark: p.mark | h.mark, drop_key: p.drop_key | h.drop_key, bag: p.bag | h.bag, next: p.next | h.next, prev: p.prev | h.prev, slot: if h.slot > 0 { h.slot } else { p.slot }, toss: if h.slot > 0 { h.toss } else { p.toss }, toss_force: if h.slot > 0 { h.toss_force } else { p.toss_force }, power: p.power | h.power, heavy: p.heavy | h.heavy, bench: if p.bench != 0 { p.bench } else { h.bench },
+        loadout: if h.loadout != 0 { h.loadout } else { p.loadout },
     }
 }
 /// What is left of it for the next step, once one has had it. A long picture has several steps in it: what was only tapped is in the
@@ -917,6 +963,7 @@ mod tests {
         g.world = Some(w);
         let mut h = hands(Input::default(), (0., 0.));
         h.press.inventory = true;
+        h.device = Device::Pad;
         g.frame(DT, &h);
         assert!(g.paused);
         g.frame(DT, &hands(Input::default(), (0., 0.)));
@@ -1018,10 +1065,9 @@ mod tests {
         let frame = |g: &mut Game, input, press| {
             g.frame(1. / 60., &Hands { press, to_ui: &project, ..hands(input, (0., 0.)) });
         };
-        let bag = Input { bag: true, ..Default::default() };
         frame(&mut g, Input::default(), Press::default());
-        frame(&mut g, bag, Press::default());
-        assert!(g.ui.packing() && !g.paused);
+        frame(&mut g, Input::default(), Press { inventory: true, ..Press::default() });
+        assert!(g.ui.packing() && !g.paused && g.out.pack.is_some());
         let w = g.world.as_ref().unwrap();
         let i = w.open_pack().unwrap();
         let (x, y) = w.satchel_spot(i, 9).unwrap();
@@ -1048,7 +1094,8 @@ mod tests {
         let w = g.world.as_ref().unwrap();
         assert_eq!(w.player.at(2), Some(Item::Healing));
         assert!(w.player.using.is_none() && w.satchel_holds(i).is_empty());
-        frame(&mut g, bag, Press::default());
+        frame(&mut g, Input::default(), Press { back: true, ..Press::default() });
+        frame(&mut g, Input::default(), Press::default());
         assert!(!g.ui.packing() && !g.paused && g.world.as_ref().unwrap().player.wears_satchel());
     }
 

@@ -3,7 +3,7 @@
 use gem_ui::{Bind, Tool};
 use winit::keyboard::KeyCode::{self, *};
 
-pub(crate) const VERSION: u8 = 7;
+pub(crate) const VERSION: u8 = 8;
 
 /// A key's code is its place here, plus one. Append only: saved settings refer to it.
 const KEYS: &[(KeyCode, &str)] = &[
@@ -12,7 +12,7 @@ const KEYS: &[(KeyCode, &str)] = &[
     (Digit0, "0"), (Digit1, "1"), (Digit2, "2"), (Digit3, "3"), (Digit4, "4"), (Digit5, "5"), (Digit6, "6"), (Digit7, "7"), (Digit8, "8"), (Digit9, "9"),
     (ShiftLeft, "Shift"), (ShiftRight, "R Shift"), (ControlLeft, "Ctrl"), (ControlRight, "R Ctrl"), (AltLeft, "Alt"), (AltRight, "R Alt"), (Space, "Space"), (Tab, "Tab"), (CapsLock, "Caps"),
     (ArrowUp, "Up"), (ArrowDown, "Down"), (ArrowLeft, "Left"), (ArrowRight, "Right"), (Comma, ","), (Period, "."), (Slash, "/"), (Semicolon, ";"), (Quote, "'"), (BracketLeft, "["), (BracketRight, "]"),
-    (Minus, "-"), (Equal, "="), (Backquote, "`"), (Backslash, "\\"), (Backspace, "Back"), (Insert, "Ins"), (Delete, "Del"), (Home, "Home"), (End, "End"), (PageUp, "PgUp"), (PageDown, "PgDn"),
+    (Minus, "-"), (Equal, "="), (Backquote, "~"), (Backslash, "\\"), (Backspace, "Back"), (Insert, "Ins"), (Delete, "Del"), (Home, "Home"), (End, "End"), (PageUp, "PgUp"), (PageDown, "PgDn"),
     (Numpad0, "Num 0"), (Numpad1, "Num 1"), (Numpad2, "Num 2"), (Numpad3, "Num 3"), (Numpad4, "Num 4"), (Numpad5, "Num 5"), (Numpad6, "Num 6"), (Numpad7, "Num 7"), (Numpad8, "Num 8"), (Numpad9, "Num 9"),
 ];
 
@@ -29,7 +29,8 @@ pub fn digit(k: KeyCode) -> Option<u8> {
 fn default_for(b: Bind) -> u16 {
     code(match b {
         Bind::Up => KeyW, Bind::Down => KeyS, Bind::Left => KeyA, Bind::Right => KeyD, Bind::Sprint => ShiftLeft, Bind::Use => KeyE, Bind::Attack => KeyR, Bind::Kick => KeyF,
-        Bind::Lamp => KeyL, Bind::Bar => KeyB, Bind::Mark => KeyH, Bind::DropKey => KeyX, Bind::Inventory => KeyI, Bind::Slot1 => Digit1, Bind::Slot2 => Digit2, Bind::Slot3 => Digit3, Bind::Slot4 => Digit4, Bind::NextWeapon => KeyT, Bind::Power => KeyC, Bind::Heavy => KeyV, Bind::Quick => KeyZ, Bind::Offhand => KeyQ, Bind::Throw => KeyG, Bind::Jump => Space, Bind::Low => ControlLeft, Bind::Guard => KeyU, Bind::ThrowItem => KeyY,
+        Bind::Lamp => Backquote, Bind::Bar => KeyB, Bind::Mark => KeyJ, Bind::DropKey => KeyX, Bind::Inventory => KeyI, Bind::Slot1 => Digit4, Bind::Slot2 => Digit5, Bind::Slot3 => Digit6, Bind::Slot4 => Digit7, Bind::NextWeapon => KeyT, Bind::Power => KeyC, Bind::Heavy => KeyV, Bind::Quick => KeyZ, Bind::Offhand => KeyQ, Bind::Throw => KeyG, Bind::Jump => Space, Bind::Low => ControlLeft, Bind::Guard => KeyU, Bind::ThrowItem => KeyY,
+        Bind::LeftWeapon => Digit1, Bind::BackWeapon => Digit2, Bind::RightWeapon => Digit3, Bind::Sheath => KeyH,
     }).unwrap_or(0)
 }
 /// A bind nobody has set (0) takes its default; or, if that key does something else by now, one that does nothing.
@@ -69,7 +70,10 @@ pub fn moved(keys: &mut [u16; Bind::ALL.len()], version: u8) {
         if old_kick { keys[Bind::Kick as usize] = 0; }
         if old_lamp { keys[Bind::Lamp as usize] = 0; }
     }
-    if is(keys, Bind::Kick, KeyK) && !keys.contains(&default_for(Bind::Kick)) {
+    for (bind, old) in [(Bind::Lamp, KeyL), (Bind::Mark, KeyH), (Bind::Slot1, Digit1), (Bind::Slot2, Digit2), (Bind::Slot3, Digit3), (Bind::Slot4, Digit4)] {
+        if is(keys, bind, old) { keys[bind as usize] = 0; }
+    }
+    if version < 7 && is(keys, Bind::Kick, KeyK) && !keys.contains(&default_for(Bind::Kick)) {
         keys[Bind::Kick as usize] = default_for(Bind::Kick);
     }
 }
@@ -83,6 +87,24 @@ pub fn tool(k: KeyCode, shift: bool) -> Option<Tool> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_new_loadout_keys_replace_only_old_inventory_defaults() {
+        use winit::keyboard::KeyCode::*;
+        use gem_ui::Bind::*;
+        let c = |key| super::code(key).unwrap();
+        let mut keys = [0; gem_ui::Bind::ALL.len()];
+        for (bind, key) in [(Kick, KeyK), (Lamp, KeyL), (Mark, KeyH), (Slot1, Digit1), (Slot2, Digit2), (Slot3, KeyM), (Slot4, Digit4)] {
+            keys[bind as usize] = c(key);
+        }
+        super::moved(&mut keys, 7);
+        super::fill(&mut keys);
+        for (bind, key) in [(Kick, KeyK), (Lamp, Backquote), (Mark, KeyJ), (Slot1, Digit4), (Slot2, Digit5), (Slot3, KeyM),
+            (Slot4, Digit7), (LeftWeapon, Digit1), (BackWeapon, Digit2), (RightWeapon, Digit3), (Sheath, KeyH)]
+        {
+            assert_eq!(keys[bind as usize], c(key), "{bind:?}");
+        }
+    }
+
     #[test]
     fn a_new_bind_does_not_double_a_key_that_is_taken() {
         use winit::keyboard::KeyCode::*;
@@ -106,7 +128,7 @@ mod tests {
         super::moved(&mut keys, 2);
         super::fill(&mut keys);
         for (bind, key) in [(Bind::Attack, KeyR), (Bind::NextWeapon, KeyT), (Bind::Kick, KeyF),
-            (Bind::Lamp, KeyL), (Bind::Offhand, KeyQ), (Bind::Low, ControlLeft), (Bind::Mark, KeyY)] {
+            (Bind::Lamp, Backquote), (Bind::Offhand, KeyQ), (Bind::Low, ControlLeft), (Bind::Mark, KeyY)] {
             assert_eq!(keys[bind as usize], c(key), "{bind:?}");
         }
         let mut original = [0; Bind::ALL.len()];

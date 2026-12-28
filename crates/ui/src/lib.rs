@@ -108,6 +108,7 @@ pub struct Press { pub up: bool, pub down: bool, pub left: bool, pub right: bool
     pub inventory: bool, pub pause: bool, pub map: bool,
     /// Mouse or finger in interface pixels, and whether it went down or came up this frame.
     pub pointer: Option<(f32, f32)>, pub down_now: bool, pub up_now: bool, pub held: bool, pub scroll: f32,
+    pub secondary_down: bool, pub secondary_up: bool, pub secondary_held: bool,
     /// Shift with a click moves an item to the other row. A finger can bring one up from the strip.
     pub quick_move: bool, pub belt_drag: Option<usize>,
     pub belt_key: Option<usize>,
@@ -124,9 +125,11 @@ pub enum Device { #[default] Keyboard, Pad, Touch }
 
 /// Actions that can be bound to a key, in the order the options list them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Bind { Up, Down, Left, Right, Sprint, Use, Attack, Kick, Lamp, Bar, Mark, DropKey, Inventory, Slot1, Slot2, Slot3, Slot4, NextWeapon, Power, Heavy, Quick, Offhand, Throw, Jump, Low, Guard, ThrowItem }
+pub enum Bind { Up, Down, Left, Right, Sprint, Use, Attack, Kick, Lamp, Bar, Mark, DropKey, Inventory, Slot1, Slot2, Slot3, Slot4, NextWeapon, Power, Heavy, Quick, Offhand, Throw, Jump, Low, Guard, ThrowItem, LeftWeapon, BackWeapon, RightWeapon, Sheath }
 impl Bind {
-    pub const ALL: [Bind; 27] = [Bind::Up, Bind::Down, Bind::Left, Bind::Right, Bind::Sprint, Bind::Use, Bind::Attack, Bind::Kick, Bind::Lamp, Bind::Bar, Bind::Mark, Bind::DropKey, Bind::Inventory, Bind::Slot1, Bind::Slot2, Bind::Slot3, Bind::Slot4, Bind::NextWeapon, Bind::Power, Bind::Heavy, Bind::Quick, Bind::Offhand, Bind::Throw, Bind::Jump, Bind::Low, Bind::Guard, Bind::ThrowItem];
+    pub const ALL: [Bind; 31] = [Bind::Up, Bind::Down, Bind::Left, Bind::Right, Bind::Sprint, Bind::Use, Bind::Attack, Bind::Kick, Bind::Lamp, Bind::Bar, Bind::Mark, Bind::DropKey, Bind::Inventory, Bind::Slot1, Bind::Slot2, Bind::Slot3, Bind::Slot4, Bind::NextWeapon, Bind::Power, Bind::Heavy, Bind::Quick, Bind::Offhand, Bind::Throw, Bind::Jump, Bind::Low, Bind::Guard, Bind::ThrowItem, Bind::LeftWeapon, Bind::BackWeapon, Bind::RightWeapon, Bind::Sheath];
+    pub const LOADOUT: [Bind; 4] = [Bind::LeftWeapon, Bind::BackWeapon, Bind::RightWeapon, Bind::Sheath];
+    pub fn keyboard_only(self) -> bool { self == Bind::ThrowItem || Self::LOADOUT.contains(&self) }
 }
 
 /// Kept between sessions. The interface edits it in place; the shell saves it when `Ui::frame` says it changed.
@@ -211,5 +214,5 @@ pub enum Action {
     Visit(usize), /// Of the page for playing with friends.
     Party(Party),
     /// From the belt into an open satchel on the floor, or back.
-    Pack(usize, usize, usize, Item), WearPack, ChooseFind(Weapon, u32), Share(gem_core::share::Share), Locker(gem_core::locker::Locker), ToLocker, Strap(Weapon), LayArm(Weapon), StowArm(Weapon), ThrowArm, Unarmed,
+    Pack(usize, usize, usize, Item), WearPack, AssignLoadout(gem_core::wield::Hand, Weapon), AssignBack(Weapon), SheathLoadout, ChooseFind(Weapon, u32), Share(gem_core::share::Share), Locker(gem_core::locker::Locker), ToLocker, Strap(Weapon), LayArm(Weapon), StowArm(Weapon), ThrowArm, Unarmed,
 }

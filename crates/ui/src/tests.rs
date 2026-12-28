@@ -1170,7 +1170,11 @@ fn the_satchel_rack_draws_a_grounded_weapon_to_the_chosen_hand() {
     let (atlas, _) = stage::atlas();
     let arm = Weapon::Bow;
     for (device, w, h) in [(Device::Keyboard, 640., 360.), (Device::Touch, 854., 360.)] {
-        for (hand, id) in [(Hand::Right, 106), (Hand::Left, 90), (Hand::Right, 30)] {
+        for (hand, id, alt) in [(Hand::Right, 106, false), (Hand::Left, 90, false),
+            (if device == Device::Keyboard { Hand::Left } else { Hand::Right }, 30, false),
+            (Hand::Right, 30, true)]
+        {
+            if alt && device == Device::Touch { continue; }
             let mut sc = scene("satchel");
             sc.world = Some(looking_into_a_satchel(Some(arm)));
             let world = sc.world.as_ref().unwrap();
@@ -1184,17 +1188,61 @@ fn the_satchel_rack_draws_a_grounded_weapon_to_the_chosen_hand() {
             let pointer = Some(ui.nav.at(id).expect("the weapon is in the rack").mid());
             let mut acts = vec![];
             for down in [true, false] {
-                let press = Press { pointer, down_now: down, up_now: !down, held: down, ..Press::default() };
+                let press = if alt { Press { pointer, secondary_down: down, secondary_up: !down, secondary_held: down, ..Press::default() } }
+                    else { Press { pointer, down_now: down, up_now: !down, held: down, ..Press::default() } };
                 acts.extend(ui.frame(&Ctx { press, ..ctx(&sc, w, h) }, &mut sc.settings.clone(), &mut out));
             }
             acts.retain(|a| !matches!(a, Action::Sound(_)));
-            assert_eq!(acts, [Action::EquipIn(hand, arm)], "{device:?}, {hand:?}");
+            assert_eq!(acts, [Action::AssignLoadout(hand, arm)], "{device:?}, {hand:?}");
             let world = sc.world.as_mut().unwrap();
-            assert!(world.equip_in(hand, arm).is_empty());
+            assert!(world.assign_loadout(hand, arm).is_empty());
             assert_eq!(world.satchel_arm(pack), None);
             assert_eq!(world.player.visible_weapon_in(hand), Some(arm));
         }
     }
+}
+
+#[test]
+fn a_weapon_click_keeps_the_same_target_through_pagination_and_reordering() {
+    use gem_core::wield::Hand;
+    let (atlas, _) = stage::atlas();
+    let mut sc = scene("hud");
+    sc.device = Device::Keyboard;
+    sc.settings.calm = true;
+    sc.paused = false;
+    let mut world = looking_into_a_satchel(None);
+    world.player.weapons = vec![Weapon::Sword, Weapon::Axe, Weapon::Spear, Weapon::Maul, Weapon::Flail, Weapon::Pistol, Weapon::Knife];
+    let pack = world.open_pack().unwrap();
+    sc.world = Some(world);
+    let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+    ui.open_pack(pack);
+    let draw = |ui: &mut Ui, out: &mut UiFrame, sc: &stage::Scene, press| {
+        ui.log = Log::default();
+        ui.frame(&Ctx { press, ..ctx(sc, 480., 220.) }, &mut sc.settings.clone(), out)
+    };
+    let point = |ui: &Ui, text| Some(ui.log.lines.iter().find(|line| line.2 == text).unwrap_or_else(|| {
+        panic!("{text:?} is missing from {:?}", ui.log.lines.iter().map(|line| &line.2).collect::<Vec<_>>())
+    }).0.mid());
+    assert!(draw(&mut ui, &mut out, &sc, Press::default()).is_empty());
+    let sword = point(&ui, Weapon::Sword.info().name);
+    for down in [true, false] {
+        let press = Press { pointer: sword, secondary_down: down, secondary_up: !down, secondary_held: down, ..Press::default() };
+        let acts = draw(&mut ui, &mut out, &sc, press);
+        if down { assert!(acts.is_empty()); }
+        else { assert_eq!(acts, [Action::AssignLoadout(Hand::Right, Weapon::Sword)]); }
+    }
+    let down = Press { pointer: sword, down_now: true, held: true, ..Press::default() };
+    assert!(draw(&mut ui, &mut out, &sc, down).is_empty());
+    sc.world.as_mut().unwrap().player.weapons.swap(0, 1);
+    let up = Press { pointer: sword, up_now: true, ..Press::default() };
+    assert!(draw(&mut ui, &mut out, &sc, up).is_empty(), "the row now belongs to the axe");
+    let next = point(&ui, ">");
+    for down in [true, false] {
+        let press = Press { pointer: next, down_now: down, up_now: !down, held: down, ..Press::default() };
+        assert!(draw(&mut ui, &mut out, &sc, press).is_empty());
+    }
+    draw(&mut ui, &mut out, &sc, Press::default());
+    assert!(ui.log.lines.iter().any(|line| line.2.starts_with("Arms 2/")));
 }
 
 #[test]

@@ -75,10 +75,7 @@ impl World {
         (its, speed - its)
     }
     /// What is behind the boot, in grains of stone: all of the kicker, and a shield held in front.
-    pub(crate) fn weight_behind(&self) -> f32 {
-        let p = &self.player;
-        p.heft(self.delver)
-    }
+    pub(crate) fn weight_behind(&self) -> f32 { self.player_heft() }
     /// How fast it comes in: a leg, the shoulder after it of whoever holds a shield before them, and whatever way the kicker was going
     /// already.
     fn boot_speed(&self, a: f32) -> f32 { LEG + if self.player.guards() { SHOULDER } else { 0. } + (self.player.vx * a.cosine() + self.player.vy * a.sine()).larger(0.) }
@@ -169,7 +166,7 @@ impl World {
         if !any && let Meets::Friend(k) = meets {
             let q = self.seat(k);
             let a = (q.y - y).arctangent2(q.x - x);
-            let (speed, weight) = (self.boot_speed(a), q.heft(self.who(k)));
+            let (speed, weight) = (self.boot_speed(a), self.delver_heft(k));
             let (its, own) = shares(speed, mine, weight);
             let of = q.gear.plates.as_ref().map_or(Stuff::Flesh, |(f, b)| b.mostly(*f));
             mark(&mut landed, V(q.x, q.y, self.boot_high((q.x - x).hypotenuse(q.y - y))), of, weight, speed);

@@ -24,11 +24,12 @@ const LEFT_HAND: Id = 402;
 const LAY_ARM: Id = 403;
 const STOW_ARM: Id = 404;
 const THROW_ARM: Id = 405;
+const SHOULDER: Id = 406;
 const UNARMED: Id = 251;
 
 #[derive(Default)]
 pub(crate) struct Choices {
-    at: Option<(bool, u32, Weapon, Option<gem_core::make::Make>, Option<(Weapon, gem_core::make::Make)>, [Option<Weapon>; 5])>,
+    at: Option<(bool, u32, Weapon, Option<gem_core::make::Make>, Option<(Weapon, gem_core::make::Make)>, [Option<Weapon>; 6])>,
     rows: Vec<(Id, &'static str, String, String, bool, Option<Weapon>)>,
     status: String,
 }
@@ -49,11 +50,21 @@ impl Ui {
         let straps = p.slung_arms();
         use gem_core::wield::Hand;
         let reachable = w.open_pack().and_then(|i| w.satchel_arm(i));
-        let load = p.carry_class(grounded);
-        let stride = ((1. - load.gait(true)) * 100.).round() as u32;
-        let pace = if stride > 0 { format!("Run -{stride}%") } else { "Full speed".into() };
-        let weight = format!("{} load · {:.1} kg · {pace}", load.name(), p.carried_kg(grounded));
-        pen.line(room.top(14.), Al::Left, &weight, if stride > 0 { ORANGE } else { DIM }, On::Shade);
+        let (weight, burdened) = load_words(p, grounded);
+        pen.line(room.top(14.), Al::Left, &weight, if burdened { ORANGE } else { DIM }, On::Shade);
+        if ctx.device == Device::Keyboard && !fitting {
+            let at = room.top(15.);
+            let mut x = at.x;
+            let order = Bind::LOADOUT.into_iter().zip(["Left", "Back", "Right", "Stow"]);
+            let width = order.clone().map(|(key, name)| bind_glyph(pen, ctx, s, key, 0., 0., false) + pen.width(name) + 10.).sum::<f32>();
+            if width + pen.width("In play") + 12. <= at.w {
+                x += pen.text(x, at.y + 3., "In play", DIM, On::Shade) + 12.;
+                for (key, name) in order {
+                    x += bind_glyph(pen, ctx, s, key, x, at.y, true) + 4.;
+                    x += pen.text(x, at.y + 3., name, PALE, On::Shade) + 6.;
+                }
+            }
+        }
         let mut tip = head;
         for (key, name) in [(Bind::Quick, "Quick"), (Bind::Heavy, "Heavy")] {
             let name_w = pen.width(name);
@@ -79,7 +90,7 @@ impl Ui {
         // One list includes the whole rack, even when only the nearest arms fit beside the belt.
         let mut choices = std::mem::take(&mut self.choices);
         let first_view = choices.at.is_none();
-        let at = Some((fitting, w.time.to_bits(), p.weapon, p.loot.get(p.weapon), p.loot.offer, [p.weapon_in(Hand::Right), p.weapon_in(Hand::Left), straps[0], straps[1], grounded]));
+        let at = Some((fitting, w.time.to_bits(), p.weapon, p.loot.get(p.weapon), p.loot.offer, [p.weapon_in(Hand::Right), p.weapon_in(Hand::Left), straps[0], straps[1], p.back_weapon(), grounded]));
         if choices.at != at {
             choices.at = at;
             choices.status = w.arms_hint();
@@ -98,9 +109,7 @@ impl Ui {
                 choices.rows.push((FIND + j as Id, "Packed weapons", m.name(w), format!("{}\n{}", m.parts(w), m.details(w)), true, Some(w)));
             }
             if !fitting {
-                let drops: Vec<_> = w.unarmed_drops().map(|a| p.gear.info(a).name).collect();
-                let note = if drops.is_empty() { "Stow held weapons. Tap Attack to punch, hold for power, or press Guard to shove.".into() }
-                    else { format!("Sets down {}. Stows the rest. Attack punches and Guard shoves.", drops.join(" and ")) };
+                let note = "Stow held weapons. Tap Attack to punch, hold for power, or press Guard to shove.".into();
                 choices.rows.push((UNARMED, "Hands", "Unarmed".into(), note, Hand::ALL.into_iter().any(|h| p.weapon_in(h).is_some()) || self.ready.is_some(), None));
             }
             for &a in p.weapons.iter().filter(|_| !fitting) {
@@ -109,12 +118,7 @@ impl Ui {
                     Some(m) => (m.name(a), format!("{}\n{}", m.parts(a), m.details(a))),
                     None => (info.name.to_string(), format!("{}\nReach {:.1}    Recovery {:.2}s", info.blurb, info.reach, info.recovery)),
                 };
-                let location = if Some(a) == grounded { "Satchel on ground" }
-                    else if p.weapon_in(Hand::Right) == Some(a) { "Right hand" }
-                    else if p.weapon_in(Hand::Left) == Some(a) { "Left hand" }
-                    else if straps[0] == Some(a) { "Hip loop" }
-                    else if straps[1] == Some(a) { "Back strap" }
-                    else { "Overflow · set down or equip" };
+                let location = weapon_where(p, a, grounded);
                 choices.rows.push((HELD + a as Id, location, name, note, p.visible_weapon_in(gem_core::wield::Hand::Right) != Some(a) && (Some(a) != grounded || Some(a) == reachable), Some(a)));
             }
             if (self.selected == 6 || self.selected == 0) && w.bite_pending() { self.selected = 7; self.nav.focus = 7; }
@@ -151,7 +155,7 @@ impl Ui {
         }
         // The card is beside the list or below it. Moving onto it must not scroll the choice away.
         let focus = self.nav.focus;
-        if matches!(focus, APPLY | PIN | LEFT_HAND | LAY_ARM | STOW_ARM | THROW_ARM) { self.nav.focus = self.selected; }
+        if matches!(focus, APPLY | PIN | LEFT_HAND | LAY_ARM | STOW_ARM | THROW_ARM | SHOULDER) { self.nav.focus = self.selected; }
         let offset = self.scrolled(ctx, view, height);
         self.nav.focus = focus;
         pen.clip = Some(view.moved(0., pen.dy));
@@ -192,7 +196,8 @@ impl Ui {
             let mut card = room.pad(7., 6.);
             let mut buttons = card.foot(bh);
             if (HELD..FIND).contains(id) && let Some(who) = *weapon {
-                let space = match who.sling() { Some(0) => "Fits the hip loop", Some(_) => "Fits the satchel back strap", None => "Hands only" };
+                let space = if p.fits_back(who) { "Fits the shoulder strap" }
+                    else { match who.sling() { Some(0) => "Fits the hip loop", Some(_) => "Fits the satchel strap", None => "Hands only" } };
                 pen.line(card.foot(14.), Al::Left, space, DIM, On::Shade);
                 if w.can_lay_arm(who) {
                     card.foot(3.);
@@ -230,15 +235,19 @@ impl Ui {
             }
             let grip = (HELD..FIND).contains(id).then_some(*weapon).flatten().filter(|a| Some(*a) != grounded || Some(*a) == reachable);
             if let Some(a) = grip {
-                if let Some(note) = [Hand::Right, Hand::Left].into_iter().filter_map(|h| w.equip_refusal(h, a)).next() {
-                    let h = pen.height(note, card.w);
-                    pen.para(card.foot(h + 2.), Al::Left, note, ORANGE, On::Shade);
+                let shoulder = p.fits_back(a) && Some(a) != grounded && p.back_weapon() != Some(a);
+                let width = ((buttons.w - if shoulder { 8. } else { 4. }) / if shoulder { 3. } else { 2. }).floor();
+                if shoulder {
+                    let b = buttons.foot_right(width);
+                    buttons.w -= 4.;
+                    if self.button(pen, SHOULDER, b, "Back", true) { acts.push(Action::AssignBack(a)); }
                 }
-                let b = buttons.foot_right((buttons.w * 0.47).floor());
+                let b = buttons.left(width);
+                buttons.x += 4.;
                 buttons.w -= 4.;
                 let text = if Some(a) == grounded { "Draw L" } else { "Equip L" };
-                if self.button(pen, LEFT_HAND, b, text, p.visible_weapon_in(Hand::Left) != Some(a) && w.equip_refusal(Hand::Left, a).is_none()) {
-                    acts.push(Action::EquipIn(Hand::Left, a));
+                if self.button(pen, LEFT_HAND, b, text, p.weapon_in(Hand::Left) != Some(a)) {
+                    acts.push(Action::AssignLoadout(Hand::Left, a));
                     self.nav.focus = *id;
                     self.nav.pointing = false;
                 }
@@ -258,14 +267,14 @@ impl Ui {
                 HELD.. => if *live && grounded.is_some() && grounded == *weapon { "Draw R" } else if *live { "Equip R" }
                     else if grounded.is_some() && grounded == *weapon { "On satchel" } else { "In hand" }, _ => "Apply",
             };
-            if self.button(pen, APPLY, buttons, label, grip.map_or(*live, |a| p.visible_weapon_in(Hand::Right) != Some(a) && w.equip_refusal(Hand::Right, a).is_none())) {
+            if self.button(pen, APPLY, buttons, label, grip.map_or(*live, |a| p.weapon_in(Hand::Right) != Some(a))) {
                 if *id == PRACTICE { acts.push(Action::Practice); }
-                else if *id == UNARMED { acts.push(Action::Unarmed); }
+                else if *id == UNARMED { acts.push(Action::SheathLoadout); }
                 else if *id >= FIND && let Some((w, m)) = p.loot.finds().nth((*id - FIND) as usize) {
                     acts.push(Action::ChooseFind(w, m.seed()));
                     choices.at = None;
                 } else if let Some(a) = *weapon && (HELD..FIND).contains(id) {
-                    acts.push(Action::EquipIn(Hand::Right, a));
+                    acts.push(Action::AssignLoadout(Hand::Right, a));
                 } else { acts.push(Action::Bench(*id as u8)); }
                 self.nav.focus = if *id >= FIND { 108 } else { *id };
                 if *id >= FIND { self.selected = 108; }
@@ -321,4 +330,25 @@ impl Ui {
             self.nav.focus = 29;
         }
     }
+}
+
+
+pub(crate) fn load_words(player: &gem_core::Player, grounded: Option<Weapon>) -> (String, bool) {
+    let load = player.carry_class(grounded);
+    let stride = ((1. - load.gait(true)) * 100.).round() as u32;
+    let pace = if stride > 0 { format!("Run -{stride}%") } else { "Full speed".into() };
+    (format!("{} · {:.1} kg · {pace}", load.name(), player.carried_kg(grounded)), stride > 0)
+}
+
+
+pub(crate) fn weapon_where(player: &gem_core::Player, weapon: Weapon, grounded: Option<Weapon>) -> &'static str {
+    use gem_core::wield::Hand;
+    let [hip, satchel] = player.slung_arms();
+    if Some(weapon) == grounded { "Satchel on ground" }
+    else if player.weapon_in(Hand::Right) == Some(weapon) { "Right hand" }
+    else if player.weapon_in(Hand::Left) == Some(weapon) { "Left hand" }
+    else if player.back_weapon() == Some(weapon) { "Shoulder strap" }
+    else if hip == Some(weapon) { "Hip loop" }
+    else if satchel == Some(weapon) { "Satchel strap" }
+    else { "Packed" }
 }

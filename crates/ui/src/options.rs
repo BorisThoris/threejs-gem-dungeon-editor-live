@@ -15,19 +15,20 @@ const ROW: f32 = 17.;
 impl Bind {
     /// What the options call it.
     pub fn name(self) -> &'static str {
-        ["Walk forward", "Walk back", "Walk left", "Walk right", "Run", "Interact", "Attack or use held item", "Kick", "Raise or lower the lantern", "Bar a door", "Mark this room", "Drop a key, or your plates", "Open inventory", "Belt, first", "Belt, second", "Belt, third", "Belt, fourth", "Next weapon", "Work ether: tap to use, hold to change", "Heavy move", "Quick action", "Use left hand", "Throw held weapon", "Jump or grab rope", "Crouch or slide", "Guard: tap to parry, hold for a special", "Throw belt item: hold for force"][self as usize]
+        ["Walk forward", "Walk back", "Walk left", "Walk right", "Run", "Interact", "Attack or use held item", "Kick", "Raise or lower the lantern", "Bar a door", "Mark this room", "Drop a key, or your plates", "Open inventory", "Belt, first", "Belt, second", "Belt, third", "Belt, fourth", "Next weapon", "Work ether: tap to use, hold to change", "Heavy move", "Quick action", "Use left hand", "Throw held weapon", "Jump or grab rope", "Crouch or slide", "Guard: tap to parry, hold for a special", "Throw belt item: hold for force", "Draw or stow left weapon", "Draw or stow back weapon", "Draw or stow right weapon", "Stow weapons"][self as usize]
     }
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Row { Head(&'static str), Slide(Id), Switch(Id), Scale, Wounds, Quality, Key(usize), Reset, Sharp, Prefer, Rate }
-const ROWS: [Row; 59] = [
+const ROWS: [Row; 63] = [
     Row::Head("Sound"), Row::Slide(0), Row::Slide(1), Row::Switch(18), Row::Switch(2),
     Row::Head("Sight"), Row::Switch(14), Row::Slide(10), Row::Switch(11), Row::Switch(15), Row::Switch(3), Row::Switch(4), Row::Switch(5), Row::Scale, Row::Switch(7),
     Row::Sharp, Row::Quality, Row::Prefer, Row::Rate,
     Row::Head("Hands"), Row::Slide(12), Row::Switch(13), Row::Switch(8), Row::Switch(9), Row::Switch(24), Row::Slide(25),
     Row::Head("Harm"), Row::Wounds,
     Row::Head("Keys"), Row::Key(0), Row::Key(1), Row::Key(2), Row::Key(3), Row::Key(4), Row::Key(5), Row::Key(6), Row::Key(Bind::Guard as usize), Row::Key(7), Row::Key(8), Row::Key(9), Row::Key(10), Row::Key(11), Row::Key(12), Row::Key(13), Row::Key(14), Row::Key(15), Row::Key(16), Row::Key(17), Row::Key(18), Row::Key(19), Row::Key(20), Row::Key(21), Row::Key(22), Row::Key(23), Row::Key(24), Row::Key(Bind::ThrowItem as usize),
+    Row::Key(Bind::LeftWeapon as usize), Row::Key(Bind::BackWeapon as usize), Row::Key(Bind::RightWeapon as usize), Row::Key(Bind::Sheath as usize),
     Row::Switch(22), Row::Switch(23),
     Row::Reset,
 ];
@@ -178,7 +179,7 @@ impl Ui {
                     if !shown { continue; }
                     let p = pad_button(b);
                     let px = right.right() - pad_width(p);
-                    if b != Bind::ThrowItem { pad_glyph(pen, px, right.y + 3., p); }
+                    if !b.keyboard_only() { pad_glyph(pen, px, right.y + 3., p); }
                     if waiting { if ctx.time % 0.8 < 0.55 { pen.line(r(right.x, right.y, right.w - beside(p), right.h), Al::Right, "press a key", ORANGE, On::Shade); } continue; }
                     let name = (ctx.key_name)(s.keys[i]);
                     let name = if name.is_empty() { "none" } else { &name };

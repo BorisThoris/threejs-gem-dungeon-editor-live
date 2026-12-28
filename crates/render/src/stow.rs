@@ -16,9 +16,15 @@ impl Stows {
         for hand in Hand::ALL {
             let slot = &mut self.0[hand.index()];
             if let Some((stow, age)) = slot {
-                let mount = usize::from(stow.to == DrawFrom::Back);
+                let mounted = match stow.to {
+                    DrawFrom::Hip => mounts[0] == Some(stow.weapon),
+                    DrawFrom::Back => mounts[1] == Some(stow.weapon),
+                    DrawFrom::Shoulder => p.back_weapon() == Some(stow.weapon),
+                    DrawFrom::Carried => p.weapons.contains(&stow.weapon) && !p.arm_assigned(stow.weapon),
+                    _ => false,
+                };
                 if *age >= stow.to.travel_time() || !clear[hand.index()]
-                    || p.weapon_in(hand).is_some() || p.guards_with(hand) || mounts[mount] != Some(stow.weapon)
+                    || p.weapon_in(hand).is_some() || p.guards_with(hand) || !mounted
                 {
                     *slot = None;
                 } else {
@@ -73,5 +79,29 @@ mod tests {
         assert!(w.equip_in(hand, Weapon::Sword).is_empty());
         moving.step(&w.player, 0., [true; 2]);
         assert!(moving.frame(hand).is_none());
+    }
+
+    #[test]
+    fn both_hands_finish_sheathing_when_only_one_weapon_uses_the_hip_loop() {
+        let mut w = World::lab(7);
+        w.player.weapon = Weapon::Sword;
+        w.player.weapons = vec![Weapon::Sword, Weapon::Knife];
+        w.player.slots = 16;
+        let other = w.player.weapon_hand().other();
+        assert!(w.equip_in(other, Weapon::Knife).is_empty());
+        w.events.clear();
+        assert!(w.sheath_loadout().is_empty());
+
+        let mut moving = Stows::default();
+        moving.note(&w.events, w.seated());
+        let half = DrawFrom::Hip.travel_time() * 0.5;
+        moving.step(&w.player, half, [true; 2]);
+        let left = moving.frame(Hand::Left).unwrap();
+        let right = moving.frame(Hand::Right).unwrap();
+        assert!(left.1 > 0. && right.1 > 0.);
+        assert!([left.0.to, right.0.to].contains(&DrawFrom::Hip));
+        assert!([left.0.to, right.0.to].contains(&DrawFrom::Carried));
+        moving.step(&w.player, half, [true; 2]);
+        assert!(Hand::ALL.into_iter().all(|h| moving.frame(h).is_none()));
     }
 }

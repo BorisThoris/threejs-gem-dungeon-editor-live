@@ -184,6 +184,7 @@ impl World {
         p.gear.blades_from(get(s, "blades").unwrap_or(""));
         if let Some(t) = get(s, "left_blades") { p.gear.fittings_left(t); }
         p.weapons_with(get(s, "piece"))?;
+        if !p.loadout_sane() { return None; }
         let charge = ids(s, "charge", |n| [Charge::Blessed, Charge::Plain, Charge::Cursed].into_iter().find(|c| *c as usize == n));
         if [Item::Bomb as usize + 1, Item::ALL.len()].contains(&charge.len()) {
             w.lore.charge[..charge.len()].copy_from_slice(&charge);

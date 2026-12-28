@@ -4,7 +4,7 @@ use gem_core::{Event, Player, Weapon, wield::{DrawFrom, FloorPickup, Hand, Weapo
 use gem_matter::V;
 
 #[derive(Clone, Copy, Default)]
-enum Route { #[default] Low, Hip, Back, Floor, Exchange }
+enum Route { #[default] Low, Hip, Back, Floor, Exchange, Shoulder }
 
 impl From<DrawFrom> for Route {
     fn from(place: DrawFrom) -> Self {
@@ -12,6 +12,7 @@ impl From<DrawFrom> for Route {
             DrawFrom::Carried => Self::Low,
             DrawFrom::Hip => Self::Hip,
             DrawFrom::Back => Self::Back,
+            DrawFrom::Shoulder => Self::Shoulder,
             DrawFrom::Floor => Self::Floor,
             DrawFrom::OtherHand => Self::Exchange,
         }
@@ -19,9 +20,10 @@ impl From<DrawFrom> for Route {
 }
 
 impl Route {
-    fn from_mounts(weapon: Weapon, mounts: [Option<Weapon>; 2]) -> Self {
+    fn from_mounts(weapon: Weapon, mounts: [Option<Weapon>; 3]) -> Self {
         if mounts[0] == Some(weapon) { Self::Hip }
         else if mounts[1] == Some(weapon) { Self::Back }
+        else if mounts[2] == Some(weapon) { Self::Shoulder }
         else { Self::Low }
     }
 
@@ -37,10 +39,21 @@ impl Route {
                 let clear = super::smooth((1. - down) * 2.);
                 (V(-0.46 * down, 0.54 * down + 0.30 * arc, 0.84 * down - 0.14 * arc), 0.38 * down + 0.29 * arc, 0.48 * down * clear)
             }
+            Self::Shoulder => (V(-0.42 * down, 0.48 * down + 0.17 * arc, 0.80 * down + 0.12 * arc),
+                0.32 * down + 0.23 * arc, 0.38 * down + 0.16 * arc),
             Self::Floor => (V(0.13 * down, 0.12 * arc, -0.92 * down), 0.04 * down, -0.30 * down),
             Self::Exchange => (V(0.10 * arc, -0.95 * down, -0.19 * arc), -0.40 * arc, -0.15 * arc),
         };
         (shift, turn, tilt)
+    }
+
+    fn in_hand(self, hand: Hand, down: f32) -> (V, f32, f32) {
+        let (mut shift, turn, tilt) = self.pose(down);
+        if hand == Hand::Left && matches!(self, Self::Shoulder) {
+            // Either hand reaches for the grip above the right shoulder.
+            shift.1 -= 1.24 * down;
+        }
+        (shift, if hand == Hand::Left { -turn } else { turn }, tilt)
     }
 }
 
@@ -83,7 +96,7 @@ impl SpareDraw {
 
 #[derive(Default)]
 pub(super) struct Motion {
-    mounts: [Option<Weapon>; 2],
+    mounts: [Option<Weapon>; 3],
     shown: [Option<Weapon>; 2],
     chosen: Option<(Hand, Weapon)>,
     old_hand: Hand,
@@ -148,7 +161,8 @@ impl Motion {
     pub(super) fn observe(&mut self, p: &Player, held: Option<Weapon>, from_floor: bool, off: Option<Weapon>, dt: f32) -> bool {
         let hand = p.weapon_hand();
         let wanted = p.weapon;
-        let mounts = p.slung_arms();
+        let [hip, strap] = p.slung_arms();
+        let mounts = [hip, strap, p.back_weapon()];
         let command = self.take(hand, wanted);
         let moving_off = self.lead.filter(|(draw, _)| draw.hand == hand.other() && off == Some(draw.weapon));
         if let Some(draw) = command { self.lead = (draw.from_mount() || draw.from == DrawFrom::Floor).then_some((draw, 0.)); }
@@ -228,32 +242,32 @@ impl Motion {
 
     pub(super) fn off_frame(&self, hand: Hand, weapon: Weapon) -> Option<(Weapon, V, f32, f32)> {
         let (weapon, route, down) = self.other.pose(weapon)?;
-        let (shift, turn, tilt) = route.pose(down);
-        Some((weapon, shift, if hand == Hand::Left { -turn } else { turn }, tilt))
+        let (shift, turn, tilt) = route.in_hand(hand, down);
+        Some((weapon, shift, turn, tilt))
     }
 
     pub(super) fn stow_frame(&self, hand: Hand) -> Option<(Weapon, V, f32, f32)> {
         let (stow, u) = self.stows.frame(hand)?;
         let down = super::smooth(if stow.to == DrawFrom::Hip { u * u } else { u });
-        let (mut shift, turn, tilt) = Route::from(stow.to).pose(down);
+        let (mut shift, turn, tilt) = Route::from(stow.to).in_hand(hand, down);
         if stow.to == DrawFrom::Hip && hand == Hand::Left {
             // The hip loop is on the right, so the left hand crosses below the view.
             shift.1 -= 1.36 * down;
         }
-        Some((stow.weapon, shift, if hand == Hand::Left { -turn } else { turn }, tilt))
+        Some((stow.weapon, shift, turn, tilt))
     }
 
     pub(super) fn support_open(&self, away: bool, up: f32, rest: f32) -> f32 {
         let route = if away { self.leave } else { self.draw };
-        let reach = match route { Route::Back => 0.42, Route::Floor => 0.25, _ => 0.16 };
+        let reach = match route { Route::Back | Route::Shoulder => 0.42, Route::Floor => 0.25, _ => 0.16 };
         let off = 1. - super::smooth((up - reach) / (0.90 - reach));
         off.max(rest)
     }
 
     pub(super) fn frame(&self, away: bool, hand: Hand, down: f32) -> (Hand, V, f32, f32) {
         let (route, hand) = if away { (self.leave, self.old_hand) } else { (self.draw, hand) };
-        let (shift, turn, tilt) = route.pose(down);
-        (hand, shift, if hand == Hand::Left { -turn } else { turn }, tilt)
+        let (shift, turn, tilt) = route.in_hand(hand, down);
+        (hand, shift, turn, tilt)
     }
 }
 
@@ -362,13 +376,16 @@ mod tests {
 
     #[test]
     fn the_back_and_the_hip_move_the_hand_in_opposite_directions() {
-        let mounts = [Some(Weapon::Sword), Some(Weapon::Greatsword)];
+        let mounts = [Some(Weapon::Sword), Some(Weapon::Bow), Some(Weapon::Greatsword)];
         let hip = Route::from_mounts(Weapon::Sword, mounts);
-        let back = Route::from_mounts(Weapon::Greatsword, mounts);
+        let back = Route::from_mounts(Weapon::Bow, mounts);
+        let shoulder = Route::from_mounts(Weapon::Greatsword, mounts);
         assert!(hip.pose(0.65).0.2 < -0.4);
         assert!(back.pose(0.65).0.2 > 0.4);
         assert_eq!(hip.pose(0.).0, V::default());
         assert_eq!(back.pose(0.).0, V::default());
+        assert!(shoulder.in_hand(Hand::Right, 1.).0.1 > 0.4);
+        assert!(shoulder.in_hand(Hand::Left, 1.).0.1 < -0.5);
     }
 }
 

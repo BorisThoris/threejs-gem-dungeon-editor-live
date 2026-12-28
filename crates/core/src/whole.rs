@@ -244,7 +244,7 @@ impl World {
         let on = |x: f32, y: f32| x >= 0. && y >= 0. && x < w as f32 && y < h as f32;
         let tile = |x: i32, y: i32| (0..w).contains(&x) && (0..h).contains(&y);
         let (rooms, things) = (f.rooms.len(), f.things.len());
-        yes(p.arms_sane(n, things) && p.craft.sane() && p.wield_sane())?;
+        yes(p.arms_sane(n, things) && p.craft.sane() && p.wield_sane() && p.loadout_sane())?;
         yes(s.flying_shafts.iter().all(|shaft| {
             (shaft.seat as usize) < crate::party::PARTY_MAX && shaft.shot.sane()
                 && on(shaft.shot.at.0, shaft.shot.at.1) && shaft.shot.at.2.abs() <= HIGH && shaft.before.len() <= HIGH

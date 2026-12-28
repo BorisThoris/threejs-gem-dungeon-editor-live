@@ -21,7 +21,7 @@ impl World {
         self.player.arms.wedged = false;
         let Some(k) = self.purchase(id) else { return self.say("The head comes free."); };
         let (x, y, w) = (self.player.x, self.player.y, self.player.weapon);
-        let lever = self.player.heft(self.delver) * self.player.gear.leverage(w);
+        let lever = self.player_heft() * self.player.gear.leverage(w);
         let l = &mut self.lost[k];
         let s = l.shard.as_mut().unwrap();
         let scale = (lever / s.mass.larger(1.)).sqrt().smaller(1.);

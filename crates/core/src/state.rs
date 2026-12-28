@@ -609,13 +609,15 @@ pub struct Input {
     pub jump: bool, pub low: bool,
     /// Interact is still down after its initial press.
     pub use_held: bool,
+    /// Toggle left hand, back or right hand (1 to 3), or stow all weapons (4).
+    pub loadout: u8,
 }
 impl Input {
     /// The same, where a number that is none counts for nothing.
-    pub(crate) fn sane(&self) -> Input { let n = |v: f32| if v.is_finite() { v } else { 0. }; Input { mx: n(self.mx), my: n(self.my), pitch: n(self.pitch), aim: self.aim.filter(|a| a.is_finite()), ..*self } }
+    pub(crate) fn sane(&self) -> Input { let n = |v: f32| if v.is_finite() { v } else { 0. }; Input { mx: n(self.mx), my: n(self.my), pitch: n(self.pitch), aim: self.aim.filter(|a| a.is_finite()), loadout: if self.loadout <= 4 { self.loadout } else { 0 }, ..*self } }
 }
 impl Default for Input {
-    fn default() -> Self { Self { mx: 0., my: 0., pitch: 0., aim: None, sprint: false, attack: false, offhand: false, kick: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0, toss: false, toss_force: 0, throw_arm: false, bag: false, power: false, heavy: false, bench: 0, combat: false, offhand_draw: false, jump: false, low: false, use_held: false } }
+    fn default() -> Self { Self { mx: 0., my: 0., pitch: 0., aim: None, sprint: false, attack: false, offhand: false, kick: false, use_: false, lamp: false, bar: false, mark: false, drop_key: false, next: false, prev: false, slot: 0, toss: false, toss_force: 0, throw_arm: false, bag: false, power: false, heavy: false, bench: 0, combat: false, offhand_draw: false, jump: false, low: false, use_held: false, loadout: 0 } }
 }
 
 /// Where the player's eyes are pointed. The shell owns it, so looking is as smooth as the screen; the rules only ever hear

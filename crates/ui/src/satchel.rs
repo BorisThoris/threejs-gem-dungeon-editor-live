@@ -18,7 +18,7 @@ pub struct Satchel {
     met: [bool; Item::ALL.len()], seed: u32,
     /// The slot whose choices are open, and the slot being carried somewhere else.
     pick: Option<usize>, moving: Option<usize>, dragged: bool,
-    down: Option<usize>, pub(crate) incoming: Option<usize>,
+    down: Option<usize>, arm_secondary: Option<Weapon>, pub(crate) incoming: Option<usize>,
     guess: [Option<Item>; Item::ALL.len()],
 }
 impl Satchel {
@@ -26,13 +26,15 @@ impl Satchel {
         if self.seed != w.seed && w.cycle == 0 { *self = Satchel { seed: w.seed, ..Satchel::default() }; }
         for &i in &w.player.items { self.met[i as usize] = true; }
     }
-    pub fn rest(&mut self) { (self.pick, self.moving, self.dragged) = (None, None, false); self.down = None; self.guess = [None; Item::ALL.len()]; }
+    pub fn rest(&mut self) { (self.pick, self.moving, self.dragged) = (None, None, false); self.down = None; self.arm_secondary = None; self.guess = [None; Item::ALL.len()]; }
 }
 
 const ARMS: Id = 30;
 const ARM_LEFT: Id = 90;
 const SUPPORT: Id = 100;
 const ARM_RIGHT: Id = 106;
+const ARM_BACK: Id = 112;
+const ARM_STOW: Id = 118;
 const PAIRS: Id = 40;
 const DO: Id = 60;
 const NAME: Id = 70;
@@ -296,7 +298,7 @@ impl Ui {
                 pen.para(r(at.x + 23., at.y + 1., width, h), Al::Left, &name, GOLD, On::Shade);
             }
         }
-        use gem_core::wield::{Hand, Support};
+        use gem_core::wield::{Hand, LoadSlot, Support};
         for (row, of) in [Support::Shield, Support::Torch, Support::Lantern].into_iter().enumerate() {
             let carried = |h| match of {
                 Support::Shield => p.gear.shield_in(h).is_some(),
@@ -327,23 +329,34 @@ impl Ui {
                 if up { pen.icon(Icon::Check, b.right() - 12., b.y + ((bh - 7.) * 0.5).floor()); }
             }
         }
+        let row = arms.top(bh + 3.);
+        let stow = r(row.x, row.y, row.w, bh);
+        if self.button(pen, ARM_STOW, stow, "Stow weapons", !p.unarmed() || self.ready.is_some()) {
+            acts.push(Action::SheathLoadout);
+        }
+
         // The rest are on the full rack with their fittings.
+        let mut secondary = None;
         let rack: f32 = if p.weapons.len() > 3 { if ctx.h < 300. { 17. } else { 20. } } else { 24. };
         let rack = if ctx.device == Device::Touch { rack.max(self.thumb(ctx, 0.) + 2.) } else { rack };
         let slots = (((arms.h - 87.) / rack).floor() as usize).clamp(1, 6);
-        let from = p.weapons.iter().position(|a| *a == p.weapon).unwrap_or(0).saturating_sub(slots - 1);
         let grounded = w.arm_on_floor();
         let reachable = w.open_pack().and_then(|i| w.satchel_arm(i));
+        let near = reachable.unwrap_or(p.weapon);
+        let from = p.weapons.iter().position(|a| *a == near).unwrap_or(0).saturating_sub(slots - 1);
         for (i, &a) in p.weapons.iter().skip(from).take(slots).enumerate() {
             let at = arms.top(rack);
             let mut at = r(at.x, at.y, at.w, rack - 2.);
-            let width = (at.w * 0.18).floor().clamp(25., 34.);
+            let width = (at.w * 0.16).floor().clamp(22., 34.);
             let right = at.foot_right(width);
+            let back = at.foot_right(width);
             let left = at.foot_right(width);
             let hit = self.nav.item(ARMS + i as Id, at, None);
             let free = self.satchel.moving.is_none();
             let available = free && (Some(a) != grounded || Some(a) == reachable);
-            let held = |hand| p.visible_weapon_in(hand) == Some(a);
+            let held = |hand| p.weapon_in(hand) == Some(a);
+            let pointer = ctx.press.pointer.is_some_and(|q| at.has(q));
+            if available && pointer { secondary = Some(a); }
             let shown_in_hand = Hand::ALL.into_iter().any(held);
             let k = p.gear.info(a);
             let made = p.loot.get(a);
@@ -365,32 +378,41 @@ impl Ui {
             let mut inspect = hit.on;
             for (hand, id, rect, label) in [(Hand::Left, ARM_LEFT, left, "L"), (Hand::Right, ARM_RIGHT, right, "R")] {
                 let button = self.nav.item(id + i as Id, rect, None);
-                let live = available && !held(hand) && w.equip_refusal(hand, a).is_none();
+                let live = available && !held(hand);
                 let mut words = rect.pad(4., 0.);
                 if held(hand) { words.w -= 8.; }
                 self.button_face(pen, rect, button, live || held(hand));
                 pen.line(words, Al::Mid, label, if held(hand) { GOLD } else if live { TEXT } else { FAINT }, On::Shade);
                 if held(hand) { pen.icon(Icon::Check, rect.right() - 11., rect.y + ((rect.h - 7.) * 0.5).floor()); }
                 inspect |= button.on;
-                let go = button.go || hand == Hand::Right && hit.go;
+                let clicked_left = ctx.device == Device::Keyboard && ctx.press.up_now && pointer;
+                let go = button.go || hit.go && hand == if clicked_left { Hand::Left } else { Hand::Right };
                 if go && free {
                     self.nav.sounds.push(if live { 1 } else { 3 });
-                    if live { acts.push(Action::EquipIn(hand, a)); }
+                    if live { acts.push(Action::AssignLoadout(hand, a)); }
                 }
+            }
+            if p.fits_back(a) {
+                let button = self.nav.item(ARM_BACK + i as Id, back, None);
+                let marked = p.loadout_weapon(LoadSlot::Back) == Some(a);
+                self.button_face(pen, back, button, available);
+                pen.line(back, Al::Mid, "B", if marked { GOLD } else { TEXT }, On::Shade);
+                inspect |= button.on;
+                if button.go && available { acts.push(Action::AssignBack(a)); }
             }
             if inspect && free {
                 shown = Some(a);
-                let location = if Some(a) == grounded { "Satchel on ground" }
-                    else if p.weapon_in(Hand::Right) == Some(a) { "Right hand" }
-                    else if p.weapon_in(Hand::Left) == Some(a) { "Left hand" }
-                    else if p.slung_arms()[0] == Some(a) { "Hip loop" }
-                    else if p.slung_arms()[1] == Some(a) { "Back strap" }
-                    else { "Overflow · open Arms to recover" };
+                let location = crate::armory::weapon_where(p, a, grounded);
                 seen = Some(if let Some(m) = made {
                     (k.name, format!("{location} · Tier {}    {}", m.tier(), m.parts(a)), m.details(a), GOLD)
                 } else { (k.name, format!("{location} · {}{}", stats(w, a), bound(w, a)), k.blurb.into(), if shown_in_hand { PALE } else { TEXT }) });
             }
         }
+        if ctx.press.secondary_down { self.satchel.arm_secondary = secondary; }
+        if ctx.press.secondary_up && let Some(weapon) = secondary.filter(|&a| self.satchel.arm_secondary == Some(a)) {
+            acts.push(Action::AssignLoadout(Hand::Right, weapon));
+        }
+        if !ctx.press.secondary_held || ctx.press.secondary_up { self.satchel.arm_secondary = None; }
         arms.top(3.);
         // A pair of which one has neither half is not told: that there is one is for the finding.
         let some = |pair: Pair| pair.of().iter().any(|r| p.relics.contains(r));
@@ -565,7 +587,7 @@ impl Ui {
         let back = self.footer(ctx, pen, accept, if busy { "Never mind" } else { "Back" });
         if !busy && ctx.device != Device::Pad {
             let hint = if ctx.device == Device::Touch { "Drag items between slots" }
-                else if ctx.w >= 460. { "Drag to move     Slot key to bind" } else { "Slot key to bind" };
+                else if ctx.w >= 460. { "Drag items · Left / right click a weapon to equip" } else { "Slot key to bind" };
             pen.text(8., ctx.h - FOOT + 5., hint, TEXT, On::Shade);
         }
         if back && busy { let i = self.satchel.pick.or(self.satchel.moving).unwrap_or(0); self.satchel.rest(); self.nav.focus = i as Id; self.nav.sounds.push(2); }

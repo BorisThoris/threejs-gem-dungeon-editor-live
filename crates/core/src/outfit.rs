@@ -46,6 +46,7 @@ impl Player {
         self.arms.clear_grip(); self.arms.kit = n;
         self.draw_weapon(w);
         self.weapons.retain(|v| *v != Pistol);
+        self.forget_loadout(Pistol);
         if !self.weapons.contains(&w) { self.weapons.push(w); }
         if let Some(extra) = extra_arm(n) {
             self.weapons.push(extra);

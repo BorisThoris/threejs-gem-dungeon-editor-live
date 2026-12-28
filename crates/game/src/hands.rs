@@ -102,6 +102,7 @@ impl Hands {
         self.quick |= is(Bind::Quick);
         if let Some(n) = slot(k) { self.press.belt_key = Some(n as usize - 1); self.belt_down(n); }
         if is(Bind::Inventory) { self.pack_down(); }
+        if self.playing && let Some(n) = Bind::LOADOUT.into_iter().position(is) { self.shot.loadout = n as u8 + 1; }
         if self.playing && is(Bind::ThrowItem) { self.belt = None; self.throwing = Some(0.); }
         if is(Bind::Sprint) { self.running = !self.running; }
     }
@@ -111,11 +112,14 @@ impl Hands {
     pub fn holds(&self, k: KeyCode) -> bool { self.held.contains(&k) }
     pub fn point(&mut self, x: f32, y: f32) { self.mouse = Some((x, y)); if self.device == Device::Pad { self.device = Device::Keyboard; } }
     /// 0 is the left button, 1 the right.
-    pub fn click(&mut self, button: usize, down: bool) {
+    #[cfg(any(test, not(target_arch = "wasm32")))]
+    pub fn click(&mut self, button: usize, down: bool) { self.click_here(button, down, true); }
+    pub fn click_here(&mut self, button: usize, down: bool, play: bool) {
         self.device = Device::Keyboard;
-        self.mouse_held[button] = down;
+        self.mouse_held[button] = down && play;
         if button == 0 { self.press.down_now |= down; self.press.up_now |= !down; self.press.held = down; }
-        if down { if button == 0 { self.shot.attack = true } else { self.shot.combat = true } }
+        else { self.press.secondary_down |= down; self.press.secondary_up |= !down; self.press.secondary_held = down; }
+        if down && play { if button == 0 { self.shot.attack = true } else { self.shot.combat = true } }
     }
     pub fn scroll(&mut self, by: f32) {
         self.press.scroll += by;
@@ -425,7 +429,7 @@ impl Hands {
         i.combat = alternate || i.attack;
         let p = Press { offhand, quick_move: self.holds(KeyCode::ShiftLeft) || self.holds(KeyCode::ShiftRight),
             blow: holds.0 && !alternate, combat: defend || holds.0 && !alternate, heavy: holds.1, power: holds.2, ..self.press };
-        self.press = Press { held: p.held, ..Press::default() };
+        self.press = Press { held: p.held, secondary_held: p.secondary_held, ..Press::default() };
         let (x, y) = std::mem::take(&mut self.look);
         let k = s.sensitivity * if self.bow_focus && drawing { 0.78 } else { 1. };
         (i, p, (x * k, if s.invert_y { -y * k } else { y * k }))
@@ -442,6 +446,7 @@ mod tests {
         match b {
             Bind::Up => i.my < 0., Bind::Down => i.my > 0., Bind::Left => i.mx < 0., Bind::Right => i.mx > 0., Bind::Sprint => i.sprint, Bind::Use => i.use_, Bind::Attack => i.attack, Bind::Offhand => i.offhand, Bind::Kick => i.kick, Bind::Lamp => i.lamp, Bind::Bar => i.bar,
             Bind::Mark => i.mark, Bind::DropKey => i.drop_key, Bind::Inventory => p.inventory, Bind::Slot1 => i.slot == 1 && i.toss_force == 0, Bind::Slot2 => i.slot == 2 && i.toss_force == 0, Bind::Slot3 => i.slot == 3 && i.toss_force == 0, Bind::Slot4 => i.slot == 4 && i.toss_force == 0, Bind::NextWeapon => i.next, Bind::Power => i.power, Bind::Heavy => i.heavy, Bind::Quick => i.bench != 0, Bind::Throw => i.throw_arm, Bind::ThrowItem => i.toss_force > 0, Bind::Jump => i.jump, Bind::Low => i.low, Bind::Guard => i.combat && !i.attack,
+            Bind::LeftWeapon => i.loadout == 1, Bind::BackWeapon => i.loadout == 2, Bind::RightWeapon => i.loadout == 3, Bind::Sheath => i.loadout == 4,
         }
     }
     /// It, and nothing else but what is held anyway.
@@ -577,7 +582,7 @@ mod tests {
             let mut h = hands();
             let key = |b: Bind| keys::key(s.keys[b as usize]).expect("a key");
             if run { h.key(key(Bind::Sprint), true, false, &s, false); h.take(0.01, &s); }
-            if matches!(b, Bind::Throw | Bind::ThrowItem) { h.playing = true; }
+            if b == Bind::Throw || b.keyboard_only() { h.playing = true; }
             h.key(key(b), true, false, &s, false);
             // The belt answers when it is let go of.
             if on_belt(b) || b == Bind::ThrowItem { h.key(key(b), false, false, &s, false); }
@@ -616,6 +621,19 @@ mod tests {
             assert!(!h.take(0.01, &s).1.map);
             h.key(KeyCode::Tab, false, false, &s, false);
         }
+    }
+
+    #[test]
+    fn a_right_click_in_the_satchel_cannot_become_a_shove() {
+        let s = settings();
+        let mut h = hands();
+        h.click_here(1, true, false);
+        let (i, p, _) = h.take(0.01, &s);
+        assert!(p.secondary_down && p.secondary_held && !i.combat);
+        assert!(!h.take(0.05, &s).0.combat, "still holding it after the satchel closed");
+        h.click_here(1, false, true);
+        let (i, p, _) = h.take(0.01, &s);
+        assert!(p.secondary_up && !p.secondary_held && !i.combat);
     }
 
     #[test]
@@ -814,7 +832,7 @@ mod tests {
     #[test]
     fn every_bind_is_on_the_pad_running_or_not() {
         let s = settings();
-        for run in [false, true] { for b in Bind::ALL.into_iter().filter(|&b| b != Bind::ThrowItem) {
+        for run in [false, true] { for b in Bind::ALL.into_iter().filter(|b| !b.keyboard_only()) {
             let mut h = hands();
             h.device = Device::Pad;
             h.pad_holds(run, false, false, 0.01);
@@ -864,10 +882,10 @@ mod tests {
             let mut ui = Ui::new(&gem_art::Atlas::load());
             let (mut out, records) = (UiFrame::default(), gem_core::Records::default());
             for _ in 0..2 { ui.frame(&gem_ui::Ctx { speech: None, w: cw, h: ch, time: 1., dt: 0.01, press: Press::default(), device: Device::Touch, world: Some(&w), paused: false, view: Default::default(), records: &records, can_resume: false, version: "", key_name: &keys::name, to_screen: &|_, _, _| (0., 0.), can_exit: false, panel: None, tools: false }, &mut s.clone(), &mut out); }
-            for run in [false, true] { for b in Bind::ALL.into_iter().filter(|&b| !matches!(b, Bind::ThrowItem | Bind::Heavy)) {
+            for run in [false, true] { for b in Bind::ALL.into_iter().filter(|b| !b.keyboard_only() && *b != Bind::Heavy) {
                 let mut h = hands();
                 h.running = run;
-                let on = match b { Bind::Up | Bind::Down | Bind::Left | Bind::Right => Touch::Stick, Bind::Sprint => Touch::Run, Bind::Use => Touch::Use, Bind::Attack => Touch::Attack, Bind::Offhand => Touch::Offhand, Bind::Kick => Touch::Kick, Bind::Lamp => Touch::Lamp, Bind::Bar => Touch::Bar, Bind::Mark => Touch::Mark, Bind::DropKey => Touch::DropKey, Bind::Inventory => Touch::Bag, Bind::Slot1 => Touch::Slot(0), Bind::Slot2 => Touch::Slot(1), Bind::Slot3 => Touch::Slot(2), Bind::Slot4 => Touch::Slot(3), Bind::NextWeapon => Touch::Next, Bind::Power => Touch::Power, Bind::Heavy => Touch::Heavy, Bind::Quick => Touch::Quick, Bind::Jump => Touch::Jump, Bind::Low => Touch::Low, Bind::Guard => Touch::Guard, Bind::Throw => Touch::ThrowArm, Bind::ThrowItem => unreachable!() };
+                let on = match b { Bind::Up | Bind::Down | Bind::Left | Bind::Right => Touch::Stick, Bind::Sprint => Touch::Run, Bind::Use => Touch::Use, Bind::Attack => Touch::Attack, Bind::Offhand => Touch::Offhand, Bind::Kick => Touch::Kick, Bind::Lamp => Touch::Lamp, Bind::Bar => Touch::Bar, Bind::Mark => Touch::Mark, Bind::DropKey => Touch::DropKey, Bind::Inventory => Touch::Bag, Bind::Slot1 => Touch::Slot(0), Bind::Slot2 => Touch::Slot(1), Bind::Slot3 => Touch::Slot(2), Bind::Slot4 => Touch::Slot(3), Bind::NextWeapon => Touch::Next, Bind::Power => Touch::Power, Bind::Heavy => Touch::Heavy, Bind::Quick => Touch::Quick, Bind::Jump => Touch::Jump, Bind::Low => Touch::Low, Bind::Guard => Touch::Guard, Bind::Throw => Touch::ThrowArm, Bind::ThrowItem | Bind::LeftWeapon | Bind::BackWeapon | Bind::RightWeapon | Bind::Sheath => unreachable!() };
                 if run && b == Bind::Sprint { continue; }
                 let t = *ui.touch_regions().iter().find(|t| t.what == on).unwrap_or_else(|| panic!("{b:?} is nowhere on the glass"));
                 let (x, y) = (t.x + t.w / 2., t.y + t.h / 2.);

@@ -132,8 +132,8 @@
     "checks": ["kick/a_tap_punches_and_holding_then_releasing_powers_up_the_hit", "kick/a_shove_moves_the_target_without_punching_and_a_held_guard_only_shoves_once", "kick/kicking_cancels_the_draw_without_releasing_the_punch"]
   },
   "weapon-carry": {
-    "paths": ["crates/core/src/bags.rs", "crates/core/src/takes.rs", "crates/core/src/wield.rs", "crates/core/src/loot.rs", "crates/core/src/locker.rs", "crates/ui/src/armory.rs", "crates/ui/src/satchel.rs"],
-    "checks": ["bags/cycling_weapons_leaves_the_arm_on_the_grounded_bag", "bags/the_weapon_can_be_drawn_into_either_hand_while_the_satchel_stays_open", "takes/the_drop_control_sets_down_unstrappable_weapons_and_use_takes_them_back", "takes/two_players_reaching_for_one_laid_spear_only_recover_one", "wield/the_two_hands_are_kept_in_the_exact_save_and_checkpoint"]
+    "paths": ["crates/core/src/bags.rs", "crates/core/src/takes.rs", "crates/core/src/wield.rs", "crates/core/src/wield/loadout.rs", "crates/core/src/loot.rs", "crates/core/src/locker.rs", "crates/ui/src/armory.rs", "crates/ui/src/satchel.rs", "crates/ui/src/ground_pack.rs", "crates/ui/src/ground_pack/arms.rs"],
+    "checks": ["bags/cycling_weapons_leaves_the_arm_on_the_grounded_bag", "bags/the_weapon_can_be_drawn_into_either_hand_while_the_satchel_stays_open", "takes/the_drop_control_sets_down_unstrappable_weapons_and_use_takes_them_back", "takes/two_players_reaching_for_one_laid_spear_only_recover_one", "wield/the_two_hands_are_kept_in_the_exact_save_and_checkpoint", "wield/both_hands_can_be_stowed_and_redrawn_after_a_save", "wield/assigning_a_weapon_to_an_occupied_hand_stows_the_old_weapon", "wield/a_full_shoulder_refuses_another_stow_and_the_back_key_exchanges_arms", "bags/the_grounded_satchel_keeps_its_weapon_until_the_chosen_hand_can_draw_it"]
   },
   "weapon-draw": {
     "paths": ["crates/core/src/wield.rs", "crates/core/src/arms_costs.rs", "crates/core/tests/wield.rs", "crates/render/src/hands/strap.rs", "crates/render/src/hands/pass.rs", "crates/render/src/company/draw.rs"],

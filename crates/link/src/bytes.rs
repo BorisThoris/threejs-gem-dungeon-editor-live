@@ -1,6 +1,7 @@
 //! Numbers as bytes, and back out of bytes that anybody may have sent: every reading can fail, and none can do more than that.
 
-const BITS: u32 = 38;
+// The input flags include the three loadout bits. The longest word still takes six bytes.
+const BITS: u32 = 41;
 
 #[derive(Default)]
 pub struct Out(pub Vec<u8>);

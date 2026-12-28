@@ -455,8 +455,9 @@ impl Hands {
         let placing = placing_hand[hand.index()];
         let staff_planted = w.planted_staff().is_some();
         let visible = p.visible_weapon_in(hand).is_some();
+        let working_long = p.has_two_handed_weapon() && !matches!(p.act, Act::Idle | Act::Walk | Act::Run);
         let clear = Hand::ALL.map(|side| !placing_hand[side.index()]
-            && !p.has_two_handed_weapon()
+            && !working_long
             && !matches!(p.act, Act::Kick | Act::Hurt | Act::Dead)
             && (p.act != Act::Attack || side != hand));
         self.motion.stows.step(p, dt, clear);
@@ -701,7 +702,10 @@ impl Hands {
                 let part = Grains::held_part(f, gem_matter::Part { at, turn }, shift, cam, left);
                 place::Seen::at(w.seated(), weapon, drawn, part, made)
             } else { place::Seen::new(w.seated(), weapon, drawn, cam, made) });
-            let open = if long_grip { self.motion.support_open(away, self.up, rest) } else { 0. };
+            let support_stowing = putting[draw_hand.other().index()];
+            let open = if !long_grip { 0. }
+                else if support_stowing { 1. }
+                else { self.motion.support_open(away, self.up, rest) };
             let b = self.arm(f, Some(weapon), p, bled);
             if bow || shaped || grip.is_some() || long_grip {
                 let mut parts = std::mem::take(&mut out.spare[0]);
@@ -720,7 +724,10 @@ impl Hands {
                 }
                 if bow { string = crate::weapon_mesh::bow_nock(&parts); }
                 if let (Some(shaft), Some(from), Some(to)) = (&mut carried, before, string) { shaft.at = shaft.at + to - from; }
-                if long_grip { strap::release_grip(f, &mut parts, open, draw_shift); }
+                if long_grip {
+                    let shift = draw_shift + V(0., 0., if support_stowing { 1. } else { 0. });
+                    strap::release_grip(f, &mut parts, open, shift);
+                }
                 if crossbow { out.held_crossbow_on(b, &parts, shift, cam, left, open, (act, u), (glow, hot)); }
                 else if nocking.is_some() {
                     out.held_bow_nocking_on(b, &parts, shift, cam, left, (fingers, carried.map(|p| p.at)), (glow, hot));

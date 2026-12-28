@@ -439,3 +439,33 @@ fn the_weapon_can_be_drawn_into_either_hand_while_the_satchel_stays_open() {
         w.audit().unwrap();
     }
 }
+
+#[test]
+fn the_grounded_satchel_keeps_its_weapon_until_the_chosen_hand_can_draw_it() {
+    use gem_core::wield::{DrawFrom, Hand};
+
+    let mut w = lab(&ALL);
+    let (old, arm) = (Weapon::Sword, Weapon::Bow);
+    w.player.weapon = old;
+    w.player.weapons = vec![old, arm];
+    bag(&mut w);
+    let i = w.open_pack().unwrap();
+    let pockets = w.satchel_holds(i);
+    let burden = w.player.carried_kg(w.arm_on_floor());
+    stand(&mut w, 12.5, 7.5);
+    assert_eq!(w.assign_loadout(Hand::Left, arm), "Get closer to your satchel first.");
+    assert_eq!(w.satchel_arm(i), Some(arm));
+    assert_eq!(w.player.weapon_in(Hand::Right), Some(old));
+
+    stand(&mut w, 6.5, 7.5);
+    w.events.clear();
+    assert!(w.assign_loadout(Hand::Left, arm).is_empty());
+    assert_eq!(w.player.visible_weapon_in(Hand::Left), Some(arm));
+    assert_eq!(w.player.weapon_in(Hand::Right), None);
+    assert_eq!(w.satchel_arm(i), None);
+    assert_eq!(w.satchel_holds(i), pockets);
+    assert!((w.player.carried_kg(w.arm_on_floor()) - burden - arm.carry_kg()).abs() < 0.0001);
+    assert!(w.events.iter().any(|e| e.weapon_draw().is_some_and(|e| e.from == DrawFrom::Floor)));
+    assert!(w.events.iter().any(|e| e.floor_pickup().is_some_and(|e| e.hand == Hand::Left)));
+    w.audit().unwrap();
+}

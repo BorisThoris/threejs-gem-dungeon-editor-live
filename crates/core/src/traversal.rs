@@ -199,8 +199,9 @@ impl World {
                 && dx.hypotenuse(dy) < PLAYER_R + m.girth()
                 && dx * p.vx + dy * p.vy > 0. && nav::clear(&self.floor, p.x, p.y, m.x, m.y, false)
         }) else { return };
+        let weight = self.player_heft();
         let m = &mut self.mobs[k];
-        if m.heft() <= p.heft(self.delver) { m.reel(SLIDE_TRIP); }
+        if m.heft() <= weight { m.reel(SLIDE_TRIP); }
         let (x, y) = (m.x, m.y);
         let p = &mut self.player;
         (p.vx, p.vy, p.motion.slide) = (p.vx * SLIDE_CONTACT, p.vy * SLIDE_CONTACT, false);

@@ -131,3 +131,33 @@ fn the_guest_jumps_and_crouches_once_over_a_bad_line() {
     while again.step().is_some() {}
     assert_eq!(again.party.sums(), host.sums());
 }
+
+#[test]
+fn the_guest_can_sheath_and_redraw_the_same_weapon_on_both_machines() {
+    use gem_core::{Weapon, wield::Hand};
+
+    let bad = Bad { delay: 46., uneven: 24., loses: 0.05, doubles: 0.05 };
+    let mut r = Rig::new(9, bad, Together::taped(77, Delver::Vagrant), 1);
+    let mut idle = |_: u16, _: u32, _: Option<&Together>| Input::default();
+    assert!(r.until(12., &mut idle, |r| r.all_play() && r.all[0].s.at() > 200));
+    let sheathe = r.all[1].turns + 1;
+    r.run(2., &mut |n, turn, _| Input { loadout: if n == 1 && turn == sheathe { 4 } else { 0 }, ..Input::default() });
+    for m in &r.all {
+        let w = m.world.as_ref().unwrap().world();
+        assert!(w.seat(1).unarmed(), "guest sheath on machine {}", m.n);
+        assert_eq!(w.seat(0).weapon_in(Hand::Right), Some(Weapon::Sword));
+    }
+
+    let draw = r.all[1].turns + 1;
+    r.run(2., &mut |n, turn, _| Input { loadout: if n == 1 && turn == draw { 3 } else { 0 }, ..Input::default() });
+    whole(&r);
+    for m in &r.all {
+        let w = m.world.as_ref().unwrap().world();
+        assert_eq!(w.seat(1).weapon_in(Hand::Right), Some(Weapon::Sword), "guest draw on machine {}", m.n);
+    }
+
+    let host = r.all[0].world.as_ref().unwrap();
+    let mut again = gem_link::world::Again::new(host.tape.as_ref().unwrap()).unwrap();
+    while again.step().is_some() {}
+    assert_eq!(again.party.sums(), host.sums());
+}

@@ -138,7 +138,7 @@ impl World {
             return;
         };
         let friend = std::mem::take(&mut p.sent_by_friend);
-        self.deck_struck(self.player_place(), self.player.heft(self.delver), v);
+        self.deck_struck(self.player_place(), self.player_heft(), v);
         // Whoever is underneath takes as much, and is something to land on.
         let under = self.mobs.iter().position(|m| m.fightable() && m.h < 0.4 && (m.x - x).hypotenuse(m.y - y) < 0.3 + m.girth() && (m.z - ground).abs() < CLIMB);
         let mut felt = self.lands_at(x, y, v);

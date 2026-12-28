@@ -35,6 +35,10 @@ mod web {
     /// Starts hearing the mouse. Once, for the life of the page.
     pub fn listen() {
         let Some(w) = web_sys::window() else { return };
+        if let Some(canvas) = w.document().and_then(|d| d.get_element_by_id("game")) {
+            let menu = Closure::<dyn FnMut(web_sys::Event)>::new(|e: web_sys::Event| e.prevent_default());
+            if canvas.add_event_listener_with_callback("contextmenu", menu.as_ref().unchecked_ref()).is_ok() { menu.forget(); }
+        }
         let hear = Closure::<dyn FnMut(web_sys::MouseEvent)>::new(|e: web_sys::MouseEvent| {
             if !locked() { return; }
             let (x, y) = STEADY.with_borrow_mut(|s| s.take(e.movement_x() as f32, e.movement_y() as f32));

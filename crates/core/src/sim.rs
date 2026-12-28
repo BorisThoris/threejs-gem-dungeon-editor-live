@@ -645,6 +645,8 @@ impl World {
             self.sim.pitch = input.pitch.clamp(-1.3, 1.3);
             self.sim.pitch += self.player.wounds.waver(self.time);
             if !self.player.climbing() {
+                let before = Input { aim: input.aim, pitch: input.pitch, ..Default::default() };
+                let input = if input.loadout != 0 { self.loadout_control(input.loadout); &before } else { input };
                 let input = self.item_step(input);
                 let primary = input.combat && input.attack;
                 let input = self.choose_weapon_hand(&input);

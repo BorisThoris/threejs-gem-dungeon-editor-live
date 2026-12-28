@@ -51,10 +51,22 @@ pub(super) fn in_body(grip: Grip, origin: V, face: f32) -> Grip {
     Grip { at: turn.go(grip.at - origin), turn: turn.then(grip.turn) }
 }
 
-pub(super) fn mount(slot: usize, bob: f32) -> Grip {
-    let (at, direction) = if slot == 0 { (V(-0.10, 0.32, 0.82), V(-0.20, 0.04, -1.)) }
-        else { (V(-0.46, -0.23, 1.36), V(0., 0.64, -1.)) };
-    Grip { at: at + V(0., 0., bob), turn: aim(direction, V(-1., 0., 0.)) }
+#[derive(Clone, Copy)]
+pub(super) struct Mounts {
+    pub hip: Grip,
+    pub satchel: Grip,
+    pub shoulder: Grip,
+}
+
+impl Mounts {
+    pub fn new(bob: f32, bag: V, wearing: bool) -> Self {
+        let hip = Grip { at: V(-0.10, 0.32, 0.82 + bob), turn: aim(V(-0.20, 0.04, -1.), V(-1., 0., 0.)) };
+        let satchel = Grip { at: bag + V(-0.15, -0.23, 0.38), turn: aim(V(0., 0.64, -1.), V(-1., 0., 0.)) };
+        // The large arm crosses from the right shoulder past the left hip, over the leather and its own strap.
+        let behind = if wearing { -0.40 } else { -0.10 };
+        let shoulder = Grip { at: bag + V(behind, 0.28, 0.49), turn: aim(V(0., -0.74, -1.), V(0., 1., 0.)) };
+        Self { hip, satchel, shoulder }
+    }
 }
 
 fn smooth(t: f32) -> f32 { t * t * (3. - 2. * t) }
@@ -66,32 +78,34 @@ pub(super) fn carry(from: Grip, to: Grip, u: f32, rise: f32) -> Grip {
 }
 
 impl Reach {
-    pub fn grip(self, hand: Hand, ready: [Grip; 2], bob: f32, floor: Option<Grip>) -> Grip {
+    pub fn grip(self, hand: Hand, ready: [Grip; 2], mounts: Mounts, floor: Option<Grip>) -> Grip {
         let own = ready[hand.other().index()];
         let (goal, t, arc) = match self {
             Self::Place(place, t) => {
                 let side = if hand == Hand::Right { 1. } else { -1. };
                 let (goal, arc) = match place {
-                    DrawFrom::Hip => (mount(0, bob), V(0.13, 0.13, 0.12)),
-                    DrawFrom::Back => (mount(1, bob), V(0.07, -0.12, 0.48)),
+                    DrawFrom::Hip => (mounts.hip, V(0.13, 0.13, 0.12)),
+                    DrawFrom::Back => (mounts.satchel, V(0.07, -0.12, 0.48)),
+                    DrawFrom::Shoulder => (mounts.shoulder, V(0.19, 0.16, 0.45)),
                     DrawFrom::Floor => (
                         floor.unwrap_or_else(|| Grip { at: V(0.49, side * 0.20, 0.33), turn: aim(V(1., 0., -0.24), V(0., 0., 1.)) }),
                         V(0.13, 0., 0.07),
                     ),
-                    _ => (Grip { at: V(0.03, side * 0.33, 0.70 + bob), turn: mount(0, bob).turn }, V(0.13, side * 0.11, 0.)),
+                    _ => (Grip { at: V(0.03, side * 0.33, mounts.hip.at.2 - 0.12), turn: mounts.hip.turn }, V(0.13, side * 0.11, 0.)),
                 };
+                if t == 1. { return goal; }
                 (goal, smooth(t), arc)
             }
             Self::Between { from, to, u } => {
                 let t = smooth(u);
-                let from = from.map_or(own, |place| Self::Place(place, 1.).grip(hand, ready, bob, floor));
-                let to = Self::Place(to, 1.).grip(hand, ready, bob, floor);
+                let from = from.map_or(own, |place| Self::Place(place, 1.).grip(hand, ready, mounts, floor));
+                let to = Self::Place(to, 1.).grip(hand, ready, mounts, floor);
                 return Grip { at: from.at.lerp(to.at, t) + V(0.16, 0., 0.) * (4. * t * (1. - t)),
                     turn: from.turn.blend(to.turn, t) };
             }
             Self::Meet { from, u } => {
                 let to = from.other();
-                let middle = Self::Pass { from, to, u: 0.5, high: true }.grip(hand, ready, bob, floor);
+                let middle = Self::Pass { from, to, u: 0.5, high: true }.grip(hand, ready, mounts, floor);
                 let t = smooth(if hand == from { 2. * (1. - u) } else { 2. * u });
                 return Grip { at: own.at.lerp(middle.at, t), turn: own.turn.blend(middle.turn, t) };
             }
@@ -174,6 +188,11 @@ mod tests {
     use gem_core::{Delver, World};
     use gem_matter::{Figure, moves::{self, Moves}};
 
+    fn mounts() -> Mounts {
+        let bag = super::super::item::satchel(Figure::Vagrant, &Moves::default(), 0.);
+        Mounts::new(0., bag, true)
+    }
+
     fn shown(w: &World, seat: usize) -> [Option<Weapon>; 2] {
         Hand::ALL.map(|h| w.seat(seat).visible_weapon_in(h))
     }
@@ -200,13 +219,13 @@ mod tests {
         let f = Figure::Vagrant;
         let pose = Moves::default();
         let ready = moves::hand_grips(f, &pose);
-        let before = anim.moving(h).unwrap().reach.grip(h, ready, 0., None);
+        let before = anim.moving(h).unwrap().reach.grip(h, ready, mounts(), None);
         anim.step(visible, &[], 1, 0.002, [true; 2]);
         let new = anim.moving(h).unwrap();
-        let after = new.reach.grip(h, ready, 0., None);
+        let after = new.reach.grip(h, ready, mounts(), None);
         assert_eq!((new.weapon, new.putting), (Some(Weapon::Axe), None));
         assert!((before.at - after.at).len() < 0.005);
-        assert!((mount(0, 0.).at - after.at).len() < 0.005);
+        assert!((mounts().hip.at - after.at).len() < 0.005);
         anim.step(visible, &[], 1, 0.3, [true; 2]);
         assert!(anim.moving(h).is_none());
     }
@@ -225,8 +244,8 @@ mod tests {
         let moving = anim.moving(h).unwrap();
         assert_eq!((moving.weapon, moving.putting), (Some(Weapon::Sword), Some(DrawFrom::Hip)));
         let ready = moves::hand_grips(Figure::Vagrant, &Moves::default());
-        let at = moving.reach.grip(h, ready, 0., None).at;
-        assert!((at - mount(0, 0.).at).len() > 0.05, "the sword is still travelling to the hip");
+        let at = moving.reach.grip(h, ready, mounts(), None).at;
+        assert!((at - mounts().hip.at).len() > 0.05, "the sword is still travelling to the hip");
         assert!(anim.moving(h.other()).is_none());
         anim.stows.step(&w.player, half, [true; 2]);
         assert!(anim.moving(h).is_none());
@@ -270,9 +289,9 @@ mod tests {
         assert_eq!(anim.moving(Hand::Right).unwrap().weapon, Some(Weapon::Sword));
         assert_eq!(anim.moving(Hand::Left).unwrap().weapon, None);
         anim.step(visible, &[], 1, 0.159, [true; 2]);
-        let before = anim.moving(Hand::Right).unwrap().reach.grip(Hand::Right, ready, 0., None);
+        let before = anim.moving(Hand::Right).unwrap().reach.grip(Hand::Right, ready, mounts(), None);
         anim.step(visible, &[], 1, 0.002, [true; 2]);
-        let after = anim.moving(Hand::Left).unwrap().reach.grip(Hand::Left, ready, 0., None);
+        let after = anim.moving(Hand::Left).unwrap().reach.grip(Hand::Left, ready, mounts(), None);
         assert_eq!(anim.moving(Hand::Left).unwrap().weapon, Some(Weapon::Sword));
         assert_eq!(anim.moving(Hand::Right).unwrap().weapon, None);
         assert!((before.at - after.at).len() < 0.02);
@@ -302,11 +321,82 @@ mod tests {
         let ready = moves::hand_grips(f, &pose);
         let first = anim.moving(h).unwrap();
         assert_eq!(first.fixed, Some(DrawFrom::Back));
-        assert!((first.reach.grip(h, ready, 0., None).at - ready[0].at).len() < 0.001);
+        assert!((first.reach.grip(h, ready, mounts(), None).at - ready[0].at).len() < 0.001);
         anim.step(visible, &[], 0, 0.254, [true; 2]);
         let last = anim.moving(h).unwrap();
         assert_eq!(last.fixed, None);
-        assert!((last.reach.grip(h, ready, 0., None).at - mount(1, 0.).at).len() < 0.01);
+        assert!((last.reach.grip(h, ready, mounts(), None).at - mounts().satchel.at).len() < 0.01);
+    }
+
+    #[test]
+    fn the_shoulder_weapon_lies_across_the_back_clear_of_the_satchel_strap() {
+        use std::collections::BTreeSet;
+        let mounts = mounts();
+        let Grip { at, turn } = mounts.shoulder;
+        assert!(at.1 > 0. && turn.2.1 < -0.5 && turn.2.2 < -0.7);
+        assert!(turn.1.0 > 0.99, "the broad face is visible from behind");
+        let ready = moves::hand_grips(Figure::Vagrant, &Moves::default());
+        for hand in Hand::ALL {
+            assert_eq!(Reach::Place(DrawFrom::Shoulder, 1.).grip(hand, ready, mounts, None), mounts.shoulder);
+        }
+
+        let cells = |w: Weapon, grip| {
+            let f = w.figure();
+            let mut parts = Vec::new();
+            moves::hold(f, &grip, &mut parts);
+            gem_matter::plan(f).slots.iter().map(|s| {
+                let V(x, y, z) = parts[s.part as usize].put(s.at);
+                let grain = |k: f32| (k * 45. + 0.5).floor() as i32;
+                (grain(x), grain(y), grain(z))
+            }).collect::<BTreeSet<_>>()
+        };
+        let strap_arms: Vec<_> = Weapon::ALL.iter().copied().filter(|w| w.sling() == Some(1))
+            .map(|w| (w, cells(w, mounts.satchel))).collect();
+        assert!(strap_arms.len() >= 5);
+        for &large in Weapon::ALL.iter().filter(|w| **w != Weapon::Found && w.sling().is_none()) {
+            let large_cells = cells(large, mounts.shoulder);
+            assert!(large_cells.len() > 100, "{large:?} is visible");
+            for (strap, strap_cells) in &strap_arms {
+                assert!(strap_cells.len() > 100, "{strap:?} is visible");
+                assert!(strap_cells.is_disjoint(&large_cells), "{strap:?} and {large:?} share a place");
+            }
+        }
+    }
+
+    #[test]
+    fn a_companion_stows_then_draws_the_same_arm_from_the_shoulder() {
+        let mut w = World::lab(7);
+        w.player.weapons = vec![Weapon::Greatsword, Weapon::Crossbow];
+        w.player.weapon = Weapon::Greatsword;
+        w.player.slots = 16;
+        let hand = w.player.weapon_hand();
+        assert!(w.assign_back(Weapon::Greatsword).is_empty());
+        assert_eq!(w.player.back_weapon(), Some(Weapon::Greatsword));
+        assert_eq!(w.player.slung_arms()[1], Some(Weapon::Crossbow));
+
+        let mut anim = Draws::default();
+        anim.stows.note(&w.events, 0);
+        let half = DrawFrom::Shoulder.travel_time() * 0.5;
+        anim.stows.step(&w.player, half, [true; 2]);
+        let travel = anim.moving(hand).unwrap();
+        assert_eq!((travel.weapon, travel.putting), (Some(Weapon::Greatsword), Some(DrawFrom::Shoulder)));
+        anim.stows.step(&w.player, half, [true; 2]);
+        assert!(anim.moving(hand).is_none());
+
+        w.events.clear();
+        assert!(w.assign_loadout(hand, Weapon::Greatsword).is_empty());
+        assert_eq!(w.player.back_weapon(), None);
+        assert_eq!(w.player.slung_arms()[1], Some(Weapon::Crossbow));
+        let ready = shown(&w, 0);
+        anim.step(ready, &w.events, 0, 0., [true; 2]);
+        assert_eq!(anim.moving(hand).unwrap().fixed, Some(DrawFrom::Shoulder));
+        let draw = w.events.iter().find_map(|e| e.weapon_draw()).unwrap();
+        anim.step(ready, &[], 0, draw.reach_time() + 0.01, [true; 2]);
+        let lifting = anim.moving(hand).unwrap();
+        assert_eq!(lifting.weapon, Some(Weapon::Greatsword));
+        assert_eq!(lifting.fixed, None);
+        anim.step(ready, &[], 0, draw.ready_time(), [true; 2]);
+        assert!(anim.moving(hand).is_none());
     }
 
     #[test]
@@ -354,7 +444,7 @@ mod tests {
         let mut posed = Vec::new();
         for (origin, face) in [(V(5., 8., 0.), -0.6), (V(5.1, 7.9, 0.1), -0.5)] {
             let floor = in_body(from, origin, face);
-            let fixed = Reach::Place(DrawFrom::Floor, 1.).grip(h, reference, 0., Some(floor));
+            let fixed = Reach::Place(DrawFrom::Floor, 1.).grip(h, reference, mounts(), Some(floor));
             moves::hold(Weapon::Greatsword.figure(), &fixed, &mut posed);
             let turn = gem_matter::yaw(face);
             assert!((origin + turn.go(posed[0].at) - before.at).len() < 0.015);
@@ -365,7 +455,7 @@ mod tests {
         let lifting = anim.moving(h).unwrap();
         assert_eq!(lifting.floor_during_stow(), None);
         assert_eq!(lifting.fixed, None);
-        let grip = lifting.reach.grip(h, reference, 0., Some(floor));
+        let grip = lifting.reach.grip(h, reference, mounts(), Some(floor));
         assert!((grip.at - floor.at).len() < 0.02);
         assert!(w.lost.iter().all(|l| l.id != id));
     }

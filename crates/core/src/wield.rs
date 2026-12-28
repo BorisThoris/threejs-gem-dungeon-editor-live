@@ -3,6 +3,9 @@
 use crate::{Act, Ev, Event, Input, Player, Weapon, World};
 use gem_matter::{V, aim, moves::Grip, same::Alike};
 
+mod loadout;
+pub use loadout::LoadSlot;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Hand {
     #[default] Right,
@@ -21,16 +24,16 @@ impl Hand {
 
 /// Where a weapon travels from when it comes to hand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DrawFrom { Carried, Hip, Back, Floor, OtherHand }
+pub enum DrawFrom { Carried, Hip, Back, Floor, OtherHand, Shoulder }
 
 impl DrawFrom {
-    const ALL: [Self; 5] = [Self::Carried, Self::Hip, Self::Back, Self::Floor, Self::OtherHand];
+    const ALL: [Self; 6] = [Self::Carried, Self::Hip, Self::Back, Self::Floor, Self::OtherHand, Self::Shoulder];
 
     /// Time to clear the carry point and raise the weapon.
     pub fn travel_time(self) -> f32 {
         use crate::tuning::arms::{DRAW_BACK, DRAW_FLOOR, DRAW_HAND, DRAW_PASS};
         match self {
-            Self::Back => DRAW_BACK,
+            Self::Back | Self::Shoulder => DRAW_BACK,
             Self::Floor => DRAW_FLOOR,
             Self::OtherHand => DRAW_PASS,
             Self::Carried | Self::Hip => DRAW_HAND,
@@ -53,7 +56,7 @@ const _: () = assert!(Weapon::ALL.len() < 64);
 impl WeaponDraw {
     /// The weapon comes from the rack, hip or back, without a floor pickup or a handoff.
     pub fn from_mount(self) -> bool {
-        matches!(self.from, DrawFrom::Carried | DrawFrom::Hip | DrawFrom::Back)
+        matches!(self.from, DrawFrom::Carried | DrawFrom::Hip | DrawFrom::Back | DrawFrom::Shoulder)
             && !self.stowed.is_some_and(|(_, to)| to == DrawFrom::Floor)
     }
 
@@ -111,7 +114,7 @@ impl Event {
         let cells = self.cells;
         if self.kind != Ev::Draw || cells & 3 != 2 { return None; }
         let to = *DrawFrom::ALL.get((cells >> 2 & 7) as usize)?;
-        if !matches!(to, DrawFrom::Hip | DrawFrom::Back) { return None; }
+        if !matches!(to, DrawFrom::Carried | DrawFrom::Hip | DrawFrom::Back | DrawFrom::Shoulder) { return None; }
         Some(WeaponStow {
             seat: (cells >> 21) as usize,
             hand: Hand::ALL[(cells >> 5 & 1) as usize],
@@ -246,28 +249,32 @@ pub(crate) struct Lift {
 }
 crate::pack::pack!(Lift { place, id, drops, steps });
 
-// Bit 1 records an empty active hand. Bit 2 introduces a lift in progress.
+// Bit 1 records an empty active hand. Bit 2 introduces a lift in progress. Bit 3 introduces the quick slots.
 // Older saves leave those bits clear.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 struct Active {
     hand: Hand,
     empty: bool,
     lift: Option<Lift>,
+    quick: [Option<Weapon>; 3],
 }
 impl crate::pack::Pack for Active {
     fn put(&self, out: &mut crate::pack::Out) {
-        out.byte(self.hand as u8 | (self.empty as u8) << 1 | (self.lift.is_some() as u8) << 2);
+        let quick = self.quick.iter().any(Option::is_some);
+        out.byte(self.hand as u8 | (self.empty as u8) << 1 | (self.lift.is_some() as u8) << 2 | (quick as u8) << 3);
         if let Some(lift) = self.lift { lift.put(out); }
+        if quick { self.quick.put(out); }
     }
     fn get(input: &mut crate::pack::In) -> Option<Self> {
         let n = input.byte()?;
-        if n >= 8 { return None; }
+        if n >= 16 { return None; }
         let lift = if n & 4 == 0 { None } else {
             let lift = Lift::get(input)?;
             if !(1..crate::tuning::takes::LIFT_STEPS).contains(&lift.steps) { return None; }
             Some(lift)
         };
-        Some(Self { hand: Hand::ALL[(n & 1) as usize], empty: n & 2 != 0, lift })
+        let quick = if n & 8 == 0 { [None; 3] } else { <[Option<Weapon>; 3]>::get(input)? };
+        Some(Self { hand: Hand::ALL[(n & 1) as usize], empty: n & 2 != 0, lift, quick })
     }
     fn shape(s: &mut crate::pack::Shape) { Hand::shape(s); }
 }
@@ -338,7 +345,7 @@ impl Player {
     fn change_weapon_hand(&mut self, hand: Hand, weapon: Weapon) {
         self.wield.spare = self.weapon_in(self.weapon_hand());
         self.weapon = weapon;
-        self.wield.active = Active { hand, empty: false, lift: None };
+        self.wield.active = Active { hand, empty: false, lift: None, ..self.wield.active };
         std::mem::swap(&mut self.ready_at, &mut self.wield.spare_ready);
         std::mem::swap(&mut self.gear.loads_until, &mut self.wield.spare_loads_until);
     }
@@ -358,7 +365,8 @@ impl Player {
 
     pub(crate) fn draw_mount(&self, weapon: Weapon) -> DrawFrom {
         let [hip, back] = self.slung_arms();
-        if hip == Some(weapon) { DrawFrom::Hip }
+        if self.back_weapon() == Some(weapon) { DrawFrom::Shoulder }
+        else if hip == Some(weapon) { DrawFrom::Hip }
         else if back == Some(weapon) { DrawFrom::Back }
         else { DrawFrom::Carried }
     }
@@ -393,27 +401,37 @@ impl Player {
         self.wield.spare.is_none_or(|w| (self.wield.active.empty || w != self.weapon) && self.weapons.contains(&w))
             && [self.wield.spare_ready, self.wield.spare_loads_until].iter().all(|v| v.is_finite() && *v >= 0.)
             && self.wield.waiting.is_none_or(|(_, t)| t.is_finite() && t >= 0.)
+            && self.wield.active.quick.iter().enumerate().all(|(k, w)| w.is_none_or(|w| self.weapons.contains(&w) && !self.wield.active.quick[..k].contains(&Some(w))))
     }
 
     pub(crate) fn wield_checkpoint(&self) -> Option<String> {
         let w = &self.wield;
         let bits = |side: Hand| w.support[side.index()] as u8 | (w.lowered[side.index()] as u8) << 2;
         let support = bits(Hand::Right) | bits(Hand::Left) << 3 | (w.active.empty as u8) << 6;
-        if w.active.hand == Hand::Right && w.spare.is_none() && support == 0 { return None; }
-        Some(format!("{},{},{}", (w.active.hand == Hand::Left) as u8, w.spare.map_or(String::new(), |s| (s as usize).to_string()), support))
+        let quick = w.active.quick.iter().any(Option::is_some);
+        if w.active.hand == Hand::Right && w.spare.is_none() && support == 0 && !quick { return None; }
+        let name = |w: Option<Weapon>| w.map_or(String::new(), |w| (w as usize).to_string());
+        let text = format!("{},{},{}", (w.active.hand == Hand::Left) as u8, name(w.spare), support);
+        Some(if quick { format!("{text},{},{},{}", name(w.active.quick[0]), name(w.active.quick[1]), name(w.active.quick[2])) } else { text })
     }
 
     pub(crate) fn read_wield_checkpoint(&mut self, text: &str) -> Option<()> {
         let (hand, rest) = text.split_once(',')?;
-        let (spare, data) = rest.split_once(',').unwrap_or((rest, "0"));
-        let data = data.parse::<u8>().ok().filter(|n| *n < 128)?;
+        let mut fields = rest.split(',');
+        let spare = fields.next()?;
+        let data = fields.next().unwrap_or("0").parse::<u8>().ok().filter(|n| *n < 128)?;
+        let read = |s: &str| if s.is_empty() { Some(None) } else { Some(Some(Weapon::from_index(s.parse().ok()?)?)) };
+        let quick = if let Some(left) = fields.next() {
+            [read(left)?, read(fields.next()?)?, read(fields.next()?)?]
+        } else { [None; 3] };
+        if fields.next().is_some() { return None; }
         for side in Hand::ALL {
             let at = data >> (side.index() * 3);
             self.wield.support[side.index()] = match at & 3 { 0 => Support::Weapon, 1 => Support::Shield, 2 => Support::Torch, _ => Support::Lantern };
             self.wield.lowered[side.index()] = at & 4 != 0;
         }
-        self.wield.active = Active { hand: match hand { "0" => Hand::Right, "1" => Hand::Left, _ => return None }, empty: data & 64 != 0, lift: None };
-        self.wield.spare = if spare.is_empty() { None } else { Some(Weapon::from_index(spare.parse().ok()?)?) };
+        self.wield.active = Active { hand: match hand { "0" => Hand::Right, "1" => Hand::Left, _ => return None }, empty: data & 64 != 0, lift: None, quick };
+        self.wield.spare = read(spare)?;
         self.wield_sane().then_some(())
     }
 }
@@ -446,6 +464,11 @@ impl World {
                 else { DrawFrom::Floor };
             (w, to)
         });
+        self.show_draw_stowing(hand, weapon, from, stowed)
+    }
+
+    fn show_draw_stowing(&mut self, hand: Hand, weapon: Weapon, from: DrawFrom, stowed: Option<(Weapon, DrawFrom)>) -> WeaponDraw {
+        let p = &self.player;
         let draw = WeaponDraw { seat: self.seated(), hand, weapon, from, stowed };
         self.events.push(Event { kind: Ev::Draw, x: p.x, y: p.y, n: p.gear.like(weapon) as usize as f32, cells: draw.cells(), ..Event::default() });
         if from == DrawFrom::OtherHand {
@@ -514,10 +537,13 @@ impl World {
     pub(crate) fn pickup_hand(&self, weapon: Weapon) -> Result<Hand, String> {
         if !self.can_move_weapon() { return Err("Finish what your hands are doing first.".into()); }
         let p = &self.player;
+        if weapon == Weapon::Found && p.gear.piece.is_some() && !p.arm_assigned(weapon) {
+            return Err("Draw or set down your stowed find first.".into());
+        }
         if weapon != Weapon::Found && p.weapons.contains(&weapon) {
             return Err(format!("You already carry a {}.", weapon.info().name));
         }
-        if !self.sim.lab && weapon.sling().is_none() && let Some(&held) = p.weapons.iter().find(|&&w| w != weapon && w.sling().is_none()) {
+        if !self.sim.lab && weapon.sling().is_none() && let Some(&held) = p.weapons.iter().find(|&&w| w != weapon && w.sling().is_none() && p.back_weapon() != Some(w)) {
             return Err(format!("Set down {} first. This weapon needs a hand.", p.gear.info(held).name));
         }
         let first = p.weapon_hand();
@@ -568,22 +594,44 @@ impl World {
         if !self.can_stow_arm(weapon) { return false; }
         let p = &self.player;
         let hand = if p.weapon_in(p.weapon_hand()) == Some(weapon) { p.weapon_hand() } else { p.weapon_hand().other() };
-        let shown = p.visible_weapon_in(hand) == Some(weapon);
-        if hand == p.weapon_hand() { self.empty_weapon_hand(); }
-        else { self.clear_other_weapon(weapon); }
-        if shown {
-            let p = &self.player;
-            let stow = WeaponStow { seat: self.seated(), hand, weapon, to: p.draw_mount(weapon) };
-            self.events.push(Event { kind: Ev::Draw, x: p.x, y: p.y, n: p.gear.like(weapon) as usize as f32, cells: stow.cells(), ..Event::default() });
-        }
+        self.stow_in(hand, weapon, None);
         true
+    }
+
+    fn stow_in(&mut self, hand: Hand, weapon: Weapon, to: Option<DrawFrom>) -> f32 {
+        let p = &self.player;
+        let shown = p.visible_weapon_in(hand) == Some(weapon);
+        self.clear_weapon_in(hand, weapon);
+        if shown {
+            let to = to.unwrap_or_else(|| self.player.draw_mount(weapon));
+            self.show_stow(hand, weapon, to)
+        } else {
+            0.
+        }
+    }
+
+    fn clear_weapon_in(&mut self, hand: Hand, weapon: Weapon) {
+        if hand == self.player.weapon_hand() { self.empty_weapon_hand(); }
+        else { self.clear_other_weapon(weapon); }
+    }
+
+    fn show_stow(&mut self, hand: Hand, weapon: Weapon, to: DrawFrom) -> f32 {
+        let p = &self.player;
+        let stow = WeaponStow { seat: self.seated(), hand, weapon, to };
+        self.events.push(Event { kind: Ev::Draw, x: p.x, y: p.y, n: p.gear.like(weapon) as usize as f32, cells: stow.cells(), ..Event::default() });
+        to.travel_time()
     }
 
     pub(crate) fn equip_from(&mut self, hand: Hand, weapon: Weapon, source: Option<DrawFrom>) -> String {
         if !self.player.weapons.contains(&weapon) { return "You do not have that.".into(); }
         if self.arm_on_floor() == Some(weapon) { return "That weapon is strapped to your satchel on the floor.".into(); }
-        let was = self.player.visible_weapon_in(hand);
         if let Some(why) = self.equip_refusal(hand, weapon) { return why.into(); }
+        self.equip_ready(hand, weapon, source, None);
+        String::new()
+    }
+
+    fn equip_ready(&mut self, hand: Hand, weapon: Weapon, source: Option<DrawFrom>, stowed: Option<(Weapon, DrawFrom)>) -> Option<WeaponDraw> {
+        let was = self.player.visible_weapon_in(hand);
         let other = self.player.weapon_in(hand.other()) == Some(weapon);
         let from = source.unwrap_or_else(|| if other { DrawFrom::OtherHand } else { self.player.draw_mount(weapon) });
         if self.player.lamp_hand() == hand && self.player.wield.support[hand.index()] == Support::Lantern { (self.player.lamp_up, self.player.raise) = (false, 0.); }
@@ -604,15 +652,17 @@ impl World {
         let p = &mut self.player;
         if !p.lamp_hand_free() && p.lamp_up { (p.lamp_up, p.raise) = (false, 0.); }
         if was != Some(weapon) {
-            let draw = self.show_draw(hand, weapon, from, was);
+            let draw = if stowed.is_some() { self.show_draw_stowing(hand, weapon, from, stowed) }
+                else { self.show_draw(hand, weapon, from, was) };
             let p = &mut self.player;
             if p.weapon_hand() != hand && !other && from != DrawFrom::Floor
                 && !weapon.needs_both_hands() && !p.weapon.needs_both_hands()
             {
                 p.wield.spare_ready = p.wield.spare_ready.larger(self.time + draw.ready_time());
             }
+            return Some(draw);
         }
-        String::new()
+        None
     }
 
     pub fn ready_support(&mut self, hand: Hand, of: Support) -> String {

@@ -277,9 +277,10 @@ impl World {
                 if let Some(hit) = roof { self.roof_shot(hit, dir, q.damage); }
             }
             Stop::Loose(k, _) if q.head == 6 && !stray => {
+                let weight = self.player_heft();
                 let l = &mut self.lost[k];
                 if let Some(s) = &mut l.shard && !s.rooted && s.tie.is_none() && s.hinge_free() && s.moored == 0 {
-                    l.v = (V(self.player.x - x, self.player.y - y, NEAR)).norm() * SWAT * (self.player.heft(self.delver) / s.mass.larger(1.)).smaller(1.);
+                    l.v = (V(self.player.x - x, self.player.y - y, NEAR)).norm() * SWAT * (weight / s.mass.larger(1.)).smaller(1.);
                     l.rests = false; s.wakes();
                 }
             }

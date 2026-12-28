@@ -2,6 +2,81 @@ use gem_core::{Act, Delver, Ev, Input, Phase, Weapon, World, wield::Hand};
 
 const UP: f32 = -std::f32::consts::FRAC_PI_2;
 
+#[test]
+fn both_hands_can_be_stowed_and_redrawn_after_a_save() {
+    use gem_core::wield::{DrawFrom, LoadSlot};
+
+    let mut w = bare();
+    assert!(w.assign_loadout(Hand::Left, Weapon::Knife).is_empty());
+    let carried = w.player.carried_kg(None);
+    let lost = w.lost.len();
+    w.events.clear();
+    step(&mut w, Input { loadout: 4, ..Default::default() });
+    assert!(w.player.unarmed());
+    assert_eq!(w.player.carried_kg(None), carried);
+    assert_eq!(w.lost.len(), lost);
+    let stows: Vec<_> = w.events.iter().filter_map(|e| e.weapon_stow()).map(|e| (e.weapon, e.to)).collect();
+    assert_eq!(stows, [(Weapon::Sword, DrawFrom::Hip), (Weapon::Knife, DrawFrom::Carried)]);
+    step(&mut w, Input { attack: true, combat: true, ..Default::default() });
+    assert_eq!(w.player.arms.hand_blow(), None, "A fist struck before the last grip was put away.");
+
+    let mut w = World::save_unpack(&w.save_pack()).0.expect("the stowed grips and their timers survive a save");
+    assert_eq!(w.player.loadout_weapon(LoadSlot::Left), Some(Weapon::Knife));
+    assert_eq!(w.player.loadout_weapon(LoadSlot::Right), Some(Weapon::Sword));
+    for _ in 0..60 { step(&mut w, Input::default()); }
+    let given = gem_core::tape::Given::from(&Input { loadout: 1, ..Default::default() });
+    step(&mut w, given.input());
+    step(&mut w, Input { loadout: 3, ..Default::default() });
+    assert_eq!(Hand::ALL.map(|h| w.player.weapon_in(h)), [Some(Weapon::Sword), Some(Weapon::Knife)]);
+    assert_eq!(w.player.carried_kg(None), carried);
+}
+
+#[test]
+fn assigning_a_weapon_to_an_occupied_hand_stows_the_old_weapon() {
+    use gem_core::wield::DrawFrom;
+
+    let mut w = bare();
+    assert!(w.assign_loadout(Hand::Left, Weapon::Knife).is_empty());
+    w.events.clear();
+    assert!(w.assign_loadout(Hand::Right, Weapon::Knife).is_empty());
+    assert_eq!(Hand::ALL.map(|h| w.player.weapon_in(h)), [Some(Weapon::Knife), None]);
+    assert_eq!(w.player.weapons, [Weapon::Sword, Weapon::Knife]);
+    let draw = w.events.iter().find_map(|e| e.weapon_draw()).unwrap();
+    assert_eq!((draw.from, draw.stowed), (DrawFrom::OtherHand, Some((Weapon::Sword, DrawFrom::Hip))));
+    assert!(w.events.iter().all(|e| e.weapon_stow().is_none()));
+    assert!(w.player.ready_at >= w.time + draw.ready_time());
+    w.audit().unwrap();
+}
+
+#[test]
+fn a_full_shoulder_refuses_another_stow_and_the_back_key_exchanges_arms() {
+    use gem_core::wield::DrawFrom;
+
+    let mut w = bare();
+    let (a, b) = (Weapon::Greatsword, Weapon::Maul);
+    w.player.weapons.extend([a, b]);
+    assert!(w.assign_back(a).is_empty());
+    assert_eq!(w.player.back_weapon(), Some(a));
+    assert!(w.assign_loadout(Hand::Right, b).is_empty());
+    let before = w.save_pack();
+    assert_eq!(w.sheath_loadout(), "The shoulder strap is full.");
+    assert_eq!(w.save_pack(), before, "A refused stow changed the kit.");
+
+    w.events.clear();
+    step(&mut w, Input { loadout: 2, ..Default::default() });
+    assert_eq!(w.player.weapon_in(Hand::Right), Some(a));
+    assert_eq!(w.player.back_weapon(), Some(b));
+    let draw = w.events.iter().find_map(|e| e.weapon_draw()).unwrap();
+    assert_eq!((draw.from, draw.stowed), (DrawFrom::Shoulder, Some((b, DrawFrom::Shoulder))));
+    assert!(w.player.ready_at >= w.time + draw.ready_time());
+    assert!(w.lay_arm(b));
+    assert_eq!(w.player.back_weapon(), None);
+    assert!(w.sheath_loadout().is_empty());
+    assert_eq!(w.player.back_weapon(), Some(a));
+    assert!(w.player.unarmed());
+    w.audit().unwrap();
+}
+
 fn bare() -> World {
     let mut w = World::lab(5);
     w.mobs.clear();

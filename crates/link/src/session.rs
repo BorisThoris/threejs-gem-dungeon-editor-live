@@ -328,14 +328,15 @@ impl<W: Party> Session<W> {
 /// The newest of what is held down, and every press that has not been given yet.
 fn merged(a: &Input, b: &Input) -> Input {
     // Every field by name: a new one that is not here would be a press that is lost.
-    let Input { mx, my, pitch, aim, sprint, attack, kick, use_, lamp, bar, mark, drop_key, bag, next, prev, slot, toss, toss_force, power, heavy, offhand, bench, combat, jump, low, offhand_draw, throw_arm, use_held } = *b;
+    let Input { mx, my, pitch, aim, sprint, attack, kick, use_, lamp, bar, mark, drop_key, bag, next, prev, slot, toss, toss_force, power, heavy, offhand, bench, combat, jump, low, offhand_draw, throw_arm, use_held, loadout } = *b;
     // A slot and whether what is in it is thrown are one press.
     let (slot, toss, toss_force) = if slot > 0 { (slot, toss, toss_force) } else { (a.slot, a.toss, a.toss_force) };
-    Input { mx, my, pitch, aim, sprint, power, use_held, slot, toss, toss_force, combat: a.combat | combat, jump: a.jump | jump, low: a.low | low, bench: if bench > 0 { bench } else { a.bench }, heavy: a.heavy | heavy, attack: if combat { attack } else { a.attack | attack }, offhand: a.offhand | offhand, offhand_draw: a.offhand_draw | offhand_draw, throw_arm: a.throw_arm | throw_arm, kick: a.kick | kick, use_: a.use_ | use_, lamp: a.lamp | lamp, bar: a.bar | bar, mark: a.mark | mark, drop_key: a.drop_key | drop_key, bag: a.bag | bag, next: a.next | next, prev: a.prev | prev }
+    let loadout = if loadout != 0 { loadout } else { a.loadout };
+    Input { mx, my, pitch, aim, sprint, power, use_held, slot, toss, toss_force, loadout, combat: a.combat | combat, jump: a.jump | jump, low: a.low | low, bench: if bench > 0 { bench } else { a.bench }, heavy: a.heavy | heavy, attack: if combat { attack } else { a.attack | attack }, offhand: a.offhand | offhand, offhand_draw: a.offhand_draw | offhand_draw, throw_arm: a.throw_arm | throw_arm, kick: a.kick | kick, use_: a.use_ | use_, lamp: a.lamp | lamp, bar: a.bar | bar, mark: a.mark | mark, drop_key: a.drop_key | drop_key, bag: a.bag | bag, next: a.next | next, prev: a.prev | prev }
 }
 
 #[cfg(test)]
-mod charged_throws {
+mod pending_presses {
     use super::*;
     use crate::item::Held;
 
@@ -349,5 +350,14 @@ mod charged_throws {
         let used = Input { slot: 1, ..Default::default() };
         let got = merged(&got, &used);
         assert!(got.slot == 1 && !got.toss && got.toss_force == 0);
+    }
+
+    #[test]
+    fn a_quick_loadout_press_survives_frames_before_the_next_step() {
+        let back = Input { loadout: 2, ..Default::default() };
+        let latest = Input { slot: 1, ..Default::default() };
+        let together = merged(&back, &latest);
+        assert_eq!((together.loadout, together.slot), (2, 1));
+        assert_eq!(merged(&together, &Input { loadout: 4, ..Default::default() }).loadout, 4);
     }
 }

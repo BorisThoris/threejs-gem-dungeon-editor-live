@@ -1836,6 +1836,7 @@ impl World {
         if !self.player.arms_sane(self.floor.tiles.len(), self.floor.things.len()) { return Err("The load or a flying shaft is out of bounds.".into()); }
         self.audit_shields()?;
         self.audit_piece()?;
+        if !self.player.loadout_sane() { return Err("A weapon is assigned somewhere it cannot be carried.".into()); }
         self.player.wounds.audit()?;
         self.player.limbs.audit()?;
         if let Some(c) = self.pools.cells.iter().find(|c| { let p = self.pools.spot(c.at); self.floor.tile(p.0, p.1) == Tile::Water && c.stuff.row().warmth.melts.is_none() }) { return Err(format!("{c:?} lies in standing water")); }

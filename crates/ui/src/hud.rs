@@ -140,6 +140,7 @@ pub fn pad_button(b: Bind) -> PadButton {
     match b {
         Bind::Up | Bind::Down | Bind::Left | Bind::Right => LeftStick, Bind::Use => X, Bind::Attack => Rt, Bind::Offhand => Lt, Bind::Kick => RightClick, Bind::Lamp => LeftClickA, Bind::Bar => LeftClickB, Bind::Mark => RightHold, Bind::Power => LeftClickRb, Bind::Guard => Rb,
         Bind::Sprint => Lb, Bind::DropKey => LeftClick, Bind::Inventory => Back, Bind::Slot1 => Up, Bind::Slot2 => Right, Bind::Slot3 => Down, Bind::Slot4 => Left, Bind::NextWeapon => Y, Bind::Heavy => YHold, Bind::Quick | Bind::ThrowItem => BackHold, Bind::Throw => LeftClickX, Bind::Jump => A, Bind::Low => B,
+        Bind::LeftWeapon | Bind::BackWeapon | Bind::RightWeapon | Bind::Sheath => Back,
     }
 }
 
@@ -156,7 +157,7 @@ fn mouse(name: &str) -> Option<Icon> { match name { "Left mouse" => Some(Icon::M
 
 /// The button for an action on whatever the player is holding. Returns its width; `draw` false only measures.
 pub fn bind_glyph(pen: &mut Pen, ctx: &Ctx, s: &Settings, b: Bind, x: f32, y: f32, draw: bool) -> f32 {
-    if b == Bind::ThrowItem && ctx.device != Device::Keyboard { return 0.; }
+    if b.keyboard_only() && ctx.device != Device::Keyboard { return 0.; }
     match ctx.device {
         Device::Touch => 0.,
         Device::Pad => { let p = pad_button(b); if draw { pad_glyph(pen, x, y + 1., p) } else { pad_width(p) } }

@@ -276,6 +276,7 @@ impl World {
         let active = self.player.weapon_in(self.player.weapon_hand()) == Some(w);
         self.clear_other_weapon(w);
         self.player.weapons.retain(|a| *a != w);
+        self.player.forget_loadout(w);
         if active { self.empty_weapon_hand(); }
         let p = &mut self.player;
         let k = w as usize;
@@ -426,7 +427,8 @@ impl World {
         if !arm_fits(w, wear, fitting) { return Err("That weapon cannot be equipped.".into()); }
         let p = &self.player;
         let drops = self.weapons_without_straps();
-        if let Some(old) = p.weapons.iter().copied().find(|old| old.sling().is_none() && !drops.contains(&Some(*old))) {
+        if let Some(old) = p.weapons.iter().copied().find(|old| old.sling().is_none() && !drops.contains(&Some(*old))
+            && (*old == w || p.back_weapon() != Some(*old))) {
             return Err(format!("Set down {} first.", p.gear.info(old).name));
         }
         if let Some(old) = drops.into_iter().flatten().find(|old| !self.can_lay_arm(*old)) {
@@ -651,6 +653,7 @@ impl World {
         let piece = self.player.gear.piece.take()?;
         let wear = self.player.gear.wear_of_found();
         self.player.weapons.retain(|w| *w != Weapon::Found);
+        self.player.forget_loadout(Weapon::Found);
         self.clear_other_weapon(Weapon::Found);
         if self.player.weapon == Weapon::Found {
             self.player.blade_lit_until = self.player.blade_lit_until.smaller(self.time);

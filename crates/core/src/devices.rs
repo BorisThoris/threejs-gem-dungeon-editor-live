@@ -59,11 +59,12 @@ impl World {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
         let Some(hit) = self.shard_ahead(face, USE_REACH * 2.) else { return self.say("Look at a loose piece or stand by a chain.") };
         let k = hit.piece;
+        let weight = self.player_heft();
         let l = &mut self.lost[k];
         let Some(s) = &mut l.shard else { return };
         if s.rooted || !s.hinge_free() || s.moored != 0 { return self.say("It is fastened down."); }
         let a = (y - l.at.1).arctangent2(x - l.at.0);
-        let scale = (self.player.heft(self.delver) / s.mass.larger(1.)).sqrt().smaller(1.);
+        let scale = (weight / s.mass.larger(1.)).sqrt().smaller(1.);
         l.v = V(a.cosine(), a.sine(), 0.) * (LIFT * scale);
         (l.rests, l.t) = (false, 0.);
         s.woken();

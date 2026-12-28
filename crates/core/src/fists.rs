@@ -94,7 +94,7 @@ impl World {
             Meets::Friend(k) if blow == Blow::Shove => {
                 let q = self.seat(k);
                 let aim = (q.y - y).arctangent2(q.x - x);
-                let (push, _) = kick::shares(speed, mine, q.heft(self.who(k)));
+                let (push, _) = kick::shares(speed, mine, self.delver_heft(k));
                 self.by(k, |w| {
                     w.player_sent(aim, push);
                     w.player.sent_by_friend = true;

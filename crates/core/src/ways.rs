@@ -191,7 +191,7 @@ impl World {
         let had = &self.player;
         if self.ways.dives == 0 { p.outfit(had.arms.kit); p.loot = had.loot.clone(); p.weapons.clone_from(&had.weapons); p.weapons.retain(|w| *w != crate::data::Weapon::Found); p.craft.spell = had.craft.spell; p.arms.conserve = had.arms.conserve; p.arms.head = had.arms.head; }
         // The locker is a place to prepare the next loadout. Bring the gear chosen at the gate.
-        let packed = self.home.lockers.written() || self.satchel_left().is_some();
+        let packed = self.home.lockers.written() || self.satchel_left().is_some() || self.ways.dives == 0 && had.has_loadout();
         if packed {
             p.weapons.clone_from(&had.weapons);
             p.weapon = had.weapon;

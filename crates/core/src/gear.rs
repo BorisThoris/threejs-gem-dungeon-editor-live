@@ -170,7 +170,7 @@ impl Player {
         let things = self.items.iter().map(|i| match i.info().family { Scroll => 0.09, Potion => 0.42, Device => 0.65, Bomb => 0.95, Throw => 0.17 }).sum::<f32>();
         let arms = self.weapons.iter().copied().filter(|w| Some(*w) != grounded).map(|w| {
             if w == Weapon::Found { self.gear.piece.as_ref().map_or(0., |p| (p.body.left as f32 * 0.0007).clamp(0.65, 8.)) }
-            else { w.carry_kg() }
+            else { w.carry_kg() * self.loot.get(w).map_or(1., |m| m.stats(w).mass) }
         }).sum::<f32>();
         let finds = self.loot.finds().map(|(w,m)| w.carry_kg() * m.stats(w).mass).sum::<f32>();
         let hands = crate::wield::Hand::ALL;
