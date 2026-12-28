@@ -283,6 +283,21 @@ fn it_goes_off_once_and_all_of_it() {
     wait(&mut w, 0.5);
     assert_eq!(saw(&w, Ev::Flash), 0);
 }
+/// It lies there and is no fire, but it is as hot as one.
+#[test]
+fn a_hot_chip_sets_off_air_that_burns_and_a_cold_one_does_not() {
+    for (heat, goes) in [(0.7, true), (0.2, false)] {
+        let mut w = room();
+        dark(&mut w);
+        stand(&mut w, 3., 11.);
+        put(&mut w, Stuff::Damp, 9.5, 6.5, 8., 0.8);
+        let mut g = w.grain_for_tools(Stuff::Stone);
+        (g.x, g.y, g.h, g.heat) = (9.5, 6.5, 0.1, heat);
+        w.grains.push(g);
+        wait(&mut w, 0.5);
+        assert_eq!(saw(&w, Ev::Flash) > 0, goes, "a chip with {heat} of heat in it");
+    }
+}
 #[test]
 fn it_throws_and_burns_who_stands_in_it_and_is_learnt_by_seeing_it() {
     let mut w = room();

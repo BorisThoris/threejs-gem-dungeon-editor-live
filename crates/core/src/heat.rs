@@ -14,7 +14,7 @@ use crate::state::*;
 use crate::lumps::{lumps, nearest};
 use crate::tuning::heat::*;
 use crate::tuning::{DT, wet::*};
-use gem_matter::bank::{ALIGHT, SEARING, acts, degrees, sears};
+use gem_matter::bank::{ALIGHT, SEARING, degrees, sears};
 use gem_matter::{Act, Figure, Meet, NONE, Part, Stuff, V, chills, meet, plan, pose};
 use std::sync::OnceLock;
 
@@ -169,7 +169,7 @@ impl World {
         true
     }
     /// Steam, but not for every grain.
-    fn hiss(&mut self, x: f32, y: f32, h: f32) {
+    pub(crate) fn hiss(&mut self, x: f32, y: f32, h: f32) {
         if self.time < self.sim.hiss_at { return; }
         self.steam(x, y);
         if let Some(e) = self.events.last_mut() { e.h = h; }
@@ -182,12 +182,6 @@ impl World {
             Some((Meet::Melt, true)) => { self.pools.warm(x, y, TOUCH_WARMS); self.came(Stuff::Ice, Stuff::Ember, x, y); }
             _ => {}
         }
-    }
-    /// A loose grain that is hot comes down.
-    pub(crate) fn settles_hot(&mut self, g: &mut Grain) {
-        let heat = (g.heat * 255.) as u8;
-        if acts(g.stuff, heat) != Stuff::Ember { return; }
-        if self.doused_at(g.x, g.y) { g.heat = 0.; let (x, y) = (g.x, g.y); self.hiss(x, y, 0.); } else { self.touch_off(g.x, g.y, Spark::Stray); }
     }
 
     // ------------------------------------------------------------ the blade

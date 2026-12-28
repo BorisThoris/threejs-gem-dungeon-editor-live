@@ -9,7 +9,7 @@ use crate::nav::{self, FAR};
 use crate::state::*;
 use crate::tuning::minds::*;
 use crate::tuning::{BONE_CLAWS, BONE_REACH, BONE_WINDUP, DT};
-use gem_matter::{Can, Figure, Meet, Stuff, Zone, anatomy, has, plan, bank::{carries, sears}, meet};
+use gem_matter::{Can, Figure, Stuff, Zone, anatomy, has, plan, bank::{carries, sears}, laws::eats_metal};
 use std::f32::consts::PI;
 
 /// A way of hurting somebody.
@@ -163,7 +163,7 @@ impl World {
         // What runs in it does it no harm.
         if deep < 0.1 || m.sap() == Some(s) { return false; }
         let iron = m.armour() > 0.2 || m.kind == MobKind::Warden;
-        burns && sears(s) || iron && meet(s, Stuff::Iron) == Some((Meet::Eat, true)) || shock && carries(s)
+        burns && sears(s) || iron && eats_metal(s) || shock && carries(s)
     }
     /// Where to put its feet on the way `to`: round what it dreads, or nowhere until it has had enough of waiting. Whoever is
     /// blind walks into it, and so does whoever burns or runs for its life.

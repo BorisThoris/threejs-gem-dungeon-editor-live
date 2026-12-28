@@ -202,7 +202,7 @@ impl World {
         if m.body.skin.is_empty() { m.body = Body::of(f, true, m.body.rev); }
         m.body.douse();
         m.body.leak = 0.;
-        for i in 0..m.body.skin.len() { let s = m.body.skin[i]; if s.held && meet(s.stuff, Stuff::Water) == Some((Meet::Temper, true)) { m.body.warms(i, 0, BRITTLE); } }
+        for i in 0..m.body.skin.len() { let s = m.body.skin[i]; if s.held && gem_matter::laws::cracks_in(s.stuff) { m.body.warms(i, 0, BRITTLE); } }
         for i in 0..m.body.skin.len() { m.body.rime(p, i, true); }
         self.change_chilled(m);
         // The Warden and the Crown have braced themselves against worse.

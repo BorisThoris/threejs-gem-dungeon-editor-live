@@ -323,3 +323,30 @@ fn on_floors_as_they_are_dug_some_pools_have_a_cold_light_over_them() {
     println!("{lit} floors of 60 have one, and there are {toads} toads");
     if gem_asked::all("how many there are of all the seeds") { assert!(lit > 3 && toads > lit); }
 }
+
+/// It is in crumbs then, and there is as much of it.
+#[test]
+fn a_hot_chip_of_stone_cracks_in_water_and_a_cold_one_does_not() {
+    for (heat, cracks) in [(0.7, true), (0., false)] {
+        let mut w = room();
+        for _ in 0..3 { w.lab_pour(Stuff::Water, 9.6, 7.6); }
+        let mut g = w.grain_for_tools(Stuff::Stone);
+        (g.x, g.y, g.h, g.heat, g.worth) = (9.6, 7.6, 0.1, heat, -1.);
+        w.grains.push(g);
+        wait(&mut w, 0.5);
+        let of = |s: Stuff| w.grains.iter().filter(|g| g.stuff == s && (g.x - 9.6).hypot(g.y - 7.6) < 1.).count();
+        assert_eq!((of(Stuff::Stone), of(Stuff::Gravel)), if cracks { (0, 1) } else { (1, 0) }, "{heat}");
+        assert_eq!(saw(&w, Ev::Quench), cracks, "it hisses");
+    }
+}
+
+#[test]
+fn a_hot_chip_cools_as_it_flies() {
+    let mut w = room();
+    let mut g = w.grain_for_tools(Stuff::Stone);
+    (g.x, g.y, g.h, g.vh, g.heat) = (9.6, 7.6, 1., 3., 0.7);
+    w.grains.push(g);
+    wait(&mut w, 0.4);
+    let g = w.grains.iter().find(|g| g.stuff == Stuff::Stone && g.heat > 0.).expect("it is still warm");
+    assert!(g.mind == ether::Mind::Fly && g.heat < 0.69 && g.heat > 0.6, "{:?} at {}", g.mind, g.heat);
+}

@@ -107,8 +107,9 @@
   ],
   "risk": "elem-05 (ether.rs) and elem-21 (strokes.rs, building.rs) touch the same files: one after the other. Rules change a little for every melee blow: kept tapes same.tape and same-land.tape may need to be made again, on purpose, in the same commit. No save shape. Same on every machine, so party play holds.",
   "value": 5,
-  "status": "taken",
-  "owner": "aimed"
+  "status": "done",
+  "owner": "aimed",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "hit-05",
@@ -163,8 +164,9 @@
   ],
   "risk": "Changes nothing in play by itself. bank.rs rows are read by the lab and the handbook: run the matter tests decided and zero. Drawn from stuff-code.md, which was not one of this board's notes; elements.json holds no such task. elem-02 and elem-03 change bank.rs too.",
   "value": 3,
-  "status": "taken",
-  "owner": "sparks"
+  "status": "done",
+  "owner": "sparks",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "spark-02",

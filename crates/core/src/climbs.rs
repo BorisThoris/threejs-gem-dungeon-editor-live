@@ -11,13 +11,11 @@ use crate::sim::angle_gap;
 use crate::state::*;
 use crate::traces::Trace;
 use crate::tuning::{climbs::*, growth::{CUTS, FROST_KILLS, THICKENS}, seeps::RIMED, wet::CELLS};
-use gem_matter::{Meet, Stuff, meet};
+use gem_matter::{Stuff, laws::{lights, lives_on_water}};
 
-/// Whether fire takes it.
-fn burns(s: Stuff) -> bool { meet(s, Stuff::Ember) == Some((Meet::Light, true)) }
 /// How high it gets over a foot so thick, on a wall so damp. What does not live on water finds nothing up there.
 fn climbs(s: Stuff, deep: f32, damp: f32, whim: f32) -> f32 {
-    let lives = if meet(s, Stuff::Water) == Some((Meet::Feed, true)) { DRY + (1. - DRY) * damp } else { DRY / 2. };
+    let lives = if lives_on_water(s) { DRY + (1. - DRY) * damp } else { DRY / 2. };
     UP * deep * lives * (0.6 + 0.8 * whim)
 }
 
@@ -97,5 +95,5 @@ impl World {
 }
 impl crate::faces::Faces {
     /// Fire has got at a cell: what burns there is gone. Whether anything was.
-    pub(crate) fn sears(&mut self, s: Spot) -> bool { if self.green.get(&s).is_some_and(|g| burns(g.0)) { self.thins(s, 255); true } else { false } }
+    pub(crate) fn sears(&mut self, s: Spot) -> bool { if self.green.get(&s).is_some_and(|g| lights(g.0)) { self.thins(s, 255); true } else { false } }
 }

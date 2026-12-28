@@ -13,7 +13,8 @@ use crate::tuning::wet::*;
 use crate::flow::Why;
 use crate::sands::{holds, whole};
 use crate::tuning::heaps::{HEAPS_MAX, TALL};
-use gem_matter::{Meet, Stuff, bank::{AIR, ALIGHT, degrees, rests, sears, stands_up}, meet};
+use gem_matter::{Meet, Stuff, bank::{AIR, ALIGHT, degrees, rests, sears, stands_up}};
+pub use gem_matter::laws::{douses, smothers};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cell { /// Which cell: `y * width + x`, in cells.
@@ -395,10 +396,6 @@ impl World {
     /// Ankle deep in something that puts fires out.
     pub(crate) fn doused_at(&self, x: f32, y: f32) -> bool { self.wades(x, y) || self.streams.spate.showers(self.floor.idx(x, y)) || self.pools.place(self.pools.cell(x, y)).and_then(|i| self.pools.cells[i].bare(&douses)).is_some_and(|b| b.1 > 0.15) }
 }
-/// Whether fire goes out under it.
-pub fn smothers(s: Stuff) -> bool { matches!(meet(s, Stuff::Ember), Some((Meet::Smother, true))) }
-/// Whether fire goes out in it.
-pub fn douses(s: Stuff) -> bool { matches!(meet(s, Stuff::Ember), Some((Meet::Quench, _))) }
 
 impl Grain {
     /// A grain of something that belongs to no creature, and is worth nothing.

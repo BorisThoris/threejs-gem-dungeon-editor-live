@@ -386,6 +386,19 @@ fn bile_eats_spikes_and_fire_and_water_make_them_brittle() {
     assert!(sharp < cold, "{sharp} blows, and {cold} for one that was never hot");
 }
 
+#[test]
+fn a_spoonful_of_bile_does_not_eat_a_whole_trap() {
+    use gem_core::flow::Why;
+    let (mut w, i) = room(ThingKind::Spikes);
+    for (a, b) in [(-0.1, -0.1), (0.1, -0.1), (-0.1, 0.1), (0.1, 0.1)] { let mut g = w.grain_for_tools(Stuff::Bile); (g.x, g.y, g.h) = (AT.0 + a, AT.1 + b, 0.05); w.grains.push(g); }
+    pin(&mut w, 30., Ev::Kill);
+    let lost = body(&w, i).skin.len() - body(&w, i).left as usize;
+    let used = w.pools.gone(Stuff::Bile, Why::Used);
+    println!("{lost} grains for {used} cells of bile");
+    assert!(lost > 0 && live(&w.floor.things[i]), "{lost} are gone");
+    assert!(used > 0. && used <= 4. * tuning::wet::DROP * 1.01, "{used} was spent on them");
+}
+
 // ---------------------------------------------------------------- the dart
 /// The plate trodden on by nobody in particular, and the dart at the end of its way.
 fn loose(w: &mut World, i: usize) { let t = &mut w.floor.things[i]; (t.state, t.t) = (1, 0.); pin(w, 1., Ev::Dart); pin(w, 1., Ev::Kill); }

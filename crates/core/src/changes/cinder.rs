@@ -11,6 +11,7 @@ use crate::nav::clear;
 use crate::state::*;
 use crate::tuning::{DT, beings::EVERY, changes::cinder::*, heat::{BRITTLE, FLAMES, STEEPS}, made::SEARS};
 use gem_matter::bank::sears;
+use gem_matter::laws::lights;
 use gem_matter::{Meet, NONE, Part, Plan, Stuff, V, Zone, anatomy, meet, plan};
 
 /// What `hot` goes hard as where `by` wets or chills it.
@@ -88,8 +89,7 @@ impl World {
         let pool = feet.iter().filter_map(lies).find(|s| sets(sap, *s).is_some()).or_else(|| feet.iter().find_map(lies));
         let under = if low && self.wades(m.x, m.y) { Some(Stuff::Water) } else { pool };
         if low && t.legs < STEPS_LIGHT {
-            let burns = |s: Stuff| meet(s, Stuff::Ember) == Some((Meet::Light, true));
-            if pool.is_some_and(burns) || self.growth.at(m.x, m.y).is_some_and(|g| burns(g.0)) { self.ignite_by(m.x, m.y, 0., Spark::Slag); }
+            if pool.is_some_and(lights) || self.growth.at(m.x, m.y).is_some_and(|g| lights(g.0)) { self.ignite_by(m.x, m.y, 0., Spark::Slag); }
         }
         let wet = under.and_then(|s| Some((s, sets(sap, s)?)));
         let ice = if cold { sets_cold(sap) } else { None };

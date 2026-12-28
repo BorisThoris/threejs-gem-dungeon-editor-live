@@ -192,11 +192,13 @@ impl World {
     }
     pub(crate) fn limb_grows(&mut self, p: Place, n: u16) { if let Some(l) = &mut self.player.limbs.0[p as usize] { l.left = (l.left + n).smaller(TAKES); } }
     /// What eats it has touched it.
-    fn limb_eaten(&mut self, p: Place, by: Stuff, share: f32) {
+    fn limb_eaten(&mut self, p: Place, by: Stuff, share: f32) { self.limb_bitten(p, by, (TAKES as f32 * share).ceil() as u16); }
+    /// The same, for so many grains of it.
+    fn limb_bitten(&mut self, p: Place, by: Stuff, n: u16) {
         let Some(s) = self.player.limbs.of(p).map(|l| l.stuff) else { return };
         let (x, y) = (self.player.x, self.player.y);
         self.came(by, s, x, y);
-        self.limb_loses(p, (TAKES as f32 * share).ceil() as u16, true);
+        self.limb_loses(p, n, true);
     }
     /// It breaks off whole, and lies there as an arm.
     fn limb_off(&mut self, p: Place) {
@@ -292,7 +294,11 @@ impl World {
             if p != Place::Legs { continue; }
             let s = l.stuff;
             if doused { self.limb_quenched(p, x, y); }
-            if let Some(u) = under && meet(u, s) == Some((Meet::Eat, true)) { self.limb_eaten(p, u, STEEPED * secs); }
+            if let Some(u) = under && meet(u, s) == Some((Meet::Eat, true)) {
+                // A splash is spent by itself. What they stand in has to pay for it.
+                let n = self.acid_bites(x, y, u, (TAKES as f32 * (STEEPED * secs)).ceil() as usize);
+                if n > 0 { self.limb_bitten(p, u, n as u16); }
+            }
         }
         if let Some((s, soon)) = said {
             let s = s.row().name;

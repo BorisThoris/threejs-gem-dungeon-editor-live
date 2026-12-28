@@ -385,7 +385,7 @@ impl World {
     /// It comes to standing water. What is water, or mixes with it, is gone in it; what is hot goes hard on the bank; the rest
     /// stays out of it.
     fn flow_sinks(&mut self, at: u32, s: Stuff, much: f32) -> f32 {
-        if s == Stuff::Water || matches!(meet(s, Stuff::Water), Some((Meet::Foul, true))) { self.pools.run.went(s, much, Why::Sunk); return much; }
+        if s == Stuff::Water || gem_matter::laws::mixes_with_water(s) { self.pools.run.went(s, much, Why::Sunk); return much; }
         let Some((Meet::Set(into), true)) = meet(s, Stuff::Water) else { return 0. };
         let i = self.pools.place(at).expect("it is on its way");
         let c = self.pools.cells[i];

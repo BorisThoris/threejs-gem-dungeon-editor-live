@@ -10,7 +10,7 @@ use crate::lost::Lost;
 use crate::nav::clear;
 use crate::state::*;
 use crate::tuning::{DT, EYE_H, glands::*};
-use gem_matter::{Figure, Meet, Part, R, Stuff, V, bank::meet, plan};
+use gem_matter::{Figure, Part, R, Stuff, V, laws::eats_metal, plan};
 
 /// What is in it, if there is nothing to it but what runs, and enough of that to be held.
 pub(crate) fn full_of(b: &Body) -> Option<Stuff> {
@@ -68,7 +68,7 @@ impl World {
         self.gland_runs(stuff, l.body.left as f32 * EACH, (x, y));
         if !hard { return; }
         if crate::poison::sickens(stuff) { self.sim.bursts.push((x, y)); }
-        if meet(stuff, Stuff::Iron) == Some((Meet::Eat, true)) { self.sac_bursts(x, y); }
+        if eats_metal(stuff) { self.sac_bursts(x, y); }
         self.noise(x, y, crate::tuning::noise::HIT, true);
     }
     /// Whether something stops it in the next step that it does not stand: a wall, the ground, or somebody.

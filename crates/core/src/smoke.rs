@@ -9,7 +9,7 @@ use crate::blame::Spark;
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::{DT, gas::*, senses::*};
-use gem_matter::{Act, Can, Figure, Meet, Stuff, anatomy, bank::{Airs, fumes, meet, sears}, plan, pose};
+use gem_matter::{Act, Can, Figure, Meet, Stuff, anatomy, bank::{Airs, SEARING, fumes, meet, sears}, plan, pose};
 use std::sync::OnceLock;
 
 /// Every stuff that has a way of hanging in the air. Smoke is first.
@@ -636,15 +636,19 @@ impl World {
         let mut at: Vec<(f32, f32, f32, Spark)> = self.fires.iter().filter(|f| f.heat > 0.1).map(|f| (f.x as f32 + 0.5, f.y as f32 + 0.5, FLAME, self.lit_by(f.x, f.y))).collect();
         at.extend(self.floor.things.iter().filter(|t| !t.gone && is_alight(t)).map(|t| (t.x, t.y, if is_hung(t.kind) { TORCH } else { FLAME }, Spark::Stray)));
         at.extend(self.mobs.iter().filter(|m| !m.gone && m.burning()).map(|m| (m.x, m.y, FLAME, Spark::Stray)));
+        // A loose grain that is hot enough is a flame too, as high as it flies or lies. There may be thousands: only those in air that burns count.
+        at.extend(self.grains.iter().map(|g| (g, g.h / ROOM)).filter(|(g, high)| (g.heat * 255.) as u8 >= SEARING && self.gas_fuel(g.x, g.y, *high) >= LIGHTS).map(|(g, high)| (g.x, g.y, high, Spark::Stray)));
         self.each(|w| {
             let (x, y) = (w.player.x, w.player.y);
             if w.time < w.player.blade_lit_until { at.push((x, y, EYES - 0.1, Spark::You)); }
             if w.smoke.turn == 0 && w.party_leads() { at.extend(w.pools.cells.iter().filter(|c| sears(c.stuff)).step_by(3).map(|c| { let p = w.pools.spot(c.at); (p.0, p.1, 0.1, Spark::Slag) })); }
-            if w.player.gear.cracked && w.player.lamp_up && w.player.oil > 0. {
+            // A blade that only glows does it as well, and is told of first, as a cracked lantern is.
+            let (lamp, glows) = (w.player.gear.cracked && w.player.lamp_up && w.player.oil > 0., w.player.gear.glows(w.player.weapon));
+            if lamp || glows {
                 let near = [(0., 0.), (WARNS, 0.), (-WARNS, 0.), (0., WARNS), (0., -WARNS)].iter().any(|d| crate::nav::clear(&w.floor, x, y, x + d.0, y + d.1, false) && w.gas_fuel(x + d.0, y + d.1, EYES - 0.1).larger(w.gas_fuel(x + d.0, y + d.1, 0.2)) > LIGHTS);
-                if !near { w.smoke.warned = f32::MAX; } else if w.smoke.warned == f32::MAX { w.smoke.warned = w.time; w.say("This air would burn, and your lantern's glass is cracked. Lower it, or keep out."); }
+                if !near { w.smoke.warned = f32::MAX; } else if w.smoke.warned == f32::MAX { w.smoke.warned = w.time; w.say(if lamp { "This air would burn, and your lantern's glass is cracked. Lower it, or keep out." } else { "This air would burn, and your blade glows. Cool it, or keep out." }); }
                 if near && w.time - w.smoke.warned > WARNED { at.push((x, y, EYES - 0.1, Spark::You)); }
-            }
+            } else { w.smoke.warned = f32::MAX; }
         });
         for (x, y, high, by) in at { if self.smoke.burns { self.gas_spark(x, y, high, by); } }
     }

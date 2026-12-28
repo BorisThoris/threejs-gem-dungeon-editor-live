@@ -21,7 +21,7 @@ use crate::tuning::{DT, EYE_H, noise};
 use gem_matter::bank::ALIGHT;
 use gem_matter::damp::harms;
 use gem_matter::roots::{Bead, LENGTHS, girth, lay, lengths};
-use gem_matter::{Figure, Meet, NONE, Part, Stuff, V, meet, plan};
+use gem_matter::{Figure, NONE, Part, Stuff, V, laws::mixes_with_water, plan};
 
 #[derive(Clone, Debug)]
 pub struct Run {
@@ -328,7 +328,7 @@ impl World {
         let b = &r.way[k];
         // The ground is not as high everywhere as at its foot.
         if b.at.2 + r.ground - self.floor.bare_at(b.at.0 + b.out.0 * 0.12, b.at.1 + b.out.1 * 0.12) > 0.4 { return None; }
-        let drinks = |s: &(Stuff, f32, f32)| s.0 == Stuff::Water || meet(s.0, Stuff::Water) == Some((Meet::Foul, true));
+        let drinks = |s: &(Stuff, f32, f32)| s.0 == Stuff::Water || mixes_with_water(s.0);
         // Its own sap may lie between it and the water.
         [0.12, 0.35].into_iter().map(|d| (b.at.0 + b.out.0 * d, b.at.1 + b.out.1 * d)).find_map(|(x, y)| self.pools.at(x, y).map(|p| (p.0, x, y)).or((self.floor.tile(x, y) == Tile::Water).then_some((Stuff::Water, x, y))).filter(drinks))
     }

@@ -43,8 +43,9 @@ come together or not at all; what takes heat has no tinder; `melts` and `freezes
 
 ## 3. What nobody asks for
 - **A row in `MEETINGS` does only what some rule asks of it**, and this is most of the work. Look at each place:
-  `git grep -n "Meet::Eat" -- crates/core/src` (or yours). Rules that name the other stuff, as `meet(s, Stuff::Iron) == ..Eat`, know nothing of
+  `git grep -n "Meet::Eat" -- crates/core/src` (or yours). Rules that ask of one stuff alone, as `eats_metal(s)`, know nothing of
   what eats flesh: make them ask for the stuff that is there, with `eats(by, stuff)` in `bank.rs`. `Sicken` and `Mend` hold for flesh only.
+  Those questions are all in `crates/matter/src/laws.rs`: grep for the name of yours as well.
 - **Is the other stuff there at all?** Little in the game is made of flesh, for one. `lens Stuff` in a picture shows what a thing is made of.
 - **Who minds it**: what it does to the player, whether creatures go round it (`minds.rs`) and whether the bot does (`bot.rs`).
 - **Two fluids in one place** share it only if the bank has them meet: `Float` (it lies on the other) or `Foul` (it goes through

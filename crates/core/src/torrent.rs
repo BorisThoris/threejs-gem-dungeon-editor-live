@@ -20,7 +20,7 @@ pub struct Adrift { pub stuff: Stuff, pub much: f32, /// Which reach, and how fa
     pub on: u32, pub along: f32, /// It burns as it goes.
     pub lit: bool }
 impl Adrift {
-    pub(crate) fn floats(&self) -> bool { matches!(meet(self.stuff, Stuff::Water), Some((Meet::Float, true))) }
+    pub(crate) fn floats(&self) -> bool { gem_matter::laws::floats_on(self.stuff) }
 }
 crate::pack::pack!(Adrift { stuff, much, on, along, lit });
 

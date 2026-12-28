@@ -17,7 +17,7 @@ use crate::tuning::heat::BLADE_SEARS;
 use crate::tuning::*;
 use crate::wet::douses;
 use gem_matter::bank::{carries, sears};
-use gem_matter::{Meet, Stuff, meet};
+use gem_matter::{Stuff, laws::lights};
 use std::f32::consts::TAU;
 
 #[derive(Clone, Default)]
@@ -58,7 +58,6 @@ fn way(w: &World, x: f32, y: f32) -> f32 { (y - w.player.y).arctangent2(x - w.pl
 fn seen(w: &World, x: f32, y: f32) -> bool { clear(&w.floor, w.player.x, w.player.y, x, y, false) }
 fn tile(x: f32, y: f32) -> (i32, i32) { (x.floor() as i32, y.floor() as i32) }
 fn mid(t: (i32, i32)) -> (f32, f32) { (t.0 as f32 + 0.5, t.1 as f32 + 0.5) }
-fn takes_fire(s: Stuff) -> bool { meet(s, Stuff::Ember) == Some((Meet::Light, true)) }
 fn stands(f: &Floor, x: f32, y: f32) -> bool { f.tile(x, y).open() && f.flags[f.idx(x, y)] & SOLID == 0 }
 /// Somebody worth the trouble: on its feet or asleep, and not vermin.
 fn foe(m: &Mob) -> bool { m.fightable() && m.walks() && m.h < 0.4 && !matches!(m.mode, Mode::Kneel | Mode::Away) && !matches!(m.kind, MobKind::Rat | MobKind::Louse | MobKind::Stoat) }
@@ -93,7 +92,7 @@ impl Fires {
         const UNTOLD: u16 = u16::MAX;
         self.heap.clear();
         self.heap.resize(f.tiles.len(), 0);
-        for of in [&w.pools, &w.growth] { for c in of.cells.iter().filter(|c| takes_fire(c.stuff)) { let (x, y) = of.spot(c.at); self.heap[f.idx(x, y)] = UNTOLD; } }
+        for of in [&w.pools, &w.growth] { for c in of.cells.iter().filter(|c| lights(c.stuff)) { let (x, y) = of.spot(c.at); self.heap[f.idx(x, y)] = UNTOLD; } }
         for t in f.things.iter().filter(|t| !t.gone && flammable(t.kind)) { self.heap[f.idx(t.x, t.y)] = UNTOLD; }
         self.teeth.clear();
         self.teeth.resize(f.tiles.len(), false);
@@ -213,7 +212,7 @@ fn flames(h: &Habits, w: &World, near: &[&Mob], out: &mut Vec<Errand>) {
 fn spills(h: &Habits, w: &World, near: &[&Mob], out: &mut Vec<Errand>) {
     // A blade that is alight does not make a hole, it makes a fire.
     if hot(w) || near.iter().any(|m| hunts(m) && far(w, m.x, m.y) < 5.) { return; }
-    for t in w.floor.things.iter().filter(|t| full_of(w, t, takes_fire) || t.kind == ThingKind::Barrel && whole(w, t)) {
+    for t in w.floor.things.iter().filter(|t| full_of(w, t, lights) || t.kind == ThingKind::Barrel && whole(w, t)) {
         if far(w, t.x, t.y) > 9. || h.fire.lit.contains(&h.fire.at(w, t.x, t.y)) { continue; }
         let to = |m: &Mob| (m.x - t.x).hypotenuse(m.y - t.y);
         if !near.iter().filter(|m| burnable(m.kind) && !m.burning() && clear(&w.floor, t.x, t.y, m.x, m.y, false)).any(|m| to(m) < if sleeps(m) { 6. } else { 9. }) { continue; }
@@ -238,7 +237,7 @@ fn perches(h: &Habits, w: &World, near: &[&Mob], out: &mut Vec<Errand>) {
             let to = (m.x - cx).hypotenuse(m.y - cy);
             if best.is_some_and(|b| d >= b.2) || to < 1.4 || hunts(m) && to < d || !clear(f, cx, cy, m.x, m.y, false) { continue; }
             // Oil beside it: what grows is not lit from here, and wood is not walked through.
-            let wet = |x: i32, y: i32| w.pools.on(x, y, takes_fire) > 0.8;
+            let wet = |x: i32, y: i32| w.pools.on(x, y, lights) > 0.8;
             let good = if theirs > 0 { to < 3.2 && (-1..=1).any(|b| (-1..=1).any(|a| wet(x + a, y + b) && fire.on(w, (x + a, y + b)) == theirs)) }
                 else { hunts(m) && (1..=3).filter(|k| { let u = 0.4 + *k as f32 * 0.6; let t = tile(cx + (m.x - cx) / to * u, cy + (m.y - cy) / to * u); u < to && wet(t.0, t.1) }).count() > 1 };
             if good { best = Some((cx, cy, d)); }
@@ -355,7 +354,7 @@ fn light(fire: &mut Fires, w: &World, i: &mut Input) -> bool {
         let aim = if d - 0.35 <= blade.reach { Some((way(w, m.x, m.y), 0., tile(m.x, m.y))) } else if hunts(m) && d < blade.reach + 1.2 { None } else {
             // Low, onto the floor between; whoever is a step off would be in the way of that.
             let to = |c: &crate::wet::Cell| { let (x, y) = w.pools.spot(c.at); (x, y, far(w, x, y)) };
-            let cells = w.pools.cells.iter().filter(|c| takes_fire(c.stuff)).map(to).filter(|c| c.2 > 0.7 && c.2 < blade.reach - 0.15 && seen(w, c.0, c.1) && fire.at(w, c.0, c.1) == theirs);
+            let cells = w.pools.cells.iter().filter(|c| lights(c.stuff)).map(to).filter(|c| c.2 > 0.7 && c.2 < blade.reach - 0.15 && seen(w, c.0, c.1) && fire.at(w, c.0, c.1) == theirs);
             cells.min_by(|a, b| (a.0 - m.x).hypotenuse(a.1 - m.y).against(&(b.0 - m.x).hypotenuse(b.1 - m.y))).map(|c| (way(w, c.0, c.1), -((EYE_H - 0.1) / c.2).arctangent(), tile(c.0, c.1)))
         };
         let Some((a, pitch, at)) = aim else { continue };

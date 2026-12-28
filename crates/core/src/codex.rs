@@ -324,7 +324,7 @@ impl World {
                 // What keeps its secret keeps it until something runs out of it.
                 if (plain(t) || self.prop(i).is_some_and(|p| p.hole != (0., 0.))) && l.deep > 0. && let Some(s) = crate::props::holds(t) { out.push(Would::Holds(s)); }
             }
-            What::Pool if lit && !self.hot(l.at.0, l.at.1) && meet(l.stuff, Stuff::Ember) == Some((Meet::Light, true)) => out.push(Would::Takes(l.stuff)),
+            What::Pool if lit && !self.hot(l.at.0, l.at.1) && gem_matter::laws::lights(l.stuff) => out.push(Would::Takes(l.stuff)),
             _ => {}
         }
         out

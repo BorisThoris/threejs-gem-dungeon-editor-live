@@ -128,7 +128,7 @@ impl Damp {
     pub fn rest(s: Stuff) -> Damp { Damp { wet: s.soaks().rest, cold: 0., of: Stuff::Water, with: Stuff::Water, share: 0. } }
     /// Full of `what`: of water with that in it, if it goes through water.
     pub fn of(what: Stuff) -> Damp {
-        let fouls = matches!(meet(what, Stuff::Water), Some((Meet::Foul, true)));
+        let fouls = crate::laws::mixes_with_water(what);
         Damp { wet: 1., cold: 0., of: if fouls { Stuff::Water } else { what }, with: what, share: if fouls { 1. } else { 0. } }
     }
     /// How damp a piece gets that stands `high` tiles over something this damp, if it is left alone for long. `from`: what that is of.

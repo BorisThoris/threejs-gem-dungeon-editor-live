@@ -1,9 +1,11 @@
 //! Why two stuffs do anything at all where they meet. A law asks the rows of both (the bank, `goes`, `breaks`, `damp`, `kin`) and never
 //! which stuffs they are, so whatever has a row has its meetings. They give every row of `MEETINGS`, and the pairs in `LATE` besides.
 //! The rules of the game read `MEETINGS`; `tests/laws.rs` holds the two together.
+//!
+//! The questions a rule asks of one stuff alone, whether it burns, cracks, floats or eats metal, are here as well, each in one place.
 
 use crate::Stuff;
-use crate::bank::Meet;
+use crate::bank::{Meet, meet};
 use crate::breaks::Breaks;
 use Stuff::*;
 
@@ -113,6 +115,26 @@ pub const fn now(a: Stuff, b: Stuff) -> Option<(Meet, bool)> {
     }
     law(a, b)
 }
+
+// What one stuff does with fire, water or iron. A rule that knows both stuffs asks `meet`; one that knows only the one asks here. The
+// answer is that of `meet`, with whatever the lab is trying in it. The laws say more than that, `LATE`, so they are not asked.
+
+/// Whether an open fire lights it. What goes off all at once is not meant.
+pub fn lights(s: Stuff) -> bool { meet(s, Ember) == Some((Meet::Light, true)) }
+/// Whether fire goes out in it.
+pub fn douses(s: Stuff) -> bool { meet(s, Ember) == Some((Meet::Quench, true)) }
+/// Whether fire goes out under it.
+pub fn smothers(s: Stuff) -> bool { meet(s, Ember) == Some((Meet::Smother, true)) }
+/// Whether it cannot bear to be cooled all at once, as water does it: it cracks, or goes brittle.
+pub fn cracks_in(s: Stuff) -> bool { meet(s, Water) == Some((Meet::Temper, true)) }
+/// Whether it goes all through water, and is gone in enough of it. Of water itself it says no.
+pub fn mixes_with_water(s: Stuff) -> bool { meet(s, Water) == Some((Meet::Foul, true)) }
+/// Whether it lies on top of water.
+pub fn floats_on(s: Stuff) -> bool { meet(s, Water) == Some((Meet::Float, true)) }
+/// Whether it grows where there is clean water.
+pub fn lives_on_water(s: Stuff) -> bool { meet(s, Water) == Some((Meet::Feed, true)) }
+/// Whether it eats metal that rusts.
+pub fn eats_metal(s: Stuff) -> bool { meet(s, Iron) == Some((Meet::Eat, true)) }
 
 /// What the laws say and the bank does not, the one that does it first. Each would change what happens in a run, so none of it is so
 /// until somebody has seen it played.

@@ -396,6 +396,10 @@ impl Grain {
     /// What runs, out of a body: one grain of it, where a splash is a whole drop out of a pool.
     const ITSELF: f32 = -5.;
     fn protected(&self) -> bool { self.worth == Self::SPLINTER || self.is_rubble() || self.is_shaft_drop() }
+    /// Whether nobody would miss it: it is worth nothing, and is no splinter that somebody may still want.
+    pub(crate) fn spare(&self) -> bool { self.worth <= 0. && self.worth != Self::SPLINTER && !self.is_shaft_drop() }
+    /// `secs` in the air or on the floor take some of its warmth. What is alight burns on.
+    fn cools(&mut self, secs: f32) { if self.heat > 0. && self.heat <= 0.8 { self.heat = (self.heat - LOOSE_COOLS * secs).larger(0.); } }
     pub(crate) fn is_shaft_drop(&self) -> bool { self.worth == Self::SHAFT_DROP }
     pub(crate) fn shaft_drop(self) -> Grain { self.worthy(Self::SHAFT_DROP) }
     pub(crate) fn is_rubble(&self) -> bool { self.worth == Self::RUBBLE }
@@ -1292,6 +1296,7 @@ impl World {
             let mut gone = false;
             match g.mind {
                 Mind::Fly => {
+                    g.cools(DT);
                     if let Some(p) = pieces.get_mut((g.host as usize).wrapping_sub(1)) {
                         let to = put(&turns[g.host as usize - 1], V(g.x, g.y, g.h));
                         (g.vx, g.vy, g.vh) = ((to.0 - g.x) / DT, (to.1 - g.y) / DT, (to.2 - g.h) / DT);
@@ -1310,7 +1315,7 @@ impl World {
                     if rises { gone = self.grain_rises(&mut g, floor, whim(k)); }
                     else if g.h <= floor {
                         g.h = floor;
-                        if g.heat > 0.3 { self.settles_hot(&mut g); }
+                        if self.grain_meets(&mut g) { self.grains.swap_remove(k); continue; }
                         // What runs does not lie there as a grain: it joins what is on the floor, or starts a pool.
                         if g.stuff == Stuff::Ice && g.worth <= 0. && self.snow_takes(g.x, g.y) { self.grains.swap_remove(k); continue; }
                         if matches!(g.stuff, Stuff::Leaf | Stuff::Petal) && g.worth <= 0. && g.worth != Grain::SPLINTER && self.litter_lands(&g) { self.grains.swap_remove(k); continue; }
@@ -1330,9 +1335,11 @@ impl World {
                 }
                 Mind::Lie | Mind::Creep => {
                     g.pinned = g.worth > 0. && d < beam && ahead > d * narrow && self.seen(g.x, g.y);
-                    if g.heat > 0. && g.heat <= 0.8 { g.heat = (g.heat - LOOSE_COOLS * 8. * DT).larger(0.); }
+                    g.cools(8. * DT);
+                    // Now and then it is asked what it lies in, which may have come there after it.
+                    if (beat as usize + k).is_multiple_of(64) && !self.pools.cells.is_empty() && self.grain_meets(&mut g) { self.lift(k); gone = true; }
                     // Alight, it lasts about a second more.
-                    if g.heat > 0.8 { g.heat += 8. * DT * (0.6 + 0.6 * whim(k)); if g.heat > 1.6 { self.lift(k); gone = true; } }
+                    else if g.heat > 0.8 { g.heat += 8. * DT * (0.6 + 0.6 * whim(k)); if g.heat > 1.6 { self.lift(k); gone = true; } }
                     else if g.is_rubble() {
                         if g.heat == 0. && g.t > crate::tuning::shards::SETTLES && (beat as usize + k).is_multiple_of(64) && self.roof_chip_settles(&g) {
                             self.lift(k);
@@ -1455,7 +1462,7 @@ impl World {
             let floor = self.fly_grain(&mut g, false);
             if g.h <= floor {
                 g.h = floor;
-                if g.heat > 0.3 { self.settles_hot(&mut g); }
+                self.grain_meets(&mut g);
                 self.pour(g.stuff, g.x, g.y, crate::tuning::wet::DROP);
                 self.grains.swap_remove(k);
             } else {
@@ -1802,7 +1809,8 @@ impl World {
             if corrodes {
                 let pool = self.pools.at(m.x, m.y).map(|p| p.0);
                 let start = self.rng().int(0, n as i32 - 1) as usize;
-                let eaten: Vec<usize> = (0..n.min(600)).map(|k| (start + k * 7919) % n).filter(|&i| m.body.skin[i].held && pool.is_some_and(|s| meet(s, m.body.skin[i].stuff) == Some((Meet::Eat, true))) && place(i).2 - m.h < 0.9).take(EATS).collect();
+                let mut eaten: Vec<usize> = (0..n.min(600)).map(|k| (start + k * 7919) % n).filter(|&i| m.body.skin[i].held && pool.is_some_and(|s| meet(s, m.body.skin[i].stuff) == Some((Meet::Eat, true))) && place(i).2 - m.h < 0.9).take(EATS).collect();
+                if let Some(s) = pool { eaten.truncate(self.acid_bites(m.x, m.y, s, eaten.len())); }
                 if let (Some(s), Some(i)) = (pool, eaten.first()) { self.came(s, m.body.skin[*i].stuff, m.x, m.y); }
                 for i in eaten {
                     let (s, at) = (m.body.drop(&p.slots[i], i), place(i));

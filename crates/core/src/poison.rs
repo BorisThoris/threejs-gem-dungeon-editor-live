@@ -26,7 +26,7 @@ impl Mob {
         let f = self.figure();
         // Kept for good, so it is the bank's own answer, whatever the lab is trying.
         let make = || { let _bank = trial::read(None); match anatomy(f).bleeds {
-            Some(s) => !sickens(s) && meet(s, Stuff::Water) == Some((Meet::Foul, true)),
+            Some(s) => !sickens(s) && gem_matter::laws::mixes_with_water(s),
             None => { let own = plan(f).slots.iter().filter(|s| !s.worn); let (n, flesh) = own.fold((0, 0), |a, s| (a.0 + 1, a.1 + (s.stuff == Stuff::Flesh) as usize)); flesh * 4 > n }
         } };
         parts(self.kind) && match gem_matter::sheet::of(f) { Some(s) => *s.keep(5, make), None => *ALL[f as usize].get_or_init(make) }

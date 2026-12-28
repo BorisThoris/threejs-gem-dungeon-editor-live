@@ -1655,7 +1655,7 @@ impl World {
         let mut wet: Vec<_> = self.pools.cells[..self.pools.runs].iter().filter(|c| eats[c.stuff as usize] || c.under.is_some_and(|u| eats[u.0 as usize])).map(|c| c.at).collect();
         wet.sort_unstable();
         let quota = DISSOLVES * BURNS_EVERY as f32 * DT * (TILE * TILE * TILE) as f32;
-        let cost = BITES / quota;
+        let cost = crate::reacts::A_GRAIN;
         for at in wet { for d in 0..4 {
             let Some(to) = self.pools.beside(at, d) else { continue };
             let tile = self.pools.tile_of(to);

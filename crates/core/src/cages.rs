@@ -289,7 +289,8 @@ impl World {
             let (n, from) = (slots.len(), self.rng().int(0, slots.len() as i32 - 1) as usize);
             let many = if melts > 0. { (melts * n as f32).ceil() as usize } else { GNAWS };
             let height = |k: usize| pose[slots[k].part as usize].put(slots[k].at).2;
-            let goes: Vec<usize> = (0..n).map(|k| (from + k * 7919) % n).filter(|&k| p.body.skin[k].held && p.body.skin[k].stuff == of && (melts > 0. || height(k) < GNAWS_TO)).take(many).collect();
+            let mut goes: Vec<usize> = (0..n).map(|k| (from + k * 7919) % n).filter(|&k| p.body.skin[k].held && p.body.skin[k].stuff == of && (melts > 0. || height(k) < GNAWS_TO)).take(many).collect();
+            if let Some(s) = eats.filter(|_| melts <= 0.) { goes.truncate(self.acid_bites(x, y, s, goes.len())); }
             for (k, &j) in goes.iter().enumerate() {
                 let (s, at) = (p.body.drop(&slots[j], j), pose[slots[j].part as usize].put(slots[j].at));
                 if melts > 0. || k % 3 > 0 { continue; }

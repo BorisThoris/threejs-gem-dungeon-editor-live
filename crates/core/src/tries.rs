@@ -396,7 +396,7 @@ impl World {
                             if k.heat == 0 { continue; }
                             let to = k.heat.saturating_sub(steps);
                             let boils = Stuff::Water.row().warmth.boils.unwrap_or(f32::MAX);
-                            let snaps = degrees(k.heat) > boils && degrees(to) <= boils && meet(k.stuff, Stuff::Water) == Some((Meet::Temper, true));
+                            let snaps = degrees(k.heat) > boils && degrees(to) <= boils && gem_matter::laws::cracks_in(k.stuff);
                             sharp += snaps as u32;
                             b.warms(i, to, if snaps { BRITTLE } else { k.frail });
                         }

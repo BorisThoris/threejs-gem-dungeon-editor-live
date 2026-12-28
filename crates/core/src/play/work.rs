@@ -14,7 +14,7 @@ use crate::state::*;
 use crate::tuning::craft::*;
 use crate::tuning::*;
 use gem_matter::bank::{Hone, sears};
-use gem_matter::{Figure, Meet, Stuff, anatomy, meet, plan};
+use gem_matter::{Figure, Stuff, anatomy, laws::lights, plan};
 use std::f32::consts::{PI, TAU};
 
 /// What an errand of `Bind`'s is about, by its id: furniture and loose grains come after the things to bind at.
@@ -151,7 +151,7 @@ pub(super) fn errands(h: &mut Habits, w: &World, out: &mut Vec<Errand>) {
     }
 }
 /// Whether a blade wet with it would do any good: what eats iron is for those who wear it, and what burns wants a spark, off iron or from a player who carries fire about.
-fn dips(w: &World, s: Stuff, torch: bool) -> bool { w.mobs.iter().any(|m| lives(m) && m.armour() > 0.3 && far(w, m.x, m.y) < 16.) || torch && meet(s, Stuff::Ember) == Some((Meet::Light, true)) }
+fn dips(w: &World, s: Stuff, torch: bool) -> bool { w.mobs.iter().any(|m| lives(m) && m.armour() > 0.3 && far(w, m.x, m.y) < 16.) || torch && lights(s) }
 
 fn bind_errands(h: &mut Habits, w: &World, out: &mut Vec<Errand>) {
     let p = &w.player;

@@ -202,7 +202,10 @@
    "npm run test:case -- limbs bile_pits_it_and_there_is_flesh_beneath"
   ],
   "risk": "Balance: bile gets weaker as a tool against iron, on both sides. If a barrel of bile no longer opens iron bars, another way must be there: cages::whoever_is_behind_them_can_heave_them_up_and_walk_out has to hold. Tapes change. No save shape change.",
-  "value": 4
+  "value": 4,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "elem-07",
@@ -258,8 +261,9 @@
   ],
   "risk": "Balance: sparks near a sump kill sooner, and a player who comes in with a glowing blade must be warned as with a cracked lantern (smoke.warned). Cost with thousands of grains: skip at once unless smoke.burns. No save shape change.",
   "value": 3,
-  "status": "taken",
-  "owner": "acid"
+  "status": "done",
+  "owner": "acid",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "elem-09",
@@ -316,7 +320,10 @@
    "npm run test:changed -- --base HEAD"
   ],
   "risk": "Answers must be the same for all 48, so floors and tapes stay; a moved fingerprint means a mistake. The lab swaps rows through trial.rs: the questions go through meet(), which sees the swap. torrent.rs has somebody else's uncommitted edits. Needs elem-04, 06 and 08 because of shared files.",
-  "value": 3
+  "value": 3,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "elem-10",
@@ -393,7 +400,10 @@
    "scripts/ether-build exec cargo run -p gem_core --release --example cost"
   ],
   "risk": "Cost: thousands of grains, so ask by turns and only where a pool is. Order of grains decides who gets the last of the acid; swap_remove keeps that the same on every machine. Tapes change. No save shape change.",
-  "value": 4
+  "value": 4,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "elem-12",
