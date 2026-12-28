@@ -294,7 +294,8 @@ impl World {
     pub(crate) fn coat_lands(&mut self, m: &mut Mob, lit: bool) {
         if self.blade_drinks(m) { return; }
         let w = self.player.weapon as usize;
-        let Some(mut c) = self.player.gear.bound.coats[w] else { return };
+        // What a blade is made of does nothing to whoever has none of it.
+        let Some(mut c) = self.player.gear.bound.coats[w].filter(|c| coats(c.stuff)) else { return };
         if sickens(c.stuff) && !lit {
             c.left -= 1;
             self.player.gear.bound.coats[w] = (c.left > 0).then_some(c);

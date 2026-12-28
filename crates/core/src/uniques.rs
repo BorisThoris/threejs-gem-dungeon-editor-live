@@ -219,6 +219,12 @@ mod tests {
         let (dry, weak) = (reach(&w), harm(&w));
         cuts(&mut w, MobKind::Bonehand);
         assert_eq!(w.player.fullness(k), Some(0.), "there is no blood in bones");
+        // Nor does blood eat iron, or take the edge off.
+        w.player.gear.bound.coats[k as usize] = Some(Coat { stuff: Stuff::Blood, left: LEECH_HOLDS });
+        w.player.gear.dull[k as usize] = 0.;
+        cuts(&mut w, MobKind::Bonehand);
+        assert!(w.player.gear.bound.coats[k as usize].unwrap().left >= LEECH_HOLDS - 1 && w.player.gear.dull[k as usize] < crate::tuning::craft::BILE_DULLS);
+        w.player.gear.bound.coats[k as usize] = None;
         for _ in 0..8 { cuts(&mut w, MobKind::Stoat); }
         w.mobs.clear();
         assert!(w.player.fullness(k).unwrap() > 0.7, "{:?}", w.player.fullness(k));
@@ -379,7 +385,6 @@ mod tests {
             let (x, y) = (w.floor.things[i].x, w.floor.things[i].y);
             let (x, y) = w.free_near(x, y);
             w.lab_stand(x, y);
-            w.player.keys = 3;
             w.use_target(crate::sim::Target::Thing(i));
             assert!(w.floor.things[i].on, "seed {seed}");
             let p = &w.player;
@@ -389,5 +394,95 @@ mod tests {
             assert!(has, "seed {seed}: {}", w.notice);
             w.audit().unwrap();
         }
+    }
+    #[test]
+    fn the_same_dungeon_does_not_pay_twice() {
+        let mut w = World::above(7, Delver::ALL[0]);
+        w.phase = Phase::Play;
+        w.set_stays(true);
+        let mut opened = 0;
+        for _ in 0..3 {
+            w.lab_under();
+            w.phase = Phase::Play;
+            assert_eq!(w.depth, 1);
+            if let Some(i) = w.floor.things.iter().position(|t| t.kind == ThingKind::Chest && !t.on && !crate::locker::is_locker(t)) {
+                if w.unique_out_of(i).is_some() { opened += 1; }
+                w.floor.things[i].on = true;
+            }
+            w.lab_up();
+            w.phase = Phase::Play;
+        }
+        assert_eq!(opened, 1);
+        w.finish_ahead();
+    }
+    #[test]
+    fn a_friend_with_the_rod_takes_the_charge_meant_for_nobody() {
+        if !crate::party::SEVERAL { return; }
+        let mut w = World::shared_yard(7, Delver::ALL[0]);
+        assert!(w.joins(Delver::ALL[1]).is_some());
+        w.phase = Phase::Play;
+        let (x, y) = crate::land::START;
+        w.sit(1);
+        w.lab_stand(x + 1., y);
+        wields(&mut w, 1);
+        w.player.safe_until = 0.;
+        let friend = w.player.lives;
+        w.sit(0);
+        w.lab_stand(x, y);
+        w.player.safe_until = 0.;
+        let mine = w.player.lives;
+        w.arc(x, y);
+        assert_eq!((w.seated(), w.player.lives), (0, mine));
+        w.sit(1);
+        assert!(w.player.lives < friend);
+        w.sit(0);
+        w.audit().unwrap();
+        w.finish_ahead();
+    }
+    #[test]
+    fn the_locker_gives_each_of_them_back_as_it_was() {
+        let stand = |w: &mut World| { w.phase = Phase::Play; w.lab_stand(crate::land::START.0, crate::land::START.1); assert!(w.locker_near()); };
+        for one in [Unique::Leech, Unique::Rod, Unique::Coat] {
+            let mut w = World::above(7, Delver::ALL[0]);
+            stand(&mut w);
+            w.player.gear.plates = None;
+            w.player.arms.lining = 0;
+            if one == Unique::Coat { w.gives_unique(one, 11); }
+            let m = Make::rare(11, (one == Unique::Rod) as usize);
+            let k = m.weapon();
+            if one != Unique::Coat { wields(&mut w, (one == Unique::Rod) as usize); w.player.loot.put(k, m); }
+            if one == Unique::Leech { w.player.gear.bound.coats[k as usize] = Some(Coat { stuff: Stuff::Blood, left: 20 }); }
+            let name = if one == Unique::Coat { ROOT_NAME.to_string() } else { m.name(k) };
+            let what = w.locker_choices().into_iter().find(|c| c.1.contains(&name)).unwrap_or_else(|| panic!("{name} in {:?}", w.locker_choices())).0;
+            assert!(w.use_locker(what));
+            assert!(if one == Unique::Coat { w.player.gear.plates.is_none() } else { w.player.loot.get(k) != Some(m) });
+            w.finish_ahead();
+            let mut w = World::resume(&w.save_exact()).unwrap();
+            stand(&mut w);
+            if one != Unique::Coat && w.player.weapons.contains(&k) { w.pack_arm(k); }
+            let back = w.locker_contents().into_iter().find(|c| c.1.contains(&name)).unwrap().0;
+            assert!(w.use_locker(back), "{name}: {}", w.notice);
+            match one {
+                Unique::Coat => assert_eq!((w.player.arms.lining, w.player.gear.plates.as_ref().map(|(f, b)| crate::gear::lining(*f, b))), (ROOT, Some(ROOT))),
+                _ => assert_eq!(w.player.loot.get(k), Some(m)),
+            }
+            if one == Unique::Leech { assert_eq!(w.player.gear.bound.coats[k as usize].map(|c| c.left), Some(20)); }
+            w.finish_ahead();
+        }
+    }
+    #[test]
+    fn a_coat_of_roots_lies_where_it_is_laid_and_goes_on_again() {
+        let mut w = torn();
+        w.player.keys = 0;
+        let had = worn(&w);
+        w.lay_down();
+        assert_eq!((w.player.gear.plates.is_none(), w.player.arms.lining), (true, 0));
+        wait(&mut w, crate::tuning::gear::SUIT_LASTS + 5.);
+        let l = w.lost.iter().find(|l| lasts(l)).expect("it is alive, and lies there still");
+        let (id, at) = (l.id, l.at);
+        w.lab_stand(at.0, at.1 + 0.6);
+        w.put_on(id);
+        assert_eq!((worn(&w), w.player.arms.lining), (had, ROOT));
+        w.audit().unwrap();
     }
 }
