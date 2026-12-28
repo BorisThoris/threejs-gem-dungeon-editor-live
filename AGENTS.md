@@ -47,6 +47,11 @@ Run `npm run build:policy` after changing build tooling. Keep verification manua
 
 Read the [Ether world master prompt](docs/ETHER-WORLD-MASTER-PROMPT.md) before changing world generation, terrain structure, or material interactions that cross systems.
 
+## What is to be done
+
+`npm run tasks -- next` names the best open tasks that touch none of the files somebody is working on. `show ID` is the whole brief, `take ID --owner NAME` holds it,
+`done ID` closes it. The tasks are `docs/tasks/*.json`. `npm run test:compare` runs the same tests in two checkouts and says only what differs.
+
 ## Skills
 
 What is done here again and again is written down step by step, with what goes wrong, in `.claude/skills/<name>/SKILL.md`. Claude and
