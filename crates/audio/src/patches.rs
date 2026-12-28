@@ -124,11 +124,12 @@ pub struct Moment { pub n: f32, /// gem_core::map::Biome as a number.
     pub run: u32 }
 
 pub struct Kit<'a> { pub pool: &'a mut Pool, pub at: Place, pub prio: u8, /// Seconds from now.
-    pub late: f32 }
+    pub late: f32, /// Where two bodies that meet are heard, if this is in the world.
+    pub hands: Option<&'a mut crate::contact::Contacts> }
 impl Kit<'_> {
     pub(crate) fn t(&mut self, t: Tone) { self.pool.add(Tone { at: t.at + self.late, ..t }, self.at, self.prio); }
     /// All of that, but so many seconds later.
-    pub(crate) fn later(&mut self, secs: f32) -> Kit<'_> { Kit { pool: self.pool, at: self.at, prio: self.prio, late: self.late + secs } }
+    pub(crate) fn later(&mut self, secs: f32) -> Kit<'_> { Kit { pool: self.pool, at: self.at, prio: self.prio, late: self.late + secs, hands: self.hands.as_deref_mut() } }
     /// A falling sine: the weight in anything heavy.
     fn thump(&mut self, f: f32, to: f32, d: f32, amp: f32) { self.t(Tone { f, to, slide: 0.045, d, amp, send: 0.5, drive: 0.15, ..T }); }
     /// Swept noise.
@@ -600,6 +601,7 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         Clang => {
             let x = m.n.max(0.).min(1.);
             let g = (0.5 + 0.5 * x) / (1. + 0.2 * m.run.min(12) as f32).sqrt();
+            if let Some(t) = k.told() && k.strikes(t, 1.4 * g, 0., false) { return; }
             let f = [1., 1.19, 0.89, 1.33, 1.06][(m.run % 5) as usize] * (0.94 + 0.12 * k.roll());
             k.hit(Iron, 455. * f, 0.8, 0.14 + 0.14 * x, 0.6 * g, 0.);
             k.hit(Iron, 1490. * f, 0.7, 0.3 + 0.55 * x, 0.24 * g, 0.002); k.hit(Iron, 2630. * f, 0.5, 0.25 + 0.3 * x, 0.12 * g, 0.006);

@@ -14,6 +14,11 @@ pub const BACK_FRIEND: &str = "Back already? Good. Sit down a minute.";
 
 pub fn words(text: &str) -> &str { text.trim_matches(['“', '”']) }
 
+/// What of a notice somebody says themselves: all of it, if it stands in quotes or behind Marek's name.
+pub fn aloud(notice: &str) -> Option<&str> {
+    notice.strip_prefix('\u{201c}').and_then(|n| n.strip_suffix('\u{201d}')).or_else(|| notice.strip_prefix(super::OUTFITTER.name)?.strip_prefix(": ").map(words))
+}
+
 impl Person {
     /// What is heard on coming close. Those coming back have other things on their minds.
     pub fn greeting(&self, returning: bool) -> &'static str {

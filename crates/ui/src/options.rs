@@ -22,9 +22,9 @@ impl Bind {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Row { Head(&'static str), Slide(Id), Switch(Id), Scale, Wounds, Quality, Key(usize), Reset, Sharp, Prefer, Rate, Mouse(usize) }
+enum Row { Head(&'static str), Slide(Id), Switch(Id), Scale, Wounds, Quality, Key(usize), Reset, Sharp, Prefer, Rate, Mouse(usize), Words }
 const ROWS: [Row; 66] = [
-    Row::Head("Sound"), Row::Slide(0), Row::Slide(1), Row::Switch(18), Row::Switch(2),
+    Row::Head("Sound"), Row::Slide(0), Row::Slide(1), Row::Words, Row::Switch(2),
     Row::Head("Sight"), Row::Switch(14), Row::Slide(10), Row::Switch(11), Row::Switch(15), Row::Switch(3), Row::Switch(4), Row::Switch(5), Row::Scale, Row::Switch(7),
     Row::Sharp, Row::Quality, Row::Prefer, Row::Rate,
     Row::Head("Hands"), Row::Slide(12), Row::Switch(13), Row::Switch(8), Row::Switch(9), Row::Switch(24), Row::Slide(25), Row::Switch(26),
@@ -54,7 +54,7 @@ const WORDS: [(&str, &str); 27] = [
     ("Blow marks", "The crosshair tells armour from flesh, and shows a limb giving way."),
     ("Wounds", "What a blow leaves behind. Light passes soon and never costs a life. Full lasts."),
     ("Picture", "Automatic draws less when frames come late. Rules and light that warns stay the same."),
-    ("Subtitles", "Writes out what is said, and who says it."),
+    ("Speech", "What is said, to read: over the head of whoever says it, below, or not at all."),
     ("Sharpness", "Native draws every pixel of the screen, Retro in big ones. Automatic: as sharp as runs smoothly."),
     ("Prefer", "What Automatic keeps to. Smooth: all the screen can show. Sharp: every pixel."),
     ("Frame rate", "Screen is even and never torn. A number is a limit. Unlimited may tear and runs hot."),
@@ -139,7 +139,7 @@ impl Ui {
                 }
                 Row::Switch(id) => {
                     let hit = begin(self, pen, id, WORDS[id as usize].0, true);
-                    let v = match id { 2 => &mut s.captions, 18 => &mut s.subtitles, 3 => &mut s.shake, 4 => &mut s.flashes, 5 => &mut s.high_contrast, 7 => &mut s.fullscreen, 8 => &mut s.toggle_sprint, 11 => &mut s.bob, 14 => &mut s.calm, 15 => &mut s.marks, 13 => &mut s.invert_y, 22 => &mut s.toggle_heavy, 23 => &mut s.assist, 24 => &mut s.left_touch, 26 => &mut s.simple, _ => &mut s.touch_controls };
+                    let v = match id { 2 => &mut s.captions, 3 => &mut s.shake, 4 => &mut s.flashes, 5 => &mut s.high_contrast, 7 => &mut s.fullscreen, 8 => &mut s.toggle_sprint, 11 => &mut s.bob, 14 => &mut s.calm, 15 => &mut s.marks, 13 => &mut s.invert_y, 22 => &mut s.toggle_heavy, 23 => &mut s.assist, 24 => &mut s.left_touch, 26 => &mut s.simple, _ => &mut s.touch_controls };
                     if hit.go || (hit.by > 0 && !*v) || (hit.by < 0 && *v) { *v = !*v; self.nav.sounds.push(1); }
                     let v = *v;
                     if hit.on { about.push_str(WORDS[id as usize].1); }
@@ -158,6 +158,18 @@ impl Ui {
                     if !shown { continue; }
                     pen.line(right, Al::Right, if s.ui_scale > 1 { "Large" } else { "Normal" }, TEXT, On::Shade);
                     if hit.on { let w = pen.width(if s.ui_scale > 1 { "Large" } else { "Normal" }); pen.icon(if s.ui_scale > 1 { Icon::ArrowL } else { Icon::ArrowR }, right.right() - w - 9., right.y + 5.); }
+                }
+                Row::Words => {
+                    let hit = begin(self, pen, 18, WORDS[18].0, true);
+                    let at = if !s.subtitles { 2 } else { !s.over_heads as i32 };
+                    let to = if hit.go { (at + 1) % 3 } else { (at + hit.by).clamp(0, 2) };
+                    if to != at { (s.subtitles, s.over_heads) = (to < 2, to != 1); self.nav.sounds.push(hit.go as u8); }
+                    if hit.on { about.push_str(WORDS[18].1); }
+                    if !shown { continue; }
+                    let word = ["Over heads", "Below", "Off"][to as usize];
+                    pen.line(r(right.x, right.y, right.w - 9., right.h), Al::Right, word, TEXT, On::Shade);
+                    if hit.on && to > 0 { pen.icon(Icon::ArrowL, right.right() - pen.width(word) - 18., right.y + 5.); }
+                    if hit.on && to < 2 { pen.icon(Icon::ArrowR, right.right() - 5., right.y + 5.); }
                 }
                 Row::Wounds => {
                     use gem_core::wounds::Bites;

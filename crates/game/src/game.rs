@@ -441,8 +441,8 @@ impl Game {
         self.yard_voice.tick(self.world.as_ref(), &self.events, f64::from(self.time), self.paused, outfits);
         let panel = self.panel();
         let speech = self.world.as_ref().and_then(|w| self.yard_voice.subtitle(w, f64::from(self.time)).or_else(|| {
-            let (l, at) = self.ears.as_ref()?.now(w)?;
-            Some(gem_ui::Speech { who: l.who.name(), text: &l.text, near: (at.0 - w.player.x).hypot(at.1 - w.player.y) < 8. })
+            let (l, m) = self.ears.as_ref()?.speaks(w)?;
+            Some(written(l, m, f64::from(w.time)))
         }));
         let ctx = Ctx {
             w: hands.ui.0, h: hands.ui.1, time: self.time, dt, press: Press { inventory: !packing && (hands.press.inventory || fallback_pack), ..hands.press }, device: hands.device, world: self.world.as_ref(), paused: self.paused, view: self.shown_view(), records: &self.records,
@@ -926,6 +926,15 @@ impl Game {
         Some(gem_audio::speech::Speech { words: gem_audio::babble::Words::new(piece), throat: throat(line, m), within: (gem_talk::talk::takes(letters) - gem_talk::talk::LEAD) as f32, starts, elapsed: f64::from(w.time) - starts, x: m.x, y: m.y, over_menu: false })
     }
 }
+/// The same line to read: as many of its letters as have been spoken.
+fn written<'a>(l: &'a gem_talk::talk::Line, m: &gem_core::Mob, now: f64) -> gem_ui::Speech<'a> {
+    use gem_talk::{facts::Mood, rules::Reading};
+    let all = l.text.chars().count();
+    // What was cut off is short already, and nobody speaks any longer.
+    let spoken = if l.cut || now >= l.end { all } else { l.spoken(now).min(all) };
+    let loud = match l.reading { Reading::Calm => gem_ui::Loud::Said, Reading::Low => gem_ui::Loud::Whispered, Reading::Raised => gem_ui::Loud::Shouted };
+    gem_ui::Speech { who: l.who.name(), mob: m.id, at: l.at, text: &l.text, spoken, left: (l.end - now).max(0.) as f32, loud, afraid: matches!(l.mood, Mood::Afraid | Mood::Hurt), over_menu: false }
+}
 /// The body of whoever speaks, and how it is with them, as far as what they believe goes.
 fn throat(l: &gem_talk::talk::Line, m: &gem_core::Mob) -> gem_audio::throat::Throat {
     use gem_talk::{facts::Mood, rules::Reading};
@@ -950,7 +959,7 @@ fn found_from(t: &str) -> Option<(u32, usize, f32)> {
 }
 fn settings_text(s: &Settings) -> String {
     let b = |v: bool| v as u8;
-    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} sharp={} prefer={} rate={} heavy={} quick={} assist={} pad_deadzone={} left_touch={} simple={} kick={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality, s.sharp, s.prefer, s.rate, b(s.toggle_heavy), s.quick, b(s.assist), s.pad_deadzone, b(s.left_touch), b(s.simple), crate::keys::VERSION,
+    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} heads={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} sharp={} prefer={} rate={} heavy={} quick={} assist={} pad_deadzone={} left_touch={} simple={} kick={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.over_heads), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality, s.sharp, s.prefer, s.rate, b(s.toggle_heavy), s.quick, b(s.assist), s.pad_deadzone, b(s.left_touch), b(s.simple), crate::keys::VERSION,
         s.keys.map(|k| k.to_string()).join(","))
 }
 #[cfg(any(test, not(target_arch = "wasm32")))]
@@ -963,7 +972,7 @@ fn settings_and_moved(t: &str) -> (Settings, Vec<crate::keys::Moved>) {
         let (n, on) = (v.parse::<f32>().ok().filter(|n| n.is_finite()), v == "1");
         match k {
             "volume" => s.volume = n.unwrap_or(s.volume).clamp(0., 1.), "music" => s.music = n.unwrap_or(s.music).clamp(0., 1.),
-            "shake" => s.shake = on, "flashes" => s.flashes = on, "toggle_sprint" => s.toggle_sprint = on, "captions" => s.captions = on, "subtitles" => s.subtitles = on, "contrast" => s.high_contrast = on,
+            "shake" => s.shake = on, "flashes" => s.flashes = on, "toggle_sprint" => s.toggle_sprint = on, "captions" => s.captions = on, "subtitles" => s.subtitles = on, "heads" => s.over_heads = on, "contrast" => s.high_contrast = on,
             "scale" => s.ui_scale = n.unwrap_or(1.).clamp(1., 2.) as u32, "fullscreen" => s.fullscreen = on, "touch" => s.touch_controls = on,
             "fov" => s.fov = n.unwrap_or(s.fov).clamp(70., 110.), "turn" => s.sensitivity = n.unwrap_or(s.sensitivity).clamp(0.2, 3.), "invert" => s.invert_y = on, "bob" => s.bob = on, "calm" => s.calm = on, "marks" => s.marks = on,
             "wounds" => s.wounds = gem_core::wounds::Bites::ALL.into_iter().find(|b| b.word().eq_ignore_ascii_case(v)).unwrap_or_default(),
@@ -989,7 +998,7 @@ mod tests {
     use super::*;
     #[test]
     fn settings_survive_the_trip() {
-        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, subtitles: false, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, calm: true, marks: false, wounds: gem_core::wounds::Bites::Full, quality: 2, sharp: 3, prefer: 1, rate: 4, toggle_heavy: true, quick: 15, assist: false, left_touch: true, simple: true, pad_deadzone: 0.08, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
+        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, subtitles: false, over_heads: false, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, calm: true, marks: false, wounds: gem_core::wounds::Bites::Full, quality: 2, sharp: 3, prefer: 1, rate: 4, toggle_heavy: true, quick: 15, assist: false, left_touch: true, simple: true, pad_deadzone: 0.08, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
         assert_eq!(settings_from(&settings_text(&s)), s);
         assert_eq!(settings_from("rubbish volume=NaN scale=900 quality=77 sharp=88 wounds=dire keys=x"), Settings { ui_scale: 2, quality: gem_ui::QUALITY.len() as u32 - 1, sharp: gem_ui::SHARP.len() as u32 - 1, ..Settings::default() });
         assert!(!settings_from("set1 volume=0.8").simple, "nobody loses the buttons they know");
@@ -997,6 +1006,43 @@ mod tests {
         // Less than the full picture was chosen when there was nothing sharper than Retro. The full one means as good as can be.
         assert_eq!([1, 2, 3].map(|q| settings_from(&format!("set1 quality={q}")).sharp), [0, 4, 4]);
         assert_eq!(settings_from("set1 quality=2 sharp=0").sharp, 0);
+    }
+
+    /// Whoever saved before one could choose where it is written keeps what was chosen, whether that was to read or not.
+    #[test]
+    fn old_settings_still_load_and_still_say_whether_to_read_what_is_said() {
+        for on in [false, true] {
+            let s = settings_from(&format!("set1 volume=0.25 captions=1 subtitles={} contrast=1 scale=2", on as u8));
+            assert_eq!(s, Settings { volume: 0.25, captions: true, subtitles: on, over_heads: true, high_contrast: true, ui_scale: 2, ..Settings::default() });
+        }
+        for (subtitles, over_heads) in [(true, true), (true, false), (false, true), (false, false)] {
+            let s = Settings { subtitles, over_heads, ..Settings::default() };
+            assert_eq!(settings_from(&settings_text(&s)), s);
+        }
+    }
+
+    #[test]
+    fn the_letters_of_a_greeting_come_with_its_noise() {
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+        g.hub = true;
+        g.start(Delver::Vagrant, Some(5));
+        let (mut was, mut steps, mut all) = (0, 0, 0);
+        for _ in 0..60 * 30 {
+            g.frame(DT, &hands(Input::default(), (0., 0.)));
+            let Some(s) = g.yard_voice.subtitle(g.world.as_ref().unwrap(), f64::from(g.time)) else { if was > 0 { break; } continue };
+            assert_eq!(s.who, "Marek");
+            assert!(s.spoken >= was && s.spoken <= was + 3, "{} letters at once", s.spoken - was);
+            (steps, all, was) = (steps + (s.spoken > was) as usize, s.text.chars().count(), s.spoken);
+        }
+        assert!(was == all && steps * 2 > all, "{was} of {all} in {steps} steps");
+    }
+
+    /// Whatever cries can be read of. What the player does to themselves they know.
+    #[test]
+    fn all_that_cries_has_a_caption() {
+        let cries: Vec<Ev> = gem_audio::patches::every().filter(|e| (0..4).any(|n| gem_audio::cry::of(*e, n as f32).is_some())).collect();
+        assert!(cries.len() > 30, "{cries:?}");
+        for e in cries { assert!(gem_ui::caption_of(e).is_some() || matches!(e, Ev::Hurt | Ev::Die), "{e:?} is heard and cannot be read"); }
     }
 
     fn hands<'a>(input: Input, look: (f32, f32)) -> Hands<'a> { Hands { input, look, press: Press::default(), device: Device::Keyboard, ui: (640., 360.), to_ui: &|_, _, _| (0., 0.), key_name: &|_| String::new() } }
@@ -1140,11 +1186,21 @@ mod tests {
         let mut w = (0..60).find_map(beside).expect("a first floor with the two of them");
         let mut ears = gem_talk::Ears::new(w.seed, 1, gem_talk::Said::default());
         let mut voices = std::collections::BTreeMap::new();
+        let (mut read, mut whole) = ((0., 0), 0);
         for _ in 0..60 * 60 {
             w.step(&Input::default());
             ears.step(&w);
             w.events.clear();
             (g.world, g.ears) = (Some(w), Some(ears));
+            // To read there is as much of it as has been heard, never less than a moment ago, and in the end all.
+            let now = g.world.as_ref().unwrap();
+            if let Some((l, m)) = g.ears.as_ref().unwrap().speaks(now) {
+                let s = written(l, m, f64::from(now.time));
+                assert!(s.mob == m.id && s.who == l.who.name() && s.spoken <= l.text.chars().count());
+                if read.0 == s.at { assert!(s.spoken >= read.1 || l.cut, "{}: {} after {}", l.text, s.spoken, read.1); }
+                if f64::from(now.time) >= l.end { assert_eq!(s.spoken, l.text.chars().count(), "{}", l.text); whole += 1; }
+                read = (s.at, s.spoken);
+            }
             if let Some(s) = g.speech() {
                 let at = g.world.as_ref().unwrap().mobs.iter().any(|m| (m.x, m.y) == (s.x, s.y));
                 assert!(at && !s.words.text().is_empty() && s.elapsed >= -gem_talk::talk::LEAD - 1e-6 && !s.over_menu, "{}", s.words.text());
@@ -1152,6 +1208,7 @@ mod tests {
             }
             (w, ears) = (g.world.take().unwrap(), g.ears.take().unwrap());
         }
+        assert!(whole > 0, "no line was read to its end");
         let (nine, four) = (voices["Nine"], voices["Four"]);
         assert!(nine.of == gem_matter::Stuff::Bone && four.pitch > nine.pitch * 1.2, "{nine:?} {four:?}");
     }

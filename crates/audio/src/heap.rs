@@ -3,7 +3,7 @@
 
 use crate::touch::{State, Touch};
 use crate::voice::Place;
-use gem_core::World;
+use gem_core::{Event, World};
 use gem_matter::{breaks::Breaks, ring::Timbre};
 
 /// Seconds between two that are told apart, and how much softer than what has just been heard the softest of them may be.
@@ -18,29 +18,29 @@ const SCRAPES: f32 = 0.24;
 const SLIDES: f32 = 0.35;
 
 #[derive(Default)]
-pub struct Heap { wait: Vec<(Touch, Place, f32)>, busy: f32, heard: f32, scraped: f32 }
+pub struct Heap { wait: Vec<(Touch, Event, Place, f32)>, busy: f32, heard: f32, scraped: f32 }
 impl Heap {
-    pub fn add(&mut self, t: Touch, at: Place) {
+    pub fn add(&mut self, t: Touch, e: Event, at: Place) {
         let loud = at.gain * loud(t);
-        self.wait.push((t, at, loud));
+        self.wait.push((t, e, at, loud));
     }
     /// A frame on: who of those that waited is to be heard now.
-    pub fn next(&mut self, dt: f32, apart: f32, mut play: impl FnMut(Touch, Place)) {
+    pub fn next(&mut self, dt: f32, apart: f32, mut play: impl FnMut(Touch, Event, Place)) {
         self.busy = (self.busy - dt).max(0.);
         self.heard *= (-dt / FADES).exp();
         // The first after a while waits for nobody.
         if self.wait.is_empty() || self.busy > 0. { return; }
         self.busy = apart;
-        self.wait.sort_by(|a, b| b.2.total_cmp(&a.2));
+        self.wait.sort_by(|a, b| b.3.total_cmp(&a.3));
         let first = self.wait[0];
         // One of another sort is heard beside it: an iron bar among stones.
-        let other = self.wait.iter().find(|w| timbre(w.0) != timbre(first.0) && w.2 > first.2 * 0.35).copied();
-        let rest = self.wait.iter().skip(1).map(|w| w.2 * w.2).sum::<f32>().sqrt();
+        let other = self.wait.iter().find(|w| timbre(w.0) != timbre(first.0) && w.3 > first.3 * 0.35).copied();
+        let rest = self.wait.iter().skip(1).map(|w| w.3 * w.3).sum::<f32>().sqrt();
         self.wait.clear();
-        if first.2 < self.heard * UNDER { return; }
-        self.heard = self.heard.max(first.2);
-        play(Touch { mail: (rest / first.2.max(1e-6)).min(1.), ..first.0 }, first.1);
-        if let Some(o) = other { play(o.0, o.1); }
+        if first.3 < self.heard * UNDER { return; }
+        self.heard = self.heard.max(first.3);
+        play(Touch { mail: (rest / first.3.max(1e-6)).min(1.), ..first.0 }, first.1, first.2);
+        if let Some(o) = other { play(o.0, o.1, o.2); }
     }
     /// What grates along the floor, whoever pushed it: the loudest of them. The ears say where each of them is.
     pub fn slides(&mut self, w: &World, dt: f32, hear: impl Fn(f32, f32) -> Place) -> Option<(Touch, Place)> {
@@ -75,9 +75,9 @@ mod tests {
         let mut h = Heap::default();
         let (mut said, mut first) = (vec![], None);
         for i in 0..60 {
-            if i < 30 { for k in 0..4 { h.add(of(Stuff::Stone, 0.2 + 0.1 * k as f32), HERE); } }
-            if i == 12 { h.add(of(Stuff::Iron, 0.4), HERE); }
-            h.next(1. / 60., APART, |t, _| { first.get_or_insert(i); said.push(t); });
+            if i < 30 { for k in 0..4 { h.add(of(Stuff::Stone, 0.2 + 0.1 * k as f32), Event::default(), HERE); } }
+            if i == 12 { h.add(of(Stuff::Iron, 0.4), Event::default(), HERE); }
+            h.next(1. / 60., APART, |t, _, _| { first.get_or_insert(i); said.push(t); });
         }
         let stones: Vec<_> = said.iter().filter(|t| t.on == Stuff::Stone).collect();
         assert!((6..=10).contains(&stones.len()), "{} of 120", stones.len());
@@ -87,8 +87,8 @@ mod tests {
         // A tap under a crash is not worth a voice; by itself it is.
         let mut h = Heap::default();
         let mut n = 0;
-        h.add(of(Stuff::Stone, 1.), HERE);
-        for i in 0..90 { if i == 6 || i == 80 { h.add(Touch { force: 0.05, ..of(Stuff::Stone, 0.05) }, HERE); } h.next(1. / 60., APART, |_, _| n += 1); }
+        h.add(of(Stuff::Stone, 1.), Event::default(), HERE);
+        for i in 0..90 { if i == 6 || i == 80 { h.add(Touch { force: 0.05, ..of(Stuff::Stone, 0.05) }, Event::default(), HERE); } h.next(1. / 60., APART, |_, _, _| n += 1); }
         assert_eq!(n, 2);
     }
 

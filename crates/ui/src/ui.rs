@@ -38,7 +38,7 @@ pub struct Ui {
     pub(crate) black: f32,
     /// The belt slot shown while selecting, offering or charging a throw.
     pub raised: Option<usize>, pub throw_force: u8, pub ready: Option<(usize, Item)>,
-    pub(crate) hud: Hud, pub(crate) matter: Matter, pub(crate) hints: Hints, pub(crate) marks: Marks,
+    pub(crate) says: crate::says::Says, pub(crate) hud: Hud, pub(crate) matter: Matter, pub(crate) hints: Hints, pub(crate) marks: Marks,
     pub(crate) knowhow: crate::knowhow::Knowhow, pub(crate) codex: crate::handbook::Codex,
     pub(crate) chart: Chart, pub(crate) choose: Choose, pub(crate) satchel: Satchel, pub(crate) touch: Overlay,
     pub(crate) practice: bool,
@@ -81,7 +81,7 @@ impl Ui {
     fn from_art(art: Art) -> Ui {
         Ui {
             ground: Default::default(), pack_exit: 0., locker_taking: false, barter: Default::default(), book: Default::default(), market: Default::default(), art, practice: false, nav: Nav::default(), base: Screen::Title, stack: vec![], direct: None, t: 0., scroll: 0., scroll_to: 0., toasts: vec![], black: 0.,
-            hud: Hud::default(), matter: Matter::default(), hints: Hints::default(), marks: Marks::default(),
+            says: Default::default(), hud: Hud::default(), matter: Matter::default(), hints: Hints::default(), marks: Marks::default(),
             knowhow: Default::default(), codex: Default::default(),
             chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(), raised: None, throw_force: 0, ready: None,
             selected: 0, choices: Default::default(), forge: Default::default(), power: Default::default(),
@@ -198,6 +198,7 @@ impl Ui {
         if !in_plane && std::mem::take(&mut self.friends.show) && self.base != Screen::Hud && self.top() != Screen::Friends { self.stack.clear(); self.open(Screen::Friends); }
         if self.two.is_some() && !self.later && self.top() == Screen::Title { self.open(Screen::Which); }
         self.t += ctx.dt;
+        self.says.hears(ctx);
         self.black = (self.black - ctx.dt * 1.6).max(0.);
         if let Some(w) = ctx.world {
             if w.phase == Phase::Play && self.before != *ctx.records { self.before = ctx.records.clone(); }
@@ -256,6 +257,7 @@ impl Ui {
         if self.black > 0. && !in_plane { pen.rect(r(0., 0., ctx.w, ctx.h), fade(INK, smooth(self.black))); }
         pen.layer();
         self.draw_toasts(ctx, &mut pen);
+        self.speech(ctx, settings, &mut pen);
         #[cfg(any(test, feature = "diagnostics"))] { self.log = std::mem::take(&mut pen.log); }
         if let Some(at) = self.nav.pressed { self.chosen = Some(at); }
         out.focus = self.chosen.unwrap_or((ctx.w / 2., ctx.h / 2.));
@@ -397,6 +399,7 @@ impl Ui {
             x -= 4. + hint_width(pen, ctx, true);
             hint(pen, ctx, true, x, y);
         }
+        self.says.hints = x;
         (gone || ctx.press.back) && self.listen.is_none()
     }
 }

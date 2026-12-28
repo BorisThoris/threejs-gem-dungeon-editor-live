@@ -70,6 +70,8 @@ impl Head {
         (self.rise, self.fall) = (1e9, 1. / n.max(1) as f32);
         (self.over, self.most) = (self.past + n, self.past + n);
     }
+    /// It has not begun, and will not within the next block. Told that, it has waited for as long.
+    pub fn waits(&mut self) -> bool { let yes = self.wait >= BLOCK as u32 && !self.done(); if yes { self.wait -= BLOCK as u32; } yes }
     pub fn done(&self) -> bool { self.past >= self.over }
     /// How loud it stands now, between its two ends.
     fn loud(&self) -> f32 { ((self.past + 1) as f32 * self.rise).min((self.over - self.past.min(self.over)) as f32 * self.fall).min(1.) }
