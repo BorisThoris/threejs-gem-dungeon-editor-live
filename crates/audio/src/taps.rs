@@ -68,9 +68,8 @@ impl Taps {
     }
 }
 
-/// Lines for noises that come and go. The last three belong to what meets, to whoever cries and to whoever speaks.
-const SHOTS: usize = LINES - 3;
-pub const MEETS: u8 = LINES as u8 - 2;
+/// Lines for noises that come and go. The last two belong to whoever cries and to whoever speaks.
+const SHOTS: usize = LINES - 2;
 pub const CRIES: u8 = LINES as u8 - 1;
 pub const SPEAKS: u8 = LINES as u8;
 /// Two noises whose faces are as far off as each other, to so many seconds, are in one place.

@@ -1,6 +1,7 @@
 //! Renders everything to WAV files, faster than real time and without a loudspeaker.
-//!     cargo run --release -p gem_audio --example render -- <folder> [fx|falls|held|pour|music|run|speed]...
+//!     cargo run --release -p gem_audio --example render -- <folder> [fx|steps|falls|held|pour|music|run|speed]...
 
+use gem_audio::contact::{self, Contact, Piece as Struck};
 use gem_audio::held::{ALL, HUMS, Level, OFF};
 use gem_audio::scene::room;
 use gem_audio::score::{Cue, Piece};
@@ -153,6 +154,67 @@ fn main() {
         for i in 0..66 { a.apply(Cmd::Scene(Scene { ether: i as f32 / 66., ..base })); a.apply(Cmd::Play { ev: Ev::Unravel, n: 0.6, at: Place { gain: 0.8, pan: 0.3, cut: 20000., wet: 0.25, late: 0. } }); seconds(&mut a, &mut out, 0.15); }
         seconds(&mut a, &mut out, 1.);
         save(&dir, "ether_stream", &out);
+    }
+    // Whoever walks, on whatever there is, and then blows by how hard they are, on what, and where on it.
+    if on("steps") {
+        use gem_core::bulk::Bulk;
+        use gem_core::map::MobKind;
+        println!("{} recordings to put contacts together from", contact::recorded().len());
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        let mut walkers = vec![("delver", None, 1.7, w.my_sole().0, 0., 0.52)];
+        for (name, kind, every) in [("bonehand", MobKind::Bonehand, 0.55), ("golem", MobKind::Golem, 0.8), ("rat", MobKind::Rat, 0.13), ("slime", MobKind::Slime, 0.6), ("warden", MobKind::Warden, 0.85)] {
+            let id = w.lab_beast(kind, 3.5, 7.);
+            let m = w.mobs.iter().find(|m| m.id == id).unwrap();
+            walkers.push((name, Some(id), gem_matter::plan(m.figure()).size.1, m.sole(true), m.armour(), every));
+        }
+        for (name, id, tall, sole, mail, every) in walkers {
+            println!("    {name}: {sole:?}");
+            for (floor, on, over) in [("stone", Stuff::Stone, None), ("wood", Stuff::Wood, None), ("iron", Stuff::Iron, None), ("earth", Stuff::Earth, None), ("water", Stuff::Water, Some((Stuff::Stone, 0.35))), ("shards", Stuff::Stone, Some((Stuff::Fireglass, 1.))), ("leaves", Stuff::Stone, Some((Stuff::Leaf, 1.)))] {
+                let (mut a, mut out) = (Audio::new(SR, 11), vec![]);
+                a.apply(Cmd::Scene(Scene { live: true, music: 0., ..base }));
+                seconds(&mut a, &mut out, 0.3);
+                for i in 0..8 {
+                    let left = i % 2 == 0;
+                    let sole = id.map_or(sole, |id| w.mobs.iter().find(|m| m.id == id).unwrap().sole(left));
+                    let state = if on == Stuff::Wood { State::Hollow } else { State::Whole };
+                    let c = Contact { over, ..Contact::step(Touch { on, by: sole.of, state, size: gem_audio::touch::weight(tall), force: 0.4, mail }, sole, false, left) };
+                    a.apply(Cmd::Contact(c));
+                    a.apply(Cmd::Play { ev: if tall >= 2. { Ev::WardenStep } else { Ev::Tread }, n: c.touch.pack(), at: HERE });
+                    seconds(&mut a, &mut out, every);
+                }
+                seconds(&mut a, &mut out, 0.8);
+                save(&dir, &format!("walk_{name}_{floor}"), &out);
+            }
+        }
+        for (name, on, by) in [("iron_on_stone", Stuff::Stone, Stuff::Iron), ("iron_on_iron", Stuff::Iron, Stuff::Iron), ("iron_on_wood", Stuff::Wood, Stuff::Iron), ("iron_on_bone", Stuff::Bone, Stuff::Iron), ("iron_on_flesh", Stuff::Flesh, Stuff::Iron), ("iron_on_glass", Stuff::Fireglass, Stuff::Iron),
+            ("stone_on_stone", Stuff::Stone, Stuff::Stone), ("flesh_on_stone", Stuff::Stone, Stuff::Flesh), ("wood_on_wood", Stuff::Wood, Stuff::Wood), ("flesh_on_wood", Stuff::Wood, Stuff::Flesh), ("flesh_on_flesh", Stuff::Flesh, Stuff::Flesh)] {
+            // Soft, middling and hard in its middle, and then the same at its edge.
+            let (mut a, mut out) = (Audio::new(SR, 12), vec![]);
+            a.apply(Cmd::Scene(Scene { live: true, music: 0., ..base }));
+            seconds(&mut a, &mut out, 0.3);
+            for (at, across) in [(0.5, 0.5), (0.96, 0.9)] { for force in [0.2, 0.55, 1.] {
+                let b = Bulk { at, across, ..Bulk::block(on, [0.6, 0.17, 0.085]) };
+                let c = Contact { piece: Some(Struck::measured(&b)), rim: b.rim(), ..Contact::of(Touch { on, by, size: gem_audio::touch::size(0.6), force, ..Touch::default() }) };
+                a.apply(Cmd::Contact(c));
+                a.apply(Cmd::Play { ev: Ev::Hit, n: c.touch.pack(), at: HERE });
+                seconds(&mut a, &mut out, 1.1);
+            } }
+            save(&dir, &format!("hit_{name}"), &out);
+        }
+        // What one costs: many of them, against the same time without any.
+        let cost = |n: usize| {
+            let mut a = Audio::new(SR, 13);
+            a.apply(Cmd::Scene(Scene { live: true, music: 0., ..base }));
+            let (mut b, t) = (vec![0.; 4800], ticks());
+            for i in 0..400 {
+                if n > 0 && i % 4 == 0 { for k in 0..n { let c = Contact { over: Some((Stuff::Water, 1.)), foot: Some(contact::Foot { long: 0.3, covers: 0.8, points: 3, run: false, left: k % 2 == 0 }), ..Contact::of(Touch { by: Stuff::Bone, ..Touch::default() }) }; a.apply(Cmd::Contact(c)); a.apply(Cmd::Play { ev: Ev::Tread, n: c.touch.pack(), at: HERE }); } }
+                a.render(&mut b);
+            }
+            (ticks() - t) / cycle_rate()
+        };
+        let (none, four) = ((0..5).map(|_| cost(0)).fold(f64::MAX, f64::min), (0..5).map(|_| cost(4)).fold(f64::MAX, f64::min));
+        println!("a step costs {:.0} microseconds from first to last; twenty of them in a second are {:.2}% of a core", (four - none) / 400. * 1e6, (four - none) / 20. * 100.);
     }
     if on("falls") {
         let lab = |x: f32, y: f32| { let mut w = World::lab(5); w.mobs.clear(); w.step(&Input::default()); w.events.clear(); (w.player.x, w.player.y, w.player.face) = (x, y, 0.); w };

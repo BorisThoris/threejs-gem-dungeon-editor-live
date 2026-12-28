@@ -7,6 +7,7 @@
 pub mod answers;
 pub mod birds;
 pub mod clips;
+pub mod contact;
 mod outside;
 mod asked;
 pub mod babble;
@@ -50,7 +51,7 @@ const FELL: usize = 16;
 /// Turns frames of the game into commands. Separate from `Sound` so a run can be rendered to a file.
 #[derive(Default)]
 pub struct Listener { ears: Ears, /// When each kind last sounded, by `Ev as usize`, on `clock`.
-    last: Vec<f32>, clock: f32, pour: Option<(u8, f32)>, /// Ether on its way into the purse: how much, where from, and seconds since it began.
+    last: Vec<(f32, u8)>, clock: f32, pour: Option<(u8, f32)>, /// Ether on its way into the purse: how much, where from, and seconds since it began.
     purse: Option<(f32, f32, f32, f32)>, /// Pieces of things that have come down.
     heap: heap::Heap, /// And that have come apart.
     breaking: heap::Heap, /// How near the last syllable was, and seconds since.
@@ -94,7 +95,7 @@ impl Listener {
                 let heap = match e.kind { Ev::PieceDown => &mut self.heap, Ev::ComesApart => &mut self.breaking, _ => continue };
                 let at = hear(e.x, e.y);
                 if at.gain >= 0.004 && let Some(n) = touch::heard(w, e) {
-                    heap.add(touch::Touch::of(n), at);
+                    heap.add(touch::Touch::of(n), *e, at);
                     if self.fell.len() == FELL { self.fell.pop_front(); }
                     self.fell.push_back((at, e.x, e.y));
                 }
@@ -108,8 +109,8 @@ impl Listener {
                 thrown += 1;
                 ears.echoes(&w.floor, *x, *y)
             };
-            self.heap.next(dt, heap::APART, |t, at| { if let Some(n) = near(&at) { send(Cmd::Near(n)); } send(Cmd::Play { ev: Ev::PieceDown, n: t.pack(), at }); });
-            self.breaking.next(dt, heap::BREAKS, |t, at| { if let Some(n) = near(&at) { send(Cmd::Near(n)); } send(Cmd::Play { ev: Ev::ComesApart, n: t.pack(), at }); });
+            self.heap.next(dt, heap::APART, |t, e, at| { send(Cmd::Contact(contact::Contact::told(w, &e, t))); if let Some(n) = near(&at) { send(Cmd::Near(n)); } send(Cmd::Play { ev: Ev::PieceDown, n: t.pack(), at }); });
+            self.breaking.next(dt, heap::BREAKS, |t, _, at| { if let Some(n) = near(&at) { send(Cmd::Near(n)); } send(Cmd::Play { ev: Ev::ComesApart, n: t.pack(), at }); });
             if let Some((t, at)) = slides { send(Cmd::Play { ev: Ev::PieceDown, n: t.pack(), at }); }
         } else { (self.heap, self.breaking) = Default::default(); self.fell.clear(); }
         for e in events.iter().filter(|e| !matches!(e.kind, Ev::Unravel | Ev::Grain | Ev::PieceDown | Ev::ComesApart)).chain(&handful) {
@@ -123,20 +124,23 @@ impl Listener {
             if at.gain < 0.004 { continue; }
             // Ten of a thing at once are not ten times as loud, only harder to hear.
             let i = e.kind as usize;
-            if self.last.len() <= i { self.last.resize(i + 1, -1.); }
-            let since = self.clock - self.last[i];
+            if self.last.len() <= i { self.last.resize(i + 1, (-1., 0)); }
+            let since = self.clock - self.last[i].0;
             // Steam comes off a whole pool at once, and barrels go over in rows.
             let gap = match e.kind { Ev::Quench => 0.2, Ev::Pour => 0.1, Ev::ToadCroak | Ev::RatSqueak | Ev::BoneRise | Ev::Tread | Ev::Groan | Ev::Drip | Ev::Sings => 0., _ => 0.02 };
-            if since < gap { continue; }
-            self.last[i] = self.clock;
+            let touch = world.and_then(|w| touch::heard(w, e));
+            // But iron and wood are two sounds, however close together.
+            let of = touch.map_or(0, |n| touch::Touch::of(n).on as u8);
+            if since < gap && (gap > 0.02 || self.last[i].1 == of) { continue; }
+            self.last[i] = (self.clock, of);
             // A nick is not a limb.
             let size = if e.kind == Ev::Shed { 0.55 + 0.45 * (e.cells as f32 / 300.).min(1.) }
                 else if e.charged_swing() { 1.22 } else { 1. };
-            let touch = world.and_then(|w| touch::heard(w, e));
             if let Some(w) = world && m.reach > 0. && at.gain >= LOUD && thrown < THROWN { thrown += 1; if let Some(n) = self.ears.echoes(&w.floor, e.x, e.y) { send(Cmd::Near(n)); } }
             if let Some((_, _, f)) = cry::of(e.kind, e.n) && let Some(w) = world { send(Cmd::Throat(cry::whose(w, e, f))); }
             if let Some((cry, loud, t)) = world.and_then(|w| cry::struck(w, e)) { send(Cmd::Cry(cry, t, Place { gain: at.gain.min(1.), ..at }, loud)); }
             let n = match e.kind { Ev::Pour => patches::much(e.n, e.cells as f32 / 30.), Ev::Clink => patches::much(e.n, e.cells as f32 / 100.), Ev::Kick => 0., Ev::BowDraws => e.bow_release().map_or(e.n, |(_, draw)| 2.5 + 0.4 * draw), _ => e.n };
+            if let Some(w) = world && let Some(c) = contact::Contact::heard(w, e, touch) { send(Cmd::Contact(c)); }
             send(Cmd::Play { ev: e.kind, n: touch.unwrap_or(n), at: Place { gain: at.gain.min(1.) * size, ..at } });
         }
     }
