@@ -149,6 +149,22 @@ impl<'a> Pen<'a> {
         while let Some(c) = it.next() { w += f.advance(c, it.peek().copied()); }
         if w > 0. { w - f.gap as f32 } else { 0. }
     }
+    /// The same in a face that is named.
+    pub fn long(&self, f: &Face, s: &str) -> f32 { let mut it = s.chars().peekable(); let mut w = 0.; while let Some(c) = it.next() { w += f.advance(c, it.peek().copied()); } if w > 0. { w - f.gap as f32 } else { 0. } }
+    /// A line of what somebody says, each letter as much out of its place as `off` tells.
+    pub fn letters(&mut self, f: &'static Face, (x, y): (f32, f32), s: &str, c: Color, off: impl Fn(usize) -> f32) {
+        let c = self.legible(c);
+        for edge in [true, false] {
+            let (mut px, mut it) = (x, s.chars().enumerate().peekable());
+            while let Some((i, ch)) = it.next() {
+                let g = f.glyph(ch);
+                if g.w > 0 { if edge { self.cut(g.edge, px - 1., y - 1. + off(i), fade(INK, 0.9 * c[3] as f32 / 255.)); } else { self.cut(g.face, px, y + off(i), c); } }
+                px += f.advance(ch, it.peek().map(|n| n.1));
+            }
+        }
+        #[cfg(any(test, feature = "diagnostics"))]
+        if !s.is_empty() && self.alpha > 0. { self.log.lines.push((r(x, y, self.long(f, s), f.cap as f32), self.log.layer, s.to_string())); }
+    }
     pub fn width(&self, s: &str) -> f32 { self.measure(false, s) }
     /// In high contrast every reading colour is lifted towards white until it stands clear of black.
     fn legible(&self, c: Color) -> Color {
