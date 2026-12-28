@@ -94,7 +94,8 @@ struct Said {
 #[derive(Default)]
 pub(crate) struct Says { all: Vec<Said>, /// Which floor of which run it was said on.
     place: Option<(u32, u32, u32)>, /// From which of the pieces drawn on nothing may be covered.
-    from: usize, /// Where the hints at the foot of a menu begin, from the left.
+    from: usize, /// When the notice came that somebody says aloud: it need not stand at the top as well.
+    pub voiced: Option<f32>, /// Where the hints at the foot of a menu begin, from the left.
     pub hints: f32,
     #[cfg(test)] pub(crate) plates: Vec<(u32, R, bool)> }
 
@@ -107,7 +108,7 @@ impl Says {
     pub fn hears(&mut self, ctx: &Ctx) {
         self.hints = ctx.w;
         let place = ctx.world.filter(|w| w.phase == Phase::Play).map(|w| (w.seed, w.depth, w.cycle));
-        if place != self.place { (self.all, self.place) = (vec![], place); }
+        if place != self.place { (self.all, self.place, self.voiced) = (vec![], place, None); }
         if place.is_none() { return; }
         let now = ctx.speech.as_ref().filter(|s| !s.text.is_empty() && (!ctx.paused || s.over_menu));
         // While all stands still nobody has been cut off.
@@ -125,6 +126,7 @@ impl Says {
         }
         self.all.retain(|e| !e.text.is_empty());
         let Some(s) = now else { return };
+        if let Some(w) = ctx.world && gem_core::folk::voice::aloud(&w.notice) == Some(s.text) { self.voiced = Some(w.notice_at); }
         let text = s.text.chars().collect::<Vec<_>>();
         let spoken = s.spoken.min(text.len());
         if let Some(e) = self.all.iter_mut().find(|e| e.mob == s.mob && e.at == s.at) {

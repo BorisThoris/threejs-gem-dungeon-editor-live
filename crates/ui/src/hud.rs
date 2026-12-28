@@ -428,7 +428,7 @@ impl Ui {
                 if gw > 0. { bind_glyph(pen, ctx, s, b, ((ctx.w - gw) / 2.).round(), top.y, true); top.top(17.); }
             }
             pen.alpha = 1.;
-        } else if !quiet {
+        } else if !quiet && !(s.subtitles && self.says.voiced == Some(w.notice_at)) {
             let nh = pen.height(&w.notice, nw);
             pen.alpha = ease(age / 0.25) * (1. - smooth((age - 5.2) / 0.8));
             pen.para(R { h: nh, ..said }, Al::Mid, &w.notice, TEXT, On::Strip);

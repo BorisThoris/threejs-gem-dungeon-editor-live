@@ -342,6 +342,24 @@ fn whoever_chose_to_read_below_or_nothing_gets_that() {
 }
 
 #[test]
+fn what_somebody_says_is_not_written_at_the_top_too() {
+    let mut w = room();
+    let id = stands(&mut w, MobKind::Bonehand, 11.5, 6.5);
+    (w.notice, w.notice_at) = (format!("\u{201c}{LINE_SAID}\u{201d}"), w.time - 1.);
+    let mut s = Show::new(w, (640., 360.));
+    let at_top = |s: &Show| s.ui.log.lines.iter().any(|l| l.2.starts_with('\u{201c}'));
+    s.goes(0.1, None);
+    assert!(at_top(&s), "nobody says it, so it is written");
+    s.goes(0.1, Some(said(id, 1., LINE_SAID, 41)));
+    assert!(!at_top(&s) && s.plates().len() == 1);
+    s.goes(0.1, None);
+    assert!(!at_top(&s), "it does not come back once it has been said");
+    s.settings.subtitles = false;
+    s.goes(0.1, Some(said(id, 1., LINE_SAID, 41)));
+    assert!(at_top(&s), "whoever reads no speech still gets the notice");
+}
+
+#[test]
 fn what_is_said_costs_little() {
     if !gem_asked::clock() { return; }
     for behind in [false, true] {
