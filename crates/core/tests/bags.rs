@@ -227,6 +227,53 @@ fn what_falls_into_it_is_in_it() {
     bag(&mut w);
     assert!(w.player.wears_satchel() && w.player.items.len() == had, "nothing is lost");
 }
+fn spilt(w: &World, s: gem_matter::Stuff) -> f32 { w.pools.cells.iter().filter(|c| c.stuff == s).map(|c| c.deep).sum() }
+/// Leather keeps no blast out. The flask is in sherds and what it held lies there; what is not glass is all there still.
+#[test]
+fn a_blast_breaks_a_flask_in_the_satchel_and_its_water_is_on_the_floor() {
+    for (item, stuff) in [(Item::Healing, gem_matter::Stuff::Balm), (Item::Dread, gem_matter::Stuff::Venom)] {
+        let mut w = lab(&[Item::Rattle, Item::Rattle, Item::Rattle, Item::Rattle, item, Item::Snare]);
+        bag(&mut w);
+        let i = satchel(&w);
+        let (flask, snare) = (w.satchel_holds(i)[0].0, w.satchel_holds(i)[1].0);
+        let (x, y) = (w.floor.things[flask].x, w.floor.things[flask].y);
+        assert_eq!(spilt(&w, stuff), 0.);
+        w.player.safe_until = 1e9;
+        { let b = w.floor.add_thing(ThingKind::Bomb, x + 0.5, y, 0); (b.on, b.t) = (true, 0.01); }
+        let mut most = 0f32;
+        for _ in 0..60 { look(&mut w, 0., -0.7); most = most.max(spilt(&w, stuff)); }
+        assert!(w.floor.things[flask].gone, "{item:?} stood through a blast half a tile off");
+        assert!(most > 0.5, "{most} of {stuff:?} ran out of {item:?}");
+        assert!(!w.floor.things[snare].gone, "iron does not break");
+    }
+}
+/// Let down by hand, laid in the satchel or tossed to a place that is looked at, it is whole and dry outside.
+#[test]
+fn a_flask_set_down_with_care_stays_whole() {
+    for far in [0.8f32, 2., 3.5, 5.] {
+        let mut w = lab(&[Item::Healing]);
+        let see = Input { aim: Some(0.), pitch: -(1.35f32 / far).atan(), ..Default::default() };
+        step(&mut w, see);
+        step(&mut w, Input { slot: 1, toss: true, ..see });
+        for _ in 0..240 { step(&mut w, see); }
+        assert!(w.player.items.is_empty() && drops(&w) == 1 && spilt(&w, gem_matter::Stuff::Balm) == 0., "tossed {far} off");
+    }
+    let mut w = lab(&[Item::Rattle, Item::Rattle, Item::Rattle, Item::Rattle, Item::Healing]);
+    let had = places(&w);
+    bag(&mut w);
+    for _ in 0..120 { look(&mut w, 0., -0.7); }
+    bag(&mut w);
+    assert!(places(&w) == had && spilt(&w, gem_matter::Stuff::Balm) == 0.);
+}
+/// Flung down as fast as anything falls in here, some do not stand that: it hangs on how each turns as it lands.
+#[test]
+fn a_flask_that_comes_down_hard_breaks() {
+    let mut w = lab(&[]);
+    let all: Vec<usize> = (0..6).map(|k| w.lab_goods(ThingKind::Drop, 9.5 + (k % 2) as f32, 5.5 + (k / 2) as f32, 1.2, gem_matter::V(0., 0., -9.))).collect();
+    let mut most = 0f32;
+    for _ in 0..60 { look(&mut w, 0., 0.); most = most.max(spilt(&w, gem_matter::Stuff::Balm)); }
+    assert!(all.iter().any(|i| w.floor.things[*i].gone) && most > 0.5, "{most} ran out");
+}
 fn drops(w: &World) -> usize { w.floor.things.iter().filter(|t| t.kind == ThingKind::Drop && !t.gone).count() }
 /// A boot in an open satchel sends out what stands nearest to it. The rest stays, and so does the satchel.
 #[test]
@@ -267,7 +314,7 @@ fn a_blow_taken_over_the_open_satchel_spills_it() {
         assert!(w.floor.things.iter().filter(|t| t.kind == ThingKind::Drop && !t.gone).all(|t| !w.goes(t.id) && w.floor.tile(t.x, t.y).open()), "each lies where it can be got at");
     }
 }
-/// A blade or a boot in an open satchel shakes out some of it and a blast more, and nothing is lost.
+/// A blade or a boot in an open satchel shakes out some of it and a blast more, and nothing is lost but the flask that a blast breaks.
 #[test]
 fn a_blow_spares_it_and_a_blast_does_not_lose_anything() {
     let mut w = lab(&ALL);
@@ -282,12 +329,14 @@ fn a_blow_spares_it_and_a_blast_does_not_lose_anything() {
         assert!(w.satchel_holds(i).len() < holds.len(), "looked down {pitch}, kicked {kick}: it all stayed in");
         assert_eq!(drops(&w), many, "looked down {pitch}, kicked {kick}");
     } }
+    let glass: Vec<usize> = holds.iter().map(|h| h.0).filter(|k| w.floor.things[*k].n == Item::Healing as i32).collect();
     w.player.safe_until = 1e9;
     let (x, y) = (w.floor.things[i].x + 0.9, w.floor.things[i].y);
     { let b = w.floor.add_thing(ThingKind::Bomb, x, y, 0); (b.on, b.t) = (true, 0.01); }
     for _ in 0..400 { look(&mut w, 0., -0.7); }
-    assert_eq!(drops(&w), many);
-    assert!(w.satchel_holds(i).len() < holds.len(), "the blast moves them");
+    assert!(glass.len() == 1 && w.floor.things[glass[0]].gone, "the flask is broken");
+    assert_eq!(drops(&w), many - 1, "and all the rest is there");
+    assert!(w.satchel_holds(i).len() < holds.len() - 1, "the blast moves them");
     // Each stands in the leather, or lies on the floor and not over it.
     for t in w.floor.things.iter().filter(|t| t.kind == ThingKind::Drop && !t.gone) {
         let (f, m, turn) = w.goods_lie(t.id).expect("it lies");

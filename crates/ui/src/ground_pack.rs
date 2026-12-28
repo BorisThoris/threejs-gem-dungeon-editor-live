@@ -19,6 +19,9 @@ pub(crate) struct GroundPack {
     arm_pressed: Option<Choice>, other_pressed: Option<Choice>, arm_page: usize, show_arms: bool,
     /// Which place a pad has lit, once one is in hand. The number of a place here is its number on the belt and in the satchel.
     pub(crate) lights: Option<Nav>,
+    /// The pocket the hand is over. What is held stays over the last one while the pointer is between two.
+    near: Option<usize>, /// The hand in the picture of the room, for whoever draws that.
+    pub(crate) reach: Option<Reach>,
 }
 
 /// Time from bringing the satchel into view to freeing both hands.
@@ -174,6 +177,8 @@ impl Ui {
             }
         }
         if hand.age < SET_DOWN && !s.calm { return; }
+        hand.near = match at { Some(j) => j.checked_sub(BELT), None => hand.near.filter(|_| hand.held.is_some()) };
+        if !hand.guest { hand.reach = Some(Reach { over: hand.near, holds: hand.held.map(|(j, item)| (item, j.checked_sub(BELT))) }); }
         for (j, &slot) in slots.iter().enumerate() {
             let here = at == Some(j);
             let held = hand.held.is_some_and(|(k, _)| k == j);
@@ -209,7 +214,8 @@ impl Ui {
                 },
                 _ => format!("{}  /  Choose a place", w.short_name(item)),
             };
-            let hangs = if pad { at.map(|j| slots[j].mid()) } else { pointer };
+            // Over the leather the glove has it. The belt is not in the room, so there it is a picture.
+            let hangs = if pad { at.map(|j| slots[j].mid()) } else { pointer }.filter(|_| hand.near.is_none());
             if let Some((x, y)) = hangs {
                 let ghost = r(x - 12., y - if touch || pad { 40. } else { 19. }, 24., 24.);
                 pen.cut_to(pen.sheet.glow, ghost.inset(-9.), fade(GOLD, 0.7));

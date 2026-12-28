@@ -140,10 +140,11 @@ fn taking_one_that_is_still_rolling_takes_all_of_it() {
     assert!(w.lost.is_empty());
 }
 
+/// Of what is not glass, that is: flasks break near a blast, and `bags` asks for that.
 #[test]
 fn a_blast_throws_them_and_none_is_lost() {
     let mut w = lab();
-    let all: Vec<(usize, (f32, f32))> = (0..12).map(|k| { let p = (7.5 + (k % 4) as f32, 4.5 + (k / 4) as f32); (w.lab_goods(KINDS[k % 6].0, p.0, p.1, 0., V(0., 0., 0.)), p) }).collect();
+    let all: Vec<(usize, (f32, f32))> = (0..12).map(|k| { let p = (7.5 + (k % 4) as f32, 4.5 + (k / 4) as f32); let i = w.lab_goods(KINDS[k % 6].0, p.0, p.1, 0., V(0., 0., 0.)); if KINDS[k % 6].0 == ThingKind::Drop { w.floor.things[i].n = Item::Rattle as i32; } (i, p) }).collect();
     (w.player.x, w.player.y) = (14.5, 10.5);
     w.lab_bomb(9.2, 5.6);
     run(&mut w, 12.);

@@ -5,6 +5,8 @@
 //!
 //! In the hand it has the last place in `Weapon`, so whatever is kept for every weapon is kept for it too. There is one at a time.
 
+pub mod wrought;
+
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::craft::{Coat, Edge};
@@ -131,8 +133,11 @@ impl Piece {
         let b = far(a);
         let hard = |k: usize| turns(body.skin[of[k]].stuff);
         let iron = (0..of.len()).filter(|k| hard(*k)).count() as f32 / of.len() as f32;
+        let haft = of.iter().filter(|i| fibrous(body.skin[**i].stuff)).count() * 10 > of.len();
+        // On a haft that is its wood, whatever else is at either end or beside it.
+        let side = |wood: bool| mean(&mut (0..of.len()).filter(|k| fibrous(body.skin[of[*k]].stuff) == wood).map(|k| spots[k]));
         // It is held by what is not iron. With nothing to tell by, a blade is held where it is broad, and a stick where it is thin.
-        let turned = if iron > BARE { broad(&spots, a, b) < broad(&spots, b, a) } else if iron == 0. { broad(&spots, a, b) > broad(&spots, b, a) } else { let h = mean(&mut (0..of.len()).filter(|k| hard(*k)).map(|k| spots[k])); (h - a).len() < (h - b).len() };
+        let turned = if iron > BARE { broad(&spots, a, b) < broad(&spots, b, a) } else if iron == 0. { broad(&spots, a, b) > broad(&spots, b, a) } else if haft { (side(false) - side(true)).dot(b - a) < 0. } else { let h = mean(&mut (0..of.len()).filter(|k| hard(*k)).map(|k| spots[k])); (h - a).len() < (h - b).len() };
         let (butt, tip) = if turned { (b, a) } else { (a, b) };
         let (d, long) = ((tip - butt).norm(), (tip - butt).len().larger(0.01));
         let mut at = vec![-1.; p.slots.len()];
@@ -142,7 +147,6 @@ impl Piece {
         head.sort_by(Same::against);
         let pick = |k: f32| head.get(((head.len() as f32 - 1.) * k).larger(0.) as usize).copied().unwrap_or(1.);
         let ends = (pick(0.03), pick(1.));
-        let haft = of.iter().filter(|i| fibrous(body.skin[**i].stuff)).count() * 10 > of.len();
         // What was made to be hung has no end to hold it by, and is carried by its middle.
         let fist = if holds.is_some() { crate::tuning::glands::STALK } else if hangs(figure) { of.iter().map(|i| at[*i]).sum::<f32>() / of.len() as f32 } else if iron > BARE { (PALM / long).smaller(0.3) } else if haft { ends.0 * HAFT_AT } else { ends.0 * HILT_AT };
         // Its flat is the way it stands out furthest from its length.
@@ -160,7 +164,8 @@ impl Piece {
         let swings: f32 = of.iter().map(|i| mass(*i) * ((at[*i] - fist) * long + WRIST).raised(2)).sum::<f32>() / SWORD_SWINGS;
         let held = |i: usize| body.skin.get(i).filter(|s| s.held).map(|s| s.stuff);
         let end = force(p, held, true).unwrap_or(Force::BLUNT);
-        let thrust = haft && iron > 0. && end.point > POINTED && long > POLE;
+        let thrust = haft && iron > 0. && end.point > POINTED && long > POLE && broad(&spots, tip, butt) < long * NARROW;
+        let hook = gem_matter::arms::Shape::of(p, &parts, held, grip, WRIST).is_some_and(|s| s.hook);
         let k = if thrust { end } else { force(p, held, false).unwrap_or(Force::BLUNT) };
         let mut n = [0f32; Stuff::ALL.len()];
         for i in &of { if iron == 0. || turns(body.skin[*i].stuff) { n[body.skin[*i].stuff as usize] += mass(*i); } }
@@ -171,7 +176,7 @@ impl Piece {
             Figure::Sinker => ("A weight on its wheel", "It draws a bow, if it hangs beside one."),
             Figure::Snowball => ("A snowball", "Pressed hard. It will not keep in the warm."),
             _ if holds.is_some() => ("A full gland", "It is warm, and stretched tight. It would not stand being thrown."),
-            _ => words(iron, haft, ends, long, k, thrust),
+            _ => words(iron, haft, ends, long, k, thrust, hook),
         };
         let pace = swings.larger(LIGHTEST).power_of(PACE);
         let is = WeaponInfo {
@@ -214,11 +219,12 @@ impl Piece {
     }
 }
 /// What it is called, by what it looks like: nobody asks whose it was.
-fn words(iron: f32, haft: bool, head: (f32, f32), long: f32, k: Force, thrust: bool) -> (&'static str, &'static str) {
+fn words(iron: f32, haft: bool, head: (f32, f32), long: f32, k: Force, thrust: bool, hook: bool) -> (&'static str, &'static str) {
     match () {
         _ if iron == 0. && !haft => ("A bare hilt", "There is no blade to it. It is better than a fist."),
         _ if iron == 0. && long > POLE => ("A bare shaft", "Long, light, and it has no head."),
         _ if iron == 0. => ("A stick", "It is quick, and that is all."),
+        _ if thrust && hook => ("A bill", "Long, and thrust like a spear. There is a hook on it as well."),
         _ if thrust => ("A spear", "It was somebody else's. Long reach, narrow thrust."),
         _ if k.blunt > HAMMERS && k.weight < HEAVY => ("A broken haft", "There is a little iron at the end of it."),
         _ if k.blunt > HAMMERS && haft => ("A maul", "Slow and heavy. It does not cut, and iron feels it."),

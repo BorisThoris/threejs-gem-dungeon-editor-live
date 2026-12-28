@@ -217,6 +217,7 @@ impl Ui {
 
         if let Some(w) = ctx.world && self.base == Screen::Hud && !in_plane { self.draw_hud(ctx, w, settings, &mut pen, &mut out.map, &mut acts); }
         if self.ground.bag.is_none() { out.pack = None; }
+        out.reach = self.ground.reach.take().filter(|_| out.pack.is_some());
         pen.layer();
         match self.top() {
             Screen::Hud => { self.channel_hint(ctx, &mut pen); if !self.channel.near { self.barter_hint(ctx, &mut pen); } }

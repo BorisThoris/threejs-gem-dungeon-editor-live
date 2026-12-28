@@ -5,6 +5,7 @@
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
+use crate::crumbs::BIT;
 use crate::ether::{Body, Cut, Flood, Skin, lean};
 use crate::map::*;
 use crate::nav::{self, clear};
@@ -15,6 +16,8 @@ use crate::tuning::beings::*;
 use crate::tuning::minds::{GUARD_AWARE, GUARD_LOOKS, GUARD_WARY};
 use gem_matter::bank::{carries, sears};
 use gem_matter::{Can, Figure, Meet, Plan, Stuff, V, Zone, anatomy, chills, has, meet, plan};
+
+#[path = "rejoin.rs"] pub mod rejoin;
 
 pub struct Nature {
     pub hp: i32, /// Tiles in a second, on whole legs and full of whatever it runs on.
@@ -111,6 +114,27 @@ fn goes_on(m: &mut Mob, spots: &[V], floor: f32, off: &mut Vec<(usize, Skin)>) -
     m.enough()
 }
 
+/// Puts what is in `all` into the empty places of a body, from the heart outwards, and gives back what finds none. What was stuck in it goes
+/// where the like of it belongs. Jelly goes anywhere.
+fn fills(b: &mut Body, f: Figure, all: Vec<(usize, Skin)>) -> Vec<(usize, Skin)> {
+    let (q, mut pose) = (plan(f), vec![]);
+    gem_matter::pose(f, gem_matter::Act::Idle, 0., &mut pose);
+    let at: Vec<V> = q.slots.iter().map(|s| pose[s.part as usize].put(s.at)).collect();
+    let (sum, n) = q.slots.iter().zip(&at).filter(|(s, _)| s.zone == Zone::Heart).fold((V::default(), 0f32), |a, (_, at)| (a.0 + *at, a.1 + 1.));
+    let heart = sum * (1. / Alike::larger(n, 1.));
+    let mut places: Vec<(f32, usize)> = at.iter().enumerate().filter(|(i, _)| !b.skin[*i].held).map(|(i, at)| ((*at - heart).len(), i)).collect();
+    places.sort_by(|a, b| a.0.against(&b.0).then(a.1.cmp(&b.1)));
+    let (mut jelly, mut stuck): (Vec<_>, Vec<_>) = all.into_iter().partition(|s| runs(s.1.stuff));
+    for (_, i) in places {
+        let s = &q.slots[i];
+        let own = if runs(s.stuff) { None } else { stuck.iter().rposition(|k| k.1.stuff == s.stuff) };
+        let Some((_, k)) = own.map(|k| stuck.remove(k)).or_else(|| jelly.pop()) else { continue };
+        b.put(q, i, Skin { rgb: dyed(s, k.stuff), glow: s.glow, ..k });
+    }
+    jelly.extend(stuck);
+    jelly
+}
+
 /// What one that comes apart knows of the others it was one with. It is kept in `Mob::wounds`, which nothing else uses, so a save has the shape
 /// it had. A number from before is 0, and that is one nobody has cut.
 #[derive(Clone, Copy)]
@@ -152,6 +176,7 @@ impl World {
         let Some(n) = nature(m.kind) else { return false };
         if m.mode == Mode::Chase && m.moving { m.v += speed * DT; if m.v > n.stride { m.v = 0.; self.being_says(m, TREADS); } }
         if let Some(did) = self.change_acts(m, d, dir, speed) { return did; }
+        if self.being_flows(m, speed) { return true; }
         match m.mode {
             // Awake and at its post, it sees what is in front of it.
             Mode::Idle | Mode::Seek if !n.sleeps => { self.guard_watches(m, d, dir, WATCHES); true }
@@ -396,24 +421,10 @@ impl World {
         for kind in [m.kind, into] {
             let mut g = self.mob_at(id, kind, m.x, m.y, m.face);
             let f = g.figure();
-            let (q, mut pose) = (plan(f), vec![]);
-            gem_matter::pose(f, gem_matter::Act::Idle, 0., &mut pose);
-            let at: Vec<V> = q.slots.iter().map(|s| pose[s.part as usize].put(s.at)).collect();
-            let (sum, n) = q.slots.iter().zip(&at).filter(|(s, _)| s.zone == Zone::Heart).fold((V::default(), 0f32), |a, (_, at)| (a.0 + *at, a.1 + 1.));
-            let heart = sum * (1. / Alike::larger(n, 1.));
-            let mut places: Vec<(f32, usize)> = at.iter().enumerate().map(|(i, at)| ((*at - heart).len(), i)).collect();
-            places.sort_by(|a, b| a.0.against(&b.0).then(a.1.cmp(&b.1)));
-            let (mut jelly, mut stuck): (Vec<_>, Vec<_>) = all.iter().copied().partition(|s| runs(s.1.stuff));
             g.body = Body::of(f, false, m.body.rev);
-            for (_, i) in places {
-                let s = &q.slots[i];
-                // What was stuck in it goes where the like of it belongs. Jelly goes anywhere.
-                let own = if runs(s.stuff) { None } else { stuck.iter().rposition(|k| k.1.stuff == s.stuff) };
-                let Some((_, k)) = own.map(|k| stuck.remove(k)).or_else(|| jelly.pop()) else { continue };
-                g.body.put(q, i, Skin { rgb: dyed(s, k.stuff), glow: s.glow, ..k });
-            }
+            let over = fills(&mut g.body, f, all.clone());
             if !g.enough() { continue; }
-            off.extend(jelly.into_iter().chain(stuck));
+            off.extend(over);
             (g.h, g.z, g.pz, g.vz) = (m.h, m.z, m.pz, m.vz);
             (g.wits.sap, g.wits.icy, g.wits.mixed) = (m.wits.sap, m.wits.icy, m.wits.mixed);
             self.slide_mob_body(&mut g, mid.0 - m.x, mid.1 - m.y, 0.3, true);
@@ -462,6 +473,7 @@ impl World {
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
         self.being_kin();
+        self.rejoin_step();
     }
     /// One that goes by what is in it: that burns off, is topped up out of a pool of the same, and is too thick when it is cold.
     fn being_runs(&mut self, m: &mut Mob, cold: bool) {
@@ -505,7 +517,13 @@ impl World {
         let n = (p.slots.len() as f32 * STEEPS) as usize;
         if let Some(ice) = ice { steep(&mut m.body, p, high, n, ice, |s| s == mine); }
         else if m.wits.icy { for s in Stuff::ALL { if let Some(w) = thaws(s) { steep(&mut m.body, p, high, if self.fierce(m.x, m.y).is_some() { n * 3 } else { n / 4 }, w, |o| o == s); } } }
-        else if let Some(s) = food && steep(&mut m.body, p, high, n, s, runs) > 0 && !self.wades(m.x, m.y) { self.pools.drain(tx, ty, DRINKS, |o| o == s); }
+        else if let Some(s) = food {
+            // It drinks what it gains, and gains no more than there is. Open water has no end.
+            let open = self.wades(m.x, m.y);
+            let n = if open { n } else { n.smaller((self.pools.on(tx, ty, |o| o == s) / BIT) as usize) };
+            let drunk = steep(&mut m.body, p, high, n, s, runs);
+            if !open { self.pools.drain(tx, ty, drunk as f32 * BIT, |o| o == s); }
+        }
         self.sim.pose = pose;
         // What there is most of is what it is.
         let mut count = [0u32; Stuff::ALL.len()];

@@ -100,11 +100,17 @@ pub struct Anchors {
     pub ether: (f32, f32), pub charges: (f32, f32), pub weapon: (f32, f32), pub lamp: (f32, f32), pub face: (f32, f32), pub belt: [(f32, f32); 4],
 }
 
+/// What the player's hand is at in the open satchel: the pocket it is over, if it is over one, and what it has taken up, with the pocket
+/// that is from. What is from the belt has none.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Reach { pub over: Option<usize>, pub holds: Option<(Item, Option<usize>)> }
+
 /// Reused every frame.
 #[derive(Default)]
 pub struct UiFrame { pub plane: Option<channel::PlanePicture>, pub socket_lit: bool, pub pack: Option<(usize, f32)>, pub casting: Option<(Item, u8)>, pub quads: Vec<Quad>, pub map: MapImage,
     pub screen: Screen, /// What was last chosen, or the middle of the screen when nothing was: where a pour should start from.
-    pub focus: (f32, f32), pub anchors: Anchors }
+    pub focus: (f32, f32), pub anchors: Anchors, /// Only while the player sorts their own satchel.
+    pub reach: Option<Reach> }
 
 /// What the player pressed this frame, already translated from keyboard, mouse, pad or touch.
 #[derive(Clone, Copy, Debug, Default)]

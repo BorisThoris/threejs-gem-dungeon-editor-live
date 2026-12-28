@@ -1411,6 +1411,32 @@ fn a_guest_with_a_pad_asks_for_the_lit_find() {
     assert!(w.share_waiting().is_some_and(|h| (h.receiver, h.place, h.item) == (1, 1, Item::Mapping)), "the owner is asked");
 }
 
+/// What is held is shown once: by the glove over a pocket, and flat over the belt.
+#[test]
+fn over_the_leather_the_glove_has_what_is_held_and_over_the_belt_it_is_a_picture() {
+    let mut s = PadAtSatchel::new((640., 360.));
+    let accept = Press { accept: true, ..Press::default() };
+    let own = Some((Item::Mapping, Some(0)));
+    let flat = |s: &PadAtSatchel| {
+        let of = s.ui.art.item(Item::Mapping, &s.sc.world.as_ref().unwrap().lore);
+        s.out.quads.iter().filter(|q| q.tex == Tex::Atlas && q.src == [of.x, of.y, of.w, of.h].map(f32::from)).count()
+    };
+    s.go(4);
+    assert_eq!(s.out.reach, Some(Reach { over: Some(0), holds: None }));
+    s.press(accept);
+    assert_eq!(s.out.reach, Some(Reach { over: Some(0), holds: own }));
+    s.go(13);
+    assert_eq!((s.out.reach, flat(&s)), (Some(Reach { over: Some(9), holds: own }), 0));
+    s.go(0);
+    assert_eq!(s.out.reach, Some(Reach { over: None, holds: own }));
+    assert!(flat(&s) > 0, "it is drawn over the belt");
+    s.press(Press { back: true, ..Press::default() });
+    s.press(Press::default());
+    s.press(accept);
+    s.go(13);
+    assert_eq!(s.out.reach, Some(Reach { over: Some(9), holds: Some((Item::Bomb, None)) }));
+}
+
 #[test]
 fn every_place_in_the_open_satchel_can_be_reached_without_a_pointer() {
     for size in SIZES {

@@ -294,7 +294,7 @@ impl Mob {
         for (x, y) in [(&mut self.x, &mut self.y), (&mut self.px, &mut self.py), (&mut self.stood.0, &mut self.stood.1)] { *x += by[0]; *y += by[1]; }
         self.z += by[2];
         self.pz += by[2];
-        (self.tx, self.ty, self.timer) = (self.x, self.y, 0.);
+        (self.tx, self.ty, self.timer, self.rejoin) = (self.x, self.y, 0., Default::default());
         self.wits.forgets_where();
         (self.soul.mark, self.soul.home, self.soul.with, self.soul.aim) = (None, None, None, Default::default());
         for g in &mut self.maw { *g = g.elsewhere(by); }

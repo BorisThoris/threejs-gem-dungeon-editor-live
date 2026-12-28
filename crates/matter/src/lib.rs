@@ -68,6 +68,7 @@ mod wonders;
 mod throwing_star;
 pub mod moves;
 pub mod works;
+pub mod wrought;
 pub mod goes;
 pub mod pendulum;
 pub mod kin;
@@ -358,13 +359,15 @@ figures! {
     ShelterScreen
     Brushwood
     Creel
+    /// Every head and every haft at once: see `wrought::Recipe`.
+    Wrought
 }
 /// The dimensions fix the saved address layout of detached roof grains.
 pub const ROOF_TILE_SIDE: usize = 24;
 pub const ROOF_TILE_LAYERS: usize = 12;
 impl Figure {
     /// A piece that can be lifted by itself, even when it has lost its head.
-    pub fn is_tool(self) -> bool { use Figure::*; matches!(self, WSword | WSpear | WAxe | WPick | WMaul | WGreatsword | WBill | WKnife | WStaff | WFlail | WBow | WCrossbow) }
+    pub fn is_tool(self) -> bool { use Figure::*; matches!(self, WSword | WSpear | WAxe | WPick | WMaul | WGreatsword | WBill | WKnife | WStaff | WFlail | WBow | WCrossbow | Wrought) }
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
     pub fn look(self, n: usize) -> Figure { Figure::ALL[self as usize + n] }
 }
@@ -468,6 +471,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
         Bell | Skull | Rib | Stars => wonders::build(m, f, act, t),
         ThrowingStar => throwing_star::build(m),
+        Wrought => wrought::lies(m),
         Stump | Log | Brushwood => green::build(m, f),
         // Grown, and not put together: `tree::blueprint`.
         Oak | Pine | Birch | Oak1 | Oak2 | Pine1 | Birch1 | Bush => {}

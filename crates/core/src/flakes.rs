@@ -147,7 +147,7 @@ impl World {
     /// So many grains of it fly off alight.
     fn throws_hot(&mut self, of: Stuff, lost: u32, at: (f32, f32, f32), way: Option<f32>, speed: f32, up: f32) { self.off(Flakes { of, rgb: colour(of), lost, speed, up, how: How::Glowing }, at, way); }
     /// What lies on the floor at a place goes up: dust where it is dry, drops where it is wet. `k` is how hard it was stirred.
-    fn stirs_up(&mut self, at: (f32, f32), k: f32, speed: f32) {
+    pub(crate) fn stirs_up(&mut self, at: (f32, f32), k: f32, speed: f32) {
         let g = self.underfoot(at.0, at.1);
         let (of, much, how) = match g.wet { Some(s) => (s, k, if sears(s) { How::Glowing } else { How::Broken }), None => (g.stuff, k * g.stuff.ring().grit, How::Raised) };
         self.off(Flakes { of, rgb: colour(of), lost: much.ceil() as u32, speed, up: if g.wet.is_some() { speed * 1.6 } else { speed * 0.5 }, how }, (at.0, at.1, 0.05), None);

@@ -362,6 +362,24 @@ fn nothing_is_forgotten() {
         for n in 0..12 { let Some((x, y)) = w.mobs.iter().find(|m| m.id == id && !m.gone).map(|m| (m.x, m.y)) else { break }; let a = aim(&w, x, y, 0.3 + (n % 4) as f32 * 0.3); let _ = w.lab_harm(if n % 2 == 0 { Harm::Cut } else { Harm::Blunt }, 1, 0.6, None, &a); for _ in 0..6 { w.player.lives = 90; w.step(&Input::default()); } if w.mobs.iter().any(|m| m.id == id && m.hp * 2 < m.max_hp) { break; } }
         on(&format!("a wounded {k:?}"), w, &|w| w.mobs.iter().any(|m| m.kind == k && m.mode != Mode::Dead && !m.body.skin.is_empty()) || k == MobKind::Slime && w.mobs.iter().any(|m| m.kind == MobKind::Gob && m.mode != Mode::Dead && !m.body.skin.is_empty()));
     }
+    // Two pieces of one slime that have found each other and are not yet one.
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    w.lab_beast(MobKind::Slime, 9.5, 5.5);
+    (w.player.x, w.player.y) = (3.5, 11.);
+    w.step(&Input::default());
+    let a = aim(&w, 9.5, 5.5, 0.4);
+    let _ = w.lab_harm(Harm::Cut, 1, std::f32::consts::FRAC_PI_2, None, &a);
+    let touches = |w: &World| w.mobs.iter().filter(|m| m.rejoin.touched > 0.).count() == 2;
+    for n in 0..60 * 9 {
+        for (k, m) in w.mobs.iter_mut().filter(|m| m.mode != Mode::Dead).enumerate() {
+            if n < 260 { (m.x, m.y) = (8.9 + 1.2 * k as f32, 5.5); m.set(Mode::Stagger); m.timer = 9.; } else if n == 260 { m.set(Mode::Chase); m.timer = 6.; }
+        }
+        w.player.lives = 90;
+        w.step(&Input::default());
+        if touches(&w) { break; }
+    }
+    on("two pieces of a slime that touch", w, &touches);
     let mut w = World::lab_crown(3, 0);
     for k in 0..120 { w.player.lives = 90; w.step(&about(k)); }
     for z in [Zone::ArmL, Zone::Torso] { w.lab_unhang(z); for k in 0..60 { w.player.lives = 90; w.step(&about(k)); } }

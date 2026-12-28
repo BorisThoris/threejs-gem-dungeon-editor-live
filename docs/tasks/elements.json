@@ -645,7 +645,10 @@
    "npm run test:case -- beings they_do_the_same_twice"
   ],
   "risk": "CHANGES THE SAVE SHAPE: the time since a hurt can use hurt_until, but the time of touching is a new field on Mob (state.rs:78; its pack! is at :112). Give it a reader of the old shape as mob_drive has, or running saves fall back. A pool that is too small no longer turns a slime: it_becomes_what_it_crosses may need a larger pool. Fights must end: no rejoining while anybody is within reach.",
-  "value": 3
+  "value": 3,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "elem-19",

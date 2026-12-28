@@ -2,8 +2,9 @@
 
 use gem_core::craft::Edge;
 use gem_core::snaps::Broke;
-use gem_core::takes::Piece;
+use gem_core::takes::{Piece, wrought::body};
 use gem_core::*;
+use gem_matter::wrought::{LONG, Recipe, Side, Top};
 use gem_matter::{Figure, Stuff, Zone};
 
 const UP: f32 = -std::f32::consts::FRAC_PI_2;
@@ -467,4 +468,76 @@ fn a_stub_strikes_only_where_the_stub_is_seen_to_go() {
     assert!(stub > 0, "the stub strikes nobody");
     // With the whole blade's line it would still be three quarters of it, by its shorter reach alone.
     assert!(stub * 3 < whole * 2, "the stub goes over as much as the whole blade: {stub} and {whole} of 275");
+}
+
+/// A haft of wood of that length and nothing on it yet.
+fn haft(long: usize) -> Recipe { Recipe { haft: Stuff::Wood, long, top: None, front: None, back: None, pommel: None } }
+/// Every way to put heads of that stuff on a haft.
+fn headed(of: Stuff) -> Vec<Recipe> {
+    let sides = || std::iter::once(None).chain(Side::ALL.map(|k| Some((k, of))));
+    let mut all = vec![];
+    for top in std::iter::once(None).chain(Top::ALL.map(|k| Some((k, of)))) { for front in sides() { for back in sides() {
+        if top.is_none() && front.is_none() && back.is_none() { continue; }
+        for pommel in [None, Some(Stuff::Iron), Some(Stuff::Gold)] { all.push(Recipe { top, front, back, pommel, ..haft(0) }); }
+    } } }
+    all
+}
+
+#[test]
+fn any_head_on_any_haft_makes_a_weapon_that_holds_together() {
+    let every = gem_asked::all("every head on every haft");
+    let (p, mut parts) = (gem_matter::plan(Figure::Wrought), vec![]);
+    gem_matter::pose(Figure::Wrought, gem_matter::Act::Idle, 0., &mut parts);
+    for of in [Stuff::Iron, Stuff::Stone] { for (n, r) in headed(of).into_iter().enumerate() { for long in 0..LONG.len() {
+        // A few of them: every head comes up, and every length.
+        if !every && (n * 3 + long) % 11 != 0 { continue; }
+        let r = Recipe { long, ..r };
+        let b = body(&r);
+        let mut left: Vec<bool> = b.skin.iter().map(|s| s.held).collect();
+        let mut todo = vec![left.iter().position(|h| *h).unwrap()];
+        left[todo[0]] = false;
+        while let Some(i) = todo.pop() { for j in p.near[i] { if j != gem_matter::NONE && std::mem::take(&mut left[j as usize]) { todo.push(j as usize); } } }
+        assert!(!left.contains(&true), "{r:?} comes apart by itself");
+        let k = Piece::of(Figure::Wrought, b).unwrap_or_else(|| panic!("{r:?} is nothing to hold"));
+        assert!((1..=4).contains(&k.is.damage) && k.is.reach > 1.2 && k.is.reach < 3.2, "{r:?}: {:?}", k.is);
+        // It is held by the haft, with its heads away from the hand.
+        assert!(k.grip.1.2.dot(parts[0].turn.2) < 0., "{r:?} is the wrong way round in the hand");
+    } } }
+}
+
+#[test]
+fn a_short_haft_makes_a_quicker_weapon() {
+    for head in [Recipe { top: Some((Top::Blade, Stuff::Iron)), ..haft(0) }, Recipe { front: Some((Side::Bit, Stuff::Iron)), ..haft(0) }, Recipe { front: Some((Side::Block, Stuff::Iron)), back: Some((Side::Hook, Stuff::Iron)), ..haft(0) }] {
+        let all: Vec<data::WeaponInfo> = (0..LONG.len()).map(|long| Piece::of(Figure::Wrought, body(&Recipe { long, ..head })).unwrap().is).collect();
+        for k in 1..all.len() { assert!(all[k].recovery > all[k - 1].recovery && all[k].reach > all[k - 1].reach, "{head:?} at {k}: {:?} {:?}", all[k - 1], all[k]); }
+    }
+}
+
+/// An axe is an axe on a long haft too, and only what is narrow at its end is thrust.
+#[test]
+fn what_it_is_called_comes_from_its_heads() {
+    let name = |r: Recipe| Piece::of(Figure::Wrought, body(&r)).unwrap().is.name;
+    let last = LONG.len() - 1;
+    let bit = Some((Side::Bit, Stuff::Iron));
+    for long in [2, last] { assert_eq!(name(Recipe { front: bit, ..haft(long) }), "An axe"); }
+    assert_eq!(name(Recipe { front: Some((Side::Block, Stuff::Iron)), ..haft(3) }), "A maul");
+    assert_eq!(name(Recipe { top: Some((Top::Blade, Stuff::Iron)), ..haft(last) }), "A spear");
+    assert_eq!(name(Recipe { top: Some((Top::Spike, Stuff::Iron)), back: Some((Side::Hook, Stuff::Iron)), ..haft(last) }), "A bill");
+}
+
+#[test]
+fn a_wrought_weapon_is_the_same_after_a_save() {
+    let r = Recipe { top: Some((Top::Spike, Stuff::Iron)), front: Some((Side::Bit, Stuff::Stone)), pommel: Some(Stuff::Gold), ..haft(3) };
+    let mut w = floor();
+    w.lab_wrought(&r, 9.5, 6.5).expect("a weapon");
+    wait(&mut w, 1.);
+    let back = |w: &World| World::save_unpack(&w.save_pack()).0.unwrap_or_else(|| panic!("{}", w.save_why_not()));
+    let lies = back(&w);
+    assert_eq!((lies.lost[0].figure, grains(&lies.lost[0].body)), (Figure::Wrought, grains(&body(&r))));
+    take(&mut w);
+    assert_eq!(w.player.weapon, Weapon::Found, "{}", says(&w));
+    let (was, again) = (mine(&w).clone(), back(&w));
+    let is = mine(&again);
+    assert_eq!((is.is.name, is.is.reach, is.is.recovery, is.force()), (was.is.name, was.is.reach, was.is.recovery, was.force()));
+    assert_eq!((is.figure, grains(&is.body)), (was.figure, grains(&body(&r))));
 }

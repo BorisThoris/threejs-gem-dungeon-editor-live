@@ -527,6 +527,59 @@ fn a_broken_door_can_still_be_barred_and_grated() {
 }
 
 #[test]
+fn a_charged_maul_bursts_a_plain_door_and_not_a_locked_one() {
+    let bursts = |arm: Weapon, locked: bool| {
+        let mut w = World::lab_door(3, Biome::Timber);
+        w.player.weapons.push(arm);
+        assert!(w.equip(arm).is_empty());
+        let (i, a) = (door_ahead(&w), w.player.face);
+        w.floor.doors[i].locked = locked;
+        w.lab_stand(w.player.x + a.cos() * 0.4, w.player.y + a.sin() * 0.4);
+        let still = Input { aim: Some(a), ..Default::default() };
+        go(&mut w, &still, 0.8);
+        let held = w.player.charge_time() + 0.05;
+        go(&mut w, &Input { combat: true, attack: true, ..still }, held);
+        w.step(&still);
+        assert!(w.player.arms.charged(), "{arm:?} was drawn back");
+        go(&mut w, &still, 0.6);
+        assert_eq!(w.floor.doors[i].locked, locked);
+        w.floor.doors[i].broken
+    };
+    assert!(bursts(Weapon::Maul, false), "the latch does not bear that");
+    assert!(!bursts(Weapon::Maul, true), "what is locked wants its key");
+    assert!(!bursts(Weapon::Knife, false), "a stab has no weight behind it");
+}
+
+#[test]
+fn a_maul_takes_more_out_of_a_wall_than_a_knife() {
+    use gem_matter::GRAIN;
+    let took = |arm: Weapon| {
+        let mut w = World::new(0, Delver::ALL[0]);
+        let (px, py) = (42.5, 13.5);
+        w.lab_stand(px, py);
+        w.player.weapons.push(arm);
+        w.equip(arm);
+        let h = w.floor.ground_at(px, py) + w.player.eyes();
+        let holds = |w: &World| {
+            let mut n = 0;
+            for i in -8..8 { for j in -8..8 { for k in 0..8 {
+                let at = |k: i32| (k as f32 + 0.5) * GRAIN;
+                n += w.floor.stands_at([px + at(i), 13. - at(k), h + at(j)]).is_some() as i32;
+            } } }
+            n
+        };
+        let still = Input { aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() };
+        go(&mut w, &still, 0.92);
+        let whole = holds(&w);
+        w.step(&Input { attack: true, ..still });
+        for _ in 0..42 { if holds(&w) < whole { break; } go(&mut w, &still, 1.5 / 60.); }
+        whole - holds(&w)
+    };
+    let (maul, knife) = (took(Weapon::Maul), took(Weapon::Knife));
+    assert!(maul > knife * 3, "{maul} grains and {knife}");
+}
+
+#[test]
 fn a_door_with_a_hole_in_it_is_still_a_door() {
     let mut w = World::lab_door(3, Biome::Timber);
     w.player.weapons.push(Weapon::Maul);

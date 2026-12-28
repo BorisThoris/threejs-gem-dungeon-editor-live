@@ -79,6 +79,7 @@ use gem_ui::{Screen, Settings, Tex, UiFrame};
 use gpu::{Globals, Gpu, Late, Targets, UiQuad};
 use grains::Grains;
 use hands::Hands;
+mod pack_hand;
 mod pack_motion;
 mod plane;
 use level::Level;
@@ -457,6 +458,7 @@ impl Renderer {
         self.cam.bow_focus(bow_focus, dt);
         self.cam.lens(settings.fov, gw, gh);
         self.pack_motion.follow(world, ui.pack, new || settings.calm, dt);
+        self.pack_motion.reaches(world, ui.pack, ui.reach, new, settings.calm, dt);
         if let (Some(w), Some((i, k))) = (world, ui.pack) { self.cam.pack(w, i, k); }
         else { self.pack_motion.look(&mut self.cam, world); }
         self.cam.far = if floor.is_land() { sky::FAR_ABOVE } else { FAR };
@@ -500,7 +502,10 @@ impl Renderer {
             self.hands.draw_placement(w, &self.level, &self.cam, alpha, &mut self.grains);
             self.fx.show_fittings(w, &self.level, &mut self.grains, settings.calm);
         }
-        if let Some(w) = world.filter(|_| departure.is_none()) { self.pack_motion.draw(&self.cam, &self.level, w, &mut self.hands, &mut self.grains); }
+        if let Some(w) = world.filter(|_| departure.is_none()) {
+            self.pack_motion.draw(&self.cam, &self.level, w, &mut self.hands, &mut self.grains);
+            if let Some((bag, _)) = ui.pack { self.pack_motion.draw_hand(bag, &self.cam, &self.level, w, &mut self.hands, &mut self.grains); }
+        }
         self.hands.muzzle = None;
         self.hands.parry_contact = None;
         self.hands.note_weapon_draws(world, events);

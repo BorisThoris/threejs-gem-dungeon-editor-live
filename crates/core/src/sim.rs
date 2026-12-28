@@ -477,7 +477,7 @@ impl World {
             id, kind, x, y, px: x, py: y, h: 0., z, pz: z, vz: 0., stood: (x, y), face: if matches!(kind, MobKind::Keeper | MobKind::Crown) { 1.57 } else { face }, mode, t: 0., hp, max_hp: hp,
             moving: false, hurt_until: 0., since: 1., room: self.floor.room_of(x, y), gone: matches!(kind, MobKind::Harrier | MobKind::Cutpurse), v: if kind == MobKind::Sentry { face } else { 0. },
             clad: false, body: ether::Body::default(), was: Default::default(), tx: x, ty: y, timer: 0., wounds: 0, flag: false, wits: Default::default(),
-            maw: vec![], fed: 0., lungs: Default::default(), slips: (0., 0.), flung: (0., 0.), drive: (0., 0.), limp: None, stuck: 0.,
+            maw: vec![], fed: 0., lungs: Default::default(), slips: (0., 0.), flung: (0., 0.), drive: (0., 0.), limp: None, stuck: 0., rejoin: Default::default(),
             shield: None, soul: crate::life::Soul { temper: crate::life::Temper::born(self.seed, self.depth, id), ..Default::default() },
         }
     }

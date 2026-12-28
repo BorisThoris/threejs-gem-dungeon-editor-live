@@ -391,6 +391,76 @@ fn one_slime_in_four_pieces_pays_as_one() {
     assert_eq!(w.stats.kills, 1);
 }
 
+/// One slime cut in two, with twenty lives in it before that.
+fn halves() -> World {
+    let mut w = with(MobKind::Slime);
+    pin(&mut w, 0.1);
+    (w.mobs[0].hp, w.mobs[0].max_hp) = (20, 20);
+    let id = w.mobs[0].id;
+    sliced(&mut w, id, 0., 0.1);
+    assert_eq!(living(&w).len(), 2);
+    w
+}
+/// Both are held side by side for so long, and then let go.
+fn beside(w: &mut World, s: f32) {
+    for _ in 0..(s * 60.) as u32 {
+        for (k, m) in w.mobs.iter_mut().filter(|m| m.mode != Mode::Dead).enumerate() { (m.x, m.y) = (AT.0 - 0.6 + 1.2 * k as f32, AT.1); m.set(Mode::Stagger); m.timer = 9.; }
+        step(w, Input::default());
+    }
+    for m in w.mobs.iter_mut().filter(|m| m.mode != Mode::Dead) { m.set(Mode::Chase); m.timer = 6.; }
+}
+
+#[test]
+fn two_pieces_left_alone_are_one_again_and_no_more_than_it_was() {
+    let (grains, worth) = { let w = with(MobKind::Slime); (plan(w.mobs[0].figure()).slots.len() as u32, all(&w)) };
+    let mut w = halves();
+    let (life, most) = living(&w).iter().fold((0, 0), |a, m| (a.0 + m.hp, a.1.max(m.body.left)));
+    beside(&mut w, 4.5);
+    assert_eq!(living(&w).len(), 2, "not before they have touched");
+    for _ in 0..60 * 4 { if living(&w).len() < 2 { break; } step(&mut w, Input::default()); }
+    let one = living(&w);
+    assert_eq!(one.len(), 1);
+    assert!(one[0].kind == MobKind::Slime && one[0].body.left > most && one[0].body.left <= grains, "{:?} of {} grains, out of {most} and {grains}", one[0].kind, one[0].body.left);
+    assert!(one[0].hp <= life && one[0].hp <= one[0].max_hp && one[0].max_hp <= 20, "{} of {} lives, out of {life}", one[0].hp, one[0].max_hp);
+    assert!((all(&w) - worth).abs() < 0.5, "{worth} {}", all(&w));
+    assert_eq!(w.stats.kills, 0, "nobody has put any of it down");
+}
+
+#[test]
+fn a_blow_keeps_them_apart() {
+    let mut w = halves();
+    for _ in 0..3 {
+        beside(&mut w, 2.);
+        let id = living(&w)[0].id;
+        let mid = middle(&w, id);
+        let eye = V(mid.0, mid.1 + 1.5, tuning::EYE_H);
+        w.lab_harm(Harm::Blunt, 1, 0., None, &Aim { eye, dir: (mid - eye).norm(), spot: (mid.0, mid.1), room: None }).unwrap();
+    }
+    // The other has been left alone for six seconds, and this one has not.
+    beside(&mut w, 0.1);
+    wait(&mut w, 2.5);
+    assert_eq!(living(&w).len(), 2);
+}
+
+/// What is gone from the pool is what the slime has more of it, grain for grain.
+#[test]
+fn it_takes_from_a_pool_what_it_drinks() {
+    let deep = |w: &World| w.pools.cells.iter().filter(|c| c.stuff == Stuff::Oil).map(|c| c.deep).sum::<f32>();
+    let pool = |drinks: bool| {
+        let mut w = with(MobKind::Slime);
+        pin(&mut w, 0.1);
+        if !drinks { w.mobs.clear(); }
+        w.lab_pour(Stuff::Oil, AT.0, AT.1);
+        pin(&mut w, 1.);
+        w
+    };
+    let (with, without) = (pool(true), pool(false));
+    let gone = deep(&without) - deep(&with);
+    let grains = with.mobs[0].body.skin.iter().filter(|k| k.held && k.stuff == Stuff::Oil).count() as f32;
+    let each = gem_matter::GRAIN.powi(3) * (tuning::wet::CELLS * tuning::wet::CELLS) as f32 / tuning::heaps::HIGH;
+    assert!(grains > 100. && (gone - grains * each).abs() < gone * 0.1, "{gone} cells for {grains} grains of {each}");
+}
+
 #[test]
 fn frozen_it_stands_still_and_one_blow_is_enough() {
     let mut w = with(MobKind::Slime);

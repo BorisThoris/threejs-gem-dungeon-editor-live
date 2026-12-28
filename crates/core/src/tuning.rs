@@ -582,6 +582,20 @@ pub mod bags {
     pub const EMPTIES: f32 = 0.5;
     pub const FANS: f32 = 0.8;
 }
+/// What becomes of flasks out of the hand: see `crate::carried`.
+pub mod carried {
+    /// What a flask holds, in cells of a pool: a jar holds `props::JAR_HOLDS`.
+    pub const HOLDS: f32 = 3.;
+    /// How hard a blast must still push there for glass to break (`Push::hard`): the nearer half of its reach and a little more.
+    pub const BLASTS: f32 = 0.4;
+    /// How fast it sends the sherds, in tiles a second, and how much of that is upward as well.
+    pub const SHERDS: (f32, f32) = (5., 0.4);
+    /// Tiles a second straight into something that fired clay so thin does not stand. What is let go of, kicked or tossed to a place
+    /// comes down with 8 at the most, turning as it goes. What has fallen further than a storey, or is flung into a wall, comes with more.
+    pub const BREAKS: f32 = 8.5;
+    /// From how near one sees what came out of it, in tiles: as far as one throws.
+    pub const SEEN: f32 = 14.;
+}
 /// What is thrown or put down out of the satchel: see `crate::tossing`.
 pub mod tossing {
     /// Seconds held, and the strength of the corresponding deliberate release.
@@ -1667,6 +1681,8 @@ pub mod takes {
     pub const END: f32 = 0.15;
     pub const BARE: f32 = 0.95;
     pub const KNOB: f32 = 0.25;
+    /// How far what is thrust may stand out at its end, as a share of its length: an axe on a pole is still swung.
+    pub const NARROW: f32 = 0.15;
     /// How far up a haft and a hilt the fist is, of the way to the iron; and how much of a bare blade it takes.
     pub const HAFT_AT: f32 = 0.35;
     pub const HILT_AT: f32 = 0.5;
@@ -1894,9 +1910,8 @@ pub mod beings {
     /// Seconds in the cold before it seizes, and how long it is before it goes again.
     pub const SEIZES: f32 = 1.2;
     pub const SEIZED: f32 = 1.5;
-    /// The share of itself that turns into what it stands in at a look, and the cells that takes; from what share of ice on it does not bend.
+    /// The share of itself that turns into what it stands in at a look; from what share of ice on it does not bend.
     pub const STEEPS: f32 = 0.07;
-    pub const DRINKS: f32 = 0.1;
     pub const STIFF: f32 = 0.55;
     /// How much of a blade all that eats iron has, where plain iron has 1; and how far apart two halves go.
     pub const EATS_EDGE: f32 = 2.5;
@@ -1906,6 +1921,14 @@ pub mod beings {
     pub const PIECES: i32 = 4;
     pub const PIECES_ABOUT: i32 = 12;
     pub const CUT_AGAIN: f32 = 0.2;
+    /// Seconds without a blow before a piece looks for the others, how far off one may be, in tiles from side to side, and the share of its
+    /// speed it goes there at.
+    pub const LEFT_ALONE: f32 = 4.;
+    pub const SEEKS: f32 = 1.;
+    pub const FLOWS: f32 = 0.5;
+    /// How near, in tiles from side to side, is touching, and the seconds of that until two are one.
+    pub const TOUCHES: f32 = 0.1;
+    pub const REJOINS: f32 = 1.5;
 }
 
 /// Relics that do something to matter, what delvers bring of it, and what the shopkeeper is short of.

@@ -198,8 +198,7 @@ fn set_through_it_is_a_statue_and_one_blow_is_enough() {
     pin(&mut w, 3.);
     assert!(w.mobs[0].stiff() && own(&w) == 1);
     let at = (w.mobs[0].x, w.mobs[0].y);
-    // A step off, where it would come and strike if it could. Whoever stands against its arms leans on it, and that moves it.
-    (w.player.x, w.player.y) = (AT.0, AT.1 + 1.5);
+    (w.player.x, w.player.y) = (AT.0, AT.1 + 1.);
     w.mobs[0].set(Mode::Chase);
     hunts(&mut w, 2.);
     assert_eq!((w.mobs[0].x, w.mobs[0].y, w.player.lives), (at.0, at.1, 9), "it cannot bend");

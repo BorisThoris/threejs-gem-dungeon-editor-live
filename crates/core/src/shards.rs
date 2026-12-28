@@ -175,6 +175,8 @@ impl Shard {
     pub(crate) fn spares(&mut self) { self.struck = true; }
     /// The player threw it: it is their blow, and does not fall on them.
     pub(crate) fn sent_by_you(&mut self) { self.yours = true; }
+    /// The fastest it has come down on anything since it was set going, in tiles a second, straight on.
+    pub(crate) fn landed(&self) -> f32 { self.hard }
     /// Whatever happens to it, it stays whole and is there.
     fn keeps(&self) -> bool { self.goods.is_some() }
     /// Where it is on its way down: going over, about to break, or one of several that broke off together.
@@ -921,7 +923,7 @@ impl World {
 
     /// Places of a body go each its own way: by what they are of, along the grain of it.
     #[allow(clippy::too_many_arguments)]
-    fn shatters(&mut self, f: Figure, b: &mut Body, parts: &[Part], frame: R, of: &[usize], hit: V, v: V, spin: V, worn: u8) -> bool {
+    pub(crate) fn shatters(&mut self, f: Figure, b: &mut Body, parts: &[Part], frame: R, of: &[usize], hit: V, v: V, spin: V, worn: u8) -> bool {
         let p = plan(f);
         let Some(first) = of.first() else { return true };
         let stuff = crate::groan::loudest(of.iter().map(|i| b.skin[*i].stuff)).unwrap_or(b.skin[*first].stuff);
@@ -1354,6 +1356,8 @@ impl World {
             self.snow_flung(at.0, at.1, (0.2 + 0.1 * loud).smaller(1.2), LANDS.0, (speed * LANDS.1).smaller(4.));
             if loud > 4. { self.sim.jolts.push((x, y, loud)); self.noise(x, y, crate::tuning::noise::HIT, false); }
         }
+        // What somebody is after keeps together here. How hard it came down is asked by whoever knows what it is: see `carried`.
+        if s.keeps() { if let Some(s) = &mut lost[k].shard { s.hard = s.hard.larger(speed); } return; }
         let bears = match how { Breaks::Blocks => 2.6, Breaks::Splinters => 3.4, Breaks::Shatters => 1.6, Breaks::Rings | Breaks::Gives => return };
         // A limb gives to far less than it takes to split a plank, and there are many of them.
         let limbs = crate::boughs::has(plan(l.figure));
@@ -1361,7 +1365,7 @@ impl World {
         // It has stood as much before.
         if limbs && speed <= s.hard { return; }
         // The smaller it is the more it stands.
-        if speed < bears * (LIGHT * 3. / mass).larger(1.).sqrt() || s.keeps() || s.worn >= wears || (l.body.left as usize) < LEAST * 3 { return; }
+        if speed < bears * (LIGHT * 3. / mass).larger(1.).sqrt() || s.worn >= wears || (l.body.left as usize) < LEAST * 3 { return; }
         if let Some(s) = &mut lost[k].shard { (s.due, s.hard) = (Some(at), speed); }
     }
     fn shard_breaks(&mut self, mut l: Lost, at: V) {

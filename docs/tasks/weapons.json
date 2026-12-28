@@ -238,7 +238,10 @@
    "Then the lead's weapon rig, which is not in this tree: maul-wall."
   ],
   "risk": "A run must stay winnable: nothing needed may be knocked away and no locked way opened. push_thing keeps the courtyard_ward guard; keep it for doors and walls too. No new dice, no save shape. Bots do not charge, so balance runs will hardly show it. It waits for elem-21 because it builds on the same lines (strokes.rs:236, building.rs:316), and for knife-01 only because both change strokes.rs. elem-22 changes building.rs too.",
-  "value": 5
+  "value": 5,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "heavy-02",
@@ -601,7 +604,9 @@
    "Pictures by the look-at-game skill: one sheet of twelve recipes."
   ],
   "risk": "SAVE SHAPE: the packed list of figures ends at Figure::OwnLimbs (core/src/pack.rs, pack_all!), and saves are told apart by how many figures there are. A new one last has to go through that; show with tests/save.rs that older saves still open. The scheme is this board's proposal and not tried: the first step decides. Watch the size of the plan, as every Figure is laid out for the renderer and the web download. L, because the drawing and the rules cannot be shipped apart.",
-  "value": 3
+  "value": 3,
+  "status": "done",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "proc-03",

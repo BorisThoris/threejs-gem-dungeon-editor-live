@@ -182,6 +182,25 @@ fn a_sword_breaks_a_crate_as_it_always_did() {
     assert!(knife > 0. && knife * 2.5 < sword, "a scratch, but a scratch it is: {knife} of {sword}");
 }
 
+/// Whether one light blow with that sends the thing before the player off its feet.
+fn sent_by(arm: Weapon, kind: ThingKind) -> (bool, bool) {
+    let (mut w, i) = with(kind, 0, 1.);
+    w.player.weapon = arm;
+    let mut off = false;
+    for n in 0..70 { w.step(&Input { aim: Some(UP), pitch: -0.72, attack: n == 0, ..Default::default() }); off |= !w.bowled.is_empty(); }
+    (off, w.floor.things[i].gone)
+}
+#[test]
+fn a_maul_sends_a_crate_and_a_knife_does_not() {
+    assert_eq!(sent_by(Weapon::Maul, ThingKind::Crate), (true, true), "the weight of it goes on into the crate");
+    assert_eq!(sent_by(Weapon::Knife, ThingKind::Crate), (false, false), "a point goes in and pushes nothing");
+    assert!(!sent_by(Weapon::Axe, ThingKind::Crate).0, "and an edge cleaves it where it stands");
+}
+#[test]
+fn what_holds_the_roof_is_not_pushed_by_a_maul() {
+    for kind in [ThingKind::Post, ThingKind::Pillar] { assert_eq!(sent_by(Weapon::Maul, kind), (false, false), "{kind:?}"); }
+}
+
 /// A timber door with planks across it, so that it stays shut, and somebody before it with that in hand.
 fn at_a_door(arm: Weapon) -> (World, usize, (f32, f32)) {
     let mut w = World::lab_door(3, Biome::Timber);

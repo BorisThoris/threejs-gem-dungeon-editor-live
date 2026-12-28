@@ -33,7 +33,8 @@ const FLOWN: f32 = 24.;
 pub(crate) fn shape() -> u64 { static SHAPE: OnceLock<u64> = OnceLock::new(); *SHAPE.get_or_init(shape_of::<World>) }
 /// The same of a place that sleeps.
 pub(crate) fn shape_asleep() -> u64 { static SHAPE: OnceLock<u64> = OnceLock::new(); *SHAPE.get_or_init(shape_of::<Lifted>) }
-fn shape_of<T: Pack>() -> u64 { sum(&[&format!("{:x} {CELLS} {HEAPS} {:?}", Shape::of::<T>(), crate::appetite::APPETITES)]) }
+fn shape_of<T: Pack>() -> u64 { shape_now(Shape::of::<T>()) }
+fn shape_now(shape: u64) -> u64 { sum(&[&format!("{shape:x} {CELLS} {HEAPS} {:?}", crate::appetite::APPETITES)]) }
 // These models were appended. The previous encodings have the same slots for every figure they could carry.
 fn earlier_figure_shapes<T: Pack>() -> [u64; 5] {
     [gem_matter::Figure::RoofTile, gem_matter::Figure::CartBraced, gem_matter::Figure::RepairBoards, gem_matter::Figure::TimberSaw, gem_matter::Figure::ShelterScreen]
@@ -106,6 +107,25 @@ fn place_before_pairs() -> u64 {
     *SHAPE.get_or_init(before_pairs::<Lifted>)
 }
 
+fn before_wrought<T: Pack>() -> u64 { shape_now(Shape::unwrought::<T>()) }
+fn world_before_wrought() -> u64 {
+    static SHAPE: OnceLock<u64> = OnceLock::new();
+    *SHAPE.get_or_init(before_wrought::<World>)
+}
+fn place_before_wrought() -> u64 {
+    static SHAPE: OnceLock<u64> = OnceLock::new();
+    *SHAPE.get_or_init(before_wrought::<Lifted>)
+}
+fn before_mob_rejoin<T: Pack>() -> u64 { shape_now(Shape::unjoined::<T>()) }
+fn world_before_mob_rejoin() -> u64 {
+    static SHAPE: OnceLock<u64> = OnceLock::new();
+    *SHAPE.get_or_init(before_mob_rejoin::<World>)
+}
+fn place_before_mob_rejoin() -> u64 {
+    static SHAPE: OnceLock<u64> = OnceLock::new();
+    *SHAPE.get_or_init(before_mob_rejoin::<Lifted>)
+}
+
 /// The line of `save_sane` that said no last, for `save_why_not`.
 static NO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 #[track_caller]
@@ -151,13 +171,15 @@ impl World {
         let unlinked = legacy || of == format!("{:016x}", unlinked_place_shape()) || figure_shape_matches(of, previous_figure_place_shapes());
         let no_drive = unlinked || of == format!("{:016x}", place_before_mob_drive());
         let placed = no_drive || of == format!("{:016x}", place_before_pairs());
-        if !placed && of != format!("{:016x}", shape_asleep()) { return None; }
+        let no_rejoin = placed || figure_shape_matches(of, &[place_before_wrought(), place_before_mob_rejoin()]);
+        if !no_rejoin && of != format!("{:016x}", shape_asleep()) { return None; }
         let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
         let mut i = In::new(&packed);
         i.before_ranged_arms = legacy;
         i.before_linked_shafts = unlinked;
         i.before_mob_drive = no_drive;
         i.before_pairs = placed;
+        i.before_mob_rejoin = no_rejoin;
         let mut l = Lifted::get(&mut i).filter(|_| i.left.is_empty() && !i.other)?;
         if placed { crate::scrawl::reads_places(&mut l.floor); }
         self.place_sane(l).filter(|l| l.floor.place == id)
@@ -210,9 +232,10 @@ impl World {
         let unlinked = legacy || of == format!("{:016x}", unlinked_world_shape()) || figure_shape_matches(of, previous_figure_world_shapes());
         let no_drive = unlinked || of == format!("{:016x}", world_before_mob_drive());
         let placed = no_drive || of == format!("{:016x}", world_before_pairs());
-        if !placed && of != format!("{:016x}", shape()) { return World::resume_floor(start, above); }
+        let no_rejoin = placed || figure_shape_matches(of, &[world_before_wrought(), world_before_mob_rejoin()]);
+        if !no_rejoin && of != format!("{:016x}", shape()) { return World::resume_floor(start, above); }
         let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
-        let (w, other) = World::save_unpack_version(&packed, old, no_motion, legacy, unlinked, no_drive, placed);
+        let (w, other) = World::save_unpack_version(&packed, old, no_motion, legacy, unlinked, no_drive, placed, no_rejoin);
         // The world has the shape of ours, but somebody's figure is drawn otherwise since.
         if other { return World::resume_floor(start, above); }
         let mut w = w?;
@@ -234,8 +257,8 @@ impl World {
         Some(w)
     }
     /// The world out of `save_pack`, and whether it holds a body of a blueprint that this build does not have.
-    pub fn save_unpack(packed: &[u8]) -> (Option<World>, bool) { Self::save_unpack_version(packed, false, false, false, false, false, false) }
-    fn save_unpack_version(packed: &[u8], old: bool, no_motion: bool, legacy: bool, unlinked: bool, no_drive: bool, placed: bool) -> (Option<World>, bool) {
+    pub fn save_unpack(packed: &[u8]) -> (Option<World>, bool) { Self::save_unpack_version(packed, false, false, false, false, false, false, false) }
+    fn save_unpack_version(packed: &[u8], old: bool, no_motion: bool, legacy: bool, unlinked: bool, no_drive: bool, placed: bool, no_rejoin: bool) -> (Option<World>, bool) {
         let mut i = In::new(packed);
         i.before_item_use = old;
         i.before_traversal = no_motion;
@@ -243,6 +266,7 @@ impl World {
         i.before_linked_shafts = unlinked;
         i.before_mob_drive = no_drive;
         i.before_pairs = placed;
+        i.before_mob_rejoin = no_rejoin;
         let w = World::get(&mut i).and_then(|mut w| {
             if legacy {
                 let old = crate::data::Item::Bomb as usize + 1;
@@ -318,7 +342,7 @@ impl World {
         yes(self.grains.iter().chain(self.mobs.iter().flat_map(|m| &m.maw)).all(|g| on(g.x, g.y) && g.h.abs() < HIGH && g.vx.abs().larger(g.vy.abs()).larger(g.vh.abs()) < HIGH))?;
         // Older saves can have bats beyond the rim, including ones already gone.
         let near = |x: f32, y: f32| x > -FLOWN && y > -FLOWN && x < w as f32 + FLOWN && y < h as f32 + FLOWN;
-        yes(self.mobs.iter().all(|m| near(m.x, m.y) && near(m.px, m.py) && on(m.tx, m.ty) && m.drive.0.abs().larger(m.drive.1.abs()) < HIGH))?;
+        yes(self.mobs.iter().all(|m| near(m.x, m.y) && near(m.px, m.py) && on(m.tx, m.ty) && m.drive.0.abs().larger(m.drive.1.abs()) < HIGH && (0. ..HIGH).contains(&m.rejoin.touched) && m.rejoin.to.is_none_or(|p| on(p.0, p.1))))?;
         yes(self.mobs.iter().all(|m| room(m.room) && m.id < s.next_id && (m.gone || m.mode == Mode::Dead || m.maw.len() < GRAINS_MAX)))?;
         yes(self.mobs.iter().all(|m| m.wits.wants.is_none_or(|t| t < things) && m.wits.want.is_none_or(|a| a.row < crate::appetite::APPETITES.len() && on(a.x, a.y))))?;
         yes(self.mobs.iter().all(|m| m.wits.water.into_iter().chain(m.wits.balm).chain(m.wits.heard).chain(m.wits.turn.fire).chain(m.wits.turn.root).all(|p| on(p.0, p.1))))?;
@@ -478,6 +502,34 @@ mod tests {
     }
 
     #[test]
+    fn a_save_from_before_weapons_were_put_together_keeps_the_world_and_the_sleeping_yard() {
+        let mut w = World::above(7, Delver::ALL[0]);
+        w.set_stays(true);
+        w.lab_under();
+        for _ in 0..220 { w.step(&Input::default()); }
+        w.finish_ahead();
+        let now = w.save_exact();
+        let words: Vec<_> = now.trim_end().splitn(6, ' ').collect();
+        assert_eq!(words[0], "gem3");
+        let world = format!("{:016x}", world_before_wrought());
+        let of = place_before_wrought();
+        assert!(words[1] != world && of != shape_asleep());
+        // No piece of a creature sought another then.
+        let written = |value: &dyn Fn(&mut Out), field: &str, mobs: &[Mob]| {
+            let mut out = Out(vec![], Some(vec![]));
+            value(&mut out);
+            super::version_tests::without_mob_tail(&mut out, field, mobs, 0);
+            crate::writing::letters(&miniz_oxide::deflate::compress_to_vec(&out.0, 1))
+        };
+        let packed = written(&|o| w.put(o), "World.mobs", &w.mobs);
+        let places = w.others_all().iter().map(|l| format!("{}:{of:016x}:{}", l.floor.place.0, written(&|o| l.put(o), "Lifted.mobs", &l.mobs))).collect::<Vec<_>>().join(",");
+        let check = sum(&[&world, &packed, &places, words[5]]);
+        let back = World::resume(&format!("gem3 {world} {check:016x} {packed} {places} {}", words[5])).expect("an exact save with a figure less");
+        assert_eq!(w.save_differs(&back), None);
+        assert_eq!(back.asleep.places().collect::<Vec<_>>(), vec![PlaceId(0)]);
+    }
+
+    #[test]
     fn exact_save_with_the_previous_timber_saw_keeps_its_damage_in_the_sleeping_yard() {
         use gem_matter::{Figure, Stuff};
         let mut w = World::above_as(7, Delver::ALL[0], 7, Home { road: true, ..Default::default() }, Default::default());
@@ -579,13 +631,17 @@ mod version_tests {
     use super::*;
     use crate::Delver;
 
-    /// Put the rows as the old writer did. A mob list may have been stored as a byte table.
-    pub(super) fn without_mob_drive(out: &mut Out, field: &str, mobs: &[Mob]) {
-        struct BeforeDrive<'a>(&'a Mob);
-        impl Pack for BeforeDrive<'_> {
+    pub(super) fn without_mob_drive(out: &mut Out, field: &str, mobs: &[Mob]) { without_mob_tail(out, field, mobs, 2 * size_of::<f32>()); }
+    /// Put the rows as the old writer did, without what a piece makes for and `more` bytes before that. A mob list may have been stored as a
+    /// byte table.
+    pub(super) fn without_mob_tail(out: &mut Out, field: &str, mobs: &[Mob], more: usize) {
+        struct Before<'a>(&'a Mob, usize);
+        impl Pack for Before<'_> {
             fn put(&self, out: &mut Out) {
+                let mut last = Out::default();
+                self.0.rejoin.put(&mut last);
                 self.0.put(out);
-                out.0.truncate(out.0.len() - 2 * size_of::<f32>());
+                out.0.truncate(out.0.len() - last.0.len() - self.1);
             }
             fn get(_: &mut In) -> Option<Self> { unreachable!() }
             fn shape(_: &mut Shape) { unreachable!() }
@@ -595,7 +651,7 @@ mod version_tests {
         let range = marks[k].0..marks[k + 1].0;
         let mut old = Out::default();
         old.count(mobs.len() as u64);
-        let rows: Vec<_> = mobs.iter().map(BeforeDrive).collect();
+        let rows: Vec<_> = mobs.iter().map(|m| Before(m, more)).collect();
         crate::pack::column(rows.iter(), &mut old);
         for (at, _) in &mut marks[k + 1..] { *at = *at - range.len() + old.0.len(); }
         out.0.splice(range, old.0);
@@ -665,6 +721,7 @@ mod version_tests {
 
         let mut out = Out(vec![], Some(vec![]));
         then.put(&mut out);
+        without_mob_tail(&mut out, "World.mobs", &then.mobs, 0);
         with_places(&mut out, &then);
         let packed = crate::writing::letters(&miniz_oxide::deflate::compress_to_vec(&out.0, 3));
         let of = format!("{:016x}", world_before_pairs());
@@ -675,6 +732,29 @@ mod version_tests {
         assert_eq!(w.save_differs(&back), None);
         assert_eq!((back.time, back.player.lives, &back.met, &back.fate.tried), (w.time, w.player.lives, &w.met, &w.fate.tried));
         assert_eq!(World::resume(&back.save_exact()).map(|r| w.save_differs(&r)), Some(None), "and as it is saved now");
+    }
+
+    #[test]
+    fn a_save_from_before_pieces_sought_each_other_opens_at_the_same_step() {
+        let mut w = World::new(7, Delver::Vagrant);
+        for _ in 0..12 { w.step(&Input::default()); }
+        w.player.lives -= 1;
+        let (x, y) = w.floor.start;
+        let m = w.spawn(crate::map::MobKind::Gob, x, y);
+        (m.drive, m.rejoin) = ((2.5, -0.75), crate::beings::rejoin::Rejoin { to: Some((x, y)), touched: 0.5 });
+        let id = m.id;
+        let state = |w: &World| { let m = w.mobs.iter().find(|m| m.id == id).expect("the same creature"); (w.time, w.player.lives, m.drive, m.rejoin) };
+        assert_eq!(state(&World::resume(&w.save_exact()).expect("the current exact save")), state(&w));
+
+        let mut out = Out(vec![], Some(vec![]));
+        w.put(&mut out);
+        without_mob_tail(&mut out, "World.mobs", &w.mobs, 0);
+        let packed = crate::writing::letters(&miniz_oxide::deflate::compress_to_vec(&out.0, 3));
+        let of = format!("{:016x}", world_before_mob_rejoin());
+        let start = w.checkpoint_now();
+        let seal = sum(&[&of, &packed, "", &start]);
+        let old = World::resume(&format!("gem2 {of} {seal:016x} {packed} {start}")).expect("the older exact save");
+        assert_eq!(state(&old), (w.time, w.player.lives, (2.5, -0.75), Default::default()));
     }
 
     #[test]

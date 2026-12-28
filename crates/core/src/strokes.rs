@@ -8,6 +8,9 @@ use crate::{map::{takes_blows, is_alight, ThingKind}, nav, sim::angle_gap};
 enum Hit { Piece(u32), Prop(usize), Body(u32) }
 type Contact = (f32, Hit, f32, Option<crate::contact::Touch>);
 
+#[path = "strokes/heaves.rs"]
+mod heaves;
+
 
 impl World {
     /// A purchase does not follow a piece through a door or round a bend.
@@ -241,6 +244,8 @@ impl World {
                     self.lets_out();
                     thing = true;
                     self.chip_by_hand(i, damage, a, cut);
+                    // From overhead it is driven down where it stands.
+                    if !high && !fire { self.heaves_thing(i, a, d); }
                     if sweep {
                         if !self.floor.things[i].gone {
                             if follows_edge && exact.is_some() { self.checks_prop(i); break; }
@@ -323,6 +328,7 @@ impl World {
         self.wear(contact.is_some());
         if let Some((cx, cy)) = contact {
             self.noise(cx, cy, if body && !thing { heard } else { crate::tuning::noise::HIT }, true);
+            self.blow_dusts(cx, cy);
             self.fitting_contact(cx, cy, heavy);
             self.rune_hit(cx, cy);
             if !catch && high && w != Greatsword && let Some(l) = self.lost.iter().skip(old).filter(|l| l.shard.is_some()).min_by(|a,b| (a.at.0 - cx).hypotenuse(a.at.1 - cy).against(&(b.at.0 - cx).hypotenuse(b.at.1 - cy))) { self.head_holds(l.id); }

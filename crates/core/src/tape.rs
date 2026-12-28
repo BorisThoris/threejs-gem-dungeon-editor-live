@@ -612,6 +612,7 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
             h.f(&[m.x, m.y, m.h, m.face, m.t, m.hurt_until, m.v, m.since, m.tx, m.ty, m.timer, m.fed]);
             h.b(&[m.moving, m.gone, m.clad, m.flag]);
             if m.drive != (0., 0.) { h.f(&[m.drive.0, m.drive.1]); }
+            if let Some(to) = m.rejoin.to { h.f(&[to.0, to.1, m.rejoin.touched]); }
             let k = &m.wits;
             h.t(&(k.by, k.want, k.sap));
             h.t(&(k.heard, k.wants));

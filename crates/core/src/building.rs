@@ -203,13 +203,14 @@ impl Floor {
 impl World {
     /// Something hard meets a wall `h` above the ground in front of it.
     pub(crate) fn mar(&mut self, m: Meets, h: f32, force: f32) {
-        self.wall_impact(m, h, force, false);
+        self.wall_impact(m, h, force, 1., false);
     }
 
-    fn wall_impact(&mut self, m: Meets, h: f32, force: f32, cuts_grains: bool) {
+    /// `wider`: how many times as much comes out at the place itself as a blow of that force takes.
+    fn wall_impact(&mut self, m: Meets, h: f32, force: f32, wider: f32, cuts_grains: bool) {
         let s = SIDES[m.side as usize];
         let g = self.floor.ground_at((m.x + s.0) as f32 + 0.5, (m.y + s.1) as f32 + 0.5);
-        let r = (CHIP * force.cube_root()).smaller(CHIP_MOST);
+        let r = (CHIP * (force * wider).cube_root()).smaller(CHIP_MOST);
         let at = if s.0 != 0 { (m.x as f32 + 0.5 + s.0 as f32 * 0.53, m.y as f32 + m.along) } else { (m.x as f32 + m.along, m.y as f32 + 0.5 + s.1 as f32 * 0.53) };
         let cut = self.floor.cut_backing_stuff(m.x, m.y, m.side as usize, m.along, g + h);
         let (of, rgb) = cut.and_then(|of| Some((of, of.rgb()?))).unwrap_or_else(|| self.wall_of(at.0, at.1, h, s));
@@ -313,6 +314,7 @@ impl World {
         if self.roof_hewn(damage, reach) { return true; }
         if let Some(i) = self.meets_door(x, y, face, reach) {
             if self.player.blade_lit_until > self.time { let far = nav::ray(&self.floor, x, y, face, reach) + 0.1; self.ignite_by(x + face.cosine() * far, y + face.sine() * far, 0., crate::blame::Spark::You); }
+            if self.bursts_door(i, face, far) { return true; }
             let cut = self.aimed(face, thrust);
             self.batter_by_hand(i, damage, face, cut);
             return true;
@@ -331,7 +333,7 @@ impl World {
         let mut goes = self.digs_into(of);
         let cracked = self.building.weak_at(m.x, m.y).is_some() || self.yard_grain_wall(m.x, m.y);
         if cracked { goes = goes.larger(1.); }
-        let mut cuts_grains = false;
+        let (mut cuts_grains, mut wider) = (false, 1.);
         if !self.sim.fist && self.grain_wall(m.x, m.y) {
             use gem_matter::breaks::Breaks;
             let force = self.sim.force.unwrap_or_else(|| self.wields());
@@ -339,13 +341,15 @@ impl World {
             let brittle = matches!(how, Breaks::Blocks | Breaks::Shatters);
             let crushes = brittle && force.blunt >= force.edge + force.point;
             cuts_grains = crushes || brittle && self.digs() > 0. || how == Breaks::Splinters && force.edge > force.blunt || how == Breaks::Gives;
-            if cracked && crushes {
+            if crushes {
                 let (dx, dy) = SIDES[m.side as usize];
                 let into = (dx as f32 * face.cosine() + dy as f32 * face.sine()).abs();
-                goes += (CRACK_CRUSH * force.heft().sqrt() * into).smaller(1.);
+                if cracked { goes += (CRACK_CRUSH * force.heft().sqrt() * into).smaller(1.); }
+                // Sound stone is only crushed where it was struck. Its joints have no more to bear for that.
+                else { wider += crate::tuning::arms::SOUND_CRUSH * force.heft() * into; }
             }
         }
-        self.wall_impact(m, h, damage as f32 * goes, cuts_grains);
+        self.wall_impact(m, h, damage as f32 * goes, wider, cuts_grains);
         self.codex_saw(met, crate::codex::Trait::Blade, hx, hy);
         // Stone all the way: nothing is harder on an edge.
         if let Some(e) = &mut self.sim.edge { e.1 = 1.; }

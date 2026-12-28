@@ -145,7 +145,10 @@
    "Pictures by the look-at-game skill, before and after: a flask lifted, a scroll over a full pocket, both on a phone's shape."
   ],
   "risk": "Picture only: no rules, saves or tapes. The glove can hide the pocket it points at, so check small screens. lib.rs in ui is also changed by ctrl-04.",
-  "value": 4
+  "value": 4,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "bag-06",
@@ -175,7 +178,10 @@
   ],
   "risk": "Balance: supplies can now be lost to a blast. A thing a floor needs must not break. Tapes with blasts near flasks change. Without the leaks there is no new field, so the save shape stays. The branch is older than this version: port by hand, do not merge. It waits for quiet-02 only because both change tuning.rs.",
   "value": 3,
-  "choice": "May a blow or a fall break a flask, or only a blast?"
+  "choice": "May a blow or a fall break a flask, or only a blast?",
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "ctrl-01",

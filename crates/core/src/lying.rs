@@ -3,8 +3,8 @@
 //! where. Only while something has set it going does it have a body, a `Shard` like any other piece, and the thing goes
 //! where that goes; once it lies still the body is gone again and nothing is asked of it.
 //!
-//! None of it is ever lost: `Shard::keeps` holds it together, no foot-wide place that feet cannot stand on lets it in, and
-//! when the ground it lies on is shut over it, it is out beside that.
+//! But for glass, which breaks (`carried`), none of it is ever lost: `Shard::keeps` holds it together, no foot-wide place that
+//! feet cannot stand on lets it in, and when the ground it lies on is shut over it, it is out beside that.
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
@@ -16,7 +16,7 @@ use crate::map::*;
 use crate::nav::clear;
 use crate::rng::Rng;
 use crate::state::*;
-use crate::tuning::{EYE_H, bags::FLINGS, lying::*, shards::MOVING};
+use crate::tuning::{EYE_H, bags::FLINGS, carried::{BLASTS, SHERDS}, lying::*, shards::MOVING};
 use gem_matter::{Act, Figure, GRAIN, Part, R, V, plan, pose, yaw};
 use std::sync::OnceLock;
 
@@ -230,11 +230,13 @@ impl World {
         if !self.goods_go(i, v, spin) { return; }
         if let Some(l) = self.lost.iter_mut().find(|l| l.goods() == Some(i)) { (l.v, l.spin) = (v, spin); }
     }
-    /// A blast throws all that lies where it gets to.
+    /// A blast throws all that lies where it gets to, and breaks the glass that is near.
     pub(crate) fn goods_blown(&mut self, push: &crate::shove::Shove) {
         for (i, _) in self.goods_near(push.at.0, push.at.1, push.reach()) {
             let (tx, ty) = (self.floor.things[i].x, self.floor.things[i].y);
-            if let Some(p) = push.on(tx, ty) { let k = 0.3 + 0.7 * p.hard; self.goods_knocked(i, p.way.1.arctangent2(p.way.0), BLOWN.0 * k, BLOWN.1 * k); }
+            let Some(p) = push.on(tx, ty) else { continue };
+            if p.hard > BLASTS && self.flask_breaks(i, V(p.way.0, p.way.1, SHERDS.1) * SHERDS.0) { continue; }
+            let k = 0.3 + 0.7 * p.hard; self.goods_knocked(i, p.way.1.arctangent2(p.way.0), BLOWN.0 * k, BLOWN.1 * k);
         }
     }
 
@@ -244,9 +246,12 @@ impl World {
         while k < self.lost.len() {
             let Some(i) = self.lost[k].goods() else { k += 1; continue };
             let l = &self.lost[k];
-            let (at, rests, t, turn) = (l.at, l.rests, l.t, l.shard.as_ref().map_or(R::ID, |s| s.turn));
+            let (at, rests, t) = (l.at, l.rests, l.t);
+            let (turn, landed) = l.shard.as_ref().map_or((R::ID, 0.), |s| (s.turn, s.landed()));
             let gone = self.floor.things.get(i).is_none_or(|t| t.gone);
             if !gone { (self.floor.things[i].x, self.floor.things[i].y) = (at.0, at.1); }
+            // Its sherds are at the end of the list, and another is in its place.
+            if !gone && self.flask_lands(i, landed) { continue; }
             // It has been drawn where it stopped before it is taken for a thing that lies.
             if !gone && !(rests && t > 0.) { k += 1; continue; }
             let f = self.lost.swap_remove(k).figure;

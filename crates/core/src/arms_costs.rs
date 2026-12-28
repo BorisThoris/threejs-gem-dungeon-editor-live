@@ -41,6 +41,23 @@ pub fn charge(w: Weapon) -> Charged {
     };
     Charged { arc, harm, room, point }
 }
+/// How much of whoever swings goes along with a blow that was not drawn back, of 0 to 1, and from which weight of the head on, in
+/// grains of stone, that comes through the haft whole.
+pub const BODY_BEHIND: f32 = 0.35;
+pub const HEAD_BACKED: f32 = 1900.;
+/// A windup longer than this many seconds only gathers, and so many more go by before the head is there.
+pub const GATHERS: f32 = 0.32;
+pub const COMES: f32 = 0.1;
+/// No head comes faster, in tiles a second. How far one falls that was raised overhead, in degrees.
+pub const HEAD_FASTEST: f32 = 12.;
+pub const FALLS: f32 = 110.;
+/// Grains of stone at a tile a second for each grain of dust that a blow stirs up, the most there may be, and how many tiles a
+/// second faster it flies for each.
+pub const DUST_FOR: f32 = 1500.;
+pub const DUST_MOST: f32 = 90.;
+pub const DUST_FLIES: f32 = 0.03;
+/// How much more of a sound brittle wall a blunt head crushes, for each sword's weight of it that lands square.
+pub const SOUND_CRUSH: f32 = 1.;
 pub const LEVER: f32 = 0.45;
 /// From one click of a gun with no load in it to the next.
 pub const CLICK: f32 = 0.2;
