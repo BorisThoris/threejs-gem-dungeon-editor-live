@@ -14,7 +14,7 @@ fn word(at: usize) -> [u8; 2] {
 // Closed pose indices in the baked asset. Pose zero is the common open hand.
 #[derive(Clone, Copy)]
 pub(super) enum Shape { Maul = 1, Greatsword, Sword, Axe, Knife, Spear, Bill, Pick, Staff, Flail, Shield, Lantern, Torch,
-    Bow, Nock, NockRelease, CrossbowTrigger, CrossbowBrace, CrossbowHook, CrossbowPinch }
+    Bow, Nock, NockRelease, CrossbowTrigger, CrossbowBrace, CrossbowHook, CrossbowPinch, Fist }
 
 impl Shape {
     pub(super) fn along(self) -> f32 {

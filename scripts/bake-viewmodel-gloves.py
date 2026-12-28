@@ -45,7 +45,12 @@ BOLT = contact("BOLT_PINCH")
 def finger_bend(gesture, digit, knuckles):
     proximal = knuckles[0]
     z = proximal.z
-    if gesture == "Bow":
+    if gesture == "Fist":
+        # Close into the palm. The weapon poses leave space for the handle here.
+        reach = (1., 1.06, .94, .79)[digit]
+        guide = [(.052 * reach, .052, z + .004), (.031 * reach, .017, z + .007),
+                 (-.011 * reach, .023, z + .005)]
+    elif gesture == "Bow":
         loose = (0., .008, .016, .027)[digit]
         guide = [(.068, .059, z + .004), (.064, .013 + loose, z - .004),
                  (.049 + loose + (.014 if digit == 3 else 0.), -.019 + loose, z - .014)]
@@ -74,7 +79,9 @@ def finger_bend(gesture, digit, knuckles):
 
 
 def thumb_bend(gesture, radius, curve):
-    if gesture == "Bow":
+    if gesture == "Fist":
+        guide = [(-.070, .045, .066), (-.025, .017, .069), (.016, .004, .052)]
+    elif gesture == "Bow":
         guide = [(-.066, .046, .051), (-.056, .005, .075), (-.034, -.037, .087)]
     elif gesture in ("Nock", "Release", "Hook"):
         guide = [(-.068, radius + .027, .091), (-.056, radius + .015, .116),
@@ -193,6 +200,7 @@ poses = [
     ("CrossbowBrace", .038, True, (.010, -.014, .060), .030),
     ("CrossbowHook", .038, True, None, .026, "Hook"),
     ("CrossbowPinch", .038, True, None, .025, "Pinch"),
+    ("Fist", .036, True, None, .025, "Fist"),
 ]
 meshes = [pose(*settings) for _, *settings in poses]
 reference, triangles = meshes[0]

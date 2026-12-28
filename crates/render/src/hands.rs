@@ -22,6 +22,7 @@ mod strap;
 mod pass;
 mod support;
 mod floor;
+mod fists;
 pub(crate) mod crossbow;
 mod place;
 mod returning;
@@ -779,15 +780,14 @@ impl Hands {
             }
             out.spare[0] = parts;
         }
-        if p.unarmed() && p.act != Act::Dead {
+        if p.unarmed() && p.act != Act::Dead && !reaching {
             let age = p.swing_view_age(time - w.time);
-            let f = Figure::ArmSatchelRight;
             for side in Hand::ALL {
                 if !p.free_fist(side) || placing_hand[side.index()] || putting[side.index()] { continue; }
                 let (draw, outwards) = fist_pose(p, side, age);
-                let shift = drift + V(0.68 + 0.44 * outwards - 0.15 * draw, 0.27 - 0.13 * outwards + 0.025 * draw,
-                    -0.15 + 0.09 * outwards + 0.06 * draw - kicked * 0.15);
-                out.held_on(f, self.arm(f, None, p, bled), Do::Idle, 0., shift, view, 0., 0., side == Hand::Left);
+                let shove = p.act == Act::Attack && p.arms.hand_blow() == Some(gem_core::fists::Blow::Shove);
+                let body = self.arm(fists::figure(side), None, p, bled);
+                fists::draw(out, view, side, body, drift - V(0., 0., kicked * 0.15), (draw, outwards, shove));
             }
         }
         for off_hand in Hand::ALL {

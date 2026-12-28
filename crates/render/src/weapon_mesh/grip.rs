@@ -13,7 +13,7 @@ type Finish = [f32; 4];
 type Row = (V, f32, f32);
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Hold { Sword, Axe, Knife, Greatsword, Maul, Bow, Nock, Trigger, GunSupport, CrossbowTrigger, CrossbowBrace, Shield, Lantern, CrossbowHook, CrossbowPinch, Spear, Bill, Pick, Staff, Flail, Torch }
+pub(crate) enum Hold { Sword, Axe, Knife, Greatsword, Maul, Bow, Nock, Trigger, GunSupport, CrossbowTrigger, CrossbowBrace, Shield, Lantern, CrossbowHook, CrossbowPinch, Spear, Bill, Pick, Staff, Flail, Torch, Fist }
 
 pub(crate) fn hold(f: Figure) -> Option<Hold> {
     Some(match f {
@@ -63,6 +63,7 @@ impl Hold {
             Self::Shield => (0.022, 0.024),
             Self::Lantern => (0.020, 0.015),
             Self::Torch => (0.032, 0.034),
+            Self::Fist => (0.036, 0.036),
             Self::Spear => (0.030, 0.033),
             Self::Bill => (0.034, 0.036),
             Self::Pick => (0.034, 0.035),
@@ -72,7 +73,7 @@ impl Hold {
     }
 
     fn hand(self, side: usize, open: bool) -> &'static [Vertex] {
-        const HOLDS: usize = Hold::Torch as usize + 1;
+        const HOLDS: usize = Hold::Fist as usize + 1;
         static HANDS: [[[OnceLock<Vec<Vertex>>; 2]; 2]; HOLDS] = [const { [const { [const { OnceLock::new() }; 2] }; 2] }; HOLDS];
         HANDS[self as usize][side][usize::from(open)]
             .get_or_init(|| self.mesh(side, open))
@@ -94,6 +95,7 @@ impl Hold {
             Self::Shield => Shape::Shield,
             Self::Lantern => Shape::Lantern,
             Self::Torch => Shape::Torch,
+            Self::Fist => Shape::Fist,
             Self::Bow => Shape::Bow,
             Self::Nock => Shape::Nock,
             Self::CrossbowTrigger => Shape::CrossbowTrigger,
@@ -106,7 +108,7 @@ impl Hold {
 
     fn fixed_contact(self) -> bool {
         matches!(self, Self::Bow | Self::Nock | Self::CrossbowTrigger | Self::CrossbowBrace
-            | Self::CrossbowHook | Self::CrossbowPinch)
+            | Self::CrossbowHook | Self::CrossbowPinch | Self::Fist)
     }
 
     fn mesh(self, side: usize, open: bool) -> Vec<Vertex> {
@@ -353,7 +355,7 @@ impl Sleeve {
             out.extend(hand.iter().copied().map(draw));
         }
 
-        let heavy = matches!(hold, Hold::Maul | Hold::Greatsword);
+        let tuck_shoulder = matches!(hold, Hold::Maul | Hold::Greatsword | Hold::Fist);
         let wrist_turn = bent.as_ref().map_or(grip, |wrist| grip.then(wrist.turn));
         let hem = root + grip.go(bent.as_ref().map_or(hem_at, |wrist| wrist.bend(hem_at).0));
         // Keep the cuff on the glove axis and round the rest of the sleeve back to the elbow.
@@ -385,7 +387,7 @@ impl Sleeve {
         ];
         // During a hand transfer the bent arm can bring its shoulder into view.
         // Tuck the sleeve cap back toward the torso while retaining the posed elbow.
-        if heavy {
+        if tuck_shoulder {
             sleeve[0].0 = shoulder + V(-0.49, palm_side * 0.16, -0.36);
             sleeve[1].0 = shoulder;
         }
@@ -467,6 +469,23 @@ mod tests {
         hold.hand(side, open).iter().zip(super::super::glove::digits(side))
             .filter(move |(_, (id, distal))| digit == *id && (!tip_only || *distal))
             .map(|(v, _)| vector(v.at))
+    }
+
+    #[test]
+    fn a_fist_closes_the_gap_left_by_a_weapon_grip() {
+        for side in 0..2 {
+            let sign = if side == 0 { -1. } else { 1. };
+            for digit in 1..=4 {
+                let closed = pads(Hold::Fist, side, false, digit, true);
+                let old = pads(Hold::Torch, side, false, digit, true);
+                let span = |points: Vec<V>| {
+                    assert!(!points.is_empty());
+                    points.iter().map(|p| p.1 * sign).sum::<f32>() / points.len() as f32
+                };
+                assert!(span(closed.collect()) > span(old.collect()) + 0.045);
+                assert!(span(pads(Hold::Fist, side, true, digit, true).collect()) > 0.065);
+            }
+        }
     }
 
     #[test]
