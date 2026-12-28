@@ -23,6 +23,7 @@ cpal = { version = "0.18.2", features = ["wasm-bindgen"] }
 prof = []
 
 [dev-dependencies]
+gem_talk = { path = "../talk" }
 gem_asked = { workspace = true }
 
 [lints]
