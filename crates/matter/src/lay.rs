@@ -470,7 +470,7 @@ mod tests {
         for (side, look) in [Side::Wall, Side::Floor, Side::Ceiling].into_iter().flat_map(|s| (0..LOOKS).map(move |l| (s, l))) { for deep in Deep::ALL {
             let p = leaf(side, look, deep);
             let of: std::collections::HashSet<Stuff> = p.all().iter().map(|g| g.stuff()).collect();
-            if deep == Deep::Face && side == Side::Wall { for s in [&[Stuff::Wood, Stuff::Iron, Stuff::Stone][..], &[Stuff::Stone], &[Stuff::Stone], &[Stuff::Stone, Stuff::Gold, Stuff::Brick], &[Stuff::Iron, Stuff::Ember, Stuff::Brick, Stuff::Lime], &[Stuff::Bone, Stuff::Stone]][look] { assert!(of.contains(s), "{look} has no {s:?}"); } }
+            if deep == Deep::Face && side == Side::Wall { for s in [&[Stuff::Wood, Stuff::Iron, Stuff::Stone][..], &[Stuff::Stone], &[Stuff::Stone], &[Stuff::Stone, Stuff::Gold, Stuff::Brick], &[Stuff::Iron, Stuff::Ember, Stuff::Brick, Stuff::Lime], &[Stuff::Bone, Stuff::Stone], &[Stuff::Iron]][look] { assert!(of.contains(s), "{look} has no {s:?}"); } }
             for g in p.all() { let long: f32 = g.normal.iter().map(|k| k * k).sum(); assert!((long - 1.).abs() < 0.01 && g.out.is_finite()); }
             let colours: std::collections::HashSet<[u8; 3]> = p.all().iter().map(|g| g.rgb).collect();
             assert!(colours.len() <= 72, "{side:?} {look} {deep:?}: {} colours", colours.len());

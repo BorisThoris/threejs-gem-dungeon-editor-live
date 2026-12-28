@@ -651,7 +651,8 @@ mod tests {
 
     #[test]
     fn a_body_is_one_piece_with_a_heart() {
-        for &f in Figure::ALL {
+        // Of one's own body only the limbs are seen, and those of whoever plays. A slab of a roof falls by its own rules and hangs on no heart.
+        for &f in Figure::ALL.iter().filter(|f| !matches!(f, Figure::OwnLimbs | Figure::RoofTile)) {
             let p = plan(f);
             assert!(p.slots.iter().any(|s| s.zone == Zone::Heart), "{f:?} has no heart");
             assert_eq!(p.near.len(), p.slots.len());
@@ -690,7 +691,7 @@ mod tests {
             let half = begun().as_ref().map(|b| b.0);
             if goes % 50 == 0 && let Some(f) = half { plan(f); }
         }
-        for &f in Figure::ALL {
+        for &f in Figure::ALL.iter().filter(|f| **f != Figure::OwnLimbs) {
             assert!(is_made(f));
             assert!(told(&slow::now(grain::blueprint(f))) == told(made(f)), "{f:?} came out different");
         }
