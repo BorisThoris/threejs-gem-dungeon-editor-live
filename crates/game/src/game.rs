@@ -815,7 +815,7 @@ fn found_from(t: &str) -> Option<(u32, usize, f32)> {
 }
 fn settings_text(s: &Settings) -> String {
     let b = |v: bool| v as u8;
-    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} sharp={} prefer={} rate={} heavy={} quick={} assist={} pad_deadzone={} left_touch={} kick=5 keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality, s.sharp, s.prefer, s.rate, b(s.toggle_heavy), s.quick, b(s.assist), s.pad_deadzone, b(s.left_touch),
+    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} sharp={} prefer={} rate={} heavy={} quick={} assist={} pad_deadzone={} left_touch={} kick={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality, s.sharp, s.prefer, s.rate, b(s.toggle_heavy), s.quick, b(s.assist), s.pad_deadzone, b(s.left_touch), crate::keys::VERSION,
         s.keys.map(|k| k.to_string()).join(","))
 }
 pub(crate) fn settings_from(t: &str) -> Settings {
