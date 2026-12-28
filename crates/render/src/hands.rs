@@ -318,7 +318,7 @@ fn shaped_fitting((head, open): (Figure, bool), w: Weapon, made: Option<Make>, (
 /// How far a bare hand draws back and how far it goes forward.
 pub(crate) fn fist_pose(p: &gem_core::Player, side: Hand, age: f32) -> (f32, f32) {
     use gem_core::fists::Blow;
-    let leading = p.fist_hand() == Some(side);
+    let leading = p.striking_fist() == Some(side);
     let blow = p.arms.hand_blow().filter(|_| p.act == Act::Attack);
     let (wind, recover) = p.swing_times();
     let reach = smooth(age / wind) * (1. - smooth((age - wind) / recover));

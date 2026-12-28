@@ -303,6 +303,10 @@ impl Weapon {
 impl Wield {
     /// An attack still waiting for its hand can be put away before the hand takes something else.
     pub(crate) fn clear_attack(&mut self) { self.waiting = None; }
+    pub(crate) fn fist_pressed(&mut self, hand: Hand, down: bool) -> bool {
+        let was = std::mem::replace(&mut self.pressed[hand.index()], down);
+        down && !was
+    }
     pub(crate) fn lift(&self) -> Option<Lift> { self.active.lift }
     pub(crate) fn set_lift(&mut self, lift: Option<Lift>) { self.active.lift = lift; }
 }
@@ -324,6 +328,15 @@ impl Player {
     pub(crate) fn held_clear(&self, hand: Hand) -> bool { self.wield.support[hand.index()] == Support::Weapon && self.weapon_in(hand).is_none() }
 
     pub fn shield_lowered(&self, hand: Hand) -> bool { self.wield.lowered[hand.index()] }
+
+    fn can_raise_shield(&self, hand: Hand) -> bool {
+        (!self.has_two_handed_weapon() || self.rests_two_handed_weapon())
+            && (self.shield_selected(hand) || hand == Hand::Left && self.shield_free(hand) && self.gear.shield_in(hand).is_some())
+    }
+
+    pub fn can_guard_with_shield(&self) -> bool {
+        Hand::ALL.into_iter().any(|hand| self.can_raise_shield(hand))
+    }
     pub fn torch_selected(&self, hand: Hand) -> bool { self.wield.support[hand.index()] == Support::Torch && self.gear.torch_in(hand).is_some() }
 
     pub fn lamp_hand(&self) -> Hand {
@@ -751,10 +764,9 @@ impl World {
 
     pub(crate) fn bring_up_shields(&mut self) -> bool {
         let p = &mut self.player;
-        if p.has_two_handed_weapon() && !p.rests_two_handed_weapon() { return false; }
         let mut shield = false;
         for hand in Hand::ALL {
-            if p.shield_selected(hand) || hand == Hand::Left && p.held_clear(hand) && p.gear.shield_in(hand).is_some() {
+            if p.can_raise_shield(hand) {
                 p.wield.lowered[hand.index()] = false;
                 shield = true;
             }
@@ -768,9 +780,7 @@ impl World {
         let mut input = *input;
         if input.combat && !input.attack && !input.offhand { return input; }
         let bare = self.player.unarmed();
-        let punch = bare && self.player.fist_hand().is_some();
         for side in Hand::ALL {
-            if side == Hand::Right && punch { continue; }
             let button = if side == Hand::Right { &mut input.attack } else { &mut input.offhand };
             if self.player.wield.support[side.index()] == Support::Weapon { continue; }
             let pressed = std::mem::replace(&mut self.player.wield.pressed[side.index()], *button);

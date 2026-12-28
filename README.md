@@ -37,7 +37,7 @@ Press **1**, **2**, or **3** to draw or stow that slot’s weapon. **H** puts yo
 
 Select a belt slot or choose **Equip** on a supply in the inventory to ready it. Use the right-hand action to use it. Selecting the same belt slot again puts it away.
 
-While unarmed, tap **Attack** to punch or hold and release for a power punch. **Right click** or the controller’s **RB** shoves. On touch, use **Punch** and **Shove**.
+While unarmed, tap a free hand’s action to punch or hold and release for a power punch. Use **Left click** or **R** for the right fist and **Q** for the left fist. On a controller, use **RT** and **LT**. **Right click** or **RB** raises a ready shield or shoves with a free hand. On touch, use **Punch**, **L punch**, and **Guard** or **Shove**.
 
 Touch has dedicated **Throw**, **Jump** and **Low** buttons. The attack button reads **Use item** when you have an item ready. Options includes left-handed touch controls, controller stick dead zone, keyboard remapping and hold or toggle for sprinting.
 You can carry two shields or two torches, or move your lantern to either hand. A lit torch can relight the one in your other hand.

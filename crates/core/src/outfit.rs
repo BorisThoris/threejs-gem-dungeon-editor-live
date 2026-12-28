@@ -163,7 +163,9 @@ impl World {
             return match p.fist_charge() {
                 Some(1.) => "Release for a power punch",
                 Some(_) => "Drawing back",
-                None if p.fist_hand().is_some() => "Punch · Hold for power · Guard shoves",
+                None if crate::wield::Hand::ALL.into_iter().all(|hand| p.free_fist(hand)) => "Either hand punches · Hold for power · Guard shoves",
+                None if p.fist_hand().is_some() && p.can_guard_with_shield() => "Free hand punches · Hold for power · Guard raises shield",
+                None if p.fist_hand().is_some() => "Free hand punches · Hold for power · Guard shoves",
                 None => "Free a hand to punch",
             }.into();
         }

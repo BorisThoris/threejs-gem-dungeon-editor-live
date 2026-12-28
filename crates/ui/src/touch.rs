@@ -97,10 +97,12 @@ impl Ui {
             let busy = match what { Touch::Attack => hud::recovering(w, false), Touch::Kick => hud::recovering(w, true), _ => 0. };
             let face = r(x - 19., y - 19., 38., 38.);
             let c = fade(WHITE, if live && busy <= 0. { 0.95 } else { 0.4 });
-            if matches!(what, Touch::Guard | Touch::Heavy | Touch::Quick | Touch::Jump | Touch::Low | Touch::ThrowArm) { pen.line(face, Al::Mid, match what { Touch::Heavy => "Heavy", Touch::Guard if w.player.unarmed() => "Shove", Touch::Guard => "Guard", Touch::Jump => "Jump", Touch::Low => "Low", Touch::ThrowArm => "Throw", _ => "Quick" }, c, On::Strip); } else if what == Touch::Attack {
+            if matches!(what, Touch::Guard | Touch::Heavy | Touch::Quick | Touch::Jump | Touch::Low | Touch::ThrowArm) { pen.line(face, Al::Mid, match what { Touch::Heavy => "Heavy", Touch::Guard if w.player.unarmed() && !w.player.can_guard_with_shield() => "Shove", Touch::Guard => "Guard", Touch::Jump => "Jump", Touch::Low => "Low", Touch::ThrowArm => "Throw", _ => "Quick" }, c, On::Strip); } else if what == Touch::Attack {
                 if self.ready.is_some() { pen.line(face, Al::Mid, "Use item", c, On::Strip); }
                 else if let Some(weapon) = weapon { pen.whole(self.art.held(&w.player.gear, weapon), face.inset(5.), crate::armory::tint(w.player.loot.get(weapon), c)); }
                 else { pen.line(face, Al::Mid, if w.player.unarmed() { "Punch" } else { "Attack" }, c, On::Strip); }
+            } else if what == Touch::Offhand && w.player.unarmed() && w.player.free_fist(gem_core::wield::Hand::Left) {
+                pen.line(face, Al::Mid, "L punch", c, On::Strip);
             } else { pen.icon_mid(icon, face, c); }
             if what == Touch::Power {
                 let k = crate::power::pays(w);

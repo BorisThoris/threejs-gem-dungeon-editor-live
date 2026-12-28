@@ -27,6 +27,12 @@ impl Player {
         Hand::ALL.into_iter().find(|&hand| self.free_fist(hand))
     }
 
+    /// The hand that began this punch. Old saves used the first available hand.
+    pub fn striking_fist(&self) -> Option<Hand> {
+        matches!(self.arms.hand_blow(), Some(Blow::Punch | Blow::Power))
+            .then(|| self.arms.punch_hand().or_else(|| self.fist_hand())).flatten()
+    }
+
     pub fn fist_charge(&self) -> Option<f32> {
         (self.act == Act::Charge && self.arms.hand_blow() == Some(Blow::Punch))
             .then(|| (self.act_t / CHARGE).clamp(0., 1.))
@@ -35,37 +41,44 @@ impl Player {
 
 impl World {
     pub(crate) fn fists_input(&mut self, mut input: Input, primary: bool) -> Input {
-        let p = &mut self.player;
-        let attack = input.attack;
-        let shove = input.combat && !primary && !attack && !input.offhand;
-        let heavy = input.heavy;
-        let pressed = attack && !p.arms.pressed;
-        let push = shove && !p.arms.held;
-        let power = heavy && !p.arms.held;
-        (p.arms.pressed, p.arms.held) = (attack, shove || heavy);
-        (input.attack, input.heavy) = (false, false);
+        let guard = input.combat && !primary && !input.attack && !input.offhand;
         let cancel = input.kick || input.next || input.prev || input.bag || input.use_ || input.use_held
-            || input.drop_key || input.throw_arm || input.slot != 0 || p.using.is_some() || p.motion.swim || p.fist_hand().is_none();
+            || input.drop_key || input.throw_arm || input.lamp || input.slot != 0
+            || self.player.using.is_some() || self.player.motion.swim;
+        let shield = guard && !cancel && !matches!(self.player.act, Act::Attack | Act::Kick | Act::Hurt | Act::Dead)
+            && self.bring_up_shields();
+
+        let p = &mut self.player;
+        let down = [input.attack, input.offhand];
+        let held = [primary && input.attack, input.offhand_draw && input.offhand];
+        let pressed = Hand::ALL.map(|hand| {
+            p.held_clear(hand) && p.wield.fist_pressed(hand, down[hand.index()])
+        });
+        let fresh = Hand::ALL.into_iter().find(|&hand| pressed[hand.index()] && p.free_fist(hand));
+        let push = guard && !shield && !p.arms.held;
+        let power = input.heavy && !p.arms.held;
+        (p.arms.pressed, p.arms.held) = (input.attack, guard || input.heavy);
+        (input.attack, input.heavy, input.offhand, input.offhand_draw) = (false, false, false, false);
+
         let release = if p.act == Act::Charge {
-            if attack && !shove && !cancel { return input; }
+            let from = p.striking_fist().filter(|&hand| !cancel && !guard && p.free_fist(hand) && !down[hand.other().index()]);
+            if from.is_some_and(|hand| held[hand.index()]) { return input; }
             p.act = Act::Idle;
-            (!cancel && !shove).then_some(if p.act_t >= CHARGE { Blow::Power } else { Blow::Punch })
+            from.map(|hand| (if p.act_t >= CHARGE { Blow::Power } else { Blow::Punch }, hand))
         } else { None };
         if cancel || !matches!(p.act, Act::Idle | Act::Walk | Act::Run) || self.time < p.ready_at {
             return input;
         }
 
-        let blow = if push { Blow::Shove } else if power { Blow::Power }
-            else if let Some(blow) = release { blow }
-            else if pressed {
-                if primary {
-                    (p.act, p.act_t) = (Act::Charge, 0.);
-                    p.arms.set_hand_blow(Blow::Punch);
-                    return input;
-                }
-                Blow::Punch
-            } else { return input; };
-        p.arms.set_hand_blow(blow);
+        let action = if push { p.fist_hand().map(|hand| (Blow::Shove, hand)) }
+            else if power { p.fist_hand().map(|hand| (Blow::Power, hand)) }
+            else { release.or_else(|| fresh.map(|hand| (Blow::Punch, hand))) };
+        let Some((blow, hand)) = action else { return input; };
+        p.arms.set_hand_blow(blow, hand);
+        if release.is_none() && blow == Blow::Punch && held[hand.index()] {
+            (p.act, p.act_t) = (Act::Charge, 0.);
+            return input;
+        }
         let (wind, recovery) = blow.times();
         (p.act, p.act_t, p.ready_at) = (Act::Attack, 0., self.time + wind + recovery * p.wounds.slowness());
         p.swing = Default::default();
@@ -74,6 +87,9 @@ impl World {
     }
 
     pub(crate) fn hand_strike(&mut self, blow: Blow) {
+        let p = &self.player;
+        let hand = if blow == Blow::Shove { p.fist_hand() } else { p.striking_fist() };
+        if !hand.is_some_and(|hand| p.free_fist(hand)) { return; }
         let (_, _, reach, damage, speed) = blow.measures();
         let (x, y) = (self.player.x, self.player.y);
         let mine = self.weight_behind();

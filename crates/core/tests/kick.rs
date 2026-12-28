@@ -209,6 +209,7 @@ fn someone_sent_flying_cannot_keep_winding_up_a_blow() {
 fn fist_room() -> (World, u32) {
     let mut w = room();
     assert!(w.go_unarmed().is_empty());
+    (w.player.lamp_up, w.player.raise) = (false, 0.);
     let id = stands(&mut w, MobKind::Bonehand, false, 9.5, 9.55);
     w.mobs.iter_mut().find(|m| m.id == id).unwrap().timer = 3.;
     w.events.clear();
@@ -270,4 +271,77 @@ fn kicking_cancels_the_draw_without_releasing_the_punch() {
     go(&mut w, 0.25);
     assert!(heard(&w, Ev::Kick));
     assert!(!w.events.iter().any(|e| e.kind == Ev::Hit && e.n > 0.));
+}
+
+#[test]
+fn the_left_button_draws_a_punch_and_the_release_survives_a_save() {
+    use gem_core::fists::Blow;
+    let (mut w, id) = fist_room();
+    let left = Input { offhand: true, offhand_draw: true, ..Default::default() };
+    let hp = of(&w, id).hp;
+    for _ in 0..30 { step(&mut w, left); }
+    assert_eq!(w.player.act, Act::Charge);
+    assert_eq!(w.player.fist_charge(), Some(1.));
+    assert_eq!(w.player.striking_fist(), Some(gem_core::wield::Hand::Left));
+    assert_eq!(of(&w, id).hp, hp);
+    let mut resumed = World::save_unpack(&w.save_pack()).0.expect("the left fist is still drawn");
+    assert_eq!(resumed.player.striking_fist(), Some(gem_core::wield::Hand::Left));
+    go(&mut resumed, 0.27);
+    assert_eq!(resumed.player.arms.hand_blow(), Some(Blow::Power));
+    assert!(of(&resumed, id).hp < hp);
+}
+
+#[test]
+fn guarding_with_an_unarmed_shield_does_not_spend_a_shove() {
+    use gem_core::wield::Hand;
+    let (mut w, id) = fist_room();
+    w.lab_shield(None);
+    assert!(w.ready_shield_in(Hand::Left).is_empty());
+    let begin = of(&w, id).y;
+    for _ in 0..13 { step(&mut w, Input { combat: true, ..Default::default() }); }
+    assert!(w.player.guards_with(Hand::Left));
+    assert_eq!(w.player.arms.hand_blow(), None);
+    assert_eq!(of(&w, id).y, begin);
+}
+
+#[test]
+fn the_right_shield_uses_its_own_button_while_the_left_fist_can_land() {
+    use gem_core::wield::Hand;
+    let (mut w, id) = fist_room();
+    w.lab_shield(None);
+    assert!(w.ready_shield_in(Hand::Right).is_empty());
+    step(&mut w, Input { attack: true, combat: true, ..Default::default() });
+    assert!(w.player.shield_lowered(Hand::Right));
+    assert_ne!(w.player.act, Act::Charge);
+    step(&mut w, Input { combat: true, ..Default::default() });
+    assert!(!w.player.shield_lowered(Hand::Right));
+
+    let left = Input { offhand: true, offhand_draw: true, ..Default::default() };
+    let hp = of(&w, id).hp;
+    step(&mut w, left);
+    assert_eq!(w.player.striking_fist(), Some(Hand::Left));
+    go(&mut w, 0.21);
+    assert_eq!(w.player.striking_fist(), Some(Hand::Left));
+    assert!(of(&w, id).hp < hp);
+    assert!(w.player.shield_selected(Hand::Right));
+}
+
+#[test]
+fn the_other_button_does_not_change_the_fist_already_in_a_stroke() {
+    use gem_core::wield::Hand;
+    let (mut w, _) = fist_room();
+    let right = Input { attack: true, combat: true, ..Default::default() };
+    let left = Input { offhand: true, offhand_draw: true, ..Default::default() };
+    step(&mut w, right);
+    assert_eq!(w.player.striking_fist(), Some(Hand::Right));
+    step(&mut w, Input::default());
+    assert_eq!(w.player.act, Act::Attack);
+    for _ in 0..7 { step(&mut w, left); }
+    assert_eq!(w.player.striking_fist(), Some(Hand::Right));
+    for _ in 0..32 { step(&mut w, left); }
+    assert_ne!(w.player.act, Act::Charge, "a held second button was not a new press");
+    step(&mut w, Input::default());
+    step(&mut w, left);
+    assert_eq!(w.player.act, Act::Charge);
+    assert_eq!(w.player.striking_fist(), Some(Hand::Left));
 }

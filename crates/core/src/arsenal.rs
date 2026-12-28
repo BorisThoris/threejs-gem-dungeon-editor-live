@@ -15,10 +15,16 @@ pub use shafts::FlyingShaft;
 pub struct Shaft { pub at: V, pub v: V, pub head: u8, pub(crate) left: f32, pub(crate) damage: i32, pub(crate) rune: Option<crate::powers::Rune> }
 crate::pack::pack!(Shaft { at, v, head, left, damage, rune });
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Effort { #[default] Light, Special, Charged, Punch, PowerPunch, Shove }
+enum Effort {
+    #[default] Light, Special, Charged, Punch, PowerPunch, Shove,
+    PunchRight, PowerRight, PunchLeft, PowerLeft,
+}
 impl crate::pack::Pack for Effort {
     fn put(&self, out: &mut crate::pack::Out) { out.byte(*self as u8); }
-    fn get(input: &mut crate::pack::In) -> Option<Self> { [Self::Light, Self::Special, Self::Charged, Self::Punch, Self::PowerPunch, Self::Shove].get(input.byte()? as usize).copied() }
+    fn get(input: &mut crate::pack::In) -> Option<Self> {
+        [Self::Light, Self::Special, Self::Charged, Self::Punch, Self::PowerPunch, Self::Shove,
+            Self::PunchRight, Self::PowerRight, Self::PunchLeft, Self::PowerLeft].get(input.byte()? as usize).copied()
+    }
     // Old light and heavy strikes already occupy byte values zero and one.
     fn shape(s: &mut crate::pack::Shape) { <bool as crate::pack::Pack>::shape(s); }
 }
@@ -119,11 +125,32 @@ impl Arms {
     pub fn heavy(&self) -> bool { matches!(self.heavy, Effort::Special | Effort::Charged) }
     pub fn hand_blow(&self) -> Option<crate::fists::Blow> {
         use crate::fists::Blow;
-        match self.heavy { Effort::Punch => Some(Blow::Punch), Effort::PowerPunch => Some(Blow::Power), Effort::Shove => Some(Blow::Shove), _ => None }
+        match self.heavy {
+            Effort::Punch | Effort::PunchRight | Effort::PunchLeft => Some(Blow::Punch),
+            Effort::PowerPunch | Effort::PowerRight | Effort::PowerLeft => Some(Blow::Power),
+            Effort::Shove => Some(Blow::Shove),
+            _ => None,
+        }
     }
-    pub(crate) fn set_hand_blow(&mut self, blow: crate::fists::Blow) {
-        use crate::fists::Blow;
-        self.heavy = match blow { Blow::Punch => Effort::Punch, Blow::Power => Effort::PowerPunch, Blow::Shove => Effort::Shove };
+
+    pub(crate) fn punch_hand(&self) -> Option<crate::wield::Hand> {
+        use crate::wield::Hand;
+        match self.heavy {
+            Effort::PunchRight | Effort::PowerRight => Some(Hand::Right),
+            Effort::PunchLeft | Effort::PowerLeft => Some(Hand::Left),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn set_hand_blow(&mut self, blow: crate::fists::Blow, hand: crate::wield::Hand) {
+        use crate::{fists::Blow, wield::Hand};
+        self.heavy = match (blow, hand) {
+            (Blow::Punch, Hand::Right) => Effort::PunchRight,
+            (Blow::Power, Hand::Right) => Effort::PowerRight,
+            (Blow::Punch, Hand::Left) => Effort::PunchLeft,
+            (Blow::Power, Hand::Left) => Effort::PowerLeft,
+            (Blow::Shove, _) => Effort::Shove,
+        };
     }
     pub fn charged(&self) -> bool { self.heavy == Effort::Charged }
     pub(crate) fn special(&self) -> bool { self.heavy == Effort::Special }
