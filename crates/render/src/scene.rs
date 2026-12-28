@@ -373,6 +373,11 @@ impl Scene {
                     out.bears(snow);
                     if gem_matter::tree::is(l.figure) { out.leafs(w.leaf_by(l.figure, l.at.0, l.at.1)); }
                 }
+                if let Some(fitting) = l.attachment()
+                    && let Some(grip) = gem_core::takes::floor_grip(l.figure, &self.parts, g)
+                {
+                    out.world_fitting(fitting, grip.at, grip.turn);
+                }
             }
             if l.goods().is_some() { self.glints(s, l.figure, l.at, l.shard.as_ref().map_or(gem_matter::R::ID, |q| q.turn), g); }
         }

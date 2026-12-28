@@ -1,6 +1,6 @@
 //! Two hands meet once and carry each weapon through the same grip on either side of the pass.
 
-use super::{Do, Grains, Hands, floor::HandPose, smooth};
+use super::{Do, Grains, Hands, floor::{HandPose, carry_parts}, smooth};
 use crate::camera::Camera;
 use gem_core::{Player, Weapon, wield::{Hand, WeaponDraw}};
 use gem_matter::{Part, R, V, moves::Grip};
@@ -87,6 +87,10 @@ impl Hands {
         let body = self.arm(f, Some(weapon), p, bled);
         out.held_with_open_grips(f, f, body, parts, raised.shift, cam, 0., 0., raised.left, open);
 
+        if let Some(head) = super::fitting_parts(p, weapon, act, phase, parts) {
+            carry_parts(carry, parts);
+            out.held_as_on(f, head, self.arm(head, None, p, 0), parts, raised.shift, cam, 0., 0., raised.left);
+        }
         let string = if weapon == Weapon::Bow { crate::weapon_mesh::bow_nock(parts) } else { None };
         if let Some((figure, shaft)) = super::shaft_at(p, weapon, act, phase) {
             let tail = string.unwrap_or_else(|| carry.put(shaft.at));
@@ -137,10 +141,7 @@ impl Hands {
                     Some(piece.figure)
                 } else { super::fitting_parts(p, weapon, Do::Idle, 0., &mut parts) };
                 if let Some(figure) = fitting {
-                    for part in &mut parts {
-                        part.at = carry.put(part.at);
-                        part.turn = carry.turn.then(part.turn);
-                    }
+                    carry_parts(carry, &mut parts);
                     if weapon == Weapon::Found {
                         if let Some((figure, body)) = self.piece(&p.gear) {
                             out.held_as_on(f, figure, body, &parts, raised.shift, cam, 0., 0., raised.left);

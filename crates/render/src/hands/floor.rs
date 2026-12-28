@@ -11,13 +11,19 @@ pub(super) struct Pickup {
     found: FloorPickup,
     figure: Figure,
     body: Body,
+    fitting: Option<((Figure, bool), Body)>,
 }
 
 impl Pickup {
     pub(super) fn new(found: FloorPickup, player: &Player, rev: &mut u32) -> Self {
         let (figure, body, _) = gem_core::seen::blade_of(player, found.weapon, *rev);
         *rev = body.rev;
-        Self { found, figure, body }
+        let fitting = player.gear.attachment(found.weapon).map(|look| {
+            let body = gem_core::gear::hand(look.0, None, &player.gear, *rev);
+            *rev = body.rev;
+            (look, body)
+        });
+        Self { found, figure, body, fitting }
     }
 
     pub(super) fn matches(&self, seat: usize, hand: Hand, weapon: Weapon) -> bool {
@@ -45,6 +51,7 @@ impl Pickup {
                 out.body(PICKUP_SKIN, self.figure, &self.body, 0., 0., 0., |one, _| one.clone_from(&parts));
             }
             out.spare[0] = parts;
+            if let Some((look, _)) = &self.fitting { out.world_fitting(*look, weapon.at, weapon.turn); }
         }
         if away { return; }
 
@@ -57,15 +64,29 @@ impl Pickup {
         let blend = smooth(lift);
         let open = if self.found.weapon.needs_both_hands() { 1. - smooth(blend * 1.5) } else { 0. };
         let mut parts = std::mem::take(&mut out.spare[0]);
-        pose.at_grip(hand, cam, blend, open, dressed.map(|(_, made)| (self.found.weapon, made)), &mut parts);
-        if let Some((body, _)) = dressed.filter(|_| pulling) {
+        let carry = pose.at_grip(hand, cam, blend, open, dressed.map(|(_, made)| (self.found.weapon, made)), &mut parts);
+        if let Some((body, made)) = dressed.filter(|_| pulling) {
             out.held_gripping_on(f, f, body, &parts, shift, cam, 0., 0., left, open);
+            if let Some((look, body)) = &self.fitting {
+                let grip = gem_matter::hands::grip(f, act, u);
+                super::shaped_fitting(*look, self.found.weapon, made, grip, &mut parts);
+                carry_parts(carry, &mut parts);
+                out.held_as_on(f, look.0, body, &parts, shift, cam, 0., 0., left);
+            }
         } else {
             out.held_grip_limbs_open(f, &parts, shift, cam, left, [open, 1. - gem_matter::smooth(0.62, 1., reach)]);
         }
         out.spare[0] = parts;
     }
 
+}
+
+/// Move something with the same transform as the weapon carried by the hand.
+pub(super) fn carry_parts(carry: Part, parts: &mut [Part]) {
+    for part in parts {
+        part.at = carry.put(part.at);
+        part.turn = carry.turn.then(part.turn);
+    }
 }
 
 /// Authored first-person parts, which can be posed at any world grip.
@@ -114,10 +135,7 @@ impl HandPose {
             gem_matter::hands::shaped_gun(f, act, u, gem_core::make::proportions(weapon, made), parts);
         } else { pose(f, act, u, parts); }
         if let Some((weapon, made)) = shape { super::shape(parts, weapon, made, act, u, true); }
-        for part in &mut *parts {
-            part.at = carry.put(part.at);
-            part.turn = carry.turn.then(part.turn);
-        }
+        carry_parts(carry, parts);
         strap::release_grip(f, parts, open, shift);
         // Keep the sleeve coming from the player as the wrist turns around the floor grip.
         for (i, (palm, cuff)) in gem_matter::hands::limb_anchors(f).into_iter().flatten().enumerate() {

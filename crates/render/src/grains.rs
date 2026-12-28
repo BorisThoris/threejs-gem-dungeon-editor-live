@@ -306,6 +306,13 @@ impl Grains {
         self.lens == Lens::Off && crate::weapon_mesh::draw_world_shaft(&mut self.weapon_mesh, f, body, parts, ground)
     }
 
+    pub(crate) fn world_fitting(&mut self, (figure, open): (Figure, bool), at: V, turn: gem_matter::R) {
+        let act = if open { Act::Open } else { Act::Idle };
+        self.body(0, figure, &Body::default(), 0., 0., 0., |parts, _| {
+            crate::hands::mounted(figure, act, at, turn, parts);
+        });
+    }
+
     pub(crate) fn world_shaft(&mut self, figure: Figure, pose: Part) {
         let body = Body::default();
         let mut parts = std::mem::take(&mut self.one);

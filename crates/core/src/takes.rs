@@ -809,6 +809,12 @@ impl Lost {
         let wear = self.wear.as_ref()?;
         wear.made.filter(|_| wear.arm.is_none() && self.body.hot == 0 && self.body.left as usize == self.body.skin.len())
     }
+    /// The original fitting and its position, while the loose weapon can still be recovered whole.
+    pub fn attachment(&self) -> Option<(Figure, bool)> {
+        let fit = self.wear.as_ref()?.arm?.1.attachment()?;
+        self.placed_arm().map(|_| fit)
+    }
+
     pub(crate) fn placed_arm(&self) -> Option<(Weapon, Fitting)> {
         let wear = self.wear.as_ref()?;
         let arm = wear.arm?;

@@ -292,7 +292,7 @@ pub(crate) fn slim_arrow(f: Figure, parts: &mut [gem_matter::Part]) {
         part.turn = gem_matter::R(slim(part.turn.0), slim(part.turn.1), slim(part.turn.2));
     }
 }
-fn mounted(f: Figure, act: Do, tail: V, turn: gem_matter::R, parts: &mut Vec<gem_matter::Part>) {
+pub(crate) fn mounted(f: Figure, act: Do, tail: V, turn: gem_matter::R, parts: &mut Vec<gem_matter::Part>) {
     pose(f, act, 0., parts);
     for p in parts { p.at = tail + turn.go(p.at); p.turn = turn.then(p.turn); }
 }
@@ -304,10 +304,13 @@ fn fitting_parts(p: &gem_core::Player, w: Weapon, act: Do, t: f32, parts: &mut V
 
 fn fitting_at(p: &gem_core::Player, w: Weapon, (at, turn): (V, R), parts: &mut Vec<gem_matter::Part>) -> Option<Figure> {
     let (head, open) = if w == Weapon::Staff { staff_head(p).map(|head| (head, false)) } else { p.gear.attachment(w) }?;
-    mounted(head, if open { Do::Open } else { Do::Idle }, at, turn, parts);
-    let made = p.loot.get(w);
-    if made.is_some() || matches!(w, Weapon::Greatsword | Weapon::Maul) { shape_at(parts, w, made, (at, turn), false); }
+    shaped_fitting((head, open), w, p.loot.get(w), (at, turn), parts);
     Some(head)
+}
+
+fn shaped_fitting((head, open): (Figure, bool), w: Weapon, made: Option<Make>, (at, turn): (V, R), parts: &mut Vec<gem_matter::Part>) {
+    mounted(head, if open { Do::Open } else { Do::Idle }, at, turn, parts);
+    if made.is_some() || matches!(w, Weapon::Greatsword | Weapon::Maul) { shape_at(parts, w, made, (at, turn), false); }
 }
 
 

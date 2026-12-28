@@ -117,6 +117,9 @@ impl Frame<'_> {
                 out.extend_from_slice(parts);
             });
         }
+        if let Some(fitting) = l.attachment() {
+            out.world_fitting(fitting, self.grip.at, turn.then(self.floor.turn));
+        }
         Some(l.id)
     }
 }

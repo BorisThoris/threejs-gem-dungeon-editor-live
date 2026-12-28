@@ -17,6 +17,16 @@ const WORK: [Work; 4] = [
     Work { fit: Tollman, on: Greatsword, name: "The Tollman", cost: 40, does: "A block slides the weight back. Faster, lighter blows." },
 ];
 impl Fitting {
+    pub(crate) fn attachment(self) -> Option<(Figure, bool)> {
+        Some(match self {
+            Bare => return None,
+            Clapper => (Figure::Clapper, false),
+            Shoe => (Figure::IronShoe, false),
+            Shears | Caught => (Figure::Shears, self == Caught),
+            Tollman | Slid | Jammed => (Figure::Rail, self != Tollman),
+        })
+    }
+
     fn kind(self) -> Self { match self { Caught => Shears, Slid | Jammed => Tollman, _ => self } }
     fn work(self) -> Option<&'static Work> { WORK.iter().find(|r| r.fit == self.kind()) }
     pub(crate) fn sane(self, w: Weapon, broke: Broke) -> bool { self.work().is_none_or(|r| r.on == w && broke == Broke::No) }
@@ -41,15 +51,7 @@ impl Gear {
             else if now == Jammed { self.fittings[w as usize] = Jammed; }
         }
     }
-    pub fn attachment(&self, w: Weapon) -> Option<(Figure, bool)> {
-        Some(match self.fitting(w) {
-            Bare => return None,
-            Clapper => (Figure::Clapper, false),
-            Shoe => (Figure::IronShoe, false),
-            Shears | Caught => (Figure::Shears, self.fitting(w) == Caught),
-            Tollman | Slid | Jammed => (Figure::Rail, self.fitting(w) != Tollman),
-        })
-    }
+    pub fn attachment(&self, w: Weapon) -> Option<(Figure, bool)> { self.fitting(w).attachment() }
     pub(crate) fn leverage(&self, w: Weapon) -> f32 {
         match self.fitting(w) { Clapper => 1.15, Shoe => 1.22, Tollman => 1.18, Slid | Jammed => 0.75, Shears | Caught => 1.12, Bare => 1. }
     }
@@ -173,6 +175,37 @@ mod tests {
         assert_eq!(count(&w), held + 1);
         assert_eq!(w.wields().weight, bare);
         assert_eq!(World::resume(&w.checkpoint_now()).unwrap().player.gear.fitting(Maul), Bare);
+    }
+
+    #[test]
+    fn a_fitting_keeps_its_appearance_when_a_weapon_leaves_the_hand() {
+        use crate::wield::Hand;
+        for (weapon, fitting, look) in [
+            (Maul, Clapper, (Figure::Clapper, false)),
+            (Maul, Shoe, (Figure::IronShoe, false)),
+            (Knife, Shears, (Figure::Shears, false)),
+            (Knife, Caught, (Figure::Shears, true)),
+            (Greatsword, Tollman, (Figure::Rail, false)),
+            (Greatsword, Slid, (Figure::Rail, true)),
+            (Greatsword, Jammed, (Figure::Rail, true)),
+        ] {
+            for thrown in [false, true] {
+                let mut world = World::lab(7);
+                world.player.weapons = vec![Weapon::Sword, weapon];
+                assert!(world.equip_in(Hand::Right, weapon).is_empty());
+                world.player.gear.fittings[weapon as usize] = fitting;
+                assert_eq!(world.player.gear.attachment(weapon), Some(look));
+                let loose = world.lost.len();
+                if thrown { world.throw_held_arm(); }
+                else { assert!(world.lay_arm(weapon)); }
+                let arm = &world.lost[loose];
+                assert_eq!(arm.figure, weapon.figure());
+                assert_eq!(arm.attachment(), Some(look));
+                assert_eq!(world.player.gear.attachment(weapon), None);
+                world.lab_takes(arm.id);
+                assert_eq!(world.player.gear.attachment(weapon), Some(look));
+            }
+        }
     }
 
     #[test]

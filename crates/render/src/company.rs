@@ -257,6 +257,13 @@ impl Company {
         let flash = if p.act == Act::Hurt && p.act_t < 0.12 { 0.3 } else { 0. };
         let coming = if s.still { 1. } else { (one.arrival / ARRIVE).clamp(0., 1.) };
         let trim = |out: &mut Grains| { if coming < 1. { out.trim(g + coming * 2.03); } };
+        let fitting = |out: &mut Grains, weapon, grip: Grip| {
+            if let Some(look) = p.gear.attachment(weapon) {
+                let yaw = gem_matter::yaw(face);
+                out.world_fitting(look, yaw.go(grip.at) + V(x, y, g), yaw.then(grip.turn));
+                trim(out);
+            }
+        };
         out.body(id, f, &one.body, g, flash, (1. - coming) * 0.38, |parts, _| std::mem::swap(parts, &mut self.parts));
         trim(out);
         if coming < 1. {
@@ -303,6 +310,7 @@ impl Company {
                     out.body(CARRY | seat << 3 | slot as u32, *figure, body, g, flash, 0., |parts, _| std::mem::swap(parts, &mut self.parts));
                     trim(out);
                 }
+                fitting(out, w, grip);
             }
         }
         if let Some((f, b)) = p.gear.plates.as_ref().filter(|(f, _)| *f == Figure::Ironhand) {
@@ -354,6 +362,7 @@ impl Company {
                 // The mount slots use the lower three carry IDs for this seat.
                 let waiting = CARRY | seat << 3 | (3 + hand as u32);
                 out.body(waiting, *arm, blade, g, 0., 0., |parts, _| std::mem::swap(parts, &mut self.parts));
+                if let Some(w) = visible[hand] { fitting(out, w, by); }
             }
             if let Some(t) = p.torch_held(h).filter(|_| moving[hand].is_none()) {
                 let k = &t.piece;
@@ -406,6 +415,7 @@ impl Company {
                     out.body(item, *arm, blade, g, 0., if lit { 0.35 } else { 0. }, |parts, _| std::mem::swap(parts, &mut self.parts));
                     trim(out);
                 }
+                if let Some(w) = weapon { fitting(out, w, *by); }
                 if let Some(rig) = loaded && let Some(bolt) = rig.bolt {
                     let yaw = gem_matter::yaw(face);
                     let figure = Figure::CrossbowBolt;
