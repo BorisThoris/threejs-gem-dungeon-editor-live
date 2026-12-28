@@ -47,11 +47,17 @@ impl Placement {
         let floor = frame.floor;
         frame.draw(&mut parts, out);
         let back = t.withdrawal();
-        grip.at = grip.at + (t.from.at - floor.at - V(0., 0., 0.38)) * back;
         let pose = self.pose;
-        let open = if t.lay.weapon.needs_both_hands() { smooth((t.progress() - 0.60) / 0.40) } else { 0. };
+        let (support, release) = if t.thrown() {
+            grip = t.follow_through(floor);
+            (smooth(t.progress() * 2.8), smooth((t.progress() - 0.12) / 0.40))
+        } else {
+            grip.at = grip.at + (t.from.at - floor.at - V(0., 0., 0.38)) * back;
+            (smooth((t.progress() - 0.60) / 0.40), smooth((t.progress() - 0.92) / 0.08 + back))
+        };
+        let open = if t.lay.weapon.needs_both_hands() { support } else { 0. };
         pose.at_grip(grip, cam, 1. - smooth(t.progress() * 1.8), open, None, &mut parts);
-        out.held_grip_limbs_open(pose.f, &parts, pose.shift, cam, pose.left, [open, smooth((t.progress() - 0.92) / 0.08 + back)]);
+        out.held_grip_limbs_open(pose.f, &parts, pose.shift, cam, pose.left, [open, release]);
         out.spare[0] = parts;
     }
 }
@@ -66,11 +72,11 @@ impl super::Hands {
         if let Some(p) = &mut self.placement
             && (p.transfer.lay.seat != world.seated() || !p.transfer.step(world, dt))
         { self.placement = None; }
-        if let Some((lay, seen)) = events.iter().rev().filter_map(|e| e.weapon_lay()).find_map(|lay| {
+        if let Some((lay, thrown, seen)) = events.iter().rev().filter_map(|e| e.weapon_release()).find_map(|(lay, thrown)| {
             let seen = recent[lay.hand.index()]?;
-            (lay.seat == world.seated() && seen.seat == lay.seat && seen.weapon == lay.weapon).then_some((lay, seen))
+            (lay.seat == world.seated() && seen.seat == lay.seat && seen.weapon == lay.weapon).then_some((lay, thrown, seen))
         }) {
-            let transfer = Transfer::new(lay, seen.grip).with_section(seen.section);
+            let transfer = Transfer::new(lay, seen.grip).with_section(seen.section).for_throw(thrown);
             if transfer.live(world) { self.placement = Some(Placement { transfer, pose: seen.pose }); }
         }
         self.placement.as_ref().and_then(|p| p.transfer.hidden())

@@ -180,7 +180,7 @@ impl Event {
     }
 }
 
-/// The loose body created when a named weapon is set down.
+/// The loose body created when a named weapon leaves its hand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WeaponLay {
     pub seat: usize,
@@ -189,7 +189,15 @@ pub struct WeaponLay {
     pub loose: u32,
 }
 
+const THROWN_WEAPON: u64 = 1 << 63;
+
 impl WeaponLay {
+    pub(crate) fn thrown(self, (x, y): (f32, f32)) -> Event {
+        let cells = THROWN_WEAPON | u64::from(self.loose) | (self.hand as u64) << 32
+            | (self.seat as u64) << 33 | (self.weapon as u64) << 41;
+        Event { kind: Ev::Thrown, x, y, cells, ..Default::default() }
+    }
+
     pub(crate) fn event(self, (x, y): (f32, f32)) -> Event {
         let cells = u64::from(self.loose) | (self.hand as u64) << 32 | (self.seat as u64) << 33;
         Event { kind: Ev::WeaponLay, x, y, cells, n: self.weapon as usize as f32, ..Default::default() }
@@ -197,6 +205,19 @@ impl WeaponLay {
 }
 
 impl Event {
+    /// The weapon and its live loose body, with the flag set for a throw.
+    pub fn weapon_release(self) -> Option<(WeaponLay, bool)> {
+        if self.kind == Ev::Thrown && self.cells & THROWN_WEAPON != 0 {
+            return Some((WeaponLay {
+                seat: (self.cells >> 33 & 255) as usize,
+                hand: Hand::ALL[(self.cells >> 32 & 1) as usize],
+                weapon: Weapon::from_index((self.cells >> 41 & 63) as usize)?,
+                loose: self.cells as u32,
+            }, true));
+        }
+        self.weapon_lay().map(|laid| (laid, false))
+    }
+
     pub fn weapon_lay(self) -> Option<WeaponLay> {
         (self.kind == Ev::WeaponLay).then_some(WeaponLay {
             seat: (self.cells >> 33) as usize,

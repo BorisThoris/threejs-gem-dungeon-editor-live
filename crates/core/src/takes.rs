@@ -357,6 +357,7 @@ impl World {
         if !self.can_move_weapon() { return "Finish what your hands are doing first.".into(); }
         let Some(w) = self.throwable_weapon() else { return "There is no weapon in hand.".into(); };
         let p = &self.player;
+        let hand = crate::wield::Hand::ALL.into_iter().find(|&hand| p.visible_weapon_in(hand) == Some(w));
         let name = p.loot.get(w).map_or_else(|| p.gear.info(w).name.into(), |m| m.name(w));
         let (piece, wear) = if w == Weapon::Found {
             let Some(found) = self.remove_found() else { return "There is no weapon in hand.".into(); };
@@ -378,9 +379,16 @@ impl World {
         let turn = R(V(0., 0., 1.), V(s, -c, 0.), V(c, s, 0.));
         let parts = lying(piece.figure, piece.grip, turn);
         let (x, y) = sent.at;
+        let at = (self.player.x, self.player.y);
+        let seat = self.seated();
+        let k = self.lost.len();
         self.throws_piece(piece.figure, piece.body, parts, V(x, y, sent.h), (sent.v.0, sent.v.1), Some(Wear { laid: true, ..wear }));
-        if let Some(l) = self.lost.last_mut() { (l.v, l.spin) = (sent.v, sent.spin); }
-        self.emit(Ev::Thrown, self.player.x, self.player.y, 0.);
+        let release = self.lost.get_mut(k).and_then(|l| {
+            (l.v, l.spin) = (sent.v, sent.spin);
+            hand.filter(|_| w != Weapon::Found).map(|hand| crate::wield::WeaponLay { seat, hand, weapon: w, loose: l.id })
+        });
+        if let Some(release) = release { self.events.push(release.thrown(at)); }
+        else { self.emit(Ev::Thrown, at.0, at.1, 0.); }
         self.say(format!("Threw {name}."));
         String::new()
     }

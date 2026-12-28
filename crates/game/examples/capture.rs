@@ -462,6 +462,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                     }
                     "charge" | "guard" => { combat_bid = Some((k - 1, w[2] == "charge")); secs = n(3); }
                     "kick" => o.kick = true,
+                    "throw-arm" => (o.throw_arm, secs) = (true, gem_core::tuning::DT),
                     "jump" => o.jump = true,
                     "low" => o.low = true,
                     "jumpkick" => { o.jump = true; o.kick = true; }
@@ -785,6 +786,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             }
             "lay" if w.len() > 1 => { assert!(world.lay_arm(weapon(1)), "the weapon cannot be laid down here"); secs = 0.3; }
             "lay" => (secs, input.drop_key) = (0.3, true),
+            "throw-arm" => (secs, input.throw_arm) = (gem_core::tuning::DT, true),
             "press" => {
                 let mut p = Press::default();
                 *match w[1] { "up" => &mut p.up, "down" => &mut p.down, "left" => &mut p.left, "right" => &mut p.right, "accept" => &mut p.accept, "back" => &mut p.back, "bag" => &mut p.inventory, "pause" => &mut p.pause, o => panic!("no press called {o}") } = true;

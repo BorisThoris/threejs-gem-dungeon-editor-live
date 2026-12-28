@@ -70,11 +70,11 @@ impl Company {
             && p.using.is_none() && !p.climbing() && !p.motion.swim
         {
             if let Some(t) = &mut one.putting && !t.step(w, s.dt) { one.putting = None; }
-            if let Some((lay, grip)) = s.events.iter().rev().filter_map(|e| e.weapon_lay()).find_map(|lay| {
+            if let Some((lay, thrown, grip)) = s.events.iter().rev().filter_map(|e| e.weapon_release()).find_map(|(lay, thrown)| {
                 let (weapon, grip) = held[lay.hand.index()]?;
-                (lay.seat == seat as usize && lay.weapon == weapon).then_some((lay, grip))
+                (lay.seat == seat as usize && lay.weapon == weapon).then_some((lay, thrown, grip))
             }) {
-                let release = Transfer::new(lay, grip);
+                let release = Transfer::new(lay, grip).for_throw(thrown);
                 if release.live(w) { one.putting = Some(release); }
             }
         } else { one.putting = None; }
@@ -184,9 +184,10 @@ impl Company {
             && let Some(frame) = t.frame(w, s.level, alpha, &mut self.parts)
         {
             let hand = t.lay.hand;
-            let grip = draw::in_body(frame.grip, V(x, y, g), face);
+            let reach = if t.thrown() { t.follow_through(frame.floor) } else { frame.grip };
+            let grip = draw::in_body(reach, V(x, y, g), face);
             let back = t.withdrawal();
-            let bend = gem_matter::smooth(0., 1., t.progress()) * (1. - back);
+            let bend = if t.thrown() { 0. } else { gem_matter::smooth(0., 1., t.progress()) * (1. - back) };
             pose.low = pose.low.max(bend * 0.94);
             (pose.does, pose.u) = (moves::Does::Tend, bend);
             let ready = moves::hand_grips(f, &pose);
@@ -196,7 +197,8 @@ impl Company {
             if t.lay.weapon.needs_both_hands() {
                 let index = hand.index();
                 let along = grip.at - grip.turn.2 * 0.23;
-                let follow = 1. - gem_matter::smooth(0.5, 1., t.progress());
+                let follow = if t.thrown() { 1. - gem_matter::smooth(0., 0.48, t.progress()) }
+                    else { 1. - gem_matter::smooth(0.5, 1., t.progress()) };
                 pose.reach[index] = Some(Grip { at: ready[index].at.lerp(along, follow), turn: ready[index].turn.blend(grip.turn, follow) });
                 putting[hand.other().index()] = true;
             }

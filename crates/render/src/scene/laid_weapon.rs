@@ -14,10 +14,11 @@ pub(crate) struct Transfer {
     age: f32,
     section: R,
     foreground: bool,
+    thrown: bool,
 }
 
 impl Transfer {
-    pub fn new(lay: WeaponLay, from: Grip) -> Self { Self { lay, from, age: 0., section: R::ID, foreground: false } }
+    pub fn new(lay: WeaponLay, from: Grip) -> Self { Self { lay, from, age: 0., section: R::ID, foreground: false, thrown: false } }
 
     pub fn with_section(mut self, section: R) -> Self {
         self.section = section;
@@ -25,7 +26,18 @@ impl Transfer {
         self
     }
 
-    fn duration(self) -> f32 { if self.lay.weapon.needs_both_hands() { 0.48 } else { 0.36 } }
+    pub fn for_throw(mut self, thrown: bool) -> Self {
+        self.thrown = thrown;
+        self
+    }
+
+    pub fn thrown(self) -> bool { self.thrown }
+
+    fn duration(self) -> f32 {
+        if self.thrown { 0.11 }
+        else if self.lay.weapon.needs_both_hands() { 0.48 }
+        else { 0.36 }
+    }
 
     fn loose(self, world: &World) -> Option<&Lost> {
         world.lost.iter().find(|l| l.id == self.lay.loose && l.figure == self.lay.weapon.figure() && !l.parts.is_empty())
@@ -33,10 +45,12 @@ impl Transfer {
 
     pub fn step(&mut self, world: &World, dt: f32) -> bool {
         self.age += dt;
-        self.age < self.duration() + WITHDRAW && self.loose(world).is_some()
+        self.age < self.duration() + WITHDRAW && self.live(world)
     }
 
-    pub fn live(self, world: &World) -> bool { self.loose(world).is_some() }
+    pub fn live(self, world: &World) -> bool {
+        self.loose(world).is_some_and(|l| !self.thrown || !l.rests)
+    }
 
     pub fn hidden(self) -> Option<u32> { (self.age < self.duration()).then_some(self.lay.loose) }
 
@@ -44,8 +58,21 @@ impl Transfer {
 
     pub fn withdrawal(self) -> f32 { smooth((self.age - self.duration()) / WITHDRAW) }
 
+    /// During a throw the empty hand follows through beside the body, while the
+    /// weapon continues along its own path.
+    pub fn follow_through(self, flight: Grip) -> Grip {
+        let u = smooth(self.progress());
+        let release = (flight.at - self.from.at).norm();
+        let back = self.withdrawal();
+        Grip { at: self.from.at + release * (0.23 * u * (1. - back)) - V(0., 0., 0.31 * back),
+            turn: self.from.turn.blend(flight.turn, u * (1. - back) * 0.42) }
+    }
+
     fn grip(self, floor: Grip) -> Grip {
         let down = smooth(self.progress());
+        if self.thrown {
+            return Grip { at: self.from.at.lerp(floor.at, down), turn: self.from.turn.blend(floor.turn, down) };
+        }
         let at = self.from.at.lerp(floor.at, down) + V(0., 0., 0.44 * down * (1. - down));
         let roll = self.from.turn.blend(floor.turn, down);
         let direction = roll.2 + V(0., 0., 2.8 * down * (1. - down));
@@ -63,7 +90,7 @@ impl Transfer {
         let section = R(x.lerp(R::ID.0, t), y.lerp(R::ID.1, t), z.lerp(R::ID.2, t));
         let depth = if self.foreground { 0.02 + 0.98 * smooth((self.progress() - 0.18) / 0.82) } else { 1. };
         let mut frame = Frame { loose, ground, floor, grip: self.grip(floor), section, depth, carrying: self.hidden().is_some() };
-        if frame.carrying {
+        if frame.carrying && !self.thrown {
             frame.keep_above_floor(level, parts, smooth(self.progress() * 5.));
         }
         Some(frame)
@@ -130,6 +157,42 @@ fn smooth(t: f32) -> f32 { gem_matter::smooth(0., 1., t) }
 mod tests {
     use super::*;
     use gem_core::{Delver, Weapon, wield::Hand};
+
+    #[test]
+    fn a_throw_matches_one_loose_weapon_and_leaves_the_hand_before_the_flight_ends() {
+        for hand in Hand::ALL {
+            let mut world = World::lab(7);
+            let seat = world.joins(Delver::Robber).unwrap();
+            world.sit(seat);
+            world.player.weapons = vec![Weapon::Sword, Weapon::Greatsword];
+            assert!(world.equip_in(world.player.weapon_hand(), Weapon::Greatsword).is_empty());
+            assert!(world.equip_in(hand, Weapon::Greatsword).is_empty());
+            assert_eq!(world.throwable_weapon(), Some(Weapon::Greatsword));
+            world.events.clear();
+            assert!(world.throw_held_arm().is_empty());
+            let loose = world.lost.last().unwrap();
+            let id = loose.id;
+            let floor = floor_grip(loose.figure, &loose.parts, 0.).unwrap();
+            world.sit(0);
+            world.hears(0);
+            let (release, thrown) = world.events.iter().find_map(|event| event.weapon_release()).unwrap();
+            assert!(thrown);
+            assert_eq!(release, WeaponLay { seat, hand, weapon: Weapon::Greatsword, loose: id });
+            assert!(world.events.iter().all(|event| event.weapon_lay().is_none()));
+
+            let from = Grip { at: floor.at - V(0.8, 0., 0.), turn: R::ID };
+            let mut fade = Transfer::new(release, from).for_throw(thrown);
+            assert_eq!(fade.hidden(), Some(id));
+            assert_eq!(fade.grip(floor).at, from.at);
+            let duration = fade.duration();
+            assert!(fade.step(&world, duration));
+            assert_eq!(fade.hidden(), None);
+            assert!((fade.grip(floor).at - floor.at).len() < 0.001);
+            assert!((fade.follow_through(floor).at - from.at).len() < 0.24);
+            world.lost.last_mut().unwrap().rests = true;
+            assert!(!fade.step(&world, 0.));
+        }
+    }
 
     #[test]
     fn placement_tracks_the_same_loose_weapon_from_the_releasing_seat_to_the_floor() {
