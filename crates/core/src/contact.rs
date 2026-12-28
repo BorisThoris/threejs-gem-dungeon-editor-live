@@ -163,8 +163,8 @@ impl crate::Player {
         wind + follow.larger(0.2)
     }
 
-    /// The tip of a modeled thrust, at this moment in the weapon's pose.
-    pub fn thrust_tip(&self, u: f32) -> Option<V> {
+    /// The contact point travels with this weapon even after the other hand takes the lead.
+    pub fn thrust_shape(&self) -> Option<Thrust> {
         let weapon = self.weapon;
         if self.arms.casting || !self.points_first() || self.gear.blades[weapon as usize].broke != crate::snaps::Broke::No { return None; }
         let act = self.blow_motion(weapon);
@@ -176,7 +176,18 @@ impl crate::Player {
         }
         let figure = self.gear.like(weapon).arm();
         let (length, width) = crate::make::proportions(weapon, self.loot.get(weapon));
-        Some(tip(gem_matter::hands::grip(figure, act, u), path(figure, act).end, length, width))
+        Some(Thrust { figure, act, end: path(figure, act).end, length, width })
+    }
+
+    pub fn thrust_tip(&self, u: f32) -> Option<V> { Some(self.thrust_shape()?.tip(u)) }
+}
+
+#[derive(Clone, Copy)]
+pub struct Thrust { figure: Figure, act: Act, end: V, length: f32, width: f32 }
+
+impl Thrust {
+    pub fn tip(self, u: f32) -> V {
+        tip(gem_matter::hands::grip(self.figure, self.act, u), self.end, self.length, self.width)
     }
 }
 

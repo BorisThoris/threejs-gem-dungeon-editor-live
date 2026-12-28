@@ -15,6 +15,9 @@ pub(super) struct Seen {
 }
 
 impl Seen {
+    #[cfg(test)]
+    pub(super) fn grip(self) -> Grip { self.grip }
+
     pub fn new(seat: usize, weapon: Weapon, pose: HandPose, cam: &Camera, made: Option<gem_core::make::Make>) -> Self {
         Self::at(seat, weapon, pose, pose.world_part(cam), made)
     }

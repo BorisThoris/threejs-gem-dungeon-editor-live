@@ -352,12 +352,12 @@ pub fn two_handed(f: Figure) -> bool {
 pub fn place(f: Figure) -> V { v(0.70, match f { Figure::ArmLantern => -0.52, Figure::LegKick => 0.04, Figure::ArmShield => -0.40, Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmBailiff | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster | Figure::ArmCrossbow => 0.15, Figure::ArmBow => 0., _ => 0.52 }, -0.29) }
 
 pub fn build(m: &mut Model, f: Figure, act: Act, t: f32) {
-    build_with_guard(m, f, act, t, None);
+    build_with_hold(m, f, act, t, None);
 }
 
-fn build_with_guard(m: &mut Model, f: Figure, act: Act, t: f32, guard: Option<(f32, f32)>) {
+fn build_with_hold(m: &mut Model, f: Figure, act: Act, t: f32, shared: Option<Hold>) {
     let step = if act == Act::Walk { let (s, c) = (t * TAU).sine_cosine(); v(0., 0.014 * s, 0.010 * c * c) } else { V::default() };
-    let grasp = || weapon_hold(f, act, t, guard);
+    let grasp = || shared.unwrap_or_else(|| weapon_hold(f, act, t, None));
     m.within(step, R::ID, |m| match f {
         Figure::ArmSword => wield(m, &grasp(), 1., 0.032, false, sword),
         Figure::ArmSpear => wield(m, &grasp(), 1., 0.030, false, spear),
@@ -474,8 +474,21 @@ pub fn melee_grip(f: Figure, act: Act, t: f32, guard: Option<(f32, f32)>) -> (V,
 }
 
 pub fn riposte(f: Figure, act: Act, t: f32, guard: (f32, f32), out: &mut Vec<crate::Part>) {
+    pose_held(f, act, t, weapon_hold(f, act, t, Some(guard)), out);
+}
+
+/// Pose the hand around the moved weapon while the sleeve still comes from its own elbow.
+pub fn regripped(f: Figure, act: Act, t: f32, (at, turn): (V, R), out: &mut Vec<crate::Part>) {
+    let mut held = weapon_hold(f, act, t, None);
+    held.at = at - place(f);
+    held.dir = turn.2;
+    held.edge = turn.0;
+    pose_held(f, act, t, held, out);
+}
+
+fn pose_held(f: Figure, act: Act, t: f32, held: Hold, out: &mut Vec<crate::Part>) {
     crate::grain::pose_by(crate::made(f), crate::scale(f), |m| {
-        m.within(place(f), R::ID, |m| build_with_guard(m, f, act, t, Some(guard)));
+        m.within(place(f), R::ID, |m| build_with_hold(m, f, act, t, Some(held)));
     }, out);
 }
 /// The hands and loading tools follow a forged firearm's grip, stock and mouth.

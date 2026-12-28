@@ -4,7 +4,7 @@
 use crate::camera::Camera;
 use bytemuck::{Pod, Zeroable};
 use crate::grains::Grains;
-use gem_matter::{Act as Do, Figure, V, plan, pose, span};
+use gem_matter::{Act as Do, Figure, R, V, aim, plan, pose, span};
 use gem_core::ether::Body;
 use gem_core::make::Make;
 use gem_core::data::Delver;
@@ -218,13 +218,14 @@ fn flash(out: &mut Grains, w: Weapon, at: V, axes: gem_matter::R, age: f32) {
     }
 }
 
-/// Keep the sleeve at the near end of the forearm while the grip and point line up.
-fn bend_point(parts: &mut [gem_matter::Part], root: f32, lean: V) {
-    let turn = |v: V| v + lean * v.0;
-    for part in parts {
-        part.at = part.at + lean * (part.at.0 - root);
-        part.turn = gem_matter::R(turn(part.turn.0), turn(part.turn.1), turn(part.turn.2));
-    }
+/// Turn the weapon onto the point's line. The hand moves with the rigid grip.
+fn pointed_grip((at, turn): (V, R), tip: V, by: V) -> Option<(V, R)> {
+    if by == V::default() { return None; }
+    let reach = tip - at;
+    let from = aim(reach, turn.0);
+    let to = aim(reach + by, from.0);
+    let rotate = |v| to.go(from.back(v));
+    Some((tip + by - rotate(reach), R(rotate(turn.0), rotate(turn.1), rotate(turn.2))))
 }
 
 /// How far to the right the middle of what is seen of it is, at one unit ahead.
@@ -298,11 +299,14 @@ fn mounted(f: Figure, act: Do, tail: V, turn: gem_matter::R, parts: &mut Vec<gem
 
 /// A fitting follows the grip of the weapon that owns it, in either hand.
 fn fitting_parts(p: &gem_core::Player, w: Weapon, act: Do, t: f32, parts: &mut Vec<gem_matter::Part>) -> Option<Figure> {
+    fitting_at(p, w, gem_matter::hands::grip(p.gear.like(w).arm(), act, t), parts)
+}
+
+fn fitting_at(p: &gem_core::Player, w: Weapon, (at, turn): (V, R), parts: &mut Vec<gem_matter::Part>) -> Option<Figure> {
     let (head, open) = if w == Weapon::Staff { staff_head(p).map(|head| (head, false)) } else { p.gear.attachment(w) }?;
-    let (at, turn) = gem_matter::hands::grip(p.gear.like(w).arm(), act, t);
     mounted(head, if open { Do::Open } else { Do::Idle }, at, turn, parts);
     let made = p.loot.get(w);
-    if made.is_some() || matches!(w, Weapon::Greatsword | Weapon::Maul) { shape(parts, w, made, act, t, false); }
+    if made.is_some() || matches!(w, Weapon::Greatsword | Weapon::Maul) { shape_at(parts, w, made, (at, turn), false); }
     Some(head)
 }
 
@@ -650,19 +654,19 @@ impl Hands {
         let lit = p.blade_lit_until > time && !gun;
         let (closer, lift) = ready_weapon_offset(weapon, f);
         let shift = drift + V(-closer * settled - 0.15 * jolt, rest * rest_side, settled * lift - low) + draw_shift + pull(main_tight);
-        let point = (weapon == p.weapon && matches!(act, Do::Attack | Do::Open | Do::Charge) && t < whole && !drawing_heavy)
-            .then(|| p.thrust_tip(u)).flatten();
-        let bend = point.filter(|_| counter.is_none()).and_then(|tip| {
-            let fit = Fit::of(f, view.tan);
-            let by = follow_point(fit, tip + shift, left, p.swing.lean, u);
-            let (V(wrist, _, _), _) = gem_matter::hands::grip(f, act, u);
-            let root = wrist - 0.78;
-            (by != V::default()).then(|| (root, by * (1. / (tip.0 - root).max(0.35))))
+        let thrust = (weapon == p.weapon && matches!(act, Do::Attack | Do::Open | Do::Charge) && t < whole && !drawing_heavy)
+            .then(|| p.thrust_shape()).flatten();
+        let aligned = thrust.filter(|_| counter.is_none()).and_then(|thrust| {
+            let tip = thrust.tip(u);
+            let by = follow_point(Fit::of(f, view.tan), tip + shift, left, p.swing.lean, u);
+            pointed_grip(gem_matter::hands::grip(f, act, u), tip, by)
         });
-        let lean = if point.is_some() { (0., 0.) } else { p.swing.lean };
+        let grip = aligned.or_else(|| counter.map(|(guard, _)| gem_matter::hands::melee_grip(f, act, u, Some(guard))));
+        let lean = if thrust.is_some() { (0., 0.) } else { p.swing.lean };
         self.returning[draw_hand.index()] = (dual && present && !away && !gun && t < whole
             && matches!(act, Do::Attack | Do::Open | Do::Charge | Do::Stir | Do::Dive) && p.act != Act::Charge)
-            .then_some(returning::Stroke { weapon, motion: act, began: self.since, timing: (wind, recover), contact: p.swing, lean });
+            .then_some(returning::Stroke { weapon, motion: act, began: self.since, timing: (wind, recover), contact: p.swing,
+                lean: p.swing.lean, thrust });
         let cam = &view.turned(lean.0 * goes + turn - view.swing_heading, lean.1 * goes + tilt);
         if dropped && !placing {
             let f = Figure::ArmSatchelRight;
@@ -693,21 +697,21 @@ impl Hands {
                 self.parry_contact = parry::contact(f, weapon, u, shift, cam, left, side, made);
             }
             let drawn = floor::HandPose { f, act, u, shift, left };
-            let grip = counter.map(|(guard, _)| gem_matter::hands::melee_grip(f, act, u, Some(guard)));
             self.last_held[draw_hand.index()] = Some(if let Some((at, turn)) = grip {
                 let part = Grains::held_part(f, gem_matter::Part { at, turn }, shift, cam, left);
                 place::Seen::at(w.seated(), weapon, drawn, part, made)
             } else { place::Seen::new(w.seated(), weapon, drawn, cam, made) });
             let open = if long_grip { self.motion.support_open(away, self.up, rest) } else { 0. };
             let b = self.arm(f, Some(weapon), p, bled);
-            if bow || shaped || bend.is_some() || long_grip || counter.is_some() {
+            if bow || shaped || grip.is_some() || long_grip {
                 let mut parts = std::mem::take(&mut out.spare[0]);
                 let mut fingers = 0.;
                 if let Some((draw, age)) = release { gem_matter::hands::bow_release(draw, age, &mut parts); }
                 else if let Some(phase) = nocking { (carried, fingers) = gem_matter::hands::bow_nocking(phase, &mut parts); }
                 else if gun && made.is_some() {
                     gem_matter::hands::shaped_gun(f, act, u, gem_core::make::proportions(weapon, made), &mut parts);
-                } else if let Some((guard, _)) = counter { gem_matter::hands::riposte(f, act, u, guard, &mut parts); }
+                } else if let Some(grip) = aligned { gem_matter::hands::regripped(f, act, u, grip, &mut parts); }
+                else if let Some((guard, _)) = counter { gem_matter::hands::riposte(f, act, u, guard, &mut parts); }
                 else { pose(f, act, u, &mut parts); }
                 let before = carried.and_then(|_| crate::weapon_mesh::bow_nock(&parts));
                 if shaped {
@@ -716,7 +720,6 @@ impl Hands {
                 }
                 if bow { string = crate::weapon_mesh::bow_nock(&parts); }
                 if let (Some(shaft), Some(from), Some(to)) = (&mut carried, before, string) { shaft.at = shaft.at + to - from; }
-                if let Some((root, lean)) = bend { bend_point(&mut parts, root, lean); }
                 if long_grip { strap::release_grip(f, &mut parts, open, draw_shift); }
                 if crossbow { out.held_crossbow_on(b, &parts, shift, cam, left, open, (act, u), (glow, hot)); }
                 else if nocking.is_some() {
@@ -733,7 +736,7 @@ impl Hands {
             }
         }
         if present && let (Weapon::Found, Some(k)) = (weapon, &p.gear.piece) {
-            let (at, to) = gem_matter::hands::melee_grip(f, act, u, counter.map(|(guard, _)| guard));
+            let (at, to) = grip.unwrap_or_else(|| gem_matter::hands::grip(f, act, u));
             let parts = in_grip(k.figure, k.grip, at, to, NEARER);
             if let Some((of, b)) = self.piece(&p.gear) { out.held_as_on(f, of, b, &parts, shift, cam, glow, hot, left); }
         }
@@ -743,8 +746,7 @@ impl Hands {
 
         if present && !planted {
             let mut parts = std::mem::take(&mut out.spare[0]);
-            if let Some(head) = fitting_parts(p, weapon, act, u, &mut parts) {
-                if let Some((root, lean)) = bend { bend_point(&mut parts, root, lean); }
+            if let Some(head) = fitting_at(p, weapon, grip.unwrap_or_else(|| gem_matter::hands::grip(f, act, u)), &mut parts) {
                 out.held_as_on(f, head, self.arm(head, None, p, 0), &parts, shift, cam, glow, hot, left);
             }
             out.spare[0] = parts;
@@ -789,20 +791,33 @@ impl Hands {
             let (closer, lift) = ready_weapon_offset(other, f);
             let returning = self.returning[off_hand.index()].filter(|stroke| stroke.weapon == other && slide == V::default())
                 .and_then(|stroke| stroke.frame(time));
-            let returning::Frame { motion, u, settled, lean } = returning.unwrap_or_default();
+            let returning::Frame { motion, u, settled, lean, point } = returning.unwrap_or_default();
             let heading = returning.map_or(0., |_| view.swing_heading);
             let cam = &view.turned(turn + ready_turn * settled + lean.0 - heading, tilt + ready_tilt * settled + lean.1);
             let shift = drift + V(-closer * settled, 0., lift * settled - 1.15 * busy - kicked * 0.10) + slide + pull(self.tight[off_hand.index()]);
+            let aligned = point.and_then(|(tip, aim)| {
+                let by = follow_point(Fit::of(f, view.tan), tip + shift, off_left, aim, u);
+                pointed_grip(gem_matter::hands::grip(f, motion, u), tip, by)
+            });
             let drawn = floor::HandPose { f, act: motion, u, shift, left: off_left };
             let made = p.loot.get(other);
-            if stow.is_none() { self.last_held[off_hand.index()] = Some(place::Seen::new(w.seated(), other, drawn, cam, made)); }
+            if stow.is_none() {
+                self.last_held[off_hand.index()] = Some(if let Some((at, turn)) = aligned {
+                    let part = Grains::held_part(f, gem_matter::Part { at, turn }, shift, cam, off_left);
+                    place::Seen::at(w.seated(), other, drawn, part, made)
+                } else { place::Seen::new(w.seated(), other, drawn, cam, made) });
+            }
             let b = self.arm(f, Some(other), p, bled);
-            if made.is_some() {
+            if made.is_some() || aligned.is_some() {
                 let mut parts = std::mem::take(&mut out.spare[0]);
-                if p.gear.info(other).balls > 0 {
+                if let Some(grip) = aligned { gem_matter::hands::regripped(f, motion, u, grip, &mut parts); }
+                else if p.gear.info(other).balls > 0 {
                     gem_matter::hands::shaped_gun(f, motion, u, gem_core::make::proportions(other, made), &mut parts);
                 } else { pose(f, motion, u, &mut parts); }
-                shape(&mut parts, other, made, motion, u, true);
+                if made.is_some() {
+                    if let Some(grip) = aligned { shape_at(&mut parts, other, made, grip, true); }
+                    else { shape(&mut parts, other, made, motion, u, true); }
+                }
                 out.held_as_on(f, f, b, &parts, shift, cam, 0., 0., off_left);
                 out.spare[0] = parts;
             } else { out.held_on(f, b, motion, u, shift, cam, 0., 0., off_left); }
@@ -812,7 +827,7 @@ impl Hands {
                 if let Some((of, b)) = self.piece(&p.gear) { out.held_as_on(f, of, b, &parts, shift, cam, 0., 0., off_left); }
             }
             let mut parts = std::mem::take(&mut out.spare[0]);
-            if let Some(head) = fitting_parts(p, other, motion, u, &mut parts) {
+            if let Some(head) = fitting_at(p, other, aligned.unwrap_or_else(|| gem_matter::hands::grip(f, motion, u)), &mut parts) {
                 out.held_as_on(f, head, self.arm(head, None, p, 0), &parts, shift, cam, 0., 0., off_left);
             }
             out.spare[0] = parts;
@@ -1137,31 +1152,89 @@ mod tests {
         }
     }
 
-    /// Upright, wide or as it was framed: a hand is as tall for its width as ever, and comes up from the lower edge.
     #[test]
-    fn a_thrust_brings_either_hand_to_the_same_line() {
-        let mut p = gem_core::Player::default();
-        p.weapon = Weapon::Spear;
-        p.weapons.push(Weapon::Spear);
-        let land = 3. / 7.;
-        let tip = p.thrust_tip(land).expect("a stock spear has a modeled point");
-        for tan in [(1., 0.56), (0.72, 0.58), (1.7, 0.63)] {
-            let fit = Fit::of(Figure::ArmSpear, tan);
-            let lean = (0.11f32, -0.07f32);
-            for left in [false, true] {
-                let by = follow_point(fit, tip, left, lean, land);
-                let root = 1.;
-                let mut parts = [gem_matter::Part { at: V(root, 0.3, -0.5), turn: gem_matter::R::ID }, gem_matter::Part { at: tip, turn: gem_matter::R::ID }];
-                let sleeve = parts[0].at;
-                bend_point(&mut parts, root, by * (1. / (tip.0 - root)));
-                assert_eq!(parts[0].at, sleeve);
-                let (x, y) = fit.seen(parts[1].at);
-                let x = if left { -x } else { x };
-                assert!((x - lean.0.tan() / tan.0).abs() < 1e-5 && (y - lean.1.tan() / tan.1).abs() < 1e-5);
-                assert_eq!(by.0, 0., "the fitted pose keeps its reach");
-                assert_eq!(follow_point(fit, tip, left, lean, 2. / 7.), V::default());
-                assert_eq!(follow_point(fit, tip, left, lean, 5. / 7.), V::default());
+    fn a_thrust_aims_either_hand_without_distorting_the_weapon_or_grip() {
+        for weapon in [Weapon::Spear, Weapon::Knife, Weapon::Pick, Weapon::Greatsword] {
+            let mut p = gem_core::Player { weapon, ..Default::default() };
+            p.weapons.push(weapon);
+            let f = weapon.arm();
+            let act = p.blow_motion(weapon);
+            let land = BLOW_LANDS;
+            let tip = p.thrust_tip(land).unwrap();
+            let old = gem_matter::hands::grip(f, act, land);
+            let (mut original, mut parts) = (Vec::new(), Vec::new());
+            pose(f, act, land, &mut original);
+            for tan in [(1., 0.56), (0.72, 0.58), (1.7, 0.63)] {
+                let fit = Fit::of(f, tan);
+                let lean = (0.11f32, -0.07f32);
+                for left in [false, true] {
+                    let by = follow_point(fit, tip, left, lean, land);
+                    let new = pointed_grip(old, tip, by).unwrap();
+                    let moved = |v| new.0 + new.1.go(old.1.back(v - old.0));
+                    let end = moved(tip);
+                    let (x, y) = fit.seen(end);
+                    let x = if left { -x } else { x };
+                    assert!((x - lean.0.tan() / tan.0).abs() < 1e-5 && (y - lean.1.tan() / tan.1).abs() < 1e-5);
+                    assert!((end.0 - tip.0).abs() < 1e-5, "the fitted pose keeps its reach");
+                    assert!(((end - new.0).len() - (tip - old.0).len()).abs() < 1e-5);
+                    gem_matter::hands::regripped(f, act, land, new, &mut parts);
+                    for slot in plan(f).slots.iter().filter(|s| s.zone == gem_matter::Zone::Held).step_by(97) {
+                        let i = slot.part as usize;
+                        assert!((parts[i].put(slot.at) - moved(original[i].put(slot.at))).len() < 0.001, "{weapon:?} warped at part {i}");
+                    }
+                    let radius = if weapon == Weapon::Spear { 0.030 } else { 0.034 };
+                    for (side, anchor) in gem_matter::hands::limb_anchors(f).into_iter().enumerate() {
+                        let Some((palm, _)) = anchor else { continue; };
+                        let sign = if side == 0 { -1. } else { 1. };
+                        let wrist = parts[palm].put(V(0.012, -(radius + 0.045) * sign, 0.));
+                        let socket = new.0 + new.1.2 * gem_matter::hands::long_grips(f)[side];
+                        assert!((wrist - socket).len() < 0.001, "{weapon:?} lost the grip");
+                    }
+                    assert_eq!(follow_point(fit, tip, left, lean, 2. / 7.), V::default());
+                    assert_eq!(follow_point(fit, tip, left, lean, 5. / 7.), V::default());
+                }
             }
+        }
+    }
+
+    #[test]
+    fn a_returning_spear_follows_the_same_point_when_the_other_hand_strikes() {
+        use gem_core::Input;
+        let mut camera = Camera::default();
+        camera.tan = (1., 0.56);
+        let pose = |hand, switch| {
+            let mut w = World::lab(5);
+            w.mobs.clear();
+            w.player.weapon = Weapon::Sword;
+            w.player.weapons = vec![Weapon::Sword, Weapon::Spear, Weapon::Knife];
+            if hand == Hand::Left { assert!(w.equip_in(hand, Weapon::Sword).is_empty()); }
+            assert!(w.equip_in(hand, Weapon::Spear).is_empty());
+            assert!(w.equip_in(hand.other(), Weapon::Knife).is_empty());
+            let mut hands = Hands::default();
+            let mut out = Grains::default();
+            let mut play = |input, w: &mut World| {
+                w.step(&input);
+                hands.hold(w, &w.events, &camera, &mut out, (640., 360.), w.time, DT, false, false, None);
+                hands.last_held[hand.index()].map(|seen| seen.grip())
+            };
+            for _ in 0..60 { play(Input::default(), &mut w); }
+            play(Input { attack: hand == Hand::Right, offhand: hand == Hand::Left, ..Default::default() }, &mut w);
+            for _ in 0..60 {
+                if w.player.act != Act::Attack { break; }
+                play(Input::default(), &mut w);
+            }
+            let grip = play(Input { attack: switch && hand == Hand::Left, offhand: switch && hand == Hand::Right,
+                ..Default::default() }, &mut w).unwrap();
+            assert_eq!(w.player.weapon, if switch { Weapon::Knife } else { Weapon::Spear });
+            let frame = hands.returning[hand.index()].unwrap().frame(w.time).unwrap();
+            assert!(frame.point.is_some() && (BLOW_LANDS..5. / 7.).contains(&frame.u), "the point was still settling");
+            grip
+        };
+        for hand in Hand::ALL {
+            let alone = pose(hand, false);
+            let switched = pose(hand, true);
+            assert!((alone.at - switched.at).len() < 0.001, "{hand:?} moved the spear's grip at the handoff");
+            assert!((alone.turn.2 - switched.turn.2).len() < 0.001, "{hand:?} moved the spear's point at the handoff");
         }
     }
 
