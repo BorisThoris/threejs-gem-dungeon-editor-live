@@ -247,7 +247,6 @@ impl Src {
         let mut n = 0;
         for (a, b, how) in MEETINGS.into_iter().filter(|m| (m.0 == of || m.1 == of) && m.2 != Meet::Melt) {
             let own = |s: Stuff| if s == of { camel.clone() } else { format!("{s:?}") };
-            if MEETINGS.len() + n >= MOST { return Err(format!("the rules keep sets of meetings in {MOST} bits, and there would be more")); }
             self.grow(BANK, "pub const MEETINGS: [(Stuff, Stuff, Meet); ", '[', &format!("({}, {}, Meet::{how:?}),", own(a), own(b)))?;
             n += 1;
         }

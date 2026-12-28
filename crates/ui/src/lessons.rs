@@ -172,7 +172,7 @@ impl Hints {
                 Ev::Pour => self.raise(Lesson::Leaks),
                 Ev::Wound => if let Some(a) = Ail::ALL.get(e.cells as usize).filter(|a| w.player.wounds.shows(**a)) { self.raise(Lesson::Hurt(*a)); },
                 // Only the bare hand has a button to turn.
-                Ev::Worked if e.cells == 0 => self.raise(Lesson::Turns),
+                Ev::Worked if e.bare_power().is_some() => self.raise(Lesson::Turns),
                 Ev::WardenStep if w.player.lamp_up => self.raise(Lesson::Press(Bind::Lamp)),
                 Ev::Hit if w.player.weapons.len() > 1 => self.raise(Lesson::Press(Bind::NextWeapon)),
                 Ev::SentrySees => self.raise(Lesson::Sentry),

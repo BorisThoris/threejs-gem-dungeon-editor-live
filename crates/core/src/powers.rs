@@ -89,7 +89,7 @@ impl World {
                 let at = self.power_spot();
                 match power { Power::Set => self.set_still(Cold::set(at), SET_SECS), Power::Draw => self.draw_in(at), Power::Mend => self.make_whole(at) }
                 self.player.ether -= power.cost();
-                self.events.push(Event { kind: Ev::Worked, x: at.x, y: at.y, h: 0.4, n: power as usize as f32, ..Default::default() });
+                self.events.push(Event::worked(self.seated(), false, power as usize, at.x, at.y));
                 self.noise(x, y, WORK_HEARD, true);
             }
             Err(why) => { self.emit(Ev::Deny, x, y, 0.); self.say(why); }

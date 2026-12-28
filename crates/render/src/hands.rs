@@ -24,6 +24,7 @@ mod pass;
 mod support;
 mod floor;
 mod fists;
+mod power;
 pub(crate) mod crossbow;
 mod place;
 mod returning;
@@ -52,14 +53,15 @@ pub struct Hands {
     parried: Option<(Weapon, Hand, f32, f32)>,
     pub(crate) parry_contact: Option<V>,
     fired: Option<(Weapon, Hand, f32)>,
-    pickup: Option<floor::Pickup>,
+    pickup: Option<floor::Pickup>, /// The power the bare hand has worked last, and when.
+    worked: Option<(gem_core::powers::Verb, f32)>,
     returning: [Option<returning::Stroke>; 2],
     placement: Option<place::Placement>, last_held: [Option<place::Seen>; 2],
     pub muzzle: Option<[f32; 3]>,
     pub(crate) ready_shaft: Option<crate::scene::ReadyShaft>,
 }
 type Worn = (u32, u32, bool, (u32, u32), u32, u64, Option<Make>);
-impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., bow_loosed: None, lever: 0., up: 0., rest: 0., tight: [0.; 2], motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, who: Delver::ALL[0], leg: None, found: None, shield: [0.; 2], jolt: [0.; 2], torch: [0.; 2], support_pass: None, torch_key: support::TORCH_KEYS, blaze: Flames::default(), bed: vec![], parried: None, parry_contact: None, fired: None, pickup: None, returning: [None; 2], placement: None, last_held: [None; 2], muzzle: None, ready_shaft: None } } }
+impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., bow_loosed: None, lever: 0., up: 0., rest: 0., tight: [0.; 2], motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, who: Delver::ALL[0], leg: None, found: None, shield: [0.; 2], jolt: [0.; 2], torch: [0.; 2], support_pass: None, torch_key: support::TORCH_KEYS, blaze: Flames::default(), bed: vec![], parried: None, parry_contact: None, fired: None, pickup: None, worked: None, returning: [None; 2], placement: None, last_held: [None; 2], muzzle: None, ready_shaft: None } } }
 
 /// Dress only the weapon. Bands run round the actual grip axis, across the joins between parts.
 fn inlay(b: &mut Body, f: Figure, m: Make) {
@@ -342,7 +344,7 @@ pub(crate) fn fist_pose(p: &gem_core::Player, side: Hand, age: f32) -> (f32, f32
 }
 
 impl Hands {
-    pub fn forget(&mut self) { self.held = None; self.since = -99.; self.draw = 0.; self.bow_loosed = None; self.lever = 0.; self.up = 0.; self.tight = [0.; 2]; self.parried = None; self.parry_contact = None; self.fired = None; self.muzzle = None; self.ready_shaft = None; self.pickup = None; self.motion.forget_lead(); self.support_pass = None; self.torch_key = support::TORCH_KEYS; self.prepare_placement(None, &[], 0.); }
+    pub fn forget(&mut self) { self.held = None; self.since = -99.; self.draw = 0.; self.bow_loosed = None; self.lever = 0.; self.up = 0.; self.tight = [0.; 2]; self.parried = None; self.parry_contact = None; self.fired = None; self.muzzle = None; self.ready_shaft = None; self.pickup = None; self.worked = None; self.motion.forget_lead(); self.support_pass = None; self.torch_key = support::TORCH_KEYS; self.prepare_placement(None, &[], 0.); }
 
     /// The body of an arm, made again when what it holds or has on has changed.
     pub(crate) fn arm(&mut self, f: Figure, w: Option<Weapon>, p: &gem_core::Player, bled: u32) -> &Body {
@@ -412,6 +414,7 @@ impl Hands {
             if let Some((seat, hand, weapon)) = e.parry() && seat == w.seated() {
                 self.parried = Some((weapon, hand, time, e.n));
             }
+            if let Some((seat, verb)) = e.bare_power() && seat == w.seated() { self.worked = Some((verb, time)); }
             if e.shooter() == Some(w.seated()) && let Some(weapon) = Weapon::from_index(e.n as usize) {
                 self.fired = Some((weapon, if e.left_shot() { Hand::Left } else { Hand::Right }, time));
             }
@@ -680,6 +683,7 @@ impl Hands {
             let by = follow_point(fit, tip + shift, left, p.swing.lean, u);
             pointed_grip(gem_matter::hands::grip(f, act, u), tip, by)
         });
+        let aligned = aligned.or_else(|| power::staff(f, act, u, p.craft.spell));
         let grip = aligned.or_else(|| counter.map(|(guard, _)| gem_matter::hands::melee_grip(f, act, u, Some(guard))));
         let lean = if thrust.is_some() { (0., 0.) } else { p.swing.lean };
         self.returning[draw_hand.index()] = (dual && present && !away && !gun && t < whole
@@ -797,14 +801,19 @@ impl Hands {
             out.spare[0] = parts;
         }
         out.fit = None;
+        let working = self.worked.filter(|_| !reaching).and_then(|(verb, at)| power::bare(p, verb, time - at))
+            .filter(|(side, _)| !placing_hand[side.index()] && !putting[side.index()]);
+        if let Some((side, bare)) = working {
+            fists::draw(out, view, side, self.arm(fists::figure(side), None, p, bled), drift, bare);
+        }
         if p.unarmed() && p.act != Act::Dead && !reaching {
             let age = p.swing_view_age(time - w.time);
             for side in Hand::ALL {
-                if !p.free_fist(side) || placing_hand[side.index()] || putting[side.index()] { continue; }
+                if working.is_some_and(|(by, _)| by == side) || !p.free_fist(side) || placing_hand[side.index()] || putting[side.index()] { continue; }
                 let (draw, outwards) = fist_pose(p, side, age);
                 let shove = p.act == Act::Attack && p.arms.hand_blow() == Some(gem_core::fists::Blow::Shove);
                 let body = self.arm(fists::figure(side), None, p, bled);
-                fists::draw(out, view, side, body, drift - V(0., 0., kicked * 0.15), (draw, outwards, shove));
+                fists::draw(out, view, side, body, drift - V(0., 0., kicked * 0.15), fists::guard((draw, outwards, shove)));
             }
         }
         for off_hand in Hand::ALL {

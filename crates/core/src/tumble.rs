@@ -16,6 +16,7 @@ use crate::state::*;
 use crate::tuning::DT;
 use crate::tuning::tumble::*;
 use crate::wall_pose::Room;
+use crate::whole::HIGH;
 use gem_matter::bones::{Bone, Frame, angle, between, corners, frame, square, within};
 use gem_matter::{Can, Figure, GRAIN, Part, R, V, Zone, plan, v};
 
@@ -200,8 +201,15 @@ impl Limp {
         for q in &of { corners(q, &mut hull); ends.push(hull.len() as u32); }
         limbs.iter().any(|l| l.mass > 0.).then_some(Limp { limbs, hull, ends, ..Limp::default() })
     }
-    /// Whether that can be: one for every bone, each on one before it.
-    pub(crate) fn sane(&self, f: Figure) -> bool { self.limbs.len() == frame(f).bones.len() && self.ends.len() == self.limbs.len() && self.ends.is_sorted() && self.ends.last().is_none_or(|n| *n as usize == self.hull.len()) && self.limbs.iter().enumerate().all(|(k, l)| l.on.is_none_or(|j| (j as usize) < k) && l.mass >= 0. && l.round > 0. && [l.at, l.v, l.spin].iter().all(|a| a.len().is_finite())) }
+    /// Whether that can be: one for every bone, each on one before it, and nothing so large or so light that a step has no number for it.
+    /// What falls upwards may leave a bone with no weight, or less.
+    pub(crate) fn sane(&self, f: Figure) -> bool {
+        let small = |v: &V| v.0.abs().larger(v.1.abs()).larger(v.2.abs()) < HIGH;
+        self.limbs.len() == frame(f).bones.len() && self.ends.len() == self.limbs.len() && self.ends.is_sorted() && self.ends.last().is_none_or(|n| *n as usize == self.hull.len()) && self.hull.iter().all(small)
+            && [self.still, self.firm, self.holds, self.dazed, self.rises, self.waits, self.tips.0, self.tips.1].iter().all(|n| n.abs() < HIGH)
+            && self.limbs.iter().enumerate().all(|(k, l)| l.on.is_none_or(|j| (j as usize) < k) && l.mass.abs() < 1e7 && (l.mass <= 0. || l.mass > 1e-6) && l.round >= LEAST_ROUND && l.round < HIGH && l.most.abs().larger(l.least.abs()) < 100.
+                && [l.at, l.v, l.spin, l.there, l.here, l.lead].iter().all(small) && [l.turn.0, l.turn.1, l.turn.2].iter().all(|c| (c.len() - 1.).abs() < 0.1))
+    }
     pub fn mass(&self) -> f32 { self.limbs.iter().map(|l| l.mass).sum() }
     pub fn middle(&self) -> V { self.limbs.iter().fold(V::default(), |a, l| a + l.at * l.mass) * (1. / self.mass().larger(1e-6)) }
 

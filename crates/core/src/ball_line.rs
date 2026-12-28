@@ -142,7 +142,9 @@ mod tests {
         w.floor.things.clear();
         w.mobs.clear();
         w.lost.clear();
+        // On its feet: whoever sleeps is met where they lie, and the aim is not helped.
         w.lab_guard(9.5, 6.5, false);
+        w.mobs[0].set(Mode::Idle);
         w.floor.tall = true;
         w.floor.ground.fill(0.);
         w.lab_stand(5.5, 6.5);

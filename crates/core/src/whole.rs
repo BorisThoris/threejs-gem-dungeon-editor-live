@@ -25,7 +25,7 @@ use std::sync::OnceLock;
 /// No world is as large as this unpacked, in bytes.
 pub(crate) const MOST: usize = 24 << 20;
 /// Nothing is as high up as this, or as quick.
-const HIGH: f32 = 1e4;
+pub(crate) const HIGH: f32 = 1e4;
 /// How far past the rim of the floor what somebody has on their mind, or cries about, may lie.
 const FLOWN: f32 = 24.;
 
@@ -346,6 +346,7 @@ impl World {
         yes(self.mobs.iter().all(|m| room(m.room) && m.id < s.next_id && (m.gone || m.mode == Mode::Dead || m.maw.len() < GRAINS_MAX)))?;
         yes(self.mobs.iter().all(|m| m.wits.wants.is_none_or(|t| t < things) && m.wits.want.is_none_or(|a| a.row < crate::appetite::APPETITES.len() && on(a.x, a.y))))?;
         yes(self.mobs.iter().all(|m| m.wits.water.into_iter().chain(m.wits.balm).chain(m.wits.heard).chain(m.wits.turn.fire).chain(m.wits.turn.root).all(|p| on(p.0, p.1))))?;
+        yes(self.mobs.iter().all(|m| m.h.abs() < HIGH && m.limp.as_ref().is_none_or(|l| l.sane(m.figure()))))?;
         yes(self.mobs.iter().all(|m| m.soul.home.into_iter().chain(m.soul.mark.map(|k| (k.x, k.y))).all(|p| near(p.0, p.1))))?;
         yes(self.mobs.iter().all(|m| m.wits.gropes.sane(near)) && s.bursts.iter().all(|b| on(b.0, b.1)))?;
         yes(self.mobs.iter().map(|m| m.body.ill).chain([p.ill]).all(|n| (0. ..=crate::tuning::poison::MOST).contains(&n)) && (0. ..=crate::tuning::poison::HEART).contains(&p.mends))?;

@@ -511,9 +511,9 @@ impl World {
             self.player.ether -= takes;
             self.noise(self.player.x, self.player.y, WORK_HEARD * noise, true);
         }
-        // One for each stroke that worked. The 1 in `cells` tells a rune from the bare hand.
+        // One for each stroke that worked, marked as a staff's and not the bare hand's.
         for v in [Some(s.first), then].into_iter().flatten() {
-            self.events.push(Event { kind: Ev::Worked, x, y, h: 0.4, n: v as usize as f32, cells: 1, ..Default::default() });
+            self.events.push(Event::worked(self.seated(), true, v as usize, x, y));
         }
         Ok(())
     }

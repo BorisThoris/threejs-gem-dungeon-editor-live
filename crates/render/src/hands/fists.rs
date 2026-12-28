@@ -7,20 +7,27 @@ pub(super) fn figure(hand: Hand) -> Figure {
     if hand == Hand::Left { Figure::ArmSatchelLeft } else { Figure::ArmSatchelRight }
 }
 
-pub(super) fn draw(out: &mut Grains, cam: &Camera, hand: Hand, body: &gem_core::ether::Body, drift: V, motion: (f32, f32, bool)) {
+/// A bare right hand: where it is, how it is turned and how far its fingers are open. The left is its mirror.
+#[derive(Clone, Copy)]
+pub(super) struct Bare { pub at: V, pub turn: R, pub open: f32 }
+
+pub(super) fn draw(out: &mut Grains, cam: &Camera, hand: Hand, body: &gem_core::ether::Body, drift: V, bare: Bare) {
     let mut parts = std::mem::take(&mut out.spare[0]);
-    let open = posed(hand, motion, &mut parts);
-    out.held_fist(figure(hand), body, &parts, drift, cam, open);
+    placed(hand, bare, &mut parts);
+    out.held_fist(figure(hand), body, &parts, drift, cam, bare.open);
     out.spare[0] = parts;
 }
 
-fn posed(hand: Hand, (draw, reach, shove): (f32, f32, bool), parts: &mut Vec<Part>) -> f32 {
+pub(super) fn guard((draw, reach, shove): (f32, f32, bool)) -> Bare {
     let open = if shove { gem_matter::smooth(0., 0.85, reach) } else { 0. };
     let guard = yaw(-0.25 - 0.15 * reach + 0.17 * draw).then(pitch(-0.28 + 0.22 * reach - 0.14 * draw));
     let pushing = aim(V(0., -1., 0.), V(0.18, 0., 1.));
-    let target = guard.blend(pushing, open);
     let at = V(0.66 + 0.41 * reach - 0.16 * draw, 0.24 - 0.115 * reach + 0.055 * draw,
         -0.20 + 0.075 * reach + 0.062 * draw);
+    Bare { at, turn: guard.blend(pushing, open), open }
+}
+
+pub(super) fn placed(hand: Hand, Bare { at, turn: target, open }: Bare, parts: &mut Vec<Part>) {
     let left = hand == Hand::Left;
     let other = |V(x, y, z)| V(x, if left { -y } else { y }, z);
     let turn = R(other(target.0), if left { -other(target.1) } else { target.1 }, other(target.2));
@@ -52,7 +59,6 @@ fn posed(hand: Hand, (draw, reach, shove): (f32, f32, bool), parts: &mut Vec<Par
         part.at = wrist + turn.go(part.at - wrist);
         part.turn = turn.then(part.turn);
     }
-    open
 }
 
 fn hand_plates(figure: Figure, cuff: usize) -> &'static [usize] {
@@ -77,7 +83,9 @@ mod tests {
         let mut parts = vec![];
         for hand in Hand::ALL {
             for (reach, shove, expect_open) in [(0., false, 0.), (1., false, 0.), (1., true, 1.), (0., true, 0.)] {
-                let open = posed(hand, (0., reach, shove), &mut parts);
+                let bare = guard((0., reach, shove));
+                placed(hand, bare, &mut parts);
+                let open = bare.open;
                 let chosen = gem_matter::hands::limb_anchors(figure(hand));
                 let (palm, cuff) = chosen[if hand == Hand::Left { 0 } else { 1 }].unwrap();
                 let side = if hand == Hand::Left { -1. } else { 1. };

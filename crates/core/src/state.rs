@@ -329,6 +329,17 @@ impl Event {
     pub(crate) fn stays_dark(&mut self) { self.cells |= Self::DARK; }
     pub fn parry_sparks(self) -> bool { self.kind == Ev::Parried && self.cells & Self::DARK == 0 }
 
+    /// A power that found something to work on, in whose seat, and whether a staff did it. Seat zero keeps the original marks.
+    pub(crate) fn worked(seat: usize, staff: bool, verb: usize, x: f32, y: f32) -> Self {
+        Self { kind: Ev::Worked, x, y, h: 0.4, n: verb as f32, cells: (seat as u64) << 1 | staff as u64, ..Default::default() }
+    }
+
+    /// The seat whose bare hand worked a power, and which. The strokes of a staff are not among them.
+    pub fn bare_power(self) -> Option<(usize, crate::powers::Verb)> {
+        if self.kind != Ev::Worked || self.cells & 1 != 0 { return None; }
+        Some(((self.cells >> 1) as usize, *crate::powers::Verb::ALL.get(self.n as usize)?))
+    }
+
     const SHIELDED_HIT: u64 = 1 << 25;
 
     pub(crate) fn impact_by(&mut self, seat: usize) {

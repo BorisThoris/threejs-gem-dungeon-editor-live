@@ -266,7 +266,8 @@ pub fn cutpurse(m: &mut Model, act: Act, t: f32) {
         Act::Walk => Pose { hand: [v(0.26, 0.10, -0.20), v(0.26, -0.10, -0.20)], ..gait(t, 0.30, 0.24, 0.05, 0.22) },
         Act::Carry => Pose { hand: [v(0.24, 0.08, 0.50), v(0.24, -0.08, 0.50)], head: (0.1, 0., 0.), ..gait(t, 0.30, 0.24, 0.05, -0.18) },
         Act::Stagger => { let k = sway(t); Pose { root: v(-0.1, 0., -0.12), lean: (-0.6 + 0.3 * k, 0.2), head: (-0.4, 0.3, 0.4 - 0.7 * k), hand: [v(0.2, -0.4, 0.2), v(0.2, 0.4, 0.1)], foot: [v(0.25, -0.05, 0.08), v(-0.1, 0.05, 0.)], ..still(t) } }
-        Act::Down => Pose { root: v(0.08, 0., -0.30), lean: (1.35, 0.25), hand: [v(0.15, 0.35, 0.25), v(0.45, 0., 0.3)], foot: [v(-0.15, 0.05, 0.), v(-0.25, 0.05, 0.)], ..still(t) },
+        // It lies on the floor where it stood. A hand that reached into the floor would lift all of it off.
+        Act::Down => Pose { root: v(-0.25, 0., -0.17), lean: (1.45, 0.25), hand: [v(0., 0.35, 0.25), v(0., 0., 0.3)], foot: [v(-0.15, 0.05, 0.05), v(-0.25, 0.05, 0.05)], ..still(t) },
         Act::Dead => { let i = Pose { sway: (0., 0.), ..still(0.) }; keys(t, 4, 9, |f| match f {
             0 => Pose { root: v(-0.12, 0., 0.05), lean: (-0.7, 0.2), head: (-0.6, 0.3, 0.4), hand: [v(0.1, -0.5, 0.2), v(0.1, 0.5, 0.2)], foot: [v(0.25, -0.05, 0.12), v(0.05, 0.05, 0.05)], sway: (0.15, 0.), ..i },
             1 => Pose { root: v(-0.05, 0., -0.18), lean: (0.5, 0.2), head: (0.5, 0., 0.3), hand: [v(0.2, -0.3, -0.2), v(0.3, 0.2, -0.2)], ..i },
