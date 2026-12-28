@@ -58,13 +58,32 @@ fn cut(share: f32, d: f32) -> World {
     still(&mut w, 0.6);
     w
 }
+/// Which way and how high to aim. Whoever is whole is met by a level ball; whoever has lost something only where there is some of them left.
+fn sights(w: &World) -> (f32, f32) {
+    use gem_matter::{V, Zone, plan};
+    let m = &w.mobs[0];
+    if m.whole() { return (w.player.face, 0.); }
+    let (mut parts, mut spare) = (vec![], [vec![], vec![]]);
+    m.stand(1., &mut parts, &mut spare);
+    let left: Vec<V> = plan(m.figure()).slots.iter().zip(&m.body.skin).filter(|(s, k)| k.held && !matches!(s.zone, Zone::Held | Zone::Loose)).map(|(s, _)| parts[s.part as usize].put(s.at)).collect();
+    if left.is_empty() { return (w.player.face, 0.); }
+    let middle = left.iter().fold(V::default(), |sum, v| sum + *v) * (1. / left.len() as f32);
+    let at = *left.iter().min_by(|a, b| (**a - middle).len().total_cmp(&(**b - middle).len())).unwrap();
+    let (dx, dy) = (at.0 - w.player.x, at.1 - w.player.y);
+    let eye = w.floor.ground_at(w.player.x, w.player.y) + w.player.eyes() - 0.1;
+    (dy.atan2(dx), (at.2 + m.z - eye).atan2(dx.hypot(dy)))
+}
+/// Pulls the trigger, and looks there until the ball is out.
+fn fires(w: &mut World, s: f32) {
+    let (a, pitch) = sights(w);
+    w.step(&Input { attack: true, aim: Some(a), pitch, ..Default::default() });
+    for _ in 0..(s * 60.) as u32 { w.step(&Input { aim: Some(a), pitch, ..Default::default() }); }
+}
 fn shoot(w: &mut World) {
-    let a = w.player.face;
     w.player.weapons.push(Weapon::Pistol);
     w.equip(Weapon::Pistol);
     w.player.ready_at = 0.;
-    w.step(&Input { attack: true, aim: Some(a), ..Default::default() });
-    still(w, 0.1);
+    fires(w, 0.1);
 }
 
 #[test]
@@ -219,10 +238,8 @@ fn a_full_floor_loses_nothing_of_worth() {
     let before = all(&w);
     turn_away(&mut w);
     (w.mobs[0].hp, w.player.ready_at) = (1, 0.);
-    let a = w.player.face;
     w.player.charges = 3;
-    w.step(&Input { attack: true, aim: Some(a), ..Default::default() });
-    still(&mut w, 0.08);
+    fires(&mut w, 0.08);
     assert_eq!(w.mobs[0].mode, Mode::Dead);
     assert!((all(&w) - before).abs() < 0.05, "{before} became {}", all(&w));
     assert!(w.grains.len() <= GRAINS_MAX);

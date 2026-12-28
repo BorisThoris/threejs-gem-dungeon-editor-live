@@ -231,8 +231,14 @@ fn what_feeds_it_can_be_cut_off() {
     let tub = |w: &World| w.floor.things.iter().position(|t| t.kind == ThingKind::Tub && t.y < 10.).unwrap();
     // The tub by the channel is there for the breaking.
     let (_, now, mut w) = fed(|w| {
-        let (x, y) = { let t = &w.floor.things[tub(w)]; (t.x, t.y) };
-        for _ in 0..8 { stand(w, x + 0.9, y); w.step(&Input { attack: true, aim: Some(std::f32::consts::PI), pitch: -0.6, ..Default::default() }); for _ in 0..50 { w.step(&Input::default()); } }
+        let i = tub(w);
+        let (x, y) = { let t = &w.floor.things[i]; (t.x, t.y) };
+        // Whoever strikes at it goes on looking at it until the blow is there.
+        for _ in 0..8 {
+            stand(w, x + 0.9, y);
+            let (aim, pitch) = w.lab_sight(i);
+            for k in 0..51 { w.step(&Input { attack: k == 0, aim: Some(aim), pitch, ..Default::default() }); }
+        }
     });
     assert!(w.floor.things[tub(&World::lab_crown(3, 0))].gone, "the tub broke");
     assert!(now < 0.45 && w.boss.as_ref().unwrap().crown.dam.is_some(), "the channel has set: {now}");

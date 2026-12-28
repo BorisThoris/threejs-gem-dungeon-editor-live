@@ -76,6 +76,15 @@ fn lands(w: &World, t: &Thing, a: f32) -> (i32, i32) {
     let (x, y) = if t.kind == ThingKind::Torch { let o = t.out(); (t.x + o.0 * 0.6, t.y + o.1 * 0.6) } else { (t.x + a.cosine(), t.y + a.sine()) };
     if w.floor.tile(x, y).open() && w.floor.tile(x, y) != Tile::Water { tile(x, y) } else { tile(t.x, t.y) }
 }
+/// How far down to look to strike the thick of what stands there: a level blade goes over what is low.
+fn down_on(w: &World, t: &Thing) -> f32 {
+    let mut parts = vec![];
+    let Some(f) = crate::props::stand(t, 0., &mut parts) else { return 0. };
+    let p = gem_matter::plan(f);
+    if p.size.1 >= EYE_H { return 0.; }
+    let middle = p.slots.iter().map(|s| parts[s.part as usize].put(s.at).2).sum::<f32>() / p.slots.len() as f32;
+    -((EYE_H - middle) / far(w, t.x, t.y).larger(PLAYER_R)).arctangent()
+}
 /// Whether a ball sent at a thing meets that first.
 fn shot_at(w: &World, t: &Thing) -> bool {
     let (d, a) = (far(w, t.x, t.y), way(w, t.x, t.y));
@@ -310,7 +319,7 @@ pub(super) fn arrived(h: &mut Habits, w: &World, e: &Errand, i: &mut Input) {
     if w.player.weapon.info().balls > 0 { (i.next, i.attack) = (true, false); return; }
     i.next = false;
     i.aim = Some(aim);
-    if ready(w, false) { h.fire.strikes(w, i, aim, 0., false); }
+    if ready(w, false) { h.fire.strikes(w, i, aim, thing.map_or(0., |t| down_on(w, t)), false); }
 }
 
 pub(super) fn reflex(h: &mut Habits, w: &World, i: &mut Input) {

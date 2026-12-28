@@ -33,7 +33,7 @@ const FLOWN: f32 = 24.;
 pub(crate) fn shape() -> u64 { static SHAPE: OnceLock<u64> = OnceLock::new(); *SHAPE.get_or_init(shape_of::<World>) }
 /// The same of a place that sleeps.
 pub(crate) fn shape_asleep() -> u64 { static SHAPE: OnceLock<u64> = OnceLock::new(); *SHAPE.get_or_init(shape_of::<Lifted>) }
-fn shape_of<T: Pack>() -> u64 { shape_sum(Shape::of::<T>()) }
+fn shape_of<T: Pack>() -> u64 { sum(&[&format!("{:x} {CELLS} {HEAPS} {:?}", Shape::of::<T>(), crate::appetite::APPETITES)]) }
 // These models were appended. The previous encodings have the same slots for every figure they could carry.
 fn earlier_figure_shapes<T: Pack>() -> [u64; 5] {
     [gem_matter::Figure::RoofTile, gem_matter::Figure::CartBraced, gem_matter::Figure::RepairBoards, gem_matter::Figure::TimberSaw, gem_matter::Figure::ShelterScreen]
@@ -50,7 +50,12 @@ fn previous_figure_place_shapes() -> &'static [u64; 5] {
 fn figure_shape_matches(text: &str, old: &[u64]) -> bool {
     old.iter().any(|&v| text == format!("{v:016x}"))
 }
-fn shape_sum(shape: u64) -> u64 { sum(&[&format!("{shape:x} {CELLS} {HEAPS} {:?} {:?}", gem_matter::bank::MEETINGS, crate::appetite::APPETITES)]) }
+// Every shape from before a pair had its own number. Those saves have places in the table in them, so they are read only while the rows
+// they knew are still the first, as they were.
+fn shape_sum(shape: u64) -> u64 {
+    let knew: Vec<_> = gem_matter::bank::MEETINGS.into_iter().take(gem_matter::bank::PLACED).collect();
+    sum(&[&format!("{shape:x} {CELLS} {HEAPS} {knew:?} {:?}", crate::appetite::APPETITES)])
+}
 fn before_item_use() -> u64 {
     static SHAPE: OnceLock<u64> = OnceLock::new();
     *SHAPE.get_or_init(|| shape_sum(Shape::version::<World>(true, true, true)))
@@ -89,6 +94,16 @@ fn world_before_mob_drive() -> u64 {
 fn place_before_mob_drive() -> u64 {
     static SHAPE: OnceLock<u64> = OnceLock::new();
     *SHAPE.get_or_init(before_mob_drive::<Lifted>)
+}
+
+fn before_pairs<T: Pack>() -> u64 { shape_sum(Shape::placed::<T>()) }
+fn world_before_pairs() -> u64 {
+    static SHAPE: OnceLock<u64> = OnceLock::new();
+    *SHAPE.get_or_init(before_pairs::<World>)
+}
+fn place_before_pairs() -> u64 {
+    static SHAPE: OnceLock<u64> = OnceLock::new();
+    *SHAPE.get_or_init(before_pairs::<Lifted>)
 }
 
 /// The line of `save_sane` that said no last, for `save_why_not`.
@@ -135,13 +150,16 @@ impl World {
         let legacy = of == format!("{:016x}", place_before_ranged_arms());
         let unlinked = legacy || of == format!("{:016x}", unlinked_place_shape()) || figure_shape_matches(of, previous_figure_place_shapes());
         let no_drive = unlinked || of == format!("{:016x}", place_before_mob_drive());
-        if !no_drive && of != format!("{:016x}", shape_asleep()) { return None; }
+        let placed = no_drive || of == format!("{:016x}", place_before_pairs());
+        if !placed && of != format!("{:016x}", shape_asleep()) { return None; }
         let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
         let mut i = In::new(&packed);
         i.before_ranged_arms = legacy;
         i.before_linked_shafts = unlinked;
         i.before_mob_drive = no_drive;
-        let l = Lifted::get(&mut i).filter(|_| i.left.is_empty() && !i.other)?;
+        i.before_pairs = placed;
+        let mut l = Lifted::get(&mut i).filter(|_| i.left.is_empty() && !i.other)?;
+        if placed { crate::scrawl::reads_places(&mut l.floor); }
         self.place_sane(l).filter(|l| l.floor.place == id)
     }
     /// It, if everything in it is something there is.
@@ -191,9 +209,10 @@ impl World {
         let legacy = no_motion || of == format!("{:016x}", world_before_ranged_arms());
         let unlinked = legacy || of == format!("{:016x}", unlinked_world_shape()) || figure_shape_matches(of, previous_figure_world_shapes());
         let no_drive = unlinked || of == format!("{:016x}", world_before_mob_drive());
-        if !no_drive && of != format!("{:016x}", shape()) { return World::resume_floor(start, above); }
+        let placed = no_drive || of == format!("{:016x}", world_before_pairs());
+        if !placed && of != format!("{:016x}", shape()) { return World::resume_floor(start, above); }
         let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
-        let (w, other) = World::save_unpack_version(&packed, old, no_motion, legacy, unlinked, no_drive);
+        let (w, other) = World::save_unpack_version(&packed, old, no_motion, legacy, unlinked, no_drive, placed);
         // The world has the shape of ours, but somebody's figure is drawn otherwise since.
         if other { return World::resume_floor(start, above); }
         let mut w = w?;
@@ -215,14 +234,15 @@ impl World {
         Some(w)
     }
     /// The world out of `save_pack`, and whether it holds a body of a blueprint that this build does not have.
-    pub fn save_unpack(packed: &[u8]) -> (Option<World>, bool) { Self::save_unpack_version(packed, false, false, false, false, false) }
-    fn save_unpack_version(packed: &[u8], old: bool, no_motion: bool, legacy: bool, unlinked: bool, no_drive: bool) -> (Option<World>, bool) {
+    pub fn save_unpack(packed: &[u8]) -> (Option<World>, bool) { Self::save_unpack_version(packed, false, false, false, false, false, false) }
+    fn save_unpack_version(packed: &[u8], old: bool, no_motion: bool, legacy: bool, unlinked: bool, no_drive: bool, placed: bool) -> (Option<World>, bool) {
         let mut i = In::new(packed);
         i.before_item_use = old;
         i.before_traversal = no_motion;
         i.before_ranged_arms = legacy;
         i.before_linked_shafts = unlinked;
         i.before_mob_drive = no_drive;
+        i.before_pairs = placed;
         let w = World::get(&mut i).and_then(|mut w| {
             if legacy {
                 let old = crate::data::Item::Bomb as usize + 1;
@@ -232,6 +252,7 @@ impl World {
                 w.lore.tint.extend(current.tint.into_iter().skip(old));
                 w.lore.charge.extend(current.charge.into_iter().skip(old));
             }
+            if placed { crate::scrawl::reads_places(&mut w.floor); }
             w.floor.count_things();
             if let Some(clocks) = crate::save::get(w.checkpoint(), "courtyard").map(str::to_owned) { w.home.read_courtyard(&clocks, None); }
             if let Some(text) = crate::save::get(w.checkpoint(), "locker") { w.home.lockers = crate::locker::Lockers::read(text)?; }
@@ -385,6 +406,20 @@ impl World {
     }
 }
 
+/// Puts what has met, in a world that has been written, as it stood there when each was a bit at its place in the table.
+#[cfg(test)]
+fn with_places(out: &mut Out, w: &World) {
+    let mut met = Out::default();
+    crate::fate::bits(&w.met).put(&mut met);
+    for (field, was) in w.fate.placed().into_iter().chain([("World.met", met.0)]) {
+        let marks = out.1.as_mut().expect("where each field begins");
+        let k = marks.iter().position(|m| m.1 == field).expect("a field of the world");
+        let range = marks[k].0..marks[k + 1].0;
+        for (at, _) in &mut marks[k + 1..] { *at = *at - range.len() + was.len(); }
+        out.0.splice(range, was);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -392,13 +427,22 @@ mod tests {
     use crate::home::Home;
     use crate::wounds::Ail;
 
-    fn unlinked_payload(value: &impl Pack) -> String {
+    /// `field` is where its creatures are written. They had no drive of their own yet, and `then` is what else was written otherwise.
+    fn unlinked_payload(value: &impl Pack, field: &str, mobs: &[Mob], then: impl Fn(&mut Out)) -> String {
         let mut out = Out(vec![], Some(vec![]));
         value.put(&mut out);
+        super::version_tests::without_mob_drive(&mut out, field, mobs);
+        then(&mut out);
         for (at, name) in out.1.unwrap().into_iter().rev() {
             if name == "Hidden.flying_shafts" { assert_eq!(out.0.remove(at), 0); }
         }
         crate::writing::letters(&miniz_oxide::deflate::compress_to_vec(&out.0, 1))
+    }
+
+    /// Nobody was on the way anywhere by a push of their own in a save of that age.
+    fn without_drive(w: &mut World) {
+        for m in &mut w.mobs { m.drive = (0., 0.); }
+        for l in &mut w.asleep.0 { for m in &mut std::sync::Arc::make_mut(l).mobs { m.drive = (0., 0.); } }
     }
 
     fn older_exact(w: &World, i: usize) -> World {
@@ -409,9 +453,9 @@ mod tests {
             else { (previous_figure_world_shapes()[i], previous_figure_place_shapes()[i]) };
         let old_world = format!("{world:016x}");
         assert_ne!(words[1], old_world);
-        let packed = unlinked_payload(w);
+        let packed = unlinked_payload(w, "World.mobs", &w.mobs, |o| with_places(o, w));
         let old_places = w.others_all().iter().map(|l| {
-            format!("{}:{place:016x}:{}", l.floor.place.0, unlinked_payload(l.as_ref()))
+            format!("{}:{place:016x}:{}", l.floor.place.0, unlinked_payload(l.as_ref(), "Lifted.mobs", &l.mobs, |_| {}))
         }).collect::<Vec<_>>().join(",");
         let check = sum(&[&old_world, &packed, &old_places, words[5]]);
         let old = format!("gem3 {old_world} {check:016x} {packed} {old_places} {}", words[5]);
@@ -425,6 +469,7 @@ mod tests {
         w.lab_under();
         for _ in 0..220 { w.step(&Input::default()); }
         w.finish_ahead();
+        without_drive(&mut w);
         for i in 0..=previous_figure_world_shapes().len() {
             let back = older_exact(&w, i);
             assert_eq!(w.save_differs(&back), None);
@@ -447,6 +492,7 @@ mod tests {
         w.lab_under();
         for _ in 0..220 { w.step(&Input::default()); }
         w.finish_ahead();
+        without_drive(&mut w);
         let mut back = older_exact(&w, previous_figure_world_shapes().len() - 1);
         assert_eq!(w.save_differs(&back), None);
         back.set_stays(true);
@@ -534,7 +580,7 @@ mod version_tests {
     use crate::Delver;
 
     /// Put the rows as the old writer did. A mob list may have been stored as a byte table.
-    fn without_mob_drive(out: &mut Out, field: &str, mobs: &[Mob]) {
+    pub(super) fn without_mob_drive(out: &mut Out, field: &str, mobs: &[Mob]) {
         struct BeforeDrive<'a>(&'a Mob);
         impl Pack for BeforeDrive<'_> {
             fn put(&self, out: &mut Out) {
@@ -588,12 +634,47 @@ mod version_tests {
         let mut world = Out(vec![], Some(vec![]));
         w.put(&mut world);
         without_mob_drive(&mut world, "World.mobs", &w.mobs);
+        with_places(&mut world, &w);
         let packed = crate::writing::letters(&miniz_oxide::deflate::compress_to_vec(&world.0, 3));
         let of = format!("{:016x}", world_before_mob_drive());
         let start = w.checkpoint_now();
         let seal = sum(&[&of, &packed, &asleep, &start]);
         let old = World::resume(&format!("gem3 {of} {seal:016x} {packed} {asleep} {start}")).expect("the older exact save");
         assert_eq!(state(&old), (w.depth, w.phase, w.player.lives, (0., 0.), (0., 0.)));
+    }
+
+    /// What was seen, tried and not paid for yet, what a wall said to whoever read it, and all the rest of the run.
+    #[test]
+    fn a_save_that_knew_meetings_by_their_places_keeps_what_was_found_out() {
+        use crate::map::ThingKind;
+        use gem_matter::bank::{PLACED, Pair};
+        let wall = |w: &World| w.floor.things.iter().position(|t| t.kind == ThingKind::Writing && !t.gone);
+        let mut w = (0..40).map(|seed| World::new(seed, Delver::Vagrant)).find(|w| wall(w).is_some()).expect("somebody has written on a wall");
+        for _ in 0..12 { w.step(&Input::default()); }
+        w.player.lives -= 1;
+        let (x, y) = (w.player.x, w.player.y);
+        w.fate_acts(true);
+        for n in [0, 7, 31, PLACED - 1] { let p = Pair::placed(n).unwrap(); w.met.add(p); w.fate_met(p, x, y); }
+        w.fate_acts(false);
+        assert_eq!((w.met.len(), w.fate.tries()), (4, 4));
+        // As that build had it, and as this one does.
+        let (i, mut then) = (wall(&w).unwrap(), w.clone());
+        let row = Pair::placed(9).unwrap();
+        (then.floor.things[i].state, then.floor.things[i].v) = (1, 9);
+        (w.floor.things[i].state, w.floor.things[i].v) = (3 + row.0 as u8, row.1 as u8);
+
+        let mut out = Out(vec![], Some(vec![]));
+        then.put(&mut out);
+        with_places(&mut out, &then);
+        let packed = crate::writing::letters(&miniz_oxide::deflate::compress_to_vec(&out.0, 3));
+        let of = format!("{:016x}", world_before_pairs());
+        assert_ne!(of, format!("{:016x}", shape()));
+        let start = w.checkpoint_now();
+        let seal = sum(&[&of, &packed, "", &start]);
+        let back = World::resume(&format!("gem2 {of} {seal:016x} {packed} {start}")).expect("the older exact save");
+        assert_eq!(w.save_differs(&back), None);
+        assert_eq!((back.time, back.player.lives, &back.met, &back.fate.tried), (w.time, w.player.lives, &w.met, &w.fate.tried));
+        assert_eq!(World::resume(&back.save_exact()).map(|r| w.save_differs(&r)), Some(None), "and as it is saved now");
     }
 
     #[test]
@@ -608,6 +689,7 @@ mod version_tests {
         let mut out = Out(vec![], Some(vec![]));
         w.put(&mut out);
         without_mob_drive(&mut out, "World.mobs", &w.mobs);
+        with_places(&mut out, &w);
         let marks = out.1.take().unwrap();
         let at = |field| marks.iter().find(|m| m.1 == field).unwrap().0;
         fn size(value: impl Pack) -> usize {

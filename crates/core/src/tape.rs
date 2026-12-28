@@ -15,7 +15,7 @@ use crate::map::ThingKind;
 use crate::state::*;
 use crate::tuning::DT;
 use crate::wounds::Bites;
-use gem_matter::Stuff;
+use gem_matter::{Stuff, bank::Pairs};
 use std::fmt::{Debug, Write};
 
 pub mod party;
@@ -479,8 +479,13 @@ struct Sum(u64);
 impl Sum {
     fn new() -> Sum { Sum(0xcbf2_9ce4_8422_2325) }
     fn n(&mut self, v: u64) { self.0 = (self.0 ^ v).wrapping_mul(0x100_0000_01b3).rotate_left(23); }
-    /// A set of meetings. The second half of it only when there is something in it, so that a tape from before there were so many still holds.
-    fn set(&mut self, v: u128) { self.n(v as u64); if v >> 64 != 0 { self.n((v >> 64) as u64); } }
+    /// A set of meetings. Those that a tape from before knew by their places in the table are a bit each, as they were there, so that it
+    /// still holds; any other is its number.
+    fn set(&mut self, v: &Pairs) {
+        const { assert!(gem_matter::bank::PLACED <= 64) };
+        self.n(v.list().iter().filter_map(|p| p.place()).fold(0u64, |bits, n| bits | 1 << n));
+        for p in v.list().iter().filter(|p| p.place().is_none()) { self.n(p.number() as u64); }
+    }
     fn i(&mut self, v: &[i32]) { for v in v { self.n(*v as u32 as u64); } }
     /// A place in a list. `usize::MAX` stands for none, and that is a smaller number in a browser.
     fn at(&mut self, v: usize) { self.n(v as u32 as u64); }
@@ -529,7 +534,7 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
             h.f(&[w.phase_t, w.time, w.dwell, w.alarm, w.heat, w.stats.seconds]);
             h.b(&[w.mapped, w.stats.floor_lamp, ways.above]);
             h.i(&[ways.by as i32, ways.dives as i32, ways.open as i32]);
-            h.set(w.met);
+            h.set(&w.met);
             for a in &streams.adrift { h.i(&[a.stuff as i32, a.on as i32, a.lit as i32]); h.f(&[a.much, a.along]); }
             for id in pair.iter().flatten() { h.n(*id as u64); }
             // Only when there is something, so that a tape from before anybody lived above still holds.
@@ -537,7 +542,7 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
             for c in w.lore.written_charge() { h.n(*c as u64); }
             for d in &w.deeds { h.n(*d as u64); }
             // What has been tried is not paid for again. How lives went is only told.
-            if fate.tried != 0 { h.set(fate.tried); }
+            if !fate.tried.is_empty() { h.set(&fate.tried); }
         }),
         part("flies", &|h| for s in &flies.swarms { h.f(&[s.x, s.y, s.r, s.high, s.out, s.shy]); h.n(s.many as u64); }),
         // The next two throws of a copy stand for the dice.
@@ -641,7 +646,7 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
             for (i, until) in &s.iced { h.n(*i as u64); h.f(&[*until]); }
         }),
         part("things", &|h| {
-            for t in &f.things { h.i(&[t.kind as i32, t.room as i32, t.state as i32, t.n]); h.f(&[t.x, t.y, t.t, t.face]); h.b(&[t.solid, t.on, t.gone]); h.t(&t.goods); h.n(t.puzzle as u64); }
+            for t in &f.things { h.i(&[t.kind as i32, t.room as i32, crate::scrawl::told(t) as i32, t.n]); h.f(&[t.x, t.y, t.t, t.face]); h.b(&[t.solid, t.on, t.gone]); h.t(&t.goods); h.n(t.puzzle as u64); }
             for k in fallen { h.t(k); }
             for t in f.things.iter().filter(|t| t.kind == ThingKind::Satchel && t.v != 0) { h.u(&[t.id, t.v as usize]); }
         }),

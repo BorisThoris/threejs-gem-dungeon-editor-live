@@ -364,10 +364,12 @@ impl World {
     /// The weapon has to meet something the stroke can work on.
     pub fn rune_hit(&mut self, x: f32, y: f32) -> bool {
         let Some(s) = self.impact_spell(false) else { return false };
+        let strain = if self.rune_armed() { 0. } else { self.rune_strain(s) };
         if let Err(why) = self.may_work(s).and_then(|_| self.strokes(s, x, y, self.player.face, false)) {
             if self.rune_armed() { self.say(why); }
             return false;
         }
+        self.player.ether = (self.player.ether - strain).larger(0.);
         self.player.craft.working.armed = false;
         true
     }

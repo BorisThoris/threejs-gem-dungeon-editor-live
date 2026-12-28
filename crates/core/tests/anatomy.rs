@@ -160,7 +160,12 @@ fn furniture_comes_apart_where_it_is_hit_and_then_falls() {
     let turn = gem_matter::yaw(props::askew(&w.floor.things[i]));
     let (sum, n) = p.body.skin.iter().zip(slots).filter(|(s, _)| !s.held).fold((0., 0.), |a, (_, s)| (a.0 + turn.go(s.at).1, a.1 + 1.));
     assert!(sum / n > 0., "the near side: {}", sum / n);
-    for _ in 0..6 { blow(&mut w, -0.9); }
+    // An edge goes in where it touches: the next ones are for the middle of what is left.
+    for _ in 0..6 {
+        if w.floor.things[i].gone { break; }
+        let (aim, pitch) = w.lab_sight(i);
+        for k in 0..60 { w.player.lives = 9; w.step(&Input { aim: Some(aim), pitch, attack: k == 0, ..Default::default() }); w.audit().unwrap(); }
+    }
     assert!(w.floor.things[i].gone && w.prop(i).is_none());
     let (x, y) = lab::CRATE;
     assert!(w.floor.flags[w.floor.idx(x, y)] & map::SOLID == 0, "and one can walk there");

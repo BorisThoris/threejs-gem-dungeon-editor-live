@@ -219,7 +219,7 @@ impl World {
         };
         let mut w = World { party: Default::default(),
             seed, cycle: 0, delver, floor, depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
-            player, grains: vec![], fires: vec![], pair: None, building: Default::default(), pools: Default::default(), caldera: Default::default(), icehouse: Default::default(), flesh: Default::default(), drift: Default::default(), props: vec![], lost: vec![], lying: vec![], bowled: vec![], stores: vec![], met: 0, fallen: vec![], growth: Default::default(), roots: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, odds: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
+            player, grains: vec![], fires: vec![], pair: None, building: Default::default(), pools: Default::default(), caldera: Default::default(), icehouse: Default::default(), flesh: Default::default(), drift: Default::default(), props: vec![], lost: vec![], lying: vec![], bowled: vec![], stores: vec![], met: Default::default(), fallen: vec![], growth: Default::default(), roots: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, odds: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
             codex: Default::default(),
             hems: Default::default(),
             streams: Default::default(),
@@ -788,6 +788,12 @@ impl World {
         // Of a bad leg and a bad floor the worse one tells, not both.
         let (gait, ground) = (p.wounds.gait(p.sprinting), if mired { MIRE } else { 1. } * if wet { 0.85 } else { 1. } * snow);
         if gait < ground { speed *= gait / ground; }
+        // What is carried tells too, but all of it together costs a sprint no more than mire does by itself: whoever runs gets away.
+        if p.sprinting {
+            let (laden, worse) = (load.gait(true), gait.smaller(ground));
+            let least = MIRE.smaller(laden).smaller(worse);
+            if laden * worse < least { speed *= least / (laden * worse); }
+        }
         speed *= 1. - (1. - LOW_GAIT) * p.motion.bend;
         if swimming { speed = SWIM_SPEED * handling; }
         self.sim.wants = (mx * speed, my * speed);
@@ -1051,7 +1057,7 @@ impl World {
         let (reach, damage) = self.with_what_is_left(w.reach, w.damage + self.cuts());
         let weapon = self.player.gear.like(self.player.weapon);
         self.events.push(Event::swing(self.seated(), x, y, weapon, false, false));
-        self.noise(x, y, noise::SWING, true);
+        self.noise(x, y, w.noise.smaller(noise::SWING), true);
         // Right to left and down, never twice the same.
         self.sim.swing_tilt = -0.5 + self.rng().between(-0.4, 0.4);
         let thrust = self.player.thrusts();
@@ -1060,6 +1066,7 @@ impl World {
         let mut fire = false;
         let mut mobs = std::mem::take(&mut self.mobs);
         let mut any = false;
+        let mut heard = 0f32;
         self.bare();
         for m in mobs.iter_mut().filter(|m| m.fightable()) {
             let (dx, dy) = (m.x - x, m.y - y);
@@ -1083,12 +1090,13 @@ impl World {
             let cut = self.aimed_at(if thrust { face } else { a }, thrust, m.z);
             let cut = if let Some(t) = &touch { self.cuts_from(m, t) } else { cut };
             self.sim.touch = touch;
-            let force = self.met(m, damage, &cut).force;
+            let met = self.met(m, damage, &cut);
             let first = self.events.len();
             self.wound_melee(m, damage, a, 0.35 * self.heft(), cut);
             let stopped = self.sim.touch.take().map_or(0., |t| t.stopped);
             let stopped = if self.events[first..].iter().any(|e| e.kind == Ev::Blocked) { stopped.larger(crate::tuning::contact::GUARD_REBUFF) } else { stopped };
-            self.sticks(m, force, stopped);
+            heard = heard.larger(self.blow_heard(met, stopped));
+            self.sticks(m, met.force, stopped);
             self.coat_lands(m, lit);
             if !ether::parts(m.kind) { self.rang(m.figure()); }
             self.charge_climbs(m);
@@ -1100,6 +1108,7 @@ impl World {
         self.mobs = mobs;
         // Furniture breaks, and what is in it falls out. A flame does not stop a blade.
         let (mut stopped, mut body) = (any, any);
+        let mut thing = false;
         let digs = self.digs_down(reach);
         for i in 0..self.floor.things.len() {
             let exact = match edge {
@@ -1109,7 +1118,7 @@ impl World {
                 EdgeStrike::Clear if self.edge_prop(&self.floor.things[i]) => continue,
                 _ => None,
             };
-            if crate::elder::is_elder(self.floor.things[i].kind) { if self.elder_struck(i, face, reach.smaller(2.), damage, thrust, lit) { (any, stopped, body) = (true, true, true); } continue; }
+            if crate::elder::is_elder(self.floor.things[i].kind) { if self.elder_struck(i, face, reach.smaller(2.), damage, thrust, lit) { (any, stopped, body, thing) = (true, true, true, true); } continue; }
             let t = &self.floor.things[i];
             let flame = is_alight(t);
             let (tx, ty, hangs) = (t.x, t.y, !is_breakable(t.kind) && !crate::perches::is_perch(t.kind));
@@ -1117,7 +1126,7 @@ impl World {
             let (dx, dy) = (t.x - x, t.y - y);
             let a = exact.map_or_else(|| dy.arctangent2(dx), |t| (t.at.1 - y).arctangent2(t.at.0 - x));
             if exact.is_none() && (dx.hypotenuse(dy) - 0.3 >= reach.smaller(2.) || angle_gap(a, face) >= arc.to_radians() || digs.is_some_and(|far| self.beside_the_pit(far, dx, dy))) { continue; }
-            any = true;
+            (any, thing) = (true, true);
             // Aimed at what bears a flame, it cuts that. A blow that goes by at any other height goes through the fire.
             let bears = flame && self.below_flame(i, dx.hypotenuse(dy));
             stopped |= !flame || bears;
@@ -1145,7 +1154,8 @@ impl World {
         if !stopped && self.ground_hewn(damage, reach) { (any, stopped) = (true, true); }
         if !stopped && self.hew(damage, reach.smaller(WALL_REACH), thrust) { (any, stopped) = (true, true); }
         { self.growth_cut(reach, arc.to_radians()); self.green_cut(reach, arc.to_radians()); }
-        if any { self.noise(x, y, noise::HIT, true); }
+        // Only what goes into a body and into nothing else may be quiet.
+        if any { self.noise(x, y, if heard > 0. && !thing { heard } else { noise::HIT }, true); }
         if stopped && !body { self.player.arms.rings(); }
         self.wear(any);
         if fire { self.light_blade(0.8); }
@@ -1422,8 +1432,14 @@ impl World {
         let mut offer = |d: f32, t: Target, text: String, px: f32, py: f32, ok: bool| {
             if best.as_ref().is_none_or(|b| d < b.0) { best = Some((d, t, Prompt { text, x: px, y: py, ok })); }
         };
+        // Whoever stands on the inn hearth and looks at somebody means them and not the fire underfoot.
+        let faces_somebody = self.mobs.iter().any(|m| {
+            let d = (m.x - x).hypotenuse(m.y - y);
+            crate::folk::is(m.kind) && d <= folk::TALKS && turn(m.x, m.y, d) <= 0.8 && self.folk_offers(m).is_some()
+        });
         for t in &self.floor.things {
             let d = (t.x - x).hypotenuse(t.y - y);
+            if faces_somebody && d < 0.55 && self.floor.is_inn_hearth(t) { continue; }
             if t.gone || d > USE_REACH + 0.6 || !self.level_with_thing(t) { continue; }
             // Of what stands close together in a satchel, the one that is looked at.
             if t.kind == ThingKind::Drop && self.satchel_at(t.x, t.y).is_some() { continue; }

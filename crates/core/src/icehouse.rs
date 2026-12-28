@@ -116,7 +116,7 @@ impl World {
     pub(crate) fn icehouse_pace(&self, id: u32) -> f32 { if self.icehouse.chills.iter().any(|c| c.who == id && c.slow > self.time) { PACE } else { 1. } }
 
     /// Finds the blocks and what lies under the ice, whoever put them there.
-    fn icehouse_look(&mut self) {
+    pub(crate) fn icehouse_look(&mut self) {
         let was = std::mem::take(&mut self.icehouse.blocks);
         let all = |k: ThingKind| self.floor.things.iter().enumerate().filter(move |(_, t)| t.kind == k && !t.gone);
         let comes = Stuff::Ice.row().warmth.comes;

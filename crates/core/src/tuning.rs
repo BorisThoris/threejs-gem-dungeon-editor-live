@@ -230,6 +230,8 @@ pub mod noise {
     pub const BOMB: f32 = 34.;
     pub const RATTLE: f32 = 22.;
     pub const CHIME: f32 = 24.;
+    /// From this hard a face on, of 0 to 1, whatever is struck rings as far as `HIT`, however light the blow was.
+    pub const RINGS_OUT: f32 = 0.8;
 }
 
 /// How much of a body a blow takes off, against how much of its health.
@@ -1047,6 +1049,9 @@ pub mod minds {
     pub const GUARD_FEELS: f32 = 0.6;
     /// How far a guard can see to one side in radians.
     pub const GUARD_VIEW: f32 = 1.3;
+    /// Seconds a guard stands and looks before it comes, and for how many after that the next it sees or hears brings it at once.
+    pub const GUARD_LOOKS: f32 = 0.6;
+    pub const GUARD_WARY: f32 = 3.;
     /// How much of the crouch must be settled to sneak, from 0 to 1.
     pub const SNEAK_BEND: f32 = 0.65;
     /// What it feels about it while it searches, beyond its own girth; for how long it does that, and how fast, as a share of how
@@ -1846,7 +1851,8 @@ pub mod fate {
     /// Ether for all the ways there are of bringing two stuffs together, if somebody finds every one in a run: a life's worth.
     pub const PURSE: usize = 100;
     /// And for the first time of each: a longer table does not pay more in all.
-    pub const PAYS: f32 = (PURSE / gem_matter::bank::MEETINGS.len()) as f32;
+    pub const PAYS: f32 = pays(gem_matter::bank::MEETINGS.len());
+    pub const fn pays(ways: usize) -> f32 { PURSE as f32 / ways as f32 }
     /// How long, and how far about, what comes of something let loose is still the doing of whoever let it; and how many
     /// such places are kept.
     pub const WAKE_S: f32 = 8.;
@@ -3972,11 +3978,18 @@ pub mod billows {
 pub mod flakes {
     /// Further from the player than this nobody says it.
     pub const SEEN: f32 = 16.;
-    /// As hard as this, and iron strikes fire on it (`Ring::hard`); and how many filings the hardest blow gives.
-    pub const STRIKES: f32 = 0.9;
+    /// How many filings the hardest blow gives, where there is a spark at all (`gem_matter::ring::clash`).
     pub const FILINGS: f32 = 70.;
     /// How hard the least blow counts that strikes fire at all.
     pub const DULL_RING: f32 = 0.35;
+    /// How much of a cut goes along the face of what it meets, and of a thrust or a hammer's blow, 0 to 1.
+    pub const CUTS: f32 = 0.6;
+    pub const THRUSTS: f32 = 0.3;
+    /// How hard two blades meet in a parry, 0 to 1, and how much of that goes along them.
+    pub const PARRIES: (f32, f32) = (0.8, 1.);
+    /// How fast the filings that stay hot go up, and aside at most, in tiles a second: they come down at the foot of the blow.
+    pub const LEAPS: f32 = 1.2;
+    pub const STRAYS: f32 = 0.6;
     /// Grains of a wall or a roof that comes down, beyond those that stay.
     pub const FALLS: u32 = 360;
     /// Drops of blood to a life lost.

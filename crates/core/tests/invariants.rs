@@ -53,6 +53,8 @@ fn a_sprint_always_gets_away_and_a_walk_never_catches_a_thief() {
     for pace in [1., SWIFT, MIRE] { assert!(DASH * pace >= warden_speed(ALARM_MAX) * ESCAPE_MARGIN); }
     // The worst leg there can be. Of it and a bad floor only the worse one tells.
     for pace in [1f32, SWIFT, MIRE] { assert!(DASH * pace.min(wounds::WORST_GAIT) >= warden_speed(ALARM_MAX) * ESCAPE_MARGIN); }
+    // Nor does what is carried, by itself or with either of them.
+    for (_, run) in gear::LOAD_GAIT { assert!(DASH * run.min(MIRE) >= warden_speed(ALARM_MAX) * ESCAPE_MARGIN); }
     const { assert!(1. - wounds::LIMP >= wounds::WORST_GAIT && THIEF_SPEED < DASH * wounds::WORST_GAIT && REAPER_SPEED < DASH * wounds::WORST_GAIT) };
     assert!(WALK < warden_speed(ALARM_MAX) && WALK > warden_speed(ALARM_HUNTS));
     const { assert!(WALK < THIEF_SPEED && THIEF_SPEED < DASH) };

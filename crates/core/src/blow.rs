@@ -5,7 +5,7 @@ use gem_matter::same::Alike;
 use crate::data::Weapon;
 use crate::ether::Cut;
 use crate::state::{Mob, World};
-use crate::tuning::{EYE_H, blow::*};
+use crate::tuning::{blow::*, contact::BOUNCES, noise};
 use gem_matter::{Stuff, plan};
 use std::sync::OnceLock;
 
@@ -41,8 +41,10 @@ impl World {
             let (mine, its) = (self.weight_behind(), m.heft());
             return Met { on, by, force: energy(mine * its / (mine + its), blow.impact_speed()) };
         }
+        // From the eye that aims, and a gun a little under it.
+        let eyes = self.sight_eye(m.z).2;
         let touched_point = matches!(cut, Cut::Ball { .. }) && self.sim.touch.is_some();
-        let mine = touched_point || matches!(cut, Cut::Blade { eye, .. } | Cut::Ball { eye, .. } if (eye.0, eye.1) == (p.x, p.y) && (eye.2 - EYE_H).abs() < 0.2);
+        let mine = touched_point || matches!(cut, Cut::Blade { eye, .. } | Cut::Ball { eye, .. } if (eye.0, eye.1) == (p.x, p.y) && (eye.2 - eyes).abs() < 0.2);
         let w = p.working_arm();
         let (by, force) = match cut {
             _ if mine && w.balls > 0 => (Stuff::Iron, energy(BALL.0, BALL.1)),
@@ -62,5 +64,14 @@ impl World {
             _ => (Stuff::Iron, energy(HARM.0 * damage.clamp(1, 8) as f32, HARM.1)),
         };
         Met { on, by, force }
+    }
+
+    /// How many tiles off a blow on a body is heard: as far as the weapon by itself where it goes into something soft, and up to `noise::HIT`
+    /// the harder what it met is and the harder it came. `stopped`: how much of it was held up. A plate or a shield that throws it back rings.
+    pub(crate) fn blow_heard(&self, met: Met, stopped: f32) -> f32 {
+        let own = self.player.working_arm().noise.smaller(noise::HIT);
+        let hard = if stopped > BOUNCES { 1. } else { (met.on.ring().hard / noise::RINGS_OUT).smaller(1.) };
+        let dull = hard.raised(4);
+        own + (noise::HIT - own) * (dull + (hard - dull) * met.force * met.force)
     }
 }

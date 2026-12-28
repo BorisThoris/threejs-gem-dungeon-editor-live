@@ -12,6 +12,7 @@ use crate::rng::Rng;
 use crate::state::*;
 use crate::tuning::DT;
 use crate::tuning::beings::*;
+use crate::tuning::minds::{GUARD_AWARE, GUARD_LOOKS, GUARD_WARY};
 use gem_matter::bank::{carries, sears};
 use gem_matter::{Can, Figure, Meet, Plan, Stuff, V, Zone, anatomy, chills, has, meet, plan};
 
@@ -153,19 +154,60 @@ impl World {
         if let Some(did) = self.change_acts(m, d, dir, speed) { return did; }
         match m.mode {
             // Awake and at its post, it sees what is in front of it.
-            Mode::Idle if !n.sleeps => { if self.watches_player(m, d, dir, WATCHES) { self.being_says(m, WAKES); m.set(Mode::Chase); m.timer = 6.; } true }
+            Mode::Idle | Mode::Seek if !n.sleeps => { self.guard_watches(m, d, dir, WATCHES); true }
             Mode::Chase if anatomy(m.figure()).mends.is_some() => self.being_seeks(m, d, speed),
             Mode::Kneel if anatomy(m.figure()).mends.is_some() => { if m.t > REBUILDS { self.being_rebuilds(m); m.set(Mode::Chase); m.timer = 6.; } true }
             _ => false,
         }
     }
-    /// A noise reaches it. One that sleeps gets up; one that stands goes to see.
+    /// A noise reaches it. One that sleeps gets up; one that stands looks where it came from.
     pub(crate) fn being_hears(&mut self, m: &mut Mob, n: &crate::sim::Noise, d: f32) {
         let Some(k) = nature(m.kind) else { return };
         if self.change_hears(m, n, d) { return; }
         if m.mode == Mode::Sleep && d <= n.r * 0.75 { m.set(Mode::Rise); self.being_says(m, WAKES); }
-        else if m.mode == Mode::Idle && !k.sleeps && n.mine && d <= n.r * 0.6 { m.set(Mode::Chase); m.timer = 4.; self.being_says(m, WAKES); }
+        else if !k.sleeps && n.mine && d <= n.r * 0.6 { self.guard_hears(m, (n.x, n.y), 4.); }
     }
+
+    // ------------------------------------------------------------ on watch
+    /// Whether it stands at a post with its eyes open. What has roots goes by what it feels.
+    fn on_watch(&self, m: &Mob) -> bool { self.paired(m) || nature(m.kind).is_some_and(|n| !n.sleeps) && anatomy(m.figure()).roots.is_none() }
+    /// One on watch that sees `far` tiles. The first it sees of somebody only makes it stop and turn its head: there is time to step back.
+    /// It goes for whoever is still there when it has looked, and at once for whoever is close or has only just been looked for.
+    pub(crate) fn guard_watches(&mut self, m: &mut Mob, d: f32, dir: f32, far: f32) {
+        let (looks, sees) = (m.mode == Mode::Seek, self.watches_player(m, d, dir, far));
+        let done = looks && m.t > GUARD_LOOKS;
+        let wary = !looks && m.timer > 0.;
+        if sees && (done || wary || d < GUARD_AWARE) { return self.guard_comes(m, 6.); }
+        if done { m.set(Mode::Idle); m.timer = GUARD_WARY; return; }
+        if looks {
+            let to = (m.ty - m.y).arctangent2(m.tx - m.x);
+            self.turn_toward(m, to);
+        } else if sees { self.guard_looks(m, (self.player.x, self.player.y)); }
+        else { m.timer = (m.timer - DT).larger(0.); }
+    }
+    /// A noise from there reaches one on watch. The first turns its head, and the next brings it for so many seconds.
+    pub(crate) fn guard_hears(&mut self, m: &mut Mob, at: (f32, f32), seconds: f32) {
+        match m.mode {
+            Mode::Idle if m.timer > 0. => self.guard_comes(m, seconds),
+            Mode::Idle => self.guard_looks(m, at),
+            Mode::Seek => (m.tx, m.ty) = at,
+            _ => {}
+        }
+    }
+    /// A blow that it did not feel, or that its shield took, still tells it that somebody is there.
+    pub(crate) fn guard_struck(&mut self, m: &mut Mob) { if matches!(m.mode, Mode::Idle | Mode::Seek) && self.on_watch(m) { self.guard_comes(m, 6.); } }
+    fn guard_looks(&mut self, m: &mut Mob, at: (f32, f32)) {
+        (m.tx, m.ty) = at;
+        m.set(Mode::Seek);
+        self.guard_calls(m);
+    }
+    fn guard_comes(&mut self, m: &mut Mob, seconds: f32) {
+        // It has said so already if it stopped to look.
+        if m.mode == Mode::Idle { self.guard_calls(m); }
+        m.set(Mode::Chase);
+        m.timer = seconds;
+    }
+    fn guard_calls(&mut self, m: &Mob) { if self.paired(m) { self.emit(Ev::BoneRise, m.x, m.y, 0.); } else { self.being_says(m, WAKES); } }
 
     // ------------------------------------------------------------ stone for stone
     /// The limb it misses most, and how much of that is left.

@@ -126,7 +126,8 @@ fn a_wall_ends_the_chain() {
 #[test]
 fn one_inscription_for_the_entire_circle() {
     let mut w = bay(Greatsword);
-    let mut m = Make::roll(52,1,Greatsword);
+    // Of iron: gem carries no mark to the edge.
+    let mut m = (52..).map(|k| Make::roll(k,1,Greatsword)).find(|m| m.material() == gem_matter::Stuff::Iron).unwrap();
     m.set_enchant(1);
     w.player.loot.put(Greatsword,m);
     w.player.ether = 80.;

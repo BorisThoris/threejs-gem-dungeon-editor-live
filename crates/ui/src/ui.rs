@@ -147,7 +147,7 @@ impl Ui {
         self.marks.events(world, events);
         self.first_tries(events);
     }
-    fn first_tries(&mut self, events: &[gem_core::Event]) { for e in events.iter().filter(|e| e.kind == gem_core::Ev::Tried) { self.say(&crate::reckoning::new_to_you(e.n as usize)); } }
+    fn first_tries(&mut self, events: &[gem_core::Event]) { for p in events.iter().filter(|e| e.kind == gem_core::Ev::Tried).filter_map(|e| gem_matter::bank::Pair::of(e.n as u16)) { self.say(&crate::reckoning::new_to_you(p)); } }
 
     /// Draws everything into `out` (cleared first) and says what the player asked for. `settings` is edited in place.
     pub fn frame(&mut self, ctx: &Ctx, settings: &mut Settings, out: &mut UiFrame) -> Vec<Action> {

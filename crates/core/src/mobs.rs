@@ -277,7 +277,7 @@ impl World {
             MobKind::Rat | MobKind::Louse | MobKind::Stoat | MobKind::Olm | MobKind::Chiton | MobKind::Moth | MobKind::Bats | MobKind::Toad | MobKind::Wisp | MobKind::Cutpurse | MobKind::Crown => false,
             k if crate::folk::is(k) || gem_matter::anatomy(m.figure()).roots.is_some() => false,
             _ if after => self.sees_player(m, true),
-            _ if m.mode != Mode::Idle => false,
+            _ if !matches!(m.mode, Mode::Idle | Mode::Seek) => false,
             _ if self.paired(m) => self.watches_player(m, d, dir, crate::tuning::pair::WATCHES),
             k => crate::beings::nature(k).is_some_and(|n| !n.sleeps) && self.watches_player(m, d, dir, crate::tuning::beings::WATCHES),
         }
@@ -336,7 +336,7 @@ impl World {
                         self.send_warden(m, n.x, n.y);
                     }
                     MobKind::Bonehand if m.mode == Mode::Sleep && d <= n.r * 0.75 => { m.set(Mode::Rise); self.emit(Ev::BoneRise, m.x, m.y, 0.); }
-                    MobKind::Bonehand if m.mode == Mode::Idle && self.paired(m) && d <= n.r * 0.75 => self.pair_wakes(m),
+                    MobKind::Bonehand if self.paired(m) && d <= n.r * 0.75 => self.guard_hears(m, (n.x, n.y), 6.),
                     MobKind::Bats if m.v == 0. && n.r >= 7. && d <= n.r * 0.7 => self.bat_stirs(m),
                     MobKind::Rat if n.r >= 5. && d <= n.r * 0.7 && !matches!(m.mode, Mode::Flee | Mode::Stagger) => { m.set(Mode::Flee); self.emit(Ev::RatSqueak, m.x, m.y, 0.); }
                     MobKind::Toad if m.v == 0. && n.r >= 5. && d <= n.r * 0.5 => self.plop(m),
@@ -575,7 +575,7 @@ impl World {
             Mode::Idle if husk => if m.t > 1.5 && d < 14. { m.set(Mode::Chase); m.timer = 6.; },
             // Nothing down here with wings lies down to sleep because it lost them.
             Mode::Idle if m.kind == MobKind::Harrier => if d < 7. { m.set(Mode::Chase); m.timer = 6.; },
-            Mode::Idle if self.paired(m) => self.pair_watches(m, d, dir),
+            Mode::Idle | Mode::Seek if self.paired(m) => self.pair_watches(m, d, dir),
             Mode::Sleep | Mode::Idle => { if m.mode == Mode::Idle && m.t > 5. { m.set(Mode::Sleep); } }
             // They may be taken away while it is still putting itself together.
             Mode::Rise if husk && !m.enough() => if m.t > HUSK_GIVES_UP { self.fall(m); m.set(Mode::Dead); m.hp = 0; self.emit(Ev::BoneDown, m.x, m.y, 0.); },
@@ -894,7 +894,8 @@ impl World {
     fn sneak_bonus(&self, m: &Mob) -> i32 {
         let p = &self.player;
         if !self.crouched_for_sneak()
-            || p.arms.heavy() || p.arms.beat > 1 || p.arms.quick || p.arms.casting
+            // A point that was drawn back goes in as well unseen as a quick one. The weapon's own great blow is no stab.
+            || p.arms.heavy() && !(p.arms.charged() && p.points_first()) || p.arms.beat > 1 || p.arms.quick || p.arms.casting
             || m.hurt_until > self.time || m.guards() || crate::folk::is(m.kind)
             || matches!(m.kind, MobKind::Warden | MobKind::Keeper | MobKind::Crown)
         { return 0; }
@@ -958,7 +959,7 @@ impl World {
             .any(|e| matches!(e.kind, Ev::Blocked | Ev::Splits) && e.mob == Some(m.kind));
         if shielded { self.events[hit].hit_shield(); }
         if let Some(seat) = attacker && (through.is_some() || shielded) { self.events[hit].impact_by(seat); }
-        let Some((damage, cut)) = through else { return };
+        let Some((damage, cut)) = through else { if attacker.is_some() { self.guard_struck(m); } return };
         let settled = self.time >= m.hurt_until;
         m.hurt_until = self.time + 0.14;
         let push = if m.kind == MobKind::Crown { 0. } else { push };
@@ -1005,6 +1006,7 @@ impl World {
             // What it does not feel does not stop it.
             k => if let Some(n) = crate::beings::nature(k).filter(|_| pushed || m.hp < had) { if damage > 0 { self.being_holed(m); } m.reel(n.flinch * if pushed { 1.2 } else { 0.4 }); },
         }
+        if attacker.is_some() { self.guard_struck(m); }
         // It is met where it stands, and goes from there.
         if let Some((a, n)) = self.adrift_throws(m.x, m.y, angle, push) { m.steps_back(a, n); } else { m.steps_back(angle, push); }
         if pushed || dealt {
@@ -1100,6 +1102,8 @@ mod sneak_tests {
         assert!(!world.eyes_on_player(), "its back is turned");
         world.mobs[0].face = 0.;
         assert!(world.eyes_on_player(), "it looks straight at them");
+        world.mobs[0].set(Mode::Seek);
+        assert!(world.eyes_on_player(), "it has stopped to look at them");
         world.player.face = 0.;
         assert!(!world.eyes_on_player(), "nobody is told of one they have not turned to");
         world.mobs[0].set(Mode::Chase);
@@ -1107,6 +1111,27 @@ mod sneak_tests {
         world.mobs[0].set(Mode::Sleep);
         world.player.face = PI;
         assert!(!world.eyes_on_player(), "it sleeps");
+    }
+
+    #[test]
+    fn a_blow_that_its_shield_takes_brings_a_guard_at_once() {
+        let (mut world, mut mob) = setup();
+        world.pair = Some([mob.id, mob.id]);
+        for (mode, by_player, then) in [(Mode::Idle, true, Mode::Chase), (Mode::Seek, true, Mode::Chase), (Mode::Seek, false, Mode::Seek)] {
+            (mob.mode, mob.face, mob.hurt_until) = (mode, 0., 0.);
+            let mut shield = crate::shields::Held::whole();
+            shield.up = 1.;
+            mob.shield = Some(shield);
+            // Straight at the middle of the board.
+            let (mut at, mut spare) = (vec![], Default::default());
+            mob.stand_shield(&world, 1., &mut at, &mut spare);
+            let board = gem_matter::plan(gem_matter::Figure::Shield);
+            let mid = board.slots.iter().fold(V::default(), |a, s| a + at[s.part as usize].put(s.at)) * (1. / board.slots.len() as f32);
+            let cut = Cut::Ball { eye: mid + V(1., 0., 0.), dir: V(-1., 0., 0.) };
+            let had = mob.hp;
+            if by_player { world.wound_from_player(&mut mob, 1, PI, 0., cut); } else { world.wound(&mut mob, 1, PI, 0., cut); }
+            assert_eq!((mob.hp, mob.mode), (had, then), "by the player: {by_player}, it was in {mode:?}");
+        }
     }
 
     #[test]
@@ -1154,5 +1179,59 @@ mod sneak_tests {
         assert!(mob.hp < unaware.hp);
         assert!(world.events.iter().any(|e| e.kind == Ev::Notice));
         assert_eq!(world.sneak_bonus(&mob), 0);
+    }
+
+    #[test]
+    fn a_drawn_stab_from_behind_counts_as_unseen() {
+        let unseen = |weapon: Weapon, special: bool| {
+            let (mut w, mut mob) = setup();
+            (mob.hp, mob.max_hp) = (90, 90);
+            w.mobs = vec![mob];
+            for t in &mut w.floor.things { t.gone = true; }
+            w.player.weapon = weapon;
+            let still = Input { aim: Some(PI), pitch: 0.15, ..Default::default() };
+            if special { w.step(&Input { heavy: true, ..still }); }
+            else {
+                let ticks = (w.player.charge_time() / DT).ceil() as usize + 2;
+                for _ in 0..ticks { w.step(&Input { combat: true, attack: true, ..still }); }
+                w.step(&still);
+                assert!(w.player.arms.charged(), "{weapon:?} was drawn back");
+            }
+            for _ in 0..90 {
+                if w.events.iter().any(|e| e.kind == Ev::Hit) { return w.notice == "Sneak strike."; }
+                w.step(&still);
+            }
+            panic!("{weapon:?} never landed");
+        };
+        assert!(unseen(Weapon::Knife, false), "a drawn point goes in unseen");
+        assert!(!unseen(Weapon::Sword, false), "a drawn edge is a wide swing");
+        assert!(!unseen(Weapon::Knife, true), "and so is the knife's own great blow");
+    }
+
+    #[test]
+    fn a_knife_in_cloth_wakes_nobody_in_the_next_room_and_a_maul_on_plate_does() {
+        let sleeps_on = |weapon: Weapon, stuff: gem_matter::Stuff| {
+            let (mut w, mut mob) = setup();
+            (mob.hp, mob.max_hp, mob.timer) = (90, 90, 9.);
+            mob.set(Mode::Stagger);
+            mob.body = crate::ether::Body::of(mob.figure(), true, mob.body.rev);
+            for s in &mut mob.body.skin { s.stuff = stuff; }
+            w.mobs = vec![mob];
+            for t in &mut w.floor.things { t.gone = true; }
+            // As far off as whoever sleeps behind the next door.
+            w.lab_guard(13.5, 6., false);
+            w.mobs[1].set(Mode::Sleep);
+            w.player.weapon = weapon;
+            let still = Input { aim: Some(PI), pitch: 0.15, ..Default::default() };
+            let mut hit = false;
+            for n in 0..60 {
+                w.step(&Input { attack: n == 0, ..still });
+                hit |= w.events.iter().any(|e| e.kind == Ev::Hit);
+            }
+            assert!(hit, "{weapon:?} never landed");
+            w.mobs[1].mode == Mode::Sleep
+        };
+        assert!(sleeps_on(Weapon::Knife, gem_matter::Stuff::Cloth), "a stab in cloth is heard where it is made");
+        assert!(!sleeps_on(Weapon::Maul, gem_matter::Stuff::Iron), "a maul on plate wakes the next one");
     }
 }

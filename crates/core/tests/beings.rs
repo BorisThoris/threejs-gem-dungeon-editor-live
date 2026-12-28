@@ -407,6 +407,56 @@ fn frozen_it_stands_still_and_one_blow_is_enough() {
     assert!(saw(&w, Ev::IceBreaks) && w.mobs.iter().all(|m| m.mode == Mode::Dead), "in pieces, and not in two");
 }
 
+// ------------------------------------------------------------ on watch
+/// One on watch, and somebody four tiles before it in the open. It has just begun to look.
+fn noticed() -> World {
+    let mut w = with(MobKind::Clockwork);
+    w.mobs[0].face = -UP;
+    (w.player.x, w.player.y) = (AT.0, AT.1 + 4.);
+    wait(&mut w, 0.1);
+    assert_eq!(w.mobs[0].mode, Mode::Seek, "it has seen somebody");
+    w
+}
+
+#[test]
+fn a_guard_looks_before_it_comes_and_forgets_whoever_steps_back() {
+    let looks = tuning::minds::GUARD_LOOKS;
+    for stays in [true, false] {
+        let mut w = noticed();
+        wait(&mut w, looks / 2.);
+        let m = &w.mobs[0];
+        assert!(m.mode == Mode::Seek && (m.x - AT.0).hypot(m.y - AT.1) < 0.05, "it stands and looks: {:?} at {} {}", m.mode, m.x, m.y);
+        // Behind its back, and too far off to be felt there.
+        if !stays { (w.player.x, w.player.y) = (AT.0, AT.1 - 2.); }
+        wait(&mut w, looks);
+        assert_eq!(w.mobs[0].mode, if stays { Mode::Chase } else { Mode::Idle }, "stays: {stays}");
+        if stays { continue; }
+        wait(&mut w, 1.);
+        assert_eq!(w.mobs[0].mode, Mode::Idle, "it has forgotten them");
+        // It is still wary, and does not look twice.
+        (w.player.x, w.player.y) = (AT.0, AT.1 + 4.);
+        wait(&mut w, 0.1);
+        assert_eq!(w.mobs[0].mode, Mode::Chase);
+    }
+}
+
+#[test]
+fn a_guard_that_is_struck_does_not_stop_to_look() {
+    let mut w = noticed();
+    let mid = middle(&w, w.mobs[0].id);
+    let eye = V(mid.0, mid.1 + 1.5, tuning::EYE_H);
+    w.lab_harm(Harm::Blunt, 1, 0., None, &Aim { eye, dir: (mid - eye).norm(), spot: (mid.0, mid.1), room: None }).unwrap();
+    assert_eq!(w.mobs[0].mode, Mode::Stagger);
+    // Whoever did it is out of its sight at once, and that is no help to them.
+    (w.player.x, w.player.y) = (AT.0, AT.1 - 2.);
+    for _ in 0..60 {
+        step(&mut w, Input::default());
+        assert!(!matches!(w.mobs[0].mode, Mode::Idle | Mode::Seek), "it stands and looks: {:?}", w.mobs[0].mode);
+        if w.mobs[0].mode == Mode::Chase { return; }
+    }
+    panic!("it does not come: {:?}", w.mobs[0].mode);
+}
+
 // ------------------------------------------------------------ all of them
 /// Left to themselves with somebody in reach, each of them hurts; and each says so beforehand.
 #[test]

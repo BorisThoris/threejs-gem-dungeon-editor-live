@@ -232,7 +232,7 @@ impl Fx {
             // What flies off alight lights the place, as much of it as there is.
             Ev::Off => if let Some((r, c, life)) = Flakes::of(e.cells).and_then(|f| flung::light(&f)) { self.flash(e.x, e.y, e.h, r, c, life); }
             Ev::Parried => {
-                if !own { self.burst(PARRY_SPARK, if cam.calm { 3 } else { 8 }, x, y, e.h, 2.2, 1.25); }
+                if !own && e.parry_sparks() { self.burst(PARRY_SPARK, if cam.calm { 3 } else { 8 }, x, y, e.h, 2.2, 1.25); }
                 if own && !cam.calm { self.shake(0.17); cam.recoil(-0.35); cam.knock += n * 0.14; }
             }
             Ev::Clang => if n > 0.35 { self.shake(0.1 * n.min(1.)); }

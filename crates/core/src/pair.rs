@@ -84,11 +84,8 @@ impl World {
         (m.z, m.pz, m.stood, m.room) = (z, z, (x, y), room);
     }
 
-    /// One of them, up and after nobody: it looks where it looks, and goes for whoever comes into that.
-    pub(crate) fn pair_watches(&mut self, m: &mut Mob, d: f32, dir: f32) {
-        if self.watches_player(m, d, dir, WATCHES) { self.pair_wakes(m); }
-    }
-    pub(crate) fn pair_wakes(&mut self, m: &mut Mob) { m.set(Mode::Chase); m.timer = 6.; self.emit(Ev::BoneRise, m.x, m.y, 0.); }
+    /// One of them, up and after nobody: it looks where it looks, and stands on watch like any other that does.
+    pub(crate) fn pair_watches(&mut self, m: &mut Mob, d: f32, dir: f32) { self.guard_watches(m, d, dir, WATCHES); }
 }
 
 #[cfg(test)]

@@ -12,7 +12,7 @@ use crate::learn::{stuff, word};
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::scrawl::*;
-use gem_matter::bank::{MEETINGS, carries, slick};
+use gem_matter::bank::{MEETINGS, PLACED, Pair, carries, slick};
 use gem_matter::{Figure, Meet, Stuff, plan};
 
 /// Who or what a stuff belongs to, in one room: it lies loose or runs, it is what a thing is made of, or it is on somebody.
@@ -140,7 +140,7 @@ impl World {
         let n = t.n.max(0) as usize;
         let mut said = all(room, n / 3);
         if !said.is_empty() { let by = n % said.len(); said.rotate_left(by); }
-        let was = match t.state { OF_ROOM => row_at(t.v as usize), OF_SHIFT => return (Says::Shift(t.v as usize), WRITINGS[t.v as usize % WRITINGS.len()].into()), _ => None };
+        let was = match t.state { OF_SHIFT => return (Says::Shift(t.v as usize), WRITINGS[t.v as usize % WRITINGS.len()].into()), _ => row_at((t.state, t.v)) };
         if let Some(r) = was { let l = said.into_iter().find(|s| s.0 == r).map(|s| s.1).or_else(|| of_row(r, n / 3)).unwrap_or_default(); return (Says::Room(r), l); }
         let read = &self.home.read;
         if let Some((r, l)) = said.iter().find(|s| !read.rows.contains(&s.0)) { return (Says::Room(*r), l.clone()); }
@@ -157,11 +157,11 @@ impl World {
         if self.floor.things[i].state == 0 {
             let read = &mut self.home.read;
             let now = match what {
-                Says::Room(r) => { read.rows.push(r); (OF_ROOM, row_no(r)) }
-                Says::Shift(k) => { if read.lines >> k & 1 == 1 { *read = Default::default(); } read.lines |= 1 << k; (OF_SHIFT, k) }
+                Says::Room(r) => { read.rows.push(r); row_no(r) }
+                Says::Shift(k) => { if read.lines >> k & 1 == 1 { *read = Default::default(); } read.lines |= 1 << k; (OF_SHIFT, k as u8) }
             };
             let t = &mut self.floor.things[i];
-            (t.state, t.v) = (now.0, now.1 as u8);
+            (t.state, t.v) = now;
         }
         self.say(format!("Scratched in the wall: \u{201c}{line}\u{201d}"));
     }
@@ -191,13 +191,28 @@ impl Clue {
     }
 }
 
-/// `state` of a writing that has been read: it spoke of its room, or it is one of the old lines.
-const OF_ROOM: u8 = 1;
+/// `state` of a writing that has been read: it is one of the old lines, and `v` is which; or, from `OF_ROOM` on, it spoke of its room, and
+/// what is over is the first stuff of its row and `v` the second. Both have a byte, so the two do not fit into `v` as one number.
 const OF_SHIFT: u8 = 2;
+const OF_ROOM: u8 = 3;
+/// It spoke of its room, in a save that knew the rows by their places in the table; and what a tape counts for such a one still.
+const BY_PLACE: u8 = 1;
+const _: () = assert!(Stuff::ALL.len() + OF_ROOM as usize <= 256);
 enum Says { Room(Row), Shift(usize) }
-/// The number of a row, for the thing it is written on: those of the table, and after them the stuffs by themselves.
-fn row_no(r: Row) -> usize { MEETINGS.iter().position(|m| (m.0, m.1) == r).unwrap_or(MEETINGS.len() + r.0 as usize) }
-fn row_at(n: usize) -> Option<Row> { MEETINGS.get(n).map(|m| (m.0, m.1)).or_else(|| Stuff::ALL.into_iter().find(|s| MEETINGS.len() + *s as usize == n).map(|s| (s, s))) }
+/// A row as the thing it is written on keeps it, in `state` and `v`, and back. It goes by the stuffs, so it means the same two whatever
+/// else comes into the table.
+fn row_no(r: Row) -> (u8, u8) { (OF_ROOM + r.0 as u8, r.1 as u8) }
+fn row_at(n: (u8, u8)) -> Option<Row> { Some((*Stuff::ALL.get(n.0.checked_sub(OF_ROOM)? as usize)?, *Stuff::ALL.get(n.1 as usize)?)) }
+/// The walls of a floor out of a save from before that. `v` was the place of the row, and after all of those came the stuffs by themselves.
+pub(crate) fn reads_places(f: &mut Floor) {
+    for t in f.things.iter_mut().filter(|t| t.kind == ThingKind::Writing && t.state == BY_PLACE) {
+        let n = t.v as usize;
+        let was = Pair::placed(n).map(|p| (p.0, p.1)).or_else(|| Stuff::ALL.get(n.checked_sub(PLACED)?).map(|s| (*s, *s)));
+        (t.state, t.v) = was.map_or((0, 0), row_no);
+    }
+}
+/// What a tape counts of a thing's `state`: of a wall that it has been read, and not what it spoke of.
+pub(crate) fn told(t: &Thing) -> u8 { if t.kind == ThingKind::Writing && t.state >= OF_ROOM { BY_PLACE } else { t.state } }
 fn of_row(r: Row, pick: usize) -> Option<String> { MEETINGS.iter().find(|m| (m.0, m.1) == r).map(|m| line(m.0, m.1, m.2, false, pick)).or_else(|| underfoot(r.0, pick)) }
 
 /// What has been read on walls: which of the old lines, a bit for each, and of which rows of the table.
@@ -211,7 +226,7 @@ impl Read {
         let mut all = s.split(',');
         let lines = all.next().and_then(|n| u32::from_str_radix(n, 16).ok()).unwrap_or(0) & ((1 << WRITINGS.len()) - 1);
         let mut rows = vec![];
-        for r in all.filter_map(|r| { let (a, b) = r.split_once('-')?; Some((stuff(a)?, stuff(b)?)) }) { if row_at(row_no(r)) == Some(r) && !rows.contains(&r) { rows.push(r); } }
+        for r in all.filter_map(|r| { let (a, b) = r.split_once('-')?; Some((stuff(a)?, stuff(b)?)) }) { if (r.0 == r.1 || Pair(r.0, r.1).how().is_some()) && !rows.contains(&r) { rows.push(r); } }
         Read { lines, rows }
     }
 }
@@ -237,6 +252,23 @@ mod tests {
         assert!(all(&NOTHING, 0).is_empty());
         // What only stands about says nothing: neither can get to the other.
         assert!(all(&room(&[(Stuff::Iron, WORN), (Stuff::Stone, WORN)]), 0).is_empty());
+    }
+    /// What a wall keeps is the two stuffs themselves: nothing about it goes by how long the table is or where a row stands in it.
+    #[test]
+    fn a_writing_names_the_same_two_after_a_meeting_is_added() {
+        assert_eq!((row_no((Stuff::Oil, Stuff::Ember)), row_no((Stuff::Water, Stuff::Water))), ((16, 8), (14, 11)));
+        let mut f = World::lab(5).floor;
+        let i = f.add_thing(ThingKind::Writing, 6.98, 8.5, 0).id;
+        // One read before that says the same as well, by a row and by one stuff alone.
+        for (n, r) in Pair::all().take(PLACED).map(|p| (p.0, p.1)).chain(Stuff::ALL.map(|s| (s, s))).enumerate() {
+            assert_eq!(row_at(row_no(r)), Some(r));
+            (f.things[i].state, f.things[i].v) = (BY_PLACE, n as u8);
+            reads_places(&mut f);
+            let t = &f.things[i];
+            assert_eq!((row_at((t.state, t.v)), told(t)), (Some(r), BY_PLACE), "{n}");
+        }
+        // Not read yet, or one of the old lines.
+        assert_eq!(([0, BY_PLACE, OF_SHIFT].map(|s| row_at((s, 0))), row_at((OF_ROOM, u8::MAX))), ([None; 3], None));
     }
     #[test]
     fn what_eats_iron_is_told_of_whoever_sleeps_in_it() {

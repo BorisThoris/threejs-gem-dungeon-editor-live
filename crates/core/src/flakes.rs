@@ -2,15 +2,15 @@
 //! it, in one event (`Ev::Off`), and whoever draws or sounds it asks the bank what such a stuff does when it flies.
 //!
 //! These are the grains nobody will miss: real loose ones (`World::free`) are not counted in it, so nothing is seen twice, and nothing in
-//! the rules follows from it.
+//! the rules follows from it. The few filings of a hard blow that are hot still when they land are real ones (`World::clash_at`).
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
-use crate::ether::Skin;
+use crate::ether::{Grain, Skin};
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::flakes::*;
-use gem_matter::{Figure, Stuff, anatomy, bank::sears, lay::{self, Side}};
+use gem_matter::{Figure, Stuff, Zone, anatomy, bank::sears, lay::{self, Side}, plan, ring::clash};
 
 /// Grains on their way off something.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -95,8 +95,54 @@ impl World {
     }
     /// Filings, where something as hard as iron meets iron or stone; on wood and flesh there are none. `k`: how hard, 0 to 1.
     pub(crate) fn strikes_fire(&mut self, on: Stuff, at: (f32, f32, f32), way: Option<f32>, k: f32) {
-        if on.ring().hard < STRIKES || on.breaks() == gem_matter::breaks::Breaks::Shatters && !gem_matter::bank::sparks(on) { return; }
-        self.off(Flakes { of: Stuff::Iron, rgb: colour(Stuff::Iron), lost: (FILINGS * k.clamp(0.1, 1.)) as u32, speed: 1.8 + 2.6 * k, up: 1.1, how: How::Glowing }, at, way);
+        if clash(Stuff::Iron, on, k, 1.).born > 0. { self.filings(Stuff::Iron, at, way, k); }
+    }
+    fn filings(&mut self, of: Stuff, at: (f32, f32, f32), way: Option<f32>, k: f32) {
+        self.off(Flakes { of, rgb: colour(of), lost: (FILINGS * k.clamp(0.1, 1.)) as u32, speed: 1.8 + 2.6 * k, up: 1.1, how: How::Glowing }, at, way);
+    }
+    /// What the player strikes with: what is bound over the edge, or what the weapon is made of, as far as there is metal in its pattern.
+    /// A haft that has lost its head is only a haft.
+    pub(crate) fn strikes_with(&self) -> Stuff {
+        let (p, w) = (&self.player, self.player.weapon);
+        if p.gear.bound.edges[w as usize].is_some() || p.found().is_some() { return self.blade_is(); }
+        let mut there = plan(crate::blows::arm(w)).slots.iter().enumerate().filter(|(i, s)| s.zone == Zone::Held && p.gear.there(w, *i)).map(|(_, s)| s.stuff);
+        let first = there.next().unwrap_or(Stuff::Wood);
+        if !first.goes().metal && !there.any(|s| s.goes().metal) { return first; }
+        p.loot.get(w).map_or(Stuff::Iron, |m| m.material())
+    }
+    /// `by` and `on` have met at a place, so hard and so much of it along the face, both 0 to 1. Filings fly if the two make a spark, and
+    /// a few of them are real: they come down at the foot of the blow, and light there what a dropped flame would.
+    pub(crate) fn clash_at(&mut self, by: Stuff, on: Stuff, at: (f32, f32, f32), way: Option<f32>, (force, across): (f32, f32)) {
+        let c = clash(by, on, force, across);
+        if c.born <= 0. { return; }
+        self.filings(c.of, at, way, force.larger(DULL_RING));
+        let (x, y) = self.home(at.0, at.1, at.2, self.within(at.0, at.1));
+        for k in 0..c.grains {
+            // The first goes straight up and down. Which way the others go is no throw of the run's dice.
+            let h = crate::paving::hash((x * 64.) as i32, (y * 64.) as i32, self.sim.beat as i32, k);
+            let (s, u) = ((h & 1023) as f32 / 1024. * std::f32::consts::TAU).sine_cosine();
+            let v = if k == 0 { 0. } else { STRAYS * (h >> 10 & 1023) as f32 / 1023. };
+            self.free(Grain { heat: c.born, ..Grain::dust(x, y, at.2, (u * v, s * v, LEAPS), c.of, colour(c.of)) });
+        }
+    }
+    /// A blow has met something hard in a body, a shield or a piece of furniture, and `stopped` of it was stopped there. The player's
+    /// weapon strikes with what it is of. A ball, a boot and the blow of somebody else count as iron, and what they strike off is only seen.
+    pub(crate) fn blow_clashes(&mut self, on: Stuff, at: (f32, f32, f32), back: f32, stopped: f32, cuts: bool) {
+        let mine = self.sim.edge.is_some() && self.sim.force.is_some() && !self.sim.fist && self.player.holds().balls == 0;
+        if !mine { return self.strikes_fire(on, at, Some(back), stopped.larger(DULL_RING)); }
+        self.clash_at(self.strikes_with(), on, at, Some(back), (stopped, if cuts { CUTS } else { THRUSTS }));
+    }
+    /// Somebody's weapon, of `on` where it was met, has been turned aside by the player's. Two that make no spark only knock.
+    pub(crate) fn blades_meet(&mut self, m: &Mob, on: Stuff) {
+        let (by, p) = (self.strikes_with(), &self.player);
+        let at = ((p.x + m.x) * 0.5, (p.y + m.y) * 0.5, crate::tuning::EYE_H - 0.25);
+        if clash(by, on, PARRIES.0, PARRIES.1).born <= 0. && let Some(e) = self.events.iter_mut().rev().find(|e| e.kind == Ev::Parried) { e.stays_dark(); }
+        self.clash_at(by, on, at, None, PARRIES);
+    }
+    /// Whether a flame that is dropped here would find something to burn that lies or grows on the floor.
+    pub(crate) fn floor_burns(&self, x: f32, y: f32) -> bool {
+        let (tx, ty) = (x.floor() as i32, y.floor() as i32);
+        self.fuel_on(tx, ty) > 0. || self.growth_fuel(tx, ty) > 0. || self.green_fuel(tx, ty) > 0.
     }
     /// So many grains of it fly off alight.
     fn throws_hot(&mut self, of: Stuff, lost: u32, at: (f32, f32, f32), way: Option<f32>, speed: f32, up: f32) { self.off(Flakes { of, rgb: colour(of), lost, speed, up, how: How::Glowing }, at, way); }
@@ -302,7 +348,7 @@ mod tests {
                 w.mar(m, up as f32 * 0.2, 2.);
                 let off = offs(&w);
                 let f = off.iter().find(|o| o.1.how == How::Broken).expect("something came out").1;
-                assert_eq!(off.iter().any(|o| o.1.how == How::Glowing), f.of.ring().hard >= STRIKES, "{:?}", f.of);
+                assert_eq!(off.iter().any(|o| o.1.how == How::Glowing), clash(Stuff::Iron, f.of, 1., 1.).born > 0., "{:?}", f.of);
                 n += 1;
                 of += (f.of == most) as i32;
             } }

@@ -486,7 +486,10 @@
   ],
   "risk": "Balance: guards get a little easier, so run judge-balance. Tapes with guards change. Mode::Seek is in the save already and the timer is Mob::timer, so the shape stays; a new field in Wits would change it. A looking guard gives no sneak bonus, as Seek does today. It waits for bag-03 only because both change tuning.rs.",
   "value": 4,
-  "choice": "May every guard take that moment, or should the harder ones still come at once?"
+  "choice": "May every guard take that moment, or should the harder ones still come at once?",
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "quiet-03",

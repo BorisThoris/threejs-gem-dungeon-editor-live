@@ -198,8 +198,8 @@ pub struct World {
     pub building: crate::building::Building, pub pools: crate::wet::Pools, pub caldera: crate::caldera::Rock, pub icehouse: crate::icehouse::Ice, pub flesh: crate::gullet::Flesh, pub drift: crate::adrift::Drift, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>, /// Loose things that have been moved, and how they lie.
     pub lying: Vec<crate::lying::Lies>, /// What a push has sent off whole, and what is still in it.
     pub bowled: Vec<crate::bowled::Bowled>, /// What is held back behind gates.
-    pub stores: Vec<crate::store::Store>, /// Rows of `gem_matter::MEETINGS` that have come about where the player could see it, a bit each.
-    pub met: u128, /// What stuffs and creatures have done in front of the player.
+    pub stores: Vec<crate::store::Store>, /// Which two stuffs have met where the player could see it.
+    pub met: gem_matter::bank::Pairs, /// What stuffs and creatures have done in front of the player.
     pub codex: crate::codex::Seen, /// What went down before the player did, and lies on the floor below.
     pub fallen: Vec<crate::ground::Fallen>, /// What grows, in cells like the pools'.
     pub growth: crate::wet::Pools, /// What creeps over the walls.
@@ -318,8 +318,14 @@ impl Event {
     pub fn parry(self) -> Option<(usize, crate::wield::Hand, Weapon)> {
         if self.kind != Ev::Parried { return None; }
         let weapon = Weapon::from_index((self.cells & 255) as usize)?;
-        Some(((self.cells >> 9) as usize, crate::wield::Hand::ALL[(self.cells >> 8 & 1) as usize], weapon))
+        Some(((self.cells >> 9 & 127) as usize, crate::wield::Hand::ALL[(self.cells >> 8 & 1) as usize], weapon))
     }
+
+    const DARK: u64 = 1 << 16;
+
+    /// The two that met in a parry make no spark between them.
+    pub(crate) fn stays_dark(&mut self) { self.cells |= Self::DARK; }
+    pub fn parry_sparks(self) -> bool { self.kind == Ev::Parried && self.cells & Self::DARK == 0 }
 
     const SHIELDED_HIT: u64 = 1 << 25;
 
@@ -461,7 +467,7 @@ pub enum Ev {
     Ratchet,
     /// A slime.
     Slosh,
-    /// Two stuffs have been brought together for the first time in this run. n: which of `MEETINGS`.
+    /// Two stuffs have been brought together for the first time in this run. n: which, as `Pair::number`.
     Tried,
     /// Thin ground cracks. n: how much of it is gone, 0 to 1. And then it goes; and somebody who went with it lands.
     GroundCracks,

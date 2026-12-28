@@ -198,7 +198,8 @@ fn set_through_it_is_a_statue_and_one_blow_is_enough() {
     pin(&mut w, 3.);
     assert!(w.mobs[0].stiff() && own(&w) == 1);
     let at = (w.mobs[0].x, w.mobs[0].y);
-    (w.player.x, w.player.y) = (AT.0, AT.1 + 1.);
+    // A step off, where it would come and strike if it could. Whoever stands against its arms leans on it, and that moves it.
+    (w.player.x, w.player.y) = (AT.0, AT.1 + 1.5);
     w.mobs[0].set(Mode::Chase);
     hunts(&mut w, 2.);
     assert_eq!((w.mobs[0].x, w.mobs[0].y, w.player.lives), (at.0, at.1, 9), "it cannot bend");
@@ -214,7 +215,7 @@ fn what_has_set_breaks_off_in_lumps() {
     let legs = |wetted: bool, a: Weapon, old: bool| {
         let mut w = cinder();
         // Nothing is new to them, or slag in water would pay for itself.
-        w.fate.tried = !0;
+        w.fate.tried = gem_matter::bank::Pair::all().collect();
         pin(&mut w, 0.1);
         wield(&mut w, a);
         if wetted { wet(&mut w, 0.7); }

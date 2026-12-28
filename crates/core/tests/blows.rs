@@ -85,8 +85,10 @@ fn a_roof_is_a_hammer_too() {
     // A bomb brings it down, and he is under the first of it.
     let b = w.floor.add_thing(gem_core::map::ThingKind::Bomb, 7.5, 7.5, 0);
     (b.on, b.t) = (true, 0.01);
-    while !saw(&w, Ev::RoofFall) { w.mobs[0].set(Mode::Stagger); if let Some(f) = w.building.falls.iter().min_by(|a, b| a.at.total_cmp(&b.at)) { (w.mobs[0].x, w.mobs[0].y) = (f.x, f.y); } w.events.clear(); w.step(&Input::default()); w.audit().unwrap(); }
+    // The grains of it strike whoever they meet, and that may be a moment before the first of them is on the floor, or after.
+    let (mut fell, mut crunched, mut left_to_go) = (false, false, 120);
+    while !(fell && crunched) && left_to_go > 0 { w.mobs[0].set(Mode::Stagger); if let Some(f) = w.building.falls.iter().min_by(|a, b| a.at.total_cmp(&b.at)) { (w.mobs[0].x, w.mobs[0].y) = (f.x, f.y); } w.events.clear(); w.step(&Input::default()); w.audit().unwrap(); fell |= saw(&w, Ev::RoofFall); crunched |= saw(&w, Ev::Crunch); if fell { left_to_go -= 1; } }
     let n = |e: Ev| w.events.iter().find(|x| x.kind == e).map(|x| (x.n, x.cells));
     println!("clang {:?} crunch {:?}, iron {:.2}, head {:.2}, life {}", n(Ev::Clang), n(Ev::Crunch), left(&w, iron), left(&w, |s| s.zone == Zone::Head && !s.worn), w.mobs[0].hp);
-    assert!(w.floor.things[i].gone && saw(&w, Ev::Crunch) && left(&w, iron) > 0.95);
+    assert!(w.floor.things[i].gone && crunched && left(&w, iron) > 0.95);
 }

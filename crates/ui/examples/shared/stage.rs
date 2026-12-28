@@ -361,7 +361,7 @@ pub fn scenes() -> Vec<Scene> {
     w.ended_by = by;
     w.fate.losses = vec![blow("a sac, from too near", 1), blow("your own shot, through the wet", 1), blow("a fire that running slag had lit", 2), blow(by, 2)];
     w.fate.help = vec![Help::Wear, Help::Charge(gem_matter::Stuff::Water)];
-    w.fate.tried = 0b1011;
+    w.fate.tried = gem_matter::bank::Pair::all().take(3).collect();
     w.deeds = vec![Deed::Bombed, Deed::Unscathed, Deed::ThreeWays, Deed::Conductor, Deed::Doused];
     v.push(s("lost_told", Some(w.clone()), false, vec![]));
     // And as it mostly is.

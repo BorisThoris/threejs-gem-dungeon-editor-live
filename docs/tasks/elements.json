@@ -104,7 +104,10 @@
    "npm run test:case -- generation the_same_seed_is_the_same_floor_everywhere"
   ],
   "risk": "CHANGES THE SAVE SHAPE: running saves go back to the start of their floor, unless a reader of the old shape is added as for before_mob_drive (whole.rs:84). Learnt text is kept by names (a+b) and survives. Sorted lists, no HashMap, or party play parts. party.rs has somebody else's uncommitted edits, so its lines may move. PAYS is 2 now and stays 2 at 50 pairs. A writing on a wall keeps its number in Thing.v (scrawl.rs:160), so the floor fingerprint may have to be renewed on purpose.",
-  "value": 5
+  "value": 5,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "elem-04",
@@ -607,7 +610,10 @@
    "scripts/ether-build exec cargo run -p gem_core --release --example sweep -- --runs 200 --styles plain"
   ],
   "risk": "INTENDED RULE CHANGE: beings.rs asserts that a Gob's splits is none, and save.rs that a wounded slime is exactly 2 Gobs; both have to say the new rule. Balance: several at once may kill new players, so sweep. stats.kills counts each piece, as it does now with two. No save shape change. Four players cutting at once: order by seat.",
-  "value": 4
+  "value": 4,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "elem-18",

@@ -9,7 +9,7 @@ use crate::state::*;
 use crate::tuning::{EYE_H, FLOORS, picks::*};
 use crate::lost::Lost;
 use crate::takes::{Piece, apart, firm, holdable};
-use gem_matter::{Figure, Stuff, Zone, arms::{Force, force}, bank::{sparks, turns}, breaks::Breaks};
+use gem_matter::{Figure, Stuff, Zone, arms::{Force, force}, bank::turns, breaks::Breaks};
 
 const WARDED: &str = "The ward holds the paving.";
 const LINING: &str = "The point rings on iron. Somebody below has built against this.";
@@ -311,10 +311,9 @@ impl World {
     pub(crate) fn struck_stuff(&mut self, of: Stuff, x: f32, y: f32, h: f32, damage: i32) {
         let wood = of.bears().breaks == Breaks::Splinters;
         if !wood && of.row().edge >= Stuff::Iron.row().edge { self.events.push(Event { kind: Ev::Clang, x, y, n: 0.25, h, ..Default::default() }); }
-        // The sparks fall at the foot of it, on whatever lies there. What is bound over the edge is what strikes.
-        let held = || gem_matter::plan(crate::blows::arm(self.player.weapon)).slots.iter().any(|s| s.zone == gem_matter::Zone::Held && s.stuff.goes().metal);
-        let iron = !self.sim.fist && self.player.gear.bound.edges[self.player.weapon as usize].map_or_else(held, |e| e.stuff.goes().metal);
-        if iron && sparks(of) { self.ignite_by(x, y, 0., crate::blame::Spark::You); }
+        // The sparks fall at the foot of it, on whatever lies or grows there, and catch nowhere else.
+        let hot = !self.sim.fist && gem_matter::ring::clash(self.strikes_with(), of, 1., crate::tuning::flakes::CUTS).grains > 0;
+        if hot && self.floor_burns(x, y) { self.ignite_by(x, y, 0., crate::blame::Spark::You); }
         self.events.push(Event { kind: Ev::Chip, x, y, n: if wood { Figure::Crate } else { Figure::Pillar } as usize as f32, h, cells: damage.max(0) as u64 * 40, mob: None });
     }
 

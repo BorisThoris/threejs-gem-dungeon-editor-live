@@ -166,7 +166,7 @@ impl World {
         s.player.gems = player.gems;
         s.player.owed = player.owed;
         swap(&mut s.player.known, &mut player.known);
-        s.fate.tried = fate.tried;
+        s.fate.tried.clone_from(&fate.tried);
         swap(&mut s.player, player);
         swap(&mut s.delver, delver);
         swap(&mut s.prompt, prompt);

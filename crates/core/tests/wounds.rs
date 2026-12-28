@@ -388,7 +388,7 @@ fn wounds_go_down_the_stair_and_into_the_save() {
     let was = all(&w);
     let i = near(&mut w, ThingKind::Stairs, false);
     let _ = i;
-    use_it(&mut w, "go down");
+    use_it(&mut w, "Go down");
     let s = w.checkpoint().to_string();
     assert!(s.contains(" wounds="), "{s}");
     let r = World::resume(&s).expect("its own save");

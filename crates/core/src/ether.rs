@@ -874,7 +874,7 @@ impl World {
         let rings = stopped > 0.25;
         if let Some((at, stuff)) = plate_hit.filter(|_| rings) {
             let back = push.1.arctangent2(push.0) + std::f32::consts::PI;
-            self.strikes_fire(stuff, (at.0, at.1, at.2), Some(back), stopped.larger(crate::tuning::flakes::DULL_RING));
+            self.blow_clashes(stuff, (at.0, at.1, at.2), back, stopped, matches!(cut, Cut::Blade { .. }));
             self.events.push(Event { kind: Ev::Clang, x: at.0, y: at.1, h: at.2, n: stopped, cells: off.len() as u64, mob: blow.who.map(|w| w.0) });
         }
         if off.is_empty() { cool(b, &warm); (s.off, s.warm) = (off, warm); self.sim.cut = s; return done; }
@@ -923,7 +923,7 @@ impl World {
         let at = mid[(n > 0) as usize];
         let (spot, back) = ((at.0, at.1, at.2), (push.1).arctangent2(push.0) + std::f32::consts::PI);
         self.off_all(&unkept, spot, (-push.0 * 1.6, -push.1 * 1.6, 1.3));
-        if let Some(s) = met.filter(|_| rings && plate_hit.is_none() || blow.built) { self.strikes_fire(s, spot, Some(back), stopped.larger(crate::tuning::flakes::DULL_RING)); }
+        if let Some(s) = met.filter(|_| rings && plate_hit.is_none() || blow.built) { self.blow_clashes(s, spot, back, stopped, matches!(cut, Cut::Blade { .. })); }
         self.prism_rings(f, at, stopped, blow.who);
         if rings && plate_hit.is_none() { self.events.push(Event { kind: Ev::Clang, x: at.0, y: at.1, h: at.2, n: stopped, cells: off.len() as u64, mob: blow.who.map(|w| w.0) }); }
         if !done && s.broke.len() >= HEARD { self.events.push(Event { kind: Ev::Crunch, x: place.0, y: place.1, h: place.2, n: self.sim.felt, cells: s.broke.len() as u64, mob: blow.who.map(|w| w.0) }); }
@@ -1574,7 +1574,8 @@ impl World {
         m.hp = 1;
         m.face = (py - y).arctangent2(px - x);
         m.set(Mode::Rise);
-        self.events.push(Event { kind: Ev::HuskRise, x, y, h: 0.8, n: cost, cells: 0, mob: Some(MobKind::Husk) });
+        let who = Some(m.kind);
+        self.events.push(Event { kind: Ev::HuskRise, x, y, h: 0.8, n: cost, cells: 0, mob: who });
         self.noise(x, y, noise::HIT, false);
         if !self.sim.told_husk && self.news(x, y) { self.sim.told_husk = true; self.say("You left the pieces. They have found each other."); }
     }
@@ -1832,7 +1833,7 @@ impl World {
     fn pull(&mut self) {
         let Some(k) = self.mobs.iter().position(|m| m.kind == MobKind::Warden && !m.gone) else { return };
         // The Warden pulls the one it is after.
-        let whom = self.party_after(MobKind::Warden);
+        let whom = self.party_after(self.mobs[k].kind);
         self.sit(whom);
         let m = &self.mobs[k];
         let (x, y, d, mode) = (m.x, m.y, (m.x - self.player.x).hypotenuse(m.y - self.player.y), m.mode);
@@ -1856,7 +1857,7 @@ impl World {
             if n <= 0. { return; }
             self.sim.stolen -= n;
             self.sim.pulled = 0.;
-            self.events.push(Event { kind: Ev::Unravel, x, y, h: 1.6, n, cells: 0, mob: Some(MobKind::Warden) });
+            self.events.push(Event { kind: Ev::Unravel, x, y, h: 1.6, n, cells: 0, mob: Some(self.mobs[k].kind) });
             self.add_ether(n);
         }
     }

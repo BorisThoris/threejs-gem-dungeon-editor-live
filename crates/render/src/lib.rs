@@ -515,7 +515,7 @@ impl Renderer {
             let mut contact = self.hands.parry_contact.take();
             for e in events.iter().rev().filter(|e| e.parry().is_some_and(|(seat, ..)| seat == w.seated())) {
                 let at = contact.take().unwrap_or_else(|| gem_matter::V(e.x, e.y, e.h + floor.ground_at(e.x, e.y)));
-                self.fx.parry_sparks(at, self.level.ground_at(at.0, at.1), settings.calm);
+                if e.parry_sparks() { self.fx.parry_sparks(at, self.level.ground_at(at.0, at.1), settings.calm); }
             }
         }
         self.grains.end(&self.gpu, &self.cam, |x, y| world.map_or(0., |w| w.snow_over(x, y)));

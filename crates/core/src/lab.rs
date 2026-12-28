@@ -397,7 +397,7 @@ impl World {
     /// From here on this is the lab, wherever it is: with the laws that are only tried there.
     pub fn lab_laws(&mut self) { self.sim.lab = true; }
     /// The land as one finds it who comes up now.
-    pub fn lab_land_again(&mut self) { self.sky_lay(); self.lake_lay(); self.icefall_lay(); self.stars_lay(); }
+    pub fn lab_land_again(&mut self) { self.sky_lay(); self.lake_lay(); self.icefall_lay(); self.stars_lay(); self.icehouse_look(); crate::adrift::lay(self); }
     /// A star comes down there, under whatever sky there is.
     pub fn lab_star(&mut self, x: f32, y: f32) { self.star_comes(x, y); }
     /// Somebody else's plates on the player, whole.
@@ -411,6 +411,16 @@ impl World {
         let Some(k) = self.lost.iter().enumerate().filter(|(_, l)| l.shard.as_ref().is_some_and(|s| s.tie.is_some())).map(|(k, _)| k).nth(n) else { return };
         let on = self.lost.swap_remove(k).shard.and_then(|s| s.tie).expect("it had one").on;
         self.unmoored(on);
+    }
+    /// Where the player looks to see the middle of what is left of a thing: which way, and how far up or down.
+    pub fn lab_sight(&self, i: usize) -> (f32, f32) {
+        let (t, prop) = (&self.floor.things[i], self.prop(i));
+        let mut parts = vec![];
+        let f = crate::props::stand(t, prop.map_or(0., |p| p.sunk), &mut parts).expect("it has a body");
+        let held = gem_matter::plan(f).slots.iter().enumerate().filter(|(k, _)| prop.is_none_or(|p| p.body.skin[*k].held));
+        let (sum, n) = held.fold((gem_matter::V::default(), 0f32), |a, (_, s)| (a.0 + parts[s.part as usize].put(s.at), a.1 + 1.));
+        let d = sum * (1. / n.larger(1.)) - self.sight_eye(self.floor.foot_of(t));
+        (d.1.arctangent2(d.0), d.2.arctangent2(d.0.hypotenuse(d.1)))
     }
     /// Stands a pillar somewhere.
     pub fn lab_pillar(&mut self, x: f32, y: f32) -> usize { self.lab_rest(ThingKind::Pillar, x, y) }

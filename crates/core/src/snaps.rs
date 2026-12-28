@@ -77,12 +77,18 @@ pub fn climbs(f: Figure, held: impl Fn(usize) -> Option<Stuff>) -> bool {
 }
 /// The same of anything held at `fist`, whose places are `at` along it.
 pub(crate) fn runs_up(at: &[f32], fist: f32, held: impl Fn(usize) -> Option<Stuff>) -> bool {
+    led(at, fist, held) >= WHOLE_WAY
+}
+/// Of the way from the hand to the end that is left, how many tenths have something in them that leads.
+fn led(at: &[f32], fist: f32, held: impl Fn(usize) -> Option<Stuff>) -> usize {
     let top = (0..at.len()).filter(|i| at[*i] >= 0. && held(*i).is_some()).map(|i| at[i]).fold(0., Alike::larger);
-    if top <= fist + 0.05 { return false; }
+    if top <= fist + 0.05 { return 0; }
     let mut way = [false; 10];
     for (i, h) in at.iter().enumerate().filter(|(_, h)| **h >= fist) { if held(i).is_some_and(leads) { way[(((h - fist) / (top - fist) * 10.) as usize).min(9)] = true; } }
-    way.iter().filter(|w| !**w).count() <= 1
+    way.iter().filter(|w| **w).count()
 }
+/// With so many tenths of it the way is whole: a charge jumps the one that is missing.
+const WHOLE_WAY: usize = 9;
 
 impl Gear {
     /// What of a weapon is still on it, by the places of the arm that holds it.
@@ -242,10 +248,29 @@ impl World {
     // ------------------------------------------------------------ charge
     /// Whether what the player has in their hand would bring a charge to it.
     pub fn hand_leads(&self) -> bool {
-        let (w, g) = (self.player.weapon, &self.player.gear);
         if let Some(p) = self.player.found() { return p.leads(); }
-        let p = plan(arm(w));
-        climbs(arm(w), |i| (p.slots[i].zone == Zone::Held && g.there(w, i)).then(|| p.slots[i].stuff))
+        climbs(arm(self.player.weapon), |i| self.in_place(i))
+    }
+    /// What is in a place of the weapon in the player's hand, if that is still on it: where the pattern has iron, what it was made of.
+    fn in_place(&self, i: usize) -> Option<Stuff> {
+        let (p, w) = (&self.player, self.player.weapon);
+        let s = &plan(arm(w)).slots[i];
+        if s.zone != Zone::Held || !p.gear.there(w, i) { return None; }
+        Some(if s.stuff == Stuff::Iron { p.loot.get(w).map_or(s.stuff, |m| m.material()) } else { s.stuff })
+    }
+    /// How much of the way from the grip to the place that strikes carries an inscription, 0 to 1. A staff, a bow and a crossbow have
+    /// their inlay as a thread of metal along all of it, and out of a barrel the powder carries it.
+    pub(crate) fn rune_way(&self) -> f32 {
+        let w = self.player.weapon;
+        if w == Weapon::Staff || w.uses_shafts() || w.info().balls > 0 { return 1.; }
+        let l = length(arm(w));
+        let n = led(&l.at, l.fist, |i| self.in_place(i));
+        if n >= WHOLE_WAY { 1. } else { n as f32 / 10. }
+    }
+    /// What an inscription is stopped by on that way: whatever does not lead, nearest the end.
+    pub(crate) fn rune_stops(&self) -> Option<Stuff> {
+        let l = length(arm(self.player.weapon));
+        (0..l.at.len()).filter(|i| l.at[*i] >= l.fist).filter_map(|i| Some((l.at[i], self.in_place(i).filter(|s| !leads(*s))?))).max_by(|a, b| a.0.against(&b.0)).map(|a| a.1)
     }
     /// Whether there is a charge in what lies on the floor here.
     pub fn live(&self, x: f32, y: f32) -> bool { self.time < self.sim.live.0 && self.sim.live.1.contains(&self.pools.cell(x, y)) }

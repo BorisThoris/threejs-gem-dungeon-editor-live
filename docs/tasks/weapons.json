@@ -200,7 +200,10 @@
   ],
   "risk": "Turns round half of the test the_pommel_lights_what_will_burn_where_iron_is_struck (tests/wares.rs:85), hence the question. More fires: run judge-balance for deaths by own fire. Every blow on plate frees grains, so tapes change. No save shape. In a party the fire hurts everybody. Kept tapes that change are made again by the merge lane, not here.",
   "value": 5,
-  "choice": "Iron on iron would light oil without the Flint Pommel, which a test forbids today. Is that wanted? The pommel would still work on stone and with any weapon."
+  "choice": "Iron on iron would light oil without the Flint Pommel, which a test forbids today. Is that wanted? The pommel would still work on stone and with any weapon.",
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "heavy-01",
@@ -534,7 +537,10 @@
    "crates/core/tests/minds.rs: the_blind_go_by_what_they_hear; npm run test:case -- minds the_blind_go_by_what_they_hear"
   ],
   "risk": "Balance: fewer guards come running to every fight, for all weapons; compare floors cleared and deaths with judge-balance. Tapes change. The board's quiet-01, quiet-02 and quiet-03 change mobs.rs too. No save shape, no new dice. Kept tapes that change are made again by the merge lane, not here.",
-  "value": 4
+  "value": 4,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "proc-01",
@@ -656,7 +662,8 @@
   "risk": "Balance: weapons rolled in wood, bone or stone get dearer to use. Tapes with inscribed weapons change. The kept saves with staves must still load. No save shape: rune stays the number it is. Kept tapes that change are made again by the merge lane, not here.",
   "value": 3,
   "choice": "May an inscription cost more, or fail, on a weapon that is not metal all the way? Staves and bows would count as inlaid and keep theirs.",
-  "status": "taken",
-  "owner": "sparks"
+  "status": "done",
+  "owner": "sparks",
+  "note": "on agent-join; its tests are being run"
  }
 ]

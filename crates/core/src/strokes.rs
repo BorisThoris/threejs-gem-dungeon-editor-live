@@ -189,6 +189,8 @@ impl World {
         let lit = self.blade_sears();
         let brace = heavy && w == Spear && self.player.vz == 0. && self.player.vx.hypotenuse(self.player.vy) <= STAND && !self.doused_at(x, y);
         let (mut contact, mut body) = (None, false);
+        // What is no body is heard as far as ever.
+        let (mut heard, mut thing) = (0f32, false);
         let mut catch = false;
         let old = self.lost.len();
         let mut aim = self.thrust_point(reach);
@@ -218,6 +220,7 @@ impl World {
             let damage = if close { 1 } else { left };
             match hit {
                 Hit::Piece(id) => {
+                    thing = true;
                     if heavy && matches!(w, Maul | Pick | Bill | Axe | Flail) && self.head_holds(id) { catch = true; break; }
                     if let Some(k) = self.lost.iter().position(|l| l.id == id) { let cut = self.aimed(a, point); self.shard_cut(k, damage, a, cut, None); }
                     if sweep { blocked.push((a, (WIDE / (d + WIDE)).arcsine())); continue; }
@@ -236,6 +239,7 @@ impl World {
                         _ => self.aimed_at(a, point, z),
                     };
                     self.lets_out();
+                    thing = true;
                     self.chip_by_hand(i, damage, a, cut);
                     if sweep {
                         if !self.floor.things[i].gone {
@@ -274,11 +278,13 @@ impl World {
                     let step = if sweep && self.player.arms.beat == 3 && !guarded { (crate::tuning::tumble::BACKS * DT).smaller(force) } else { 0. };
                     if step > 0. { self.mob_slides(m, a.cosine() * step, a.sine() * step, 0.3, false); }
                     self.sim.touch = touch;
-                    let feels = self.met(m, damage, &cut).force;
+                    let met = self.met(m, damage, &cut);
+                    let feels = met.force;
                     let first = self.events.len();
                     self.wound_melee(m, damage, a, force - step, cut);
                     let stopped = self.events[first..].iter().any(|e| e.kind == Ev::Blocked);
                     let armour_back = self.sim.touch.take().map_or(0., |t| t.stopped);
+                    heard = heard.larger(self.blow_heard(met, if stopped { 1. } else { armour_back }));
                     if self.player.act == Act::Attack {
                         let back = if stopped { armour_back.larger(crate::tuning::contact::GUARD_REBUFF) } else { armour_back };
                         self.sticks(m, feels, back);
@@ -316,7 +322,7 @@ impl World {
         if contact.is_some() && !body { self.player.arms.rings(); }
         self.wear(contact.is_some());
         if let Some((cx, cy)) = contact {
-            self.noise(cx, cy, crate::tuning::noise::HIT, true);
+            self.noise(cx, cy, if body && !thing { heard } else { crate::tuning::noise::HIT }, true);
             self.fitting_contact(cx, cy, heavy);
             self.rune_hit(cx, cy);
             if !catch && high && w != Greatsword && let Some(l) = self.lost.iter().skip(old).filter(|l| l.shard.is_some()).min_by(|a,b| (a.at.0 - cx).hypotenuse(a.at.1 - cy).against(&(b.at.0 - cx).hypotenuse(b.at.1 - cy))) { self.head_holds(l.id); }

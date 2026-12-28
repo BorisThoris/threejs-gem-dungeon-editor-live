@@ -85,7 +85,7 @@ sorted! {
         seed, cycle, delver, time, fallen, odds, lore, ways, home, jobs, shown, asleep, party,
     }
     you {
-        phase: Phase, phase_t: f32, player: Player, met: u128, codex: crate::codex::Seen, notice: String, notice_at: f32, stats: Stats, ended_by: &'static str,
+        phase: Phase, phase_t: f32, player: Player, met: gem_matter::bank::Pairs, codex: crate::codex::Seen, notice: String, notice_at: f32, stats: Stats, ended_by: &'static str,
         fate: crate::fate::Fate, deeds: Vec<crate::data::Deed>, events: Vec<Event>,
     }
 }

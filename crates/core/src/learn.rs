@@ -11,7 +11,7 @@ use crate::map::MobKind;
 use crate::nav::clear;
 use crate::state::*;
 use crate::tuning::{events::HEARS, learn::*};
-use gem_matter::{Can, Meet, Stuff, bank::MEETINGS};
+use gem_matter::{Can, Meet, Stuff, bank::{MEETINGS, Pair}};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Learnt { pub stuffs: Vec<Stuff>, /// The two sides of a row of `MEETINGS`.
@@ -37,9 +37,9 @@ impl Learnt {
         self.codex_watch(w);
         for g in God::ALL { if !self.gods.contains(g) && (g.info().now)(w) { self.gods.push(*g); } }
         for &p in &w.sim.answers.still { if !self.still.contains(&p) { self.still.push(p); } }
-        for (i, (a, b, _)) in MEETINGS.iter().enumerate() { if w.met >> i & 1 == 1 && !self.met.contains(&(*a, *b)) {
-            self.met.push((*a, *b));
-            for s in [*a, *b] { self.see(s); }
+        for Pair(a, b) in Pair::all() { if w.met.has(Pair(a, b)) && !self.met.contains(&(a, b)) {
+            self.met.push((a, b));
+            for s in [a, b] { self.see(s); }
         } }
         if self.stuffs.len() < Stuff::ALL.len() {
             // Another few of the many each time.
@@ -101,10 +101,10 @@ impl World {
     }
     /// Two stuffs have done to each other what the bank says they do, here. Whoever makes that happen says so.
     pub(crate) fn came(&mut self, a: Stuff, b: Stuff, x: f32, y: f32) {
-        let Some(i) = MEETINGS.iter().position(|m| (m.0, m.1) == (a, b) || (m.1, m.0) == (a, b)) else { return };
-        self.why_met(i);
-        self.fate_met(i, x, y);
-        if self.met >> i & 1 == 0 && self.beside(x, y) { self.met |= 1 << i; }
+        let Some(p) = Pair::met(a, b) else { return };
+        self.why_met(p);
+        self.fate_met(p, x, y);
+        if !self.met.has(p) && self.beside(x, y) { self.met.add(p); }
     }
     /// The same for fire and whatever lies on a tile that does `how` with it.
     pub(crate) fn came_to_fire(&mut self, how: Meet, tx: i32, ty: i32) {

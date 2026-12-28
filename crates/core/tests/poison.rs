@@ -193,7 +193,8 @@ fn who_can_see_it_goes_round_and_the_dead_do_not() {
     }
 }
 
-/// The louse, that bleeds nothing else: what it leaves is there to be stepped in, or taken up.
+/// The louse, that bleeds nothing else: what it leaves is there to be stepped in, or taken up. It is what runs in it and what its
+/// gland held, each of them once.
 #[test]
 fn a_louse_leaves_poison_where_it_is_cut_down() {
     let mut w = lab();
@@ -202,7 +203,8 @@ fn a_louse_leaves_poison_where_it_is_cut_down() {
     act(&mut w, Weapon::Sword, false, (9.5, 6.5), -0.4);
     assert!(w.mobs[0].mode == Mode::Dead);
     let n = deep(&w, Stuff::Venom);
-    assert!(n > 0.15 && n < tuning::poison::CARRIES + 0.1, "{n}");
+    let gland = gem_matter::gland(gem_matter::Figure::Louse).len() as f32 * tuning::glands::EACH;
+    assert!(n > 0.15 && n < tuning::poison::CARRIES + gland + 0.1, "{n}, and {gland} in the gland");
 }
 
 #[test]
@@ -218,7 +220,13 @@ fn it_burns_and_it_carries_a_charge() {
     let (mut w, id) = pool();
     stand(&mut w, 5.5, 6.5);
     (w.player.charges, w.player.ether) = (0, 90.);
-    act(&mut w, Weapon::Pistol, false, (9.5, 6.5), 0.);
+    // They lie there asleep, and a level shot goes over them.
+    let (mut parts, mut spare) = (vec![], [vec![], vec![]]);
+    let m = mob(&w, id);
+    m.stand(1., &mut parts, &mut spare);
+    let slots = &gem_matter::plan(m.figure()).slots;
+    let high = slots.iter().map(|s| parts[s.part as usize].put(s.at).2).sum::<f32>() / slots.len() as f32;
+    act(&mut w, Weapon::Pistol, false, (9.5, 6.5), (high + 0.1 - tuning::EYE_H).atan2(4.));
     assert!(saw(&w, Ev::Arc) > 0 && hurt(&w, id));
 }
 
@@ -278,7 +286,7 @@ fn a_blade_is_dipped_beside_a_wall() {
     act(&mut w, Weapon::Sword, false, (wall + 0.5, 6.5), -0.85);
     assert!(coat(&w).is_some_and(|c| c.0 == Stuff::Venom));
 }
-/// One swing through a crowd gives each of them a cut's worth, and all of them together no more than was on the blade.
+/// A light cut stops at the first it meets: that one gets a cut's worth, the rest nothing, and what was for them is still on the blade.
 #[test]
 fn a_swing_through_a_crowd_gives_no_more_than_the_blade_held() {
     let mut w = coated();
@@ -294,7 +302,8 @@ fn a_swing_through_a_crowd_gives_no_more_than_the_blade_held() {
         for (m, most) in w.mobs.iter().zip(&mut most) { *most = most.max(m.body.ill); }
     }
     println!("{most:?}");
-    assert!(coat(&w).is_none() && most.iter().filter(|n| **n > 0.).count() == 3, "{most:?}");
+    assert_eq!(coat(&w), Some((Stuff::Venom, tuning::craft::COAT_LASTS - 1)), "{most:?}");
+    assert_eq!(most.iter().filter(|n| **n > 0.).count(), 1, "{most:?}");
     assert!(most.iter().all(|n| *n == 0. || *n > EACH - tuning::wet::DROP - 0.01 && *n <= EACH + 1e-4), "{most:?}");
 }
 /// Poison goes through the water it gets into, on whoever stands in it; balm takes it out, and the water stays.

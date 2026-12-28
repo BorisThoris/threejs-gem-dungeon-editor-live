@@ -402,7 +402,7 @@ fn nothing_is_forgotten() {
     let p = &mut w.player;
     (p.items, p.gaps, p.owed, p.lives) = (vec![Item::Bomb, Item::Snare], 0b101, 2, 9);
     w.fate.losses.push(fate::Loss { by: format!("a rat, the {}th", 7).into(), depth: 1, cycle: 0, at: 3.5, lives: 1, iron: false, behind: true, past: false, stood: Some(Stuff::Oil) });
-    w.fate.tried = 5;
+    w.fate.tried = gem_matter::bank::Pair::all().take(3).collect();
     on("places on the belt, and a loss", w, &|w| w.player.at(0).is_none() && w.player.at(3) == Some(Item::Snare) && w.fate.losses.len() == 1);
     // A coffer beaten on, with things in it.
     let mut w = World::lab(1);

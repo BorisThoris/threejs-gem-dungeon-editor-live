@@ -71,10 +71,11 @@ impl Out {
 }
 /// What is still to be read; how many bytes of memory it may yet ask for; and whether it is of a blueprint this build does
 /// not have.
-pub(crate) struct In<'a> { pub left: &'a [u8], room: usize, pub other: bool, pub before_item_use: bool, pub before_traversal: bool, pub before_ranged_arms: bool, pub before_linked_shafts: bool, pub before_mob_drive: bool }
+pub(crate) struct In<'a> { pub left: &'a [u8], room: usize, pub other: bool, pub before_item_use: bool, pub before_traversal: bool, pub before_ranged_arms: bool, pub before_linked_shafts: bool, pub before_mob_drive: bool, /// Two that meet were known by their place in the table.
+    pub before_pairs: bool }
 impl<'a> In<'a> {
     /// A world takes a few of these sixty-four million bytes. What asks for more is not one.
-    pub fn new(left: &'a [u8]) -> In<'a> { In { left, room: 64 << 20, other: false, before_item_use: false, before_traversal: false, before_ranged_arms: false, before_linked_shafts: false, before_mob_drive: false } }
+    pub fn new(left: &'a [u8]) -> In<'a> { In { left, room: 64 << 20, other: false, before_item_use: false, before_traversal: false, before_ranged_arms: false, before_linked_shafts: false, before_mob_drive: false, before_pairs: false } }
     fn spend(&mut self, n: usize) -> Option<()> { self.room = self.room.checked_sub(n)?; Some(()) }
 }
 impl In<'_> {
@@ -115,27 +116,29 @@ pub(crate) fn columns<T: Pack>(n: usize, i: &mut In) -> Option<Vec<T>> {
         if bool::get(i)? { let b = i.byte()?; t.iter_mut().skip(k).step_by(wide).for_each(|a| *a = b); }
         else { let (a, rest) = i.left.split_at_checked(n)?; i.left = rest; t.iter_mut().skip(k).step_by(wide).zip(a).for_each(|(t, a)| *t = *a); }
     }
-    let mut each = In { left: &t, room: i.room, other: false, before_item_use: i.before_item_use, before_traversal: i.before_traversal, before_ranged_arms: i.before_ranged_arms, before_linked_shafts: i.before_linked_shafts, before_mob_drive: i.before_mob_drive };
+    let mut each = In { left: &t, room: i.room, other: false, before_item_use: i.before_item_use, before_traversal: i.before_traversal, before_ranged_arms: i.before_ranged_arms, before_linked_shafts: i.before_linked_shafts, before_mob_drive: i.before_mob_drive, before_pairs: i.before_pairs };
     let all = (0..n).map(|_| T::get(&mut each)).collect::<Option<Vec<T>>>()?;
     i.room = each.room;
     each.left.is_empty().then_some(all)
 }
 
 /// The names of everything that has been written, in the order it is.
-pub(crate) struct Shape { hash: u64, seen: Vec<&'static str>, before_item_use: bool, before_traversal: bool, before_ranged_arms: bool, figures: usize, linked_shafts: bool, before_mob_drive: bool }
+pub(crate) struct Shape { hash: u64, seen: Vec<&'static str>, before_item_use: bool, before_traversal: bool, before_ranged_arms: bool, figures: usize, linked_shafts: bool, before_mob_drive: bool, before_pairs: bool }
 impl Shape {
-    pub fn of<T: Pack>() -> u64 { Self::layout::<T>(false, false, false, Figure::ALL.len(), true, false) }
+    pub fn of<T: Pack>() -> u64 { Self::layout::<T>(false, false, false, Figure::ALL.len(), true, false, false) }
+    /// The shape while two that meet were known by their place in the table, with everything else as it is.
+    pub fn placed<T: Pack>() -> u64 { Self::layout::<T>(false, false, false, Figure::ALL.len(), true, false, true) }
     /// The shape before what drives a creature was written, with everything else as it is.
-    pub fn undriven<T: Pack>() -> u64 { Self::layout::<T>(false, false, false, Figure::ALL.len(), true, true) }
+    pub fn undriven<T: Pack>() -> u64 { Self::layout::<T>(false, false, false, Figure::ALL.len(), true, true, true) }
     pub fn version<T: Pack>(before_item_use: bool, before_traversal: bool, before_ranged_arms: bool) -> u64 {
         Self::version_with_figures::<T>(before_item_use, before_traversal, before_ranged_arms, Figure::ALL.len())
     }
     /// An appended figure changes the shape, with the old addresses and payload still readable.
     pub fn version_with_figures<T: Pack>(before_item_use: bool, before_traversal: bool, before_ranged_arms: bool, figures: usize) -> u64 {
-        Self::layout::<T>(before_item_use, before_traversal, before_ranged_arms, figures, false, true)
+        Self::layout::<T>(before_item_use, before_traversal, before_ranged_arms, figures, false, true, true)
     }
-    fn layout<T: Pack>(before_item_use: bool, before_traversal: bool, before_ranged_arms: bool, figures: usize, linked_shafts: bool, before_mob_drive: bool) -> u64 {
-        let mut s = Shape { hash: 0xcbf2_9ce4_8422_2325, seen: vec![], before_item_use, before_traversal, before_ranged_arms, figures, linked_shafts, before_mob_drive };
+    fn layout<T: Pack>(before_item_use: bool, before_traversal: bool, before_ranged_arms: bool, figures: usize, linked_shafts: bool, before_mob_drive: bool, before_pairs: bool) -> u64 {
+        let mut s = Shape { hash: 0xcbf2_9ce4_8422_2325, seen: vec![], before_item_use, before_traversal, before_ranged_arms, figures, linked_shafts, before_mob_drive, before_pairs };
         T::shape(&mut s);
         s.hash
     }
@@ -144,6 +147,7 @@ impl Shape {
     pub fn has_traversal(&self) -> bool { !self.before_traversal }
     pub fn has_item_use(&self) -> bool { !self.before_item_use }
     pub fn has_mob_drive(&self) -> bool { !self.before_mob_drive }
+    pub fn has_pairs(&self) -> bool { !self.before_pairs }
     pub fn say(&mut self, text: &str) { for b in text.bytes().chain([0]) { self.hash = (self.hash ^ b as u64).wrapping_mul(0x100_0000_01b3); } }
     /// A type with a name. Its insides are only gone through once.
     pub fn named(&mut self, name: &'static str, inside: impl FnOnce(&mut Shape)) { self.say(name); if !self.seen.contains(&name) { self.seen.push(name); inside(self); } }
@@ -434,6 +438,22 @@ use gem_matter::{arms::Force, damp::Damp};
 pack!(Force { edge, point, blunt, weight });
 pack!(Damp { wet, cold, of, with, share });
 pack_all!(Stuff);
+use gem_matter::bank::{PLACED, Pair, Pairs};
+/// Two that meet, by their own number. Before that it was the place of their row.
+impl Pack for Pair {
+    fn put(&self, o: &mut Out) { self.number().put(o); }
+    fn get(i: &mut In) -> Option<Pair> { if i.before_pairs { Pair::placed(usize::get(i)?) } else { Pair::of(u16::get(i)?) } }
+    fn shape(s: &mut Shape) { if s.has_pairs() { s.named(concat!(module_path!(), "::Pair"), u16::shape); } else { usize::shape(s); } }
+}
+/// A set of them. Before that it was a bit for each place. What the table has no row for any more is left out.
+impl Pack for Pairs {
+    fn put(&self, o: &mut Out) { o.count(self.len() as u64); Pair::put_all(self.list(), o); }
+    fn get(i: &mut In) -> Option<Pairs> {
+        if i.before_pairs { let bits = u128::get(i)?; return Some((0..PLACED).filter(|n| bits >> n & 1 == 1).filter_map(Pair::placed).collect()); }
+        Some(Vec::<Pair>::get(i)?.into_iter().filter(|p| p.how().is_some()).collect())
+    }
+    fn shape(s: &mut Shape) { if s.has_pairs() { s.named(concat!(module_path!(), "::Pairs"), Vec::<Pair>::shape); } else { u128::shape(s); } }
+}
 pack_all!(Figure, Figure::OwnLimbs as usize + 1, |s: &Shape| s.figures);
 impl Pack for Act {
     fn put(&self, out: &mut Out) { out.byte(*self as u8); }

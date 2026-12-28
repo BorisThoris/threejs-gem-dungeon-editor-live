@@ -310,7 +310,7 @@ impl World {
             (blow.h, blow.stuff) = (h, stuff);
             let special = matches!(m.kind, MobKind::Keeper | MobKind::Warden) || m.diving_blow();
             w.sim.rung = 0.;
-            if !special && m.wits.by == Move::Blow && gem_matter::wields(f) && w.deflects(m) { return; }
+            if !special && m.wits.by == Move::Blow && gem_matter::wields(f) && w.deflects(m) { return w.blades_meet(m, stuff); }
             let had = w.player.lives;
             let hit = w.struck(m.blow_name(), m.x, m.y, blow);
             if m.kind == MobKind::Warden && m.wits.by.reach().dash == 0. {

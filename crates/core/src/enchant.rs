@@ -27,13 +27,26 @@ impl World {
         p.weapon != Weapon::Found && p.weapons.contains(&p.weapon) && p.gear.blades[p.weapon as usize].broke == crate::snaps::Broke::No
             && (p.weapon != Weapon::Staff || self.planted_staff().is_none())
     }
+    /// The weapon with the mark is in hand, whole or not.
+    fn holds_marked(&self) -> bool {
+        let p = &self.player;
+        p.weapon != Weapon::Found && p.weapons.contains(&p.weapon) && (p.weapon != Weapon::Staff || self.planted_staff().is_none())
+    }
+    /// What a working out of the mark costs beyond its price, where part of the way to the edge does not lead, in whole ether.
+    pub(super) fn rune_strain(&self, s: Spell) -> f32 { (s.cost() * STRAINS * (1. - self.rune_way())).round() }
+    /// Why the mark is dead, or what it costs more, for whoever holds it.
+    fn way_line(&self, s: Spell) -> Option<String> {
+        let (way, more) = (self.rune_way(), self.rune_strain(s));
+        let of = self.rune_stops().map_or("break", |s| s.row().name);
+        if way <= 0. { Some(format!("The {of} does not carry it")) } else { (more > 0.).then(|| format!("The {of} in it takes {more} more")) }
+    }
     /// A dormant enchantment cannot turn an ordinary sword swing into a special action.
     pub fn enchant_ready(&self) -> bool { self.auto_impact().is_some() }
     fn auto_impact(&self) -> Option<Spell> {
         let p = &self.player;
         if !p.loot.auto || p.arms.conserve || self.rune_armed() { return None; }
         let s = self.inscription()?.impact();
-        (p.ether >= s.cost() && self.holds_whole()).then_some(s)
+        (self.holds_marked() && self.rune_way() > 0. && p.ether >= s.cost() + self.rune_strain(s)).then_some(s)
     }
     pub(super) fn impact_spell(&self, shot: bool) -> Option<Spell> {
         if self.rune_armed() { return Some(self.player.craft.spell); }
@@ -52,12 +65,14 @@ impl World {
     pub fn enchant_line(&self) -> String {
         let Some(v) = self.inscription() else { return String::new() };
         let p = &self.player;
+        let price = v.impact().cost() + self.rune_strain(v.impact());
         let status = if self.rune_armed() { "Armed rune first" }
             else if !p.loot.auto { "Off" } else if p.arms.conserve { "Saving ether" }
-            else if !self.holds_whole() { "Needs a whole weapon in hand" }
-            else if p.ether < v.impact().cost() { "Short of ether" }
+            else if !self.holds_marked() { "Needs the weapon in hand" }
+            else if self.rune_way() <= 0. { return format!("{v:?} · {}", self.way_line(v.impact()).unwrap_or_default()); }
+            else if p.ether < price { "Short of ether" }
             else if p.ether_round() { "Needs powder to carry it" } else { self.when_paid() };
-        format!("{v:?} · {} ether · {status}", v.impact().cost())
+        format!("{v:?} · {price} ether · {status}")
     }
     /// Availability and settlement use the same test. No loose stock changes hands until every term is met.
     fn may_inscribe(&self, next: Option<Verb>, shop: bool) -> Result<(), &'static str> {
@@ -79,7 +94,8 @@ impl World {
             for (i, v) in Verb::ALL.into_iter().enumerate() {
                 let can = self.may_inscribe(Some(v), shop);
                 let label = if self.inscription() == Some(v) { format!("{v:?} · inscribed") } else { format!("Inscribe {v:?}") };
-                let how = format!("{INLAY_GRAINS} gem grains + {INLAY_ETHER} ether. {} · {} ether. {} {}", self.when_paid(), v.impact().cost(), v.use_of(), can.err().unwrap_or("Replaces the old mark."));
+                let way = self.way_line(v.impact()).map_or(String::new(), |l| format!(" {l}."));
+                let how = format!("{INLAY_GRAINS} gem grains + {INLAY_ETHER} ether. {} · {} ether.{way} {} {}", self.when_paid(), v.impact().cost(), v.use_of(), can.err().unwrap_or("Replaces the old mark."));
                 rows.push((100 + i as u8, "Enchantments", label, how, can.is_ok()));
             }
             if self.inscription().is_some() {

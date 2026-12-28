@@ -4,7 +4,7 @@ use gem_core::craft::Work;
 use gem_core::data::Weapon;
 use gem_core::map::ThingKind;
 use gem_core::*;
-use gem_matter::{Stuff, bank::{ALIGHT, MEETINGS, SHINES}, temper::TAKES_FROM};
+use gem_matter::{Stuff, bank::{ALIGHT, Pair, SHINES}, temper::TAKES_FROM};
 
 const UP: f32 = -std::f32::consts::FRAC_PI_2;
 fn empty() -> World { let mut w = World::lab(5); w.mobs.clear(); at(&mut w, 9.5, 8.5); w }
@@ -62,7 +62,7 @@ fn water_makes_it_hard_and_oil_makes_it_tough() {
     assert!(temper(&water).hard() && temper(&oil).tough() && temper(&tallow).tough());
     for w in [&water, &oil, &tallow] { assert!(heat(w) == 0. && many(w, Ev::Tempered) == 1, "{}", w.notice); }
     // The handbook has heard of it.
-    for (w, s) in [(&water, Stuff::Water), (&oil, Stuff::Oil), (&tallow, Stuff::Tallow)] { let i = MEETINGS.iter().position(|m| (m.0, m.1) == (Stuff::Iron, s)).unwrap(); assert!(w.met >> i & 1 > 0, "{s:?}"); }
+    for (w, s) in [(&water, Stuff::Water), (&oil, Stuff::Oil), (&tallow, Stuff::Tallow)] { assert!(w.met.has(Pair(Stuff::Iron, s)), "{s:?}"); }
     // A bath with no row in the bank does it as well: only how fast it is counts.
     assert!(temper(&bathed(Stuff::Blood, 150.)).hard());
     let g = |w: &World| w.player.gear.bears(Weapon::Sword);

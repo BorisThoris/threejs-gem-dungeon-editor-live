@@ -6,7 +6,7 @@ use gem_core::map::{Biome, DoorKind, MobKind, SOLID, ThingKind};
 use gem_core::tuning::{DT, fate::*};
 use gem_core::*;
 use gem_matter::Stuff;
-use gem_matter::bank::MEETINGS;
+use gem_matter::bank::{MEETINGS, Pair, Pairs};
 use std::collections::VecDeque;
 use std::f32::consts::{FRAC_PI_2, PI};
 
@@ -258,6 +258,8 @@ fn it_has_an_end() {
     assert!(d.fate.losses.windows(2).all(|l| l[0].at < l[1].at) && d.fate.help.len() <= HELPS);
 }
 
+const TWO: [Pair; 2] = [Pair(Stuff::Water, Stuff::Ember), Pair(Stuff::Tallow, Stuff::Ember)];
+fn has_two(w: &World) -> bool { TWO.iter().all(|p| w.fate.tried.has(*p)) }
 /// A life lost on the first floor to somebody's blow, two things tried, and the stair taken: the game writes the checkpoint.
 fn saved() -> World {
     let mut w = World::new(77, Delver::ALL[2]);
@@ -272,7 +274,7 @@ fn saved() -> World {
     for _ in 0..60 * 20 { if w.fate.losses.is_empty() { w.step(&Input { aim: Some(to(&w, at.0, at.1)), ..Default::default() }); } }
     assert!(w.fate.losses.len() == 1 && w.player.lives > 0 && w.phase == Phase::Play, "one blow and not the last: {:?}", w.fate.losses);
     w.mobs.clear();
-    w.fate.tried |= 0b101;
+    for p in TWO { w.fate.tried.add(p); }
     w.player.gems = w.toll;
     let s = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n < ways::UP).map(|t| (t.x, t.y)).unwrap();
     let at = beside(&w, s.0, s.1);
@@ -285,11 +287,11 @@ fn saved() -> World {
 fn it_is_in_the_save_and_an_old_one_still_loads() {
     let w = saved();
     let r = World::resume(w.checkpoint()).unwrap();
-    assert_eq!((&r.fate.losses, r.fate.tried & 0b101, r.checkpoint()), (&w.fate.losses, 0b101, w.checkpoint()));
+    assert_eq!((&r.fate.losses, has_two(&r), r.checkpoint()), (&w.fate.losses, true, w.checkpoint()));
     // From before there was any of it, and from a bank with other rows and a hand that slipped.
     let old: Vec<&str> = w.checkpoint().split(' ').filter(|p| !p.starts_with("fate=") && !p.starts_with("tried=")).collect();
     let r = World::resume(&old.join(" ")).expect("an old line loads");
-    assert!(r.fate.losses.is_empty() && r.fate.tried == 0 && r.depth == 2);
+    assert!(r.fate.losses.is_empty() && r.fate.tries() == 0 && r.depth == 2);
     let odd = format!("{} fate=1:0:x:1:0:-:a_slime,2:0:4:1:3:cheese:a_new:thing;_and_more,, tried=cheese+water,lamp_oil+ember", old.join(" "));
     let r = World::resume(&odd).unwrap();
     assert_eq!(r.fate.losses.iter().map(|l| (&*l.by, l.stood)).collect::<Vec<_>>(), [("a new:thing, and more", None)]);
@@ -304,17 +306,17 @@ fn lights(w: &mut World) {
     w.lab_blade();
     for k in 0..50 { w.step(&Input { pitch: -0.75, attack: k == 0, ..still(w) }); }
 }
-fn row(a: Stuff, b: Stuff) -> usize { MEETINGS.iter().position(|m| (m.0, m.1) == (a, b)).unwrap() }
+fn only(a: Stuff, b: Stuff) -> Pairs { [Pair(a, b)].into_iter().collect() }
 #[test]
 fn trying_something_pays_once() {
     let mut w = room();
     w.player.lives = 9;
-    let oil = 1 << row(Stuff::Oil, Stuff::Ember);
+    let oil = only(Stuff::Oil, Stuff::Ember);
     lights(&mut w);
-    assert_eq!((w.fate.tried, w.player.ether), (oil, PAYS));
+    assert_eq!((&w.fate.tried, w.player.ether), (&oil, PAYS));
     assert_eq!(w.events.iter().filter(|e| e.kind == Ev::Tried).count(), 1);
     for _ in 0..3 { for _ in 0..60 * 12 { w.step(&still(&w)); } lights(&mut w); }
-    assert_eq!((w.fate.tried, w.player.ether), (oil, PAYS), "never again");
+    assert_eq!((&w.fate.tried, w.player.ether), (&oil, PAYS), "never again");
 }
 #[test]
 fn what_happens_by_itself_pays_nothing() {
@@ -322,7 +324,7 @@ fn what_happens_by_itself_pays_nothing() {
     w.lab_pour(Stuff::Oil, 9.5, 6.5);
     w.lab_light(9.5, 6.5);
     for _ in 0..60 { w.step(&still(&w)); }
-    assert_eq!((w.met, w.fate.tried, w.player.ether), (1 << row(Stuff::Oil, Stuff::Ember), 0, 0.));
+    assert_eq!((&w.met, w.fate.tries(), w.player.ether), (&only(Stuff::Oil, Stuff::Ember), 0, 0.));
 }
 /// A barrel is holed, and what was in it finds the fire a while later.
 #[test]
@@ -333,15 +335,15 @@ fn what_is_let_loose_is_still_theirs_when_it_gets_there() {
     (w.player.x, w.player.y) = (x, y + 1.2);
     w.lab_light(x + 1., y);
     w.lab_light(x - 1., y);
-    let water = 1 << row(Stuff::Water, Stuff::Ember);
-    for k in 0..60 * 8 { w.step(&Input { attack: k < 200, pitch: -0.4, ..still(&w) }); if w.fate.tried & water != 0 { break; } }
-    assert!(w.fate.tried & water != 0 && w.player.ether >= PAYS && w.deeds.contains(&Deed::Doused), "{:b} {:?}", w.fate.tried, w.deeds);
+    let water = Pair(Stuff::Water, Stuff::Ember);
+    for k in 0..60 * 8 { w.step(&Input { attack: k < 200, pitch: -0.4, ..still(&w) }); if w.fate.tried.has(water) { break; } }
+    assert!(w.fate.tried.has(water) && w.player.ether >= PAYS && w.deeds.contains(&Deed::Doused), "{:?} {:?}", w.fate.tried, w.deeds);
 }
 /// Going back to the save gives the ether back with the mark, and keeping the mark keeps it paid.
 #[test]
 fn a_save_is_no_way_to_be_paid_twice() {
     let w = saved();
-    let had = |w: &World| (w.player.ether, w.fate.tried);
+    let had = |w: &World| (w.player.ether, w.fate.tried.clone());
     let start = had(&World::resume(w.checkpoint()).unwrap());
     for _ in 0..3 {
         let mut r = World::resume(w.checkpoint()).unwrap();
@@ -352,10 +354,17 @@ fn a_save_is_no_way_to_be_paid_twice() {
         r.lab_blade();
         for k in 0..40 { r.step(&Input { pitch: -1.2, attack: k == 0, ..still(&r) }); }
         // The row was in the save already.
-        assert_eq!(r.fate.tried & 0b101, 0b101);
+        assert!(has_two(&r));
     }
     // All there ever is to be had.
     assert!(MEETINGS.len() as f32 * PAYS <= 100., "less than one life in a run");
+}
+
+/// However long the table gets, the first time of each is worth something, and all of it is one purse.
+#[test]
+fn every_way_two_stuffs_meet_pays_something() {
+    for ways in 1..1000 { assert!(pays(ways) > 0. && (pays(ways) * ways as f32 - PURSE as f32).abs() < 0.01, "{ways}: {}", pays(ways)); }
+    assert_eq!(PAYS, pays(MEETINGS.len()));
 }
 
 // ------------------------------------------------------------ deeds
@@ -400,13 +409,13 @@ fn three_things(off: f32) -> World {
 #[test]
 fn three_things_in_one_fight_and_six_in_a_run() {
     let mut w = three_things(2.);
-    assert!(w.deeds.contains(&Deed::ThreeWays), "{:b} {:?}", w.fate.tried, w.deeds);
+    assert!(w.deeds.contains(&Deed::ThreeWays), "{:?} {:?}", w.fate.tried, w.deeds);
     // In sight, and in no fight that this had to do with. They are tried all the same.
     let far = three_things(5.);
-    assert!(!far.deeds.contains(&Deed::ThreeWays) && far.fate.tries() >= 3, "{:b} {:?}", far.fate.tried, far.deeds);
+    assert!(!far.deeds.contains(&Deed::ThreeWays) && far.fate.tries() >= 3, "{:?} {:?}", far.fate.tried, far.deeds);
     assert!(far.mobs.iter().any(|m| far.beside(m.x, m.y)));
     assert!(!w.deeds.contains(&Deed::Assayer));
-    w.fate.tried |= 0b111111;
+    for p in Pair::all().take(6) { w.fate.tried.add(p); }
     w.step(&still(&w));
     assert!(w.deeds.contains(&Deed::Assayer));
 }

@@ -4,7 +4,7 @@ use crate::handbook::name;
 use gem_core::World;
 use gem_core::fate::{Help, Loss};
 use gem_matter::Stuff;
-use gem_matter::bank::{MEETINGS, runs};
+use gem_matter::bank::{Pair, runs};
 
 /// What runs is stood in, and what is hard is stood on.
 fn under(s: Stuff) -> String { format!("{} {}", if runs(s) > 0. { "in" } else { "on" }, name(s)) }
@@ -46,8 +46,7 @@ pub fn before(w: &World) -> String {
 /// How many pairs have been tried. How many there are is not said.
 pub fn tried(w: &World) -> String { crate::menus::plural(w.fate.tries() as i32, "pair", "pairs") }
 /// Said when the player has brought two stuffs together that they had not before.
-pub fn new_to_you(row: usize) -> String {
-    let (a, b, _) = MEETINGS[row.min(MEETINGS.len() - 1)];
+pub fn new_to_you(Pair(a, b): Pair) -> String {
     let of = |s: Stuff| name(s);
-    format!("First try: {} and {}. {} ether", of(a), of(b), gem_core::tuning::fate::PAYS)
+    format!("First try: {} and {}. {} ether", of(a), of(b), (gem_core::tuning::fate::PAYS * 10.).round() / 10.)
 }

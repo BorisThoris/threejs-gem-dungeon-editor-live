@@ -341,8 +341,44 @@ impl Meet {
 pub fn name(s: Stuff) -> &'static str { if s == Stuff::Ember { "fire" } else { s.row().name } }
 /// How many stuffs there may be, and how many meetings: sets of them are kept as a bit each in a `u128`.
 pub const MOST: usize = 128;
-/// A row of `MEETINGS`, as a sentence.
-pub fn fact(i: usize) -> String { let (a, b, how) = MEETINGS[i]; how.says(a, b) }
+/// Two stuffs that do something to each other, as their row in `MEETINGS` has them: the one it is about first. Whoever keeps what has
+/// been seen keeps this, so a new row changes nothing about it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub struct Pair(pub Stuff, pub Stuff);
+impl Pair {
+    /// All there are, in the order of the table.
+    pub fn all() -> impl Iterator<Item = Pair> { MEETINGS.into_iter().map(|m| Pair(m.0, m.1)) }
+    /// The two that touch, whichever is named first. None: they leave each other alone.
+    pub fn met(a: Stuff, b: Stuff) -> Option<Pair> { MET[a as usize][b as usize].map(|(_, first)| if first { Pair(a, b) } else { Pair(b, a) }) }
+    /// What the first does with the second. None: the table has no such row.
+    pub fn how(self) -> Option<Meet> { MET[self.0 as usize][self.1 as usize].filter(|m| m.1).map(|m| m.0) }
+    /// Its own number, which stays: a new stuff goes behind all the others.
+    pub const fn number(self) -> u16 { (self.0 as u16) << 8 | self.1 as u16 }
+    pub fn of(number: u16) -> Option<Pair> { Some(Pair(*Stuff::ALL.get(number as usize >> 8)?, *Stuff::ALL.get(number as usize & 255)?)) }
+    /// The one that stood at a place of the table when saves went by places; and back.
+    pub fn placed(n: usize) -> Option<Pair> { Pair::all().take(PLACED).nth(n) }
+    pub fn place(self) -> Option<usize> { Pair::all().take(PLACED).position(|p| p == self) }
+}
+/// So many rows there were while a save, or a mark on a tape, knew them by their places. They stay the first of `MEETINGS`, in their
+/// order, and what is new goes behind them; otherwise such a save gives only the start of its floor.
+pub const PLACED: usize = 50;
+/// A set of them, each once and by their numbers, so that it is the same on every machine however it came about.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Pairs(Vec<Pair>);
+impl Pairs {
+    pub fn has(&self, p: Pair) -> bool { self.at(p).is_ok() }
+    /// True when it was not in it yet.
+    pub fn add(&mut self, p: Pair) -> bool { let at = self.at(p); if let Err(i) = at { self.0.insert(i, p); } at.is_err() }
+    pub fn len(&self) -> usize { self.0.len() }
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+    pub fn list(&self) -> &[Pair] { &self.0 }
+    fn at(&self, p: Pair) -> Result<usize, usize> { self.0.binary_search_by_key(&p.number(), |q| q.number()) }
+}
+impl FromIterator<Pair> for Pairs {
+    fn from_iter<I: IntoIterator<Item = Pair>>(all: I) -> Pairs { let mut s = Pairs::default(); for p in all { s.add(p); } s }
+}
+/// A row of `MEETINGS`, as a sentence. Nothing, where there is none.
+pub fn fact(p: Pair) -> String { p.how().map_or(String::new(), |how| how.says(p.0, p.1)) }
 /// The whole of the chemistry. Either order may be asked for; the answer is told from the side of the row.
 pub const MEETINGS: [(Stuff, Stuff, Meet); 50] = {
     use Stuff::*;
@@ -520,6 +556,19 @@ mod tests {
     fn the_table_says_what_the_list_says() {
         let listed = |a: Stuff, b: Stuff| MEETINGS.iter().find_map(|&(p, q, m)| if (p, q) == (a, b) { Some((m, true)) } else if (p, q) == (b, a) { Some((m, false)) } else { None });
         for a in Stuff::ALL { for b in Stuff::ALL { assert_eq!(meet(a, b), listed(a, b), "{a:?} and {b:?}"); } }
+    }
+
+    /// A save has these numbers in it: one that changes takes what somebody has found out for something else.
+    #[test]
+    fn a_pair_keeps_its_number_and_a_set_its_order() {
+        assert_eq!([Pair(Stuff::Water, Stuff::Ember), Pair(Stuff::Oil, Stuff::Ember), Pair(Stuff::Bile, Stuff::Limestone)].map(Pair::number), [2824, 3336, 4137]);
+        for p in Pair::all() { assert_eq!((Pair::of(p.number()), Pair::met(p.0, p.1), Pair::met(p.1, p.0)), (Some(p), Some(p), Some(p)), "{p:?}"); assert!(!fact(p).is_empty() && p.how().is_some(), "{p:?}"); }
+        assert_eq!((Pair::of(u16::MAX), Pair::met(Stuff::Iron, Stuff::Iron), Pair(Stuff::Ember, Stuff::Water).how()), (None, None, None));
+        for n in 0..PLACED { assert_eq!(Pair::placed(n).and_then(Pair::place), Some(n)); }
+        assert_eq!(Pair::placed(PLACED), None);
+        let (there, mut back) = (Pair::all().collect::<Pairs>(), Pairs::default());
+        for p in Pair::all().collect::<Vec<_>>().into_iter().rev() { assert!(!back.has(p) && back.add(p) && !back.add(p) && back.has(p), "{p:?}"); }
+        assert_eq!((back.len(), &back), (MEETINGS.len(), &there));
     }
 
     #[test]

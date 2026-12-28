@@ -744,11 +744,13 @@ impl World {
             let (_, met) = l.step(f, |x, y| floor.bears(x, y, z) - z, walls, &[], Some(&pull), palm.as_mut(), STILL);
             loaded = palm.and_then(|p| p.held).map(|p| PalmLoad { at: p.at + rise, floor: p.floor + z, ..p });
             if met && let Some((body, (target, _))) = l.limbs.first().zip(pull.to.first()).filter(|(l, _)| l.mass > 0.) {
-                // A step can run out of room at the trunk. Do not let the mind go on ahead of the body.
+                // A step can run out of room at the trunk. Do not let the mind go on ahead of the body. Whoever is steady and goes
+                // quietly about keeps the step: there is room for the feet, and the trunk turns itself through behind them.
+                let quiet = matches!(m.mode, Mode::Idle | Mode::Wander) && m.flung == (0., 0.) && l.dazed <= 0. && l.firm >= 1.;
                 let travel = V(m.x - m.px, m.y - m.py, 0.);
                 let direction = travel.norm();
                 let took = (*target - body.at).dot(direction).clamp(0., travel.len());
-                if took > WALL_GAP {
+                if !quiet && took > WALL_GAP {
                     let from = (m.x, m.y);
                     self.mob_slides(m, -direction.0 * took, -direction.1 * took, 0.3, true);
                     m.limit_drive(m.drive.0 + (m.x - from.0) / DT, m.drive.1 + (m.y - from.1) / DT);

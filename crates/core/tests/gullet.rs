@@ -40,6 +40,8 @@ fn a_rind(w: &World) -> usize {
 }
 /// One blow, and the time to get over it.
 fn hit(w: &mut World, a: f32) { w.step(&Input { attack: true, ..still(a) }); go(w, &still(a), 0.7); }
+/// The same at the middle of what is left of a thing: a level edge goes over the heart.
+fn hit_at(w: &mut World, i: usize) { let (aim, pitch) = w.lab_sight(i); let look = Input { pitch, ..still(aim) }; w.step(&Input { attack: true, ..look }); go(w, &look, 0.7); }
 /// Which door it is, and a place on each side: in the room, and out of it.
 fn door(w: &World) -> (usize, (f32, f32), (f32, f32)) {
     let i = w.floor.doors.iter().position(|d| living(&w.floor, d)).unwrap();
@@ -281,7 +283,7 @@ fn the_heart_stops_and_all_of_it_does() {
         // From whichever side there is room.
         let a = (0..16).map(|k| k as f32 * std::f32::consts::FRAC_PI_8).find(|a| { let (px, py) = (x - a.cos() * 1.25, y - a.sin() * 1.25); w.floor.flags[w.floor.idx(px, py)] & SOLID == 0 && gem_core::nav::clear(&w.floor, px, py, x - a.cos() * 0.8, y - a.sin() * 0.8, false) }).unwrap();
         let mut n = 0;
-        while !w.floor.things[h].gone { stand(&mut w, x - a.cos() * 1.25, y - a.sin() * 1.25); w.player.lives = 9; hit(&mut w, a); n += 1; assert!(n < 25, "seed {seed}: {}", left(&w, h)); }
+        while !w.floor.things[h].gone { stand(&mut w, x - a.cos() * 1.25, y - a.sin() * 1.25); w.player.lives = 9; hit_at(&mut w, h); n += 1; assert!(n < 25, "seed {seed}: {}", left(&w, h)); }
         assert!(n >= 4, "seed {seed}: {n} blows");
         go(&mut w, &still(a), 0.1);
         assert!(saw(&w, Ev::Slack), "seed {seed}");
@@ -350,7 +352,8 @@ fn the_heart_is_not_had_for_nothing() {
         let (mut n, mut t) = (0, 0.);
         while !w.floor.things[h].gone && w.player.lives > 1 && t < 40. {
             w.player.charges = 12;
-            w.step(&Input { attack: true, pitch: if from > 2. { -0.12 } else { -0.3 }, ..still(a) });
+            let pitch = if from > 2. { -0.12 } else { w.lab_sight(h).1 };
+            w.step(&Input { attack: true, pitch, ..still(a) });
             n += (w.events.drain(..).filter(|e| matches!(e.kind, Ev::Flinch)).count() > 0) as i32;
             t += 1. / 60.;
         }

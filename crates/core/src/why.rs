@@ -94,7 +94,7 @@ impl World {
         y.last = now;
     }
     #[inline]
-    pub(crate) fn why_met(&mut self, row: usize) { self.because(|| bank::fact(row)); }
+    pub(crate) fn why_met(&mut self, p: bank::Pair) { self.because(|| bank::fact(p)); }
     #[inline]
     pub(crate) fn why_loose(&mut self, n: usize) { if n > 0 { self.because(|| format!("came loose: {n} grains had no way to the heart")); } }
     pub(crate) fn why_ends(&mut self, m: &Mob, by_blow: bool) {
@@ -197,8 +197,8 @@ mod tests {
     fn no_code_name_reaches_the_page() {
         let mut w = World::lab(5);
         w.watch(None);
-        for (i, (_, _, how)) in MEETINGS.into_iter().enumerate() {
-            w.why_met(i);
+        for (a, b, how) in MEETINGS {
+            w.why_met(bank::Pair(a, b));
             let how = format!("{how:?}");
             let code = how.split('(').next().unwrap();
             let says = &w.why().unwrap().lines.back().unwrap().says;

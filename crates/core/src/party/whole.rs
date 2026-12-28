@@ -16,7 +16,9 @@ pack!(Seat { player, delver, prompt, notice, notice_at, fate, haven, under, air,
 pack!(Aside { place, after, lamps });
 pack!(After { mob, seat, till });
 
-const HEAD: &str = "party4";
+const HEAD: &str = "party5";
+/// The same, from when two that meet were known by their place in the table.
+const PLACED: &str = "party4";
 
 impl World {
     /// The party as it stands, in one line of text. Asked between two steps.
@@ -54,12 +56,14 @@ impl World {
     pub fn party_again(text: &str) -> Option<World> {
         let mut words = text.trim_end().splitn(3, ' ');
         let (head, of, all) = (words.next()?, words.next()?, words.next()?);
-        if head != HEAD || of != format!("{:016x}", sum(&[all])) { return None; }
-        World::party_unpack(&miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?)
+        if ![HEAD, PLACED].contains(&head) || of != format!("{:016x}", sum(&[all])) { return None; }
+        World::party_unpack_version(&miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?, head == PLACED)
     }
     /// Whoever leads a party can send anything, with the right sum under it: what comes of it can be played, or is None.
-    pub fn party_unpack(packed: &[u8]) -> Option<World> {
+    pub fn party_unpack(packed: &[u8]) -> Option<World> { World::party_unpack_version(packed, false) }
+    fn party_unpack_version(packed: &[u8], placed: bool) -> Option<World> {
         let mut i = In::new(packed);
+        i.before_pairs = placed;
         let lives = i32::get(&mut i)?;
         let mut w = World::get(&mut i)?;
         let n = usize::get(&mut i).filter(|n| *n <= PARTY_MAX && *n != 1)?;
@@ -73,6 +77,7 @@ impl World {
         let (road_work, barter): (Option<crate::road::RoadWork>, crate::barter::Barters) = if i.left.is_empty() { Default::default() } else { Pack::get(&mut i)? };
         if !barter.sane(n) || hands.len() > PARTY_MAX || hands.iter().any(|h| h.giver >= n || h.receiver >= n || h.giver == h.receiver || !h.until.is_finite())
             || !i.left.is_empty() || i.other { return None; }
+        if placed { for f in rest.iter_mut().map(|l| &mut l.floor).chain([&mut w.floor]) { crate::scrawl::reads_places(f); } }
         w.floor.count_things();
         if let Some(text) = crate::save::get(w.checkpoint(), "locker") { w.home.lockers = crate::locker::Lockers::read(text)?; }
         w.save_sane()?;

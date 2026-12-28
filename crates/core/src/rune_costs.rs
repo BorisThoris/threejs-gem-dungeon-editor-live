@@ -31,3 +31,5 @@ pub const WORN: f32 = 0.75;
 /// A single inlay, paid when cut. Working it costs the usual impact price each time.
 pub const INLAY_GRAINS: u16 = 40;
 pub const INLAY_ETHER: f32 = 20.;
+/// How much more a working costs, of its price, where nothing between the hand and the edge leads. Less of the way is less of it.
+pub const STRAINS: f32 = 0.5;
