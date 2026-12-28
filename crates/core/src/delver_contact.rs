@@ -16,6 +16,9 @@ impl World {
     /// Resolve standing contact with the seated delver. The party runs this once per occupied seat.
     pub(crate) fn keeps_apart(&mut self, m: &mut Mob) {
         if !m.fightable() { return; }
+        // Whoever leans into a blow does not shove the delver out from under it. Only a delver who walks into them is still stopped.
+        let p = &self.player;
+        if m.leans_in() && V(p.vx, p.vy, 0.).dot(V(m.x - p.x, m.y - p.y, 0.)) <= 0. { return; }
         let Some(hit) = self.delver_contact(m) else { return };
         let cp = self.crowd_weight(m);
         let dp = if self.player.climbing() { 0. } else {

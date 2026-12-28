@@ -429,7 +429,7 @@ impl World {
         let time = self.time;
         use crate::minds::Move;
         let by = m.best();
-        let reach = match by { Move::Blow => WARDEN_REACH, Move::Rake => crate::tuning::minds::WARDEN_FIST, _ => m.reaches(by).near };
+        let reach = m.comes_within(by);
         let lured = time < self.sim.warden.lured_until;
         let away = time < self.sim.warden.away_until;
         let sees = self.warden_sees(m, d, dir);
@@ -856,7 +856,7 @@ impl World {
             Mode::Kneel => if m.t > KEEPER_KNEEL { m.set(Mode::Idle); self.emit(Ev::KeeperRises, m.x, m.y, 0.); if self.news(m.x, m.y) { self.say("The Keeper stands."); } },
             Mode::Windup => if m.t > crate::tuning::minds::KEEPER_TELL { m.set(Mode::Attack); self.emit(Ev::KeeperSwing, m.x, m.y, 0.); },
             Mode::Attack => if m.t > 1. { m.set(Mode::Idle); },
-            _ => { if d < 6. { m.face = dir; } if d < KEEPER_REACH && self.sees_player(m, false) { m.wits.landed = false; m.set(Mode::Windup); } }
+            _ => { if d < 6. { m.face = dir; } if d < m.comes_within(crate::minds::Move::Blow) && self.sees_player(m, false) { m.wits.landed = false; m.set(Mode::Windup); } }
         }
     }
 

@@ -45,6 +45,8 @@ impl World {
             // It has to reach as high as the grain lies.
             if let Some((by, ..)) = sour.filter(|s| s.1 > g.h.larger(0.)) && self.acid_bites(x, y, by, 1) > 0 {
                 self.came(by, g.stuff, x, y);
+                // Dust is too little to leave anything.
+                if g.stays() && let Some((into, share)) = g.stuff.kin().eaten { self.pour(into, x, y, BIT * share); }
                 return true;
             }
         }
@@ -106,6 +108,8 @@ impl World {
         if n < 1. { return; }
         // A heap is counted in whole units.
         let (much, spent) = (crate::sands::whole(n * BIT).smaller(h.deep), n * A_GRAIN);
+        // What is left of it lies under the rest, or comes to light with the last of that.
+        if let Some((into, share)) = h.stuff.kin().eaten { self.pools.sifts(to, into, crate::sands::whole(much * share)); }
         self.pools.draw(to, false, much);
         self.pools.draw(at, below, spent);
         self.pools.run.went(h.stuff, much, Why::Used);

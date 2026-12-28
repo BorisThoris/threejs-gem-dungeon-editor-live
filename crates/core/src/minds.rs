@@ -102,6 +102,15 @@ impl Mob {
         let r = self.reaches(self.wits.by);
         self.wits.grace + if self.wits.by != Move::Blow { r.tell } else { r.tell * self.arms() * if self.one_armed() { ONE_ARM_SLOWER } else { 1. } }
     }
+    /// How near it comes to somebody before it strikes at them so, in tiles.
+    pub(crate) fn comes_within(&self, by: Move) -> f32 {
+        match (self.kind, by) {
+            (MobKind::Keeper, _) => crate::tuning::KEEPER_REACH,
+            (MobKind::Warden, Move::Blow) => crate::tuning::WARDEN_REACH,
+            (MobKind::Warden, Move::Rake) => WARDEN_FIST,
+            _ => self.reaches(by).near,
+        }
+    }
     pub(crate) fn spent(&self) -> f32 { let r = self.reaches(self.wits.by); if self.wits.by == Move::Blow && self.one_armed() { ONE_ARM_SPENT } else { r.spent } }
     /// Over what the pose says: how far it tips forward and to the side, and how high it is off the ground.
     pub(crate) fn poise(&self) -> (f32, f32, f32) {

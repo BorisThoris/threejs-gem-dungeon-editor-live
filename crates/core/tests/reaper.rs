@@ -9,6 +9,8 @@ use gem_core::*;
 #[test]
 fn whoever_only_runs_is_caught() {
     let mut w = World::lab(5);
+    // They carry what somebody sets out with, and not all that lies ready in the lab.
+    w.player.weapons = World::new(5, Delver::ALL[0]).player.weapons;
     w.mobs.clear();
     let (cx, cy, r) = (9.5, 7., 3.);
     (w.player.x, w.player.y) = (cx + r, cy);

@@ -102,6 +102,8 @@ fn meet(kind: MobKind, clad: bool, d: f32) -> World {
     w.lab_beast(kind, 9.5, 5.);
     w.player.weapon = Weapon::Sword;
     let m = &mut w.mobs[0];
+    // A Harrier put down in the lab is away until its time comes, and this one is here.
+    m.gone = false;
     (m.clad, m.hp, m.max_hp, m.timer) = (clad, 9, 9, 60.);
     m.face = -UP;
     m.set(Mode::Chase);

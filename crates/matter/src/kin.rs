@@ -33,9 +33,11 @@ pub struct Kin {
     pub sets: Option<Stuff>,
     /// How damp the walls are where it lies about, from 0 to 1: cloth and paper do not keep on them. What puts a fire out does not always.
     pub damps: f32,
+    /// What is left of it where something has eaten it, and how much of it that is, from 0 to 1. None: nothing that anybody could find.
+    pub eaten: Option<(Stuff, f32)>,
 }
 /// It is neither sour nor alive nor ever was, and stays as it is.
-const DULL: Kin = Kin { melts: None, sour: 0., yields: false, mixes: false, density: None, life: 0., heals: false, rots: false, sets: None, damps: 0. };
+const DULL: Kin = Kin { melts: None, sour: 0., yields: false, mixes: false, density: None, life: 0., heals: false, rots: false, sets: None, damps: 0., eaten: None };
 const WATERY: Kin = Kin { mixes: true, ..DULL };
 const DEAD: Kin = Kin { rots: true, ..DULL };
 const fn melts(at: f32) -> Kin { Kin { melts: Some(at), ..DULL } }
@@ -59,7 +61,9 @@ impl Stuff {
             // Nothing sour touches it.
             Stuff::Gold => const { &melts(1064.) },
             // What is sour is spent on these, and they on it.
-            Stuff::Limestone | Stuff::Lime => const { &Kin { sour: -0.5, ..DULL } },
+            Stuff::Lime => const { &Kin { sour: -0.5, ..DULL } },
+            // There is sand in it, and nothing sour touches that.
+            Stuff::Limestone => const { &Kin { sour: -0.5, eaten: Some((Stuff::Sand, 0.25)), ..DULL } },
             Stuff::Quicklime => const { &Kin { sour: -1., sets: Some(Stuff::Lime), ..DULL } },
             Stuff::Slag => const { &Kin { sets: Some(Stuff::Stone), ..DULL } },
             Stuff::Stone | Stuff::Clinker => const { &melts(1200.) },

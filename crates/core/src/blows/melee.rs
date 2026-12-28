@@ -11,7 +11,7 @@ use crate::tuning::{DT, PLAYER_R, arms::RECOVER, minds::*, tumble::{PARTS, WALL_
 use crate::wall_pose::{Room, breadth, clusters};
 use crate::wounds::Strike;
 use gem_matter::same::{Alike, Same};
-use gem_matter::{Can, Figure, GRAIN, Part, Stuff, V, Zone, anatomy, plan};
+use gem_matter::{Act, Can, Figure, GRAIN, Part, Stuff, V, Zone, anatomy, plan, strike};
 
 /// Parts posed at the start of this step, in world space.
 #[derive(Clone, Debug, Default)]
@@ -43,6 +43,19 @@ impl Mob {
     }
 
     fn diving_blow(&self) -> bool { self.kind == MobKind::Harrier && !self.flag }
+
+    /// How far round the whole of it is, that far through an act. Who strikes to one side of where they look turns until what they
+    /// strike with comes down on whom they face, and turns back afterwards.
+    pub(crate) fn turns_in(&self, act: Act, t: f32) -> f32 {
+        if act != Act::Attack || !matches!(self.wits.by, Move::Blow | Move::Rake) || !self.foe_blows() || self.diving_blow() { return 0.; }
+        let falls = strike(self.figure());
+        let over = falls + (1. - falls) * (SWING_TOUCH / SWING_S).smaller(1.);
+        let share = if t < falls { t / (falls * DRAWN) } else if t <= over { 1. } else { (1. - t) / (1. - over) };
+        self.lane() * share.clamp(0., 1.)
+    }
+
+    /// It leans into a blow that has not come down yet, and is not on its way anywhere.
+    pub(crate) fn leans_in(&self) -> bool { self.active_foe_blow() && !self.diving_blow() && self.wits.by.reach().dash == 0. }
 
     fn blow_falls_for(&self) -> f32 {
         if self.diving_blow() { return crate::tuning::minds::DIVE_TOUCH; }

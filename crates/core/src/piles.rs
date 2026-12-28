@@ -37,6 +37,16 @@ impl Pools {
         self.rev += 1;
         self.wake(c.at);
     }
+    /// So much of a stuff trickles down through what is heaped there and comes to lie beneath that, on what is there already.
+    pub(crate) fn sifts(&mut self, at: u32, stuff: Stuff, deep: f32) {
+        let Some(i) = self.place(at).filter(|_| deep > 0.) else { return };
+        let pile = self.piles.entry(at).or_default();
+        match pile.last_mut().filter(|l| l.stuff == stuff) { Some(l) => l.deep += deep, None => pile.push(Layer { stuff, deep, wet: 0. }) }
+        self.cells[i].on += deep;
+        self.run.came(stuff, deep);
+        self.rev += 1;
+        self.wake(at);
+    }
     /// What was on top is gone, and the next comes to light. None: that was all.
     pub(crate) fn uncovers(&mut self, i: usize) -> bool {
         let c = self.cells[i];

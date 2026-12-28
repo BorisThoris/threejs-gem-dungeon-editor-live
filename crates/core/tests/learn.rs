@@ -22,7 +22,8 @@ fn every_meeting_is_noticed_when_it_comes_about() {
             }
             let hold = |w: &mut World| for m in &mut w.mobs { m.set(Mode::Stagger); (m.timer, m.hp, m.max_hp, m.x, m.y) = (9., 900, 900, 9.5, 6.5); };
             w.lab_light(9.5, 6.5);
-            for _ in 0..12 { hold(&mut w); wait(&mut w, &mut l, 0.25); }
+            // What takes warmth slowly stands in it for longer, and the fire lasts until there is water.
+            for _ in 0..(1.5 / a.row().warmth.takes).max(12.) as u32 { for f in &mut w.fires { f.fuel = f.fuel.max(2.); } hold(&mut w); wait(&mut w, &mut l, 0.25); }
             assert!(!l.met.contains(&(a, b)), "before there is any: {l:?}");
             for _ in 0..8 { hold(&mut w); w.lab_pour(b, 9.5, 6.5); wait(&mut w, &mut l, 0.25); }
             assert!(l.met.contains(&(a, b)), "{a:?} and {b:?}: {l:?}");

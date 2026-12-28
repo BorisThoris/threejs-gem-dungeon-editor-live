@@ -556,7 +556,10 @@
    "npm run test:case -- flow nothing_goes_missing_on_any_floor"
   ],
   "risk": "A ring of products would be a well of matter or ether; the test forbids it. Heaps left behind must not shut a way (heaps::nobody_is_held_by_a_heap). Tapes change. No save shape change. Needs elem-13 only because both change kin.rs.",
-  "value": 3
+  "value": 3,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "elem-16",

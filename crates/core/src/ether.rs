@@ -581,8 +581,8 @@ impl Mob {
         let act = match self.mode {
             Dead => Act::Dead, Sleep => Act::Sleep, Rise => Act::Rise, Kneel => Act::Kneel, Down => Act::Down, Carry => Act::Carry, Stagger => Act::Stagger,
             // The blow lands when the rules say so, whatever the figure's own time.
-            Windup => return (Act::Attack, (self.t / self.tell()).smaller(1.) * strike(f) * 0.96),
-            Attack => return (Act::Attack, strike(f) + (1. - strike(f)) * (self.t / 0.45).smaller(1.)),
+            Windup => return (Act::Attack, (self.t / self.tell()).smaller(1.) * strike(f) * crate::tuning::minds::DRAWN),
+            Attack => return (Act::Attack, strike(f) + (1. - strike(f)) * (self.t / crate::tuning::minds::SWING_S).smaller(1.)),
             _ if self.ducks() => Act::Under,
             _ if self.kind == MobKind::Bats => if self.v >= 1. { Act::Fly } else if self.v > 0. { Act::Stir } else { Act::Idle },
             _ if flies => Act::Fly, _ if self.moving => Act::Walk, _ => Act::Idle,
@@ -624,12 +624,15 @@ impl Mob {
     pub(crate) fn wants_pose_at(&self, (x, y): (f32, f32), out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {
         let f = self.figure();
         let (act, t) = self.act();
+        let mut round = self.turns_in(act, t);
         // But a blow falls when it falls.
         if self.since < 0.12 && !(self.mode == Mode::Attack && self.was.0 == act) {
             let [a, b] = spare;
             pose(f, self.was.0, self.was.1, a);
             pose(f, act, t, b);
             gem_matter::mix(a, b, self.since / 0.12, out);
+            let was = self.turns_in(self.was.0, self.was.1);
+            round = was + (round - was) * (self.since / 0.12);
         } else { pose(f, act, t, out); }
         let low = if matches!(self.mode, Mode::Dead | Mode::Sleep) || self.laid_low() { 0. } else { self.crawl_low() };
         if low > 0. {
@@ -640,7 +643,7 @@ impl Mob {
             gem_matter::mix(b, a, low, out);
         }
         if let Some(h) = &self.shield { crate::shields::lift(f, h.up, out); }
-        let face = yaw(self.face);
+        let face = yaw(self.face + round);
         let (tips, rolls, up) = self.poise();
         let (turn, shift) = if let Some((braces, shift)) = self.brace(out, tips, rolls) { (face.then(braces), face.go(shift)) } else if (tips, rolls) == (0., 0.) { (face, V::default()) } else { (face.then(gem_matter::pitch(tips)).then(gem_matter::roll(rolls)), V::default()) };
         let root = V(x, y, self.h + (1. - low) * up) + shift;

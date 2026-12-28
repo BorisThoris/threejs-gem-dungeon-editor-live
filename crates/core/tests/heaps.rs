@@ -461,3 +461,19 @@ fn bile_eats_a_heap_of_limestone_and_both_are_less() {
     assert!(heap > 0.1, "only {heap} is eaten");
     assert!((grains * A_GRAIN * 0.99..grains * A_GRAIN * 1.1).contains(&wet), "{grains} grains for {wet}");
 }
+
+/// As much of it as its row says, and no more: under what is left of the heap, or where that was.
+#[test]
+fn eaten_limestone_leaves_its_sand() {
+    use gem_core::flow::Why;
+    let (into, share) = Stuff::Limestone.kin().eaten.unwrap();
+    let mut w = bare();
+    w.lab_pour(Stuff::Limestone, 9.5, 6.5);
+    wait(&mut w, 6.);
+    assert_eq!((into, w.pools.all_of(into)), (Stuff::Sand, 0.));
+    for _ in 0..3 { w.lab_pour(Stuff::Bile, 9.5, 6.5); wait(&mut w, 8.); }
+    for s in [Stuff::Limestone, into] { balanced(&w, s); }
+    let (heap, left) = (w.pools.gone(Stuff::Limestone, Why::Used), w.pools.all_of(into));
+    println!("{heap} is eaten and leaves {left}");
+    assert!(heap > 0.1 && (left - heap * share).abs() < heap * 0.01, "{left} of {heap}");
+}

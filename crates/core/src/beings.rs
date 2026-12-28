@@ -54,6 +54,8 @@ pub fn nature(kind: MobKind) -> Option<&'static Nature> {
 }
 /// Whether it is one of these.
 pub fn made(kind: MobKind) -> bool { nature(kind).is_some() }
+/// How many grains of that part of it are not there.
+fn missing(m: &Mob, zone: Zone) -> usize { plan(m.figure()).slots.iter().zip(&m.body.skin).filter(|(s, k)| s.zone == zone && !k.held).count() }
 /// What a heap of something on the floor is a heap of, for whoever can use it.
 fn heap_of(kind: ThingKind) -> Option<Stuff> {
     match kind { ThingKind::Rubble => Some(Stuff::Stone), ThingKind::Crate | ThingKind::Barrel | ThingKind::Table | ThingKind::Shelf => crate::changes::mostly(kind), _ => None }
@@ -247,26 +249,55 @@ impl World {
         if d < m.reaches(m.best()).near && !(m.disarmed() && left < 0.1) { return false; }
         let far = |t: &Thing| (t.x - m.x).hypotenuse(t.y - m.y);
         let heap = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && far(t) < HEAP_SEEN && heap_of(t.kind) == Some(stuff) && clear(&self.floor, m.x, m.y, t.x, t.y, false)).min_by(|a, b| far(a.1).against(&far(b.1))).map(|(i, t)| (i, (t.x, t.y), far(t)));
-        let Some((i, to, far)) = heap else { return false };
+        let heap = heap.map(|(i, to, far)| (Some(i), to, far));
+        let piece = self.piece_near(m, stuff, HEAP_SEEN).map(|k| { let at = self.lost[k].at; (None, (at.0, at.1), (at.0 - m.x).hypotenuse(at.1 - m.y)) });
+        // Whichever is nearer, and the heap where neither is.
+        let near = match (heap, piece) { (Some(h), Some(p)) => Some(if p.2 < h.2 { p } else { h }), (h, p) => h.or(p) };
+        let Some((i, to, far)) = near else { return false };
         if far < HEAP_REACH {
             let dir = (to.1 - m.y).arctangent2(to.0 - m.x);
-            if m.ground_support() < crate::tuning::minds::CRAWLS || self.turn_toward(m, dir) { m.wits.wants = Some(i); m.set(Mode::Kneel); self.being_says(m, OWN); }
+            if m.ground_support() < crate::tuning::minds::CRAWLS || self.turn_toward(m, dir) { m.wits.wants = i; m.set(Mode::Kneel); self.being_says(m, OWN); }
             return true;
         }
         self.errand(m, to, speed)
     }
+    /// The nearest thing broken off a building or a piece of furniture that lies still, is nobody's and has enough of that stuff in it for the limb it lacks.
+    fn piece_near(&self, m: &Mob, stuff: Stuff, within: f32) -> Option<usize> {
+        let (zone, _) = self.being_lacks(m)?;
+        let need = missing(m, zone) as f32 * PIECE_GIVES;
+        let far = |l: &crate::lost::Lost| (l.at.0 - m.x).hypotenuse(l.at.1 - m.y);
+        self.lost.iter().enumerate().filter(|(_, l)| l.rests && far(l) < within
+            && l.shard.as_ref().is_some_and(|s| !s.rooted && s.goods.is_none() && s.tie.is_none() && s.moored == 0)
+            && l.body.skin.iter().filter(|s| s.held && s.stuff == stuff).count() as f32 >= need.larger(1.)
+            && clear(&self.floor, m.x, m.y, l.at.0, l.at.1, false)).min_by(|a, b| far(a.1).against(&far(b.1))).map(|(k, _)| k)
+    }
     /// What lies about goes into the gap, grain by grain, and what that leaves open is made up out of the heap. Then the heap
     /// is gone.
     fn being_rebuilds(&mut self, m: &mut Mob) {
-        let (Some(stuff), Some((zone, _)), Some(i)) = (anatomy(m.figure()).mends, self.being_lacks(m), m.wits.wants.take()) else { return };
-        let t = &self.floor.things[i];
-        if t.gone || (t.x - m.x).hypotenuse(t.y - m.y) > HEAP_REACH + 0.4 { return; }
-        // Furniture is broken up, and what was in it is on the floor.
-        let heap = crate::props::stance(&self.floor.things[i]).map(|s| s.0);
-        if heap.is_some() { self.smash(i); } else { self.floor.things[i].gone = true; }
+        let (Some(stuff), Some((zone, _))) = (anatomy(m.figure()).mends, self.being_lacks(m)) else { return };
         let p = plan(m.figure());
-        let need = p.slots.iter().zip(&m.body.skin).filter(|(s, k)| s.zone == zone && !k.held).count();
+        let need = missing(m, zone);
         let mut of: Vec<Skin> = vec![];
+        let heap = if let Some(i) = m.wits.wants.take() {
+            let t = &self.floor.things[i];
+            if t.gone || (t.x - m.x).hypotenuse(t.y - m.y) > HEAP_REACH + 0.4 { return; }
+            // Furniture is broken up, and what was in it is on the floor.
+            let heap = crate::props::stance(&self.floor.things[i]).map(|s| s.0);
+            if heap.is_some() { self.smash(i); } else { self.floor.things[i].gone = true; }
+            heap
+        } else {
+            // Out of a fallen piece it takes what it needs, and the rest of that falls to crumbs.
+            let Some(k) = self.piece_near(m, stuff, HEAP_REACH + 0.4) else { return };
+            let mut l = self.lost.remove(k);
+            let q = plan(l.figure);
+            for (i, s) in q.slots.iter().enumerate() {
+                if of.len() >= need { break; }
+                if l.body.skin[i].held && l.body.skin[i].stuff == stuff { of.push(l.body.drop(s, i)); }
+            }
+            let share = (crate::tuning::adrift::SPLINTERS as f32 / (l.body.left as f32).larger(1.)).smaller(1.);
+            if l.body.left > 0 { self.shard_crumbs(l, share); }
+            None
+        };
         let mut k = 0;
         while k < self.grains.len() && of.len() < need {
             let g = self.grains[k];

@@ -1059,6 +1059,14 @@ pub mod minds {
     pub const LUNGE_GOES: f32 = 0.9;
     /// The part of a swing that can wound, in seconds from when it starts to fall.
     pub const SWING_TOUCH: f32 = 0.25;
+    /// How long a blow takes to come down and be over, in seconds, and how much of the way to where it falls it is drawn back.
+    pub const SWING_S: f32 = 0.45;
+    pub const DRAWN: f32 = 0.96;
+    /// A body turns so many steps to either side at most to bring what it strikes with over somebody, each so many radians.
+    pub const LANE_STEPS: usize = 12;
+    pub const LANE_STEP: f32 = 0.0873;
+    /// Where whoever is meant may stand, as shares of how near it comes before it strikes.
+    pub const LANE_NEAR: [f32; 3] = [0.7, 0.85, 1.];
     /// How long a Harrier waits before it falls, and seconds of the fall.
     pub const DIVE_TELL: f32 = 1.5;
     pub const DIVE_TOUCH: f32 = 0.32;
@@ -1924,6 +1932,8 @@ pub mod beings {
     pub const MISSES: f32 = 0.5;
     pub const HEAP_SEEN: f32 = 8.;
     pub const HEAP_REACH: f32 = 1.1;
+    /// A fallen piece is as good as a heap if it has so much of what is missing in it.
+    pub const PIECE_GIVES: f32 = 0.5;
     pub const REBUILDS: f32 = 1.6;
     /// How lively a dry one is. Drops that burn off in a second, and how much harm that does it; cells it laps up in one.
     pub const RUN_DOWN: f32 = 0.25;

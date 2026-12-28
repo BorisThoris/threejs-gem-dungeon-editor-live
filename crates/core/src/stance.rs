@@ -1,9 +1,13 @@
 //! How much of a body's weight the legs can take, and where the remaining parts go to catch it.
 
+use crate::blows::through_delver;
+use crate::minds::Move;
 use crate::state::{Mob, Mode};
+use crate::tuning::minds::{DRAWN, LANE_NEAR, LANE_STEP, LANE_STEPS, MIN_SWING_STEP, SWING_S, SWING_TOUCH};
+use crate::tuning::{DT, PLAYER_R};
 use crate::tuning::ether::*;
 use gem_matter::same::{Alike, Same};
-use gem_matter::{Act, Can, Figure, Part, R, V, Zone, anatomy, pitch, plan, pose, roll};
+use gem_matter::{Act, Can, Figure, Part, R, V, Zone, anatomy, pitch, plan, pose, roll, strike};
 use std::f32::consts::TAU;
 use std::sync::OnceLock;
 
@@ -79,6 +83,58 @@ impl Mob {
         let lift = if bottom == f32::MAX { 0. } else { p.grain * 0.5 - bottom };
         Some((turn, V(-p.size.1 * CRAWL_CENTRE * low, (r - l) * p.grain, lift)))
     }
+}
+
+impl Mob {
+    /// How far it turns with the blow it is at, for what it still has to strike with.
+    pub(crate) fn lane(&self) -> f32 {
+        let f = self.figure();
+        static ALL: [OnceLock<Lanes>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+        let make = || [Move::Blow, Move::Rake].map(|by| lanes(f, self.striking_zones(by), self.comes_within(by)));
+        let all = match gem_matter::sheet::of(f) { Some(s) => s.keep(14, make), None => ALL[f as usize].get_or_init(make) };
+        let has = ARMS.map(|z| self.limb(z) >= crate::tuning::footing::PURCHASE);
+        all[(self.wits.by == Move::Rake) as usize][match has { [true, false] => 1, [false, true] => 2, _ => 0 }]
+    }
+}
+
+/// For a blow and for a rake: how far round it turns with both arms, with the left alone and with the right alone.
+type Lanes = [[f32; 3]; 2];
+
+/// None at all if anything it strikes with meets somebody straight ahead, and otherwise the turn that brings most of it down on them.
+fn lanes(f: Figure, zones: u16, near: f32) -> [f32; 3] {
+    const TURNS: usize = LANE_STEPS * 2 + 1;
+    let bit = |z: Zone| 1u16 << z as u8;
+    let with = [zones, zones & !(bit(ARMS[1]) | bit(Zone::Held)), zones & !bit(ARMS[0])];
+    // Straight ahead first, and then from the smallest turn to the widest.
+    let turns: [f32; TURNS] = std::array::from_fn(|i| i.div_ceil(2) as f32 * LANE_STEP * if i % 2 == 1 { -1. } else { 1. });
+    // Seen from the body, whoever is meant goes round the other way.
+    let at = turns.map(|a| { let (s, c) = a.sine_cosine(); LANE_NEAR.map(|k| V(c * near * k, -s * near * k, 0.)) });
+    let (p, falls) = (plan(f), strike(f));
+    let mut hits = [[0u32; TURNS]; 3];
+    let (mut was, mut now) = (vec![], vec![]);
+    pose(f, Act::Attack, falls * DRAWN, &mut was);
+    for k in 0..=(SWING_TOUCH / DT) as usize {
+        pose(f, Act::Attack, falls + (1. - falls) * (k as f32 * DT / SWING_S).smaller(1.), &mut now);
+        for s in p.slots.iter().filter(|s| zones & bit(s.zone) != 0) {
+            let (a, b) = (was[s.part as usize].put(s.at), now[s.part as usize].put(s.at));
+            let r = p.grain * s.big * 0.5;
+            // It passes nowhere near how far off anybody would stand.
+            let way = (b - a).len() + PLAYER_R + r;
+            let far = b.0.hypotenuse(b.1);
+            if (b - a).len() < MIN_SWING_STEP || far + way < near * LANE_NEAR[0] || far - way > near { continue; }
+            for (i, stands) in at.iter().enumerate() {
+                let n = stands.iter().filter(|q| through_delver(a - **q, b - **q, crate::heights::HEAD, r).is_some()).count() as u32;
+                for (all, z) in hits.iter_mut().zip(with) { if z & bit(s.zone) != 0 { all[i] += n; } }
+            }
+        }
+        std::mem::swap(&mut was, &mut now);
+    }
+    hits.map(|n| {
+        if n[0] > 0 { return 0.; }
+        let mut best = 0;
+        for i in 1..TURNS { if n[i] > n[best] { best = i; } }
+        turns[best]
+    })
 }
 
 /// The shoulder is the top of a resting arm, and the neck is at the base of the head.
