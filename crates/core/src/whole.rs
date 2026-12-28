@@ -679,8 +679,10 @@ mod version_tests {
         out.0.splice(range, old.0);
         for k in 0..marks.len() {
             if !["Door.away", "Arms.drawn"].contains(&marks[k].1) { continue; }
-            let gone = marks[k].0..marks[k + 1].0;
-            for (at, _) in &mut marks[k + 1..] { *at -= gone.len(); }
+            // What a held blow has inside is marked as well, and goes with it.
+            let end = marks[k + 1..].iter().find(|m| !m.1.starts_with("Drawn.")).unwrap().0;
+            let gone = marks[k].0..end;
+            for (at, _) in &mut marks[k + 1..] { *at = (*at).max(end) - gone.len(); }
             out.0.drain(gone);
         }
         without_dust(out);

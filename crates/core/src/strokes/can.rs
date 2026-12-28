@@ -39,6 +39,7 @@ impl ArmCan {
     fn of(p: &Plan, parts: &[Part], held: impl Fn(usize) -> Option<Stuff>, grip: (V, R)) -> ArmCan {
         let Some(s) = Shape::of(p, parts, &held, grip, WRIST) else { return ArmCan::default() };
         let k = force(p, &held, false).unwrap_or(Force::BLUNT);
+        let k = if k.edge > 0. && collar(p, parts, &held, grip.1) { k.dulled(0.) } else { k };
         let blunt = k.blunt > k.edge + k.point;
         let long = s.long > LONG_ARM;
         let hangs = s.haft && hangs(p, parts, &held);
@@ -59,6 +60,19 @@ impl ArmCan {
             lines: far || handy && !s.haft,
         }
     }
+}
+/// Whether the heaviest part of it is thinnest along the weapon, as a ring round a haft is. However flat that is, it has no edge to cut with.
+fn collar(p: &Plan, parts: &[Part], held: impl Fn(usize) -> Option<Stuff>, grip: R) -> bool {
+    let mut weighs = vec![0f32; p.parts];
+    for (i, s) in p.slots.iter().enumerate() { if let Some(of) = held(i) { weighs[s.part as usize] += of.weighs(); } }
+    let Some((head, _)) = weighs.iter().enumerate().max_by(|a, b| a.1.against(b.1).then(b.0.cmp(&a.0))) else { return false };
+    let (mut a, mut b) = ([f32::MAX; 3], [f32::MIN; 3]);
+    for (_, s) in p.slots.iter().enumerate().filter(|(i, s)| s.part as usize == head && held(*i).is_some()) {
+        let at = grip.back(parts[head].put(s.at));
+        for (k, v) in [at.0, at.1, at.2].into_iter().enumerate() { a[k] = a[k].smaller(v); b[k] = b[k].larger(v); }
+    }
+    let [across, thick, along] = std::array::from_fn(|k| b[k] - a[k]);
+    along < across.smaller(thick)
 }
 /// Whether the heaviest part of it is not on the haft at all, but swings beside it at the end of something.
 fn hangs(p: &Plan, parts: &[Part], held: impl Fn(usize) -> Option<Stuff>) -> bool {

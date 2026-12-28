@@ -205,6 +205,8 @@ fn the_warden_reaches_into_the_purse_and_gives_it_back_when_beaten() {
     let (x, y, a) = (w.player.x, w.player.y, w.player.face);
     let m = &mut w.mobs[0];
     (m.kind, m.hp, m.max_hp, m.x, m.y) = (MobKind::Warden, 99, 99, x + a.cos() * 2.6, y + a.sin() * 2.6);
+    // Its bones are set down with it: the feet of whoever stands go after the bones.
+    m.limp = None;
     m.set(Mode::Chase);
     m.face = a + std::f32::consts::PI;
     w.player.lives = 9;
@@ -336,6 +338,8 @@ fn what_the_warden_took_is_not_left_behind_on_the_stairs() {
         let (x, y, a) = (w.player.x, w.player.y, w.player.face);
         let m = &mut w.mobs[0];
         (m.kind, m.hp, m.max_hp, m.x, m.y) = (MobKind::Warden, 99, 99, x + a.cos() * 2.6, y + a.sin() * 2.6);
+        // Its bones are set down with it.
+        m.limp = None;
         m.set(Mode::Chase);
         (w.player.lives, w.player.max_lives, w.player.ether) = (9, 9, 50.);
         still(&mut w, 0.5);

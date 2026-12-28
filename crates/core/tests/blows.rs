@@ -111,6 +111,7 @@ fn at_boards(arm: Weapon, found: Option<Figure>, heavy: bool) -> (bool, bool) {
     (w.floor.things, w.floor.made) = Default::default();
     w.mobs.clear();
     (w.player.x, w.player.y, w.player.px, w.player.py, w.player.weapon) = (9.5, 7.2, 9.5, 7.2, arm);
+    if !w.player.weapons.contains(&arm) { w.player.weapons.push(arm); }
     if let Some(f) = found { takes_up(&mut w, f); }
     let id = w.lab_guard(9.5, 6., true);
     w.mobs[0].face = -UP;

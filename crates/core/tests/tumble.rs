@@ -293,6 +293,7 @@ fn blow_at(arm: Weapon, drawn: bool, first: Option<(f32, bool)>, behind: Option<
     let near = first.map_or(7., |f| f.0);
     let p = &mut w.player;
     (p.x, p.y, p.px, p.py, p.face, p.weapon) = (9.5, near + 1.3, 9.5, near + 1.3, UP, arm);
+    if !p.weapons.contains(&arm) { p.weapons.push(arm); }
     let look = Input { aim: Some(UP), pitch: -0.15, ..Input::default() };
     if drawn {
         let ticks = (w.player.charge_time() / DT).ceil() as usize + 2;

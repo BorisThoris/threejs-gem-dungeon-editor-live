@@ -105,10 +105,11 @@ pub fn body(r: &Recipe) -> Body {
 }
 
 impl World {
-    /// Now and then somebody left one on a floor, made of what there is where it lies. Never more than one.
+    /// Now and then somebody left one on a floor, made of what there is where it lies. Never more than one, and none in the lab or in a
+    /// place of a single room: whoever sets something up there has only what they put there.
     pub(crate) fn wrought_lays(&mut self) {
         let f = &self.floor;
-        if !(1..=FLOORS).contains(&self.depth) || f.is_land() { return; }
+        if !(1..=FLOORS).contains(&self.depth) || f.is_land() || self.sim.lab || f.rooms.len() < 2 { return; }
         let mut r = Rng::named(f.seed, &format!("wrought lies{}", f.depth));
         if !r.chance(WROUGHT_ON) { return; }
         let spots: Vec<(i32, i32)> = (0..f.tiles.len()).filter(|i| f.room_at[*i] >= 0).map(|i| (i as i32 % f.w, i as i32 / f.w)).filter(|p| self.pick_fits(p.0, p.1)).collect();

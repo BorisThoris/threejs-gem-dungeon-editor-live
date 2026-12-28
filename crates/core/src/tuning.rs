@@ -4516,6 +4516,8 @@ pub mod tumble {
     /// How far to one side a walker sets their feet to bring the body round what caught it, and how far feet and trunk can be apart
     /// before the feet go after it, in tiles.
     pub const STEPS_ROUND: f32 = 0.3;
+    /// For so many seconds they keep to the side that looks shorter, and for so many they try the other.
+    pub const KEEPS_SIDE: (f32, f32) = (3., 1.);
     pub const PARTED: f32 = 0.5;
     /// Side of a bin of nearby contact grains, in tiles.
     pub const WALL_CELL: f32 = 0.25;

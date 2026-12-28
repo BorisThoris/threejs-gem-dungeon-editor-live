@@ -35,12 +35,12 @@ fn gas_at(p: vec3f) -> Hangs {
     var much = vec4f(0.0); var dust = 0.0; var all = 0.0;
     for (var k = 0; k < 4; k++) {
         let t = i + vec2i(k & 1, k >> 1u);
-        if (t.x < 0 || t.y < 0 || t.x >= MAP || t.y >= MAP || tile_at(t).r > 0.5) { continue; }
+        if (any(t != clamp(t, vec2i(0), vec2i(MAP - 1))) || tile_at(t).r > 0.5) { continue; }
         let near = select(1.0 - f.x, f.x, (k & 1) == 1) * select(1.0 - f.y, f.y, k > 1);
-        let v = textureLoad(ground, t + vec2i(0, GAS), 0);
+        let v = textureLoad(ground, t + vec2i(0, GAS), 0); let part = v * v * near;
         // The last is dust where it is odd, and foul air where it is even.
-        if ((i32(v.a * 255.0 + 0.5) & 1) == 1) { dust += v.a * v.a * near; }
-        much += v * v * near; all += near;
+        dust += part.w * f32(i32(v.a * 255.0 + 0.5) & 1);
+        much += part; all += near;
     }
     dust /= max(much.w, 1e-5);
     much /= max(all, 0.05);
@@ -71,7 +71,7 @@ fn air_at(p: vec3f, clean: f32) -> Air {
             let fine = noise(p.xy * 5.0 + vec2f(sin(p.z * 3.0 + t * 0.6), cos(p.z * 2.3 - t * 0.5)) * 0.35);
             let bed = sin(p.z * 26.0 + roll * 9.0 + t * 0.9);
             let rolls = 1.82 * smoothstep(0.2, 0.75, roll * 0.7 + fine * 0.3);
-            let each = g.air.x * much * vec4f(GAS_TAKES.xyz, 1.0) * vec4f(rolls, 1.0, 3.65 * smoothstep(0.5, 0.8, fine), mix(GAS_TAKES.w * (1.79 * smoothstep(-0.3, 0.9, bed) + 0.29), GAS_DUST * rolls, hangs.dust));
+            let each = g.air.x * much * vec4f(GAS_TAKES.x * rolls, GAS_TAKES.y, GAS_TAKES.z * 3.65 * smoothstep(0.5, 0.8, fine), mix(GAS_TAKES.w * (1.79 * smoothstep(-0.3, 0.9, bed) + 0.29), GAS_DUST * rolls, hangs.dust));
             let all = dot(each, vec4f(1.0));
             a = mixed(a, each.x * vec3f(0.8, 0.87, 0.92) + each.y * vec3f(0.85, 0.5, 0.22) + each.z * vec3f(0.5, 0.15, 0.85) + each.w * mix(vec3f(0.52, 0.62, 0.14), vec3f(0.59, 0.56, 0.52), hangs.dust), all);
         }
@@ -148,7 +148,7 @@ const FAR_LAMP: f32 = 24.0;
     let a0 = atan((from_ - near) / off); let a1 = atan((until - near) / off);
     let s = near + off * tan(mix(a0, a1, turn(half_)));
     let p = g.eye.xyz + see.xyz * s;
-    let d2 = dot(m.at.xyz - p, m.at.xyz - p);
+    let on = m.at.xyz - p; let d2 = dot(on, on);
     let k = min(d2 / r2, 1.0);
     let air = air_at(p, CLEAN);
     let got = passes(p, m.at.xyz, most_of(m.color.a));

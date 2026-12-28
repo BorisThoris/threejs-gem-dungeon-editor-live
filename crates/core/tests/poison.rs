@@ -85,7 +85,7 @@ fn only_the_living_sicken() {
         if most > 0. { ill.push(k); assert!(saw(&w, Ev::Sicken) > 0, "{k:?}"); }
     }
     use MobKind::*;
-    assert_eq!(ill, [Harrier, Rat, Cutpurse, Stoat, Olm, Smith, Lamplighter, Watcher, Mimic, Outfitter]);
+    assert_eq!(ill, [Harrier, Rat, Toad, Cutpurse, Stoat, Olm, Smith, Lamplighter, Watcher, Mimic, Outfitter]);
 }
 
 #[test]
@@ -272,8 +272,15 @@ fn the_blade_takes_it_up_and_gives_it_away_and_is_washed() {
     let id = beast(&mut w, MobKind::Harrier, 9.5, 6.5);
     (w.mobs[0].hp, w.mobs[0].max_hp) = (60, 60);
     w.lab_blade();
-    act(&mut w, Weapon::Sword, false, (9.5, 6.5), 0.);
-    assert!(coat(&w).is_none() && mob(&w, id).burning() && mob(&w, id).body.ill == 0.);
+    // It bleeds bile, and that puts it out again as soon as there is enough of it underfoot.
+    let mut burnt = 0;
+    (w.player.ready_at, w.player.kick_at) = (0., 0.);
+    for k in 0..41 {
+        w.step(&Input { attack: k == 0, aim: Some(0.), ..Default::default() });
+        burnt += mob(&w, id).burning() as u32;
+        assert_eq!(mob(&w, id).body.ill, 0., "after {k} steps");
+    }
+    assert!(coat(&w).is_none() && burnt > 0, "it burnt in {burnt} of the steps, and on the blade is {:?}", coat(&w));
 }
 /// It is taken up from the floor in front of a wall as anywhere else.
 #[test]

@@ -94,7 +94,8 @@ fn a_solid_stops_only_its_sector() {
     let mut w = bay(Greatsword);
     tap(&mut w); tap(&mut w); tap(&mut w);
     until(&mut w,3);
-    w.floor.add_thing(ThingKind::Crate,9.5,7.5,0);
+    // As high as the blade goes: a turn at this height passes over a crate.
+    w.floor.add_thing(ThingKind::Pillar,9.5,7.5,0);
     guard(&mut w,9.5,6.7); guard(&mut w,8.3,8.5); guard(&mut w,10.7,8.5);
     let hp = w.mobs[0].hp;
     land(&mut w);

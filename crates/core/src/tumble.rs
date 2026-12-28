@@ -782,7 +782,10 @@ impl World {
                         && m.flung == (0., 0.) && l.dazed <= 0. && l.firm >= crate::tuning::footing::CONTROL;
                     let left = V(-direction.1, direction.0, 0.);
                     let strays = lags.dot(left);
-                    let side = if strays.abs() > GRAIN { strays.signum() } else if (stop - body.at).dot(left) > 0. { -1. } else { 1. };
+                    // Whoever is caught there still has gone as far as that side lets them, and tries the other for a while.
+                    let other = (self.time + m.id as f32) % (KEEPS_SIDE.0 + KEEPS_SIDE.1) >= KEEPS_SIDE.0;
+                    let round = if (stop - body.at).dot(left) > 0. { -1. } else { 1. };
+                    let side = if other { -round } else if strays.abs() > GRAIN { strays.signum() } else { round };
                     if walks && strays * side < STEPS_ROUND { self.mob_slides(m, left.0 * side * took, left.1 * side * took, 0.3, true); }
                 }
                 // Something can push the bones aside, as a door does. The feet go after them, or a leaf would come to lie between the two.
@@ -792,6 +795,8 @@ impl World {
                     let back = apart.norm() * -far.smaller(FASTEST * DT);
                     self.mob_slides(m, back.0, back.1, 0.3, true);
                 }
+                // Nobody is brought over that threshold by a step to one side either.
+                self.stops_at_the_shop(m);
                 if (m.x, m.y) != from {
                     m.limit_drive(m.drive.0 + (m.x - from.0) / DT, m.drive.1 + (m.y - from.1) / DT);
                     m.moving = (m.x - m.px).hypotenuse(m.y - m.py) > WALL_GAP;

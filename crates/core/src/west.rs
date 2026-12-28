@@ -677,7 +677,8 @@ mod tests {
         for n in 0..1260 {
             if stock(&w) >= cost { break; }
             let aim = (log.1 - w.player.y).arctangent2(log.0 - w.player.x);
-            w.step(&Input { aim: Some(aim), pitch: -0.5, attack: n % 44 == 0, ..Default::default() });
+            // The log lies low, and a blow goes in where it is aimed.
+            w.step(&Input { aim: Some(aim), pitch: -0.6, attack: n % 44 == 0, ..Default::default() });
             w.events.clear();
         }
         assert!(stock(&w) >= cost, "wood from the windfall at {log:?}: {} of {cost}", stock(&w));

@@ -1395,6 +1395,8 @@ impl PadAtSatchel {
     fn go(&mut self, to: u32) {
         let way = self.ways().into_iter().find(|f| f.0 == to).expect("a way there").1;
         for d in way { self.turn(d); }
+        // The picture after a turn is the first that shows it.
+        assert!(self.press(Press::default()).is_empty());
         assert_eq!(self.lights().focus, to);
     }
 }
