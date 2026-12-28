@@ -616,6 +616,17 @@ impl Mob {
         self.sways(ahead, out);
     }
 
+    /// How high its head reaches over the ground it stands on, as it holds itself now, or without one whatever is left of it.
+    pub fn top(&self) -> f32 {
+        let (mut parts, mut spare) = (vec![], [vec![], vec![]]);
+        self.stand(1., &mut parts, &mut spare);
+        let reaches = |head: bool| plan(self.figure()).slots.iter().enumerate()
+            .filter(|(i, s)| if head { s.zone == Zone::Head } else { !matches!(s.zone, Zone::Held | Zone::Loose) } && self.body.skin.get(*i).is_none_or(|q| q.held))
+            .map(|(_, s)| parts[s.part as usize].put(s.at).2).fold(0., Alike::larger);
+        let head = reaches(true);
+        if head > 0. { head } else { reaches(false) }
+    }
+
     pub fn whole(&self) -> bool { self.body.skin.is_empty() || self.body.left as usize == self.body.skin.len() }
     /// How well it can still do a thing, 0 to 1. The rules ask this, and never what is missing.
     pub fn can(&self, what: Can) -> f32 {

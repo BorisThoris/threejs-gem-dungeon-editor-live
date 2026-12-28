@@ -37,6 +37,7 @@ mod portraits;
 mod power;
 mod reckoning;
 mod satchel;
+mod says;
 mod armory;
 mod sheet;
 mod sights;
@@ -51,7 +52,7 @@ mod guests;
 mod today;
 mod which;
 
-pub use hud::{PadButton, pad_button};
+pub use hud::{PadButton, caption_of, pad_button};
 /// Whether there can be a shop's program beside the game, with boards, other people's things and pads that are told apart. In a browser
 /// there never is, and what is only for it is left out of what the page loads.
 pub const SHOP: bool = cfg!(not(target_arch = "wasm32"));
@@ -135,7 +136,8 @@ impl Bind {
 /// Kept between sessions. The interface edits it in place; the shell saves it when `Ui::frame` says it changed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
-    pub volume: f32, pub music: f32, pub shake: bool, pub flashes: bool, pub toggle_sprint: bool, pub captions: bool, pub subtitles: bool, pub high_contrast: bool,
+    pub volume: f32, pub music: f32, pub shake: bool, pub flashes: bool, pub toggle_sprint: bool, pub captions: bool, pub subtitles: bool, /// What is said stands over the head of whoever says it, and not at the foot of the picture.
+    pub over_heads: bool, pub high_contrast: bool,
     /// 1 or 2: whole-pixel scales only.
     pub ui_scale: u32, pub fullscreen: bool, pub touch_controls: bool,
     /// One key code per `Bind`, as the shell numbers them.
@@ -164,13 +166,21 @@ pub const PREFER: [&str; 3] = ["Both", "Smooth", "Sharp"];
 /// Pictures a second in a window of our own: as the screen shows them, at most so many, or as many as will go.
 pub const RATE: [&str; 6] = ["Screen", "60", "120", "144", "240", "Unlimited"];
 impl Default for Settings {
-    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, subtitles: true, high_contrast: false, ui_scale: 1, fullscreen: false, touch_controls: false, keys: [0; Bind::ALL.len()], quick: 5, toggle_heavy: false, assist: true, pad_deadzone: 0.22, left_touch: false, fov: 90., sensitivity: 1., invert_y: false, bob: true, calm: false, marks: true, wounds: Default::default(), quality: 0, sharp: 0, prefer: 0, rate: 0 } }
+    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, subtitles: true, over_heads: true, high_contrast: false, ui_scale: 1, fullscreen: false, touch_controls: false, keys: [0; Bind::ALL.len()], quick: 5, toggle_heavy: false, assist: true, pad_deadzone: 0.22, left_touch: false, fov: 90., sensitivity: 1., invert_y: false, bob: true, calm: false, marks: true, wounds: Default::default(), quality: 0, sharp: 0, prefer: 0, rate: 0 } }
 }
 
+/// How loud somebody says it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Loud { Whispered, #[default] Said, Shouted }
+/// What can be heard somebody saying just now.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Speech<'a> { pub who: &'a str, /// The number of whoever it is among the mobs.
+    pub mob: u32, /// When it began: by this and by who it is one line is told from the next.
+    pub at: f64, pub text: &'a str, /// So many of its letters have been spoken, and so many seconds it still takes.
+    pub spoken: usize, pub left: f32, pub loud: Loud, pub afraid: bool,
+    /// It goes on while a menu is open.
+    pub over_menu: bool }
 /// What the shell tells the interface each frame.
-/// What somebody is saying, and whether they are close by.
-#[derive(Clone, Copy, Debug)]
-pub struct Speech<'a> { pub who: &'a str, pub text: &'a str, pub near: bool }
 pub struct Ctx<'a> {
     pub speech: Option<Speech<'a>>,
     /// Interface size in its own pixels: about 640 x 360, never less than 480 x 270.
