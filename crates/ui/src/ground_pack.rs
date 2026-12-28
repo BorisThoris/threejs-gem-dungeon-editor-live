@@ -170,7 +170,7 @@ impl Ui {
         if pad {
             let keys = r(leave.x, leave.bottom() + 4., leave.w, 18.);
             pen.nine(Nine::Tag, keys, WHITE);
-            let (yes, no) = if hand.guest { ("Ask", "Close") } else if hand.held.is_some() { ("Put", "Let go") } else { (if at.is_some() { "Take" } else { "Choose" }, "Wear") };
+            let (yes, no) = if hand.guest { ("Ask", "Close") } else if hand.held.is_some() { ("Put", "Cancel") } else { (if at.is_some() { "Take" } else { "Choose" }, "Wear") };
             for (x, button, word) in [(keys.x + 6., PadButton::A, yes), (keys.x + 56., PadButton::B, no)] {
                 pad_glyph(pen, x, keys.y + 3., button);
                 pen.line(r(x + 15., keys.y, 34., keys.h), Al::Left, word, TEXT, On::Shade);
@@ -226,7 +226,7 @@ impl Ui {
             message = at.filter(|&j| j >= BELT).and_then(|j| items[j]).map_or_else(|| "Choose a find to request".into(), |item| format!("Request {}", w.short_name(item)));
         } else if message.is_empty() {
             message = at.and_then(|j| items[j]).map(|item| crate::satchel::heading(&w.name_of(item)))
-                .unwrap_or_else(|| if touch { "Drag between satchel and belt" } else if pad { "Pick a thing to move or swap" } else { "Drag to move or swap    Shift + click to transfer" }.into());
+                .unwrap_or_else(|| if touch { "Drag between satchel and belt" } else if pad { "Pick a thing to move or swap" } else { "Drag to move or swap    Shift + click: to or from belt" }.into());
         }
         let y = ctx.h - crate::strip(ctx.w) - if touch { 21. } else { 32. };
         let width = (pen.width(&message) + 18.).min(ctx.w - 16.);

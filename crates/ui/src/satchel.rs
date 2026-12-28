@@ -134,7 +134,7 @@ impl Ui {
             if total > 0 { pen.line(at, Al::Right, &format!("{used} / {total}"), if used == total { ORANGE } else { TEXT }, On::Shade); }
         };
         pen.icon_mid(Icon::Bag, r(pack.x, pack.y, 12., pack.h), WHITE);
-        badge(pen, r(pack.x + 14., pack.y, pack.w - 14., pack.h), "Backpack", packed, capacity, TEAL);
+        badge(pen, r(pack.x + 14., pack.y, pack.w - 14., pack.h), "Satchel", packed, capacity, TEAL);
         badge(pen, belt, "Belt", p.items.len() - packed, BELT, GOLD);
         if rows == 0 {
             pen.nine(Nine::Well, store, WHITE);
@@ -206,7 +206,7 @@ impl Ui {
                     dropped = Some(to);
                 } else {
                     self.nav.sounds.push(3);
-                    refused = Some(if i >= BELT { "The belt is full." } else if p.wears_satchel() { "The backpack is full." } else { "The satchel is off." });
+                    refused = Some(if i >= BELT { "The belt is full." } else if p.wears_satchel() { "The satchel is full." } else { "The satchel is off." });
                 }
             } else {
                 self.nav.sounds.push(1);
@@ -481,7 +481,7 @@ impl Ui {
             }
             if self.satchel.moving.is_some() {
                 let (line, c) = match target {
-                    _ if into => ("Put in backpack", TEAL),
+                    _ if into => ("Put in satchel", TEAL),
                     Some(j) if j != i && p.at(j).is_some() => ("Swap items", GOLD),
                     Some(j) if j != i => (if j < BELT { "Move to belt" } else { "Pack here" }, TEAL),
                     _ if self.satchel.dragged => ("Release to cancel", DIM),
@@ -513,8 +513,8 @@ impl Ui {
                 else if p.wears_satchel() && mid.h >= bh + 6. {
                     let to = free(i);
                     let label = match (i < BELT, to.is_some()) {
-                        (true, true) => "Stow in backpack", (false, true) => "Move to belt",
-                        (true, false) => "Backpack full", (false, false) => "Belt full",
+                        (true, true) => "Stow in satchel", (false, true) => "Move to belt",
+                        (true, false) => "Satchel full", (false, false) => "Belt full",
                     };
                     let at = mid.foot(bh + 3.);
                     if self.button(pen, DO + 3, r(at.x, at.y, at.w, bh), label, to.is_some()) && let Some(j) = to {
@@ -525,9 +525,9 @@ impl Ui {
                 }
             } else if mid.h >= 49. {
                 let (title, line, c) = if i < BELT {
-                    ("On the belt", "Select the slot to hold it.", GOLD)
+                    ("On the belt", "Its belt button readies it.", GOLD)
                 } else {
-                    ("In the backpack", "Move to the belt for a shortcut.", TEAL)
+                    ("In the satchel", "Move to the belt for a shortcut.", TEAL)
                 };
                 let mut foot = mid.foot(39.);
                 pen.rule(foot.x, foot.y, foot.w);
@@ -561,7 +561,7 @@ impl Ui {
             let (title, line, c) = if on_belt {
                 ("Empty belt slot", "Keep items here to use them without opening the satchel.", GOLD)
             } else {
-                ("Backpack", "Move an item onto the belt to keep it close at hand.", TEAL)
+                ("Satchel", "Move an item onto the belt to keep it close at hand.", TEAL)
             };
             let mut card = mid.center(mid.w, 42. + pen.height(line, mid.w));
             pen.icon_mid(Icon::Bag, card.top(18.), WHITE);
@@ -587,7 +587,7 @@ impl Ui {
         let back = self.footer(ctx, pen, accept, if busy { "Never mind" } else { "Back" });
         if !busy && ctx.device != Device::Pad {
             let hint = if ctx.device == Device::Touch { "Drag items between slots" }
-                else if ctx.w >= 460. { "Drag items · Left / right click a weapon to equip" } else { "Slot key to bind" };
+                else if ctx.w >= 460. { "Drag items · Left / right click a weapon to equip" } else { "Belt key to move it" };
             pen.text(8., ctx.h - FOOT + 5., hint, TEXT, On::Shade);
         }
         if back && busy { let i = self.satchel.pick.or(self.satchel.moving).unwrap_or(0); self.satchel.rest(); self.nav.focus = i as Id; self.nav.sounds.push(2); }

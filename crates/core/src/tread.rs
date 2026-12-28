@@ -249,7 +249,7 @@ impl World {
     }
     /// What has stood in water is wet, and drips until it is not; fire dries it at once, and so does what glows inside it.
     fn drips(&mut self, m: &Mob) {
-        let soaks = m.h < 0.4 && self.doused_at(m.x, m.y);
+        let soaks = m.h < 0.4 && self.soaked_at(m.x, m.y);
         if !soaks && !self.tread.walkers.iter().any(|w| w.who == m.id + 1 && w.wet > 0.) { return; }
         let w = self.tread.walker(m.id + 1);
         if soaks { (w.wet, w.drip) = (1., 0.); return; }

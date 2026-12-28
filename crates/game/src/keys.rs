@@ -54,7 +54,7 @@ pub fn fill(keys: &mut [u16; Bind::ALL.len()]) {
 /// What a player's key was, and what it is now, by the code of each.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Moved { pub bind: Bind, pub old: u16, pub new: u16 }
-impl Moved { pub fn says(self) -> String { format!("{} is now {}. It was {}.", self.bind.name(), name(self.new), name(self.old)) } }
+impl Moved { pub fn says(self) -> String { format!("{} is now {}. It was {}.", self.bind.called(), name(self.new), name(self.old)) } }
 
 /// Retire the old defaults together so that hand and movement keys can trade places. Says which keys somebody had are others once
 /// the empty binds are filled.
@@ -201,6 +201,8 @@ mod tests {
         kick[Bind::Kick as usize] = c(KeyK);
         let told: Vec<String> = super::moved(&mut { kick }, 6).into_iter().map(|m| m.says()).collect();
         assert_eq!(told, ["Kick is now F. It was K."]);
+        let guard = super::Moved { bind: Bind::Guard, old: c(KeyV), new: c(KeyU) };
+        assert_eq!(guard.says(), "Guard is now U. It was V.", "how it is used is for the options to say");
         assert!(super::moved(&mut { kick }, super::VERSION).is_empty() && super::moved(&mut { none }, 0).is_empty());
         // A key that was chosen stays, and nothing is said of it. Those that came with the game before are all named.
         let mut old = none;

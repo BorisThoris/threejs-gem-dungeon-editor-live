@@ -152,7 +152,8 @@ pub struct Settings {
     pub keys: [u16; Bind::ALL.len()],
     /// A chosen fitting or device. A confirmed gem can only be spent from the satchel.
     pub quick: u8, pub toggle_heavy: bool, pub assist: bool,
-    pub pad_deadzone: f32, pub left_touch: bool,
+    pub pad_deadzone: f32, pub left_touch: bool, /// Fewer buttons: Use also bars a door, and the weapons go round through empty hands.
+    pub simple: bool,
     /// Horizontal field of view at 16:9, in degrees, 70 to 110; how fast the view turns, 0.2 to 3, on mouse, stick and finger alike.
     pub fov: f32, pub sensitivity: f32, pub invert_y: bool, /// The view rocks with each step.
     pub bob: bool,
@@ -174,7 +175,7 @@ pub const PREFER: [&str; 3] = ["Both", "Smooth", "Sharp"];
 /// Pictures a second in a window of our own: as the screen shows them, at most so many, or as many as will go.
 pub const RATE: [&str; 6] = ["Screen", "60", "120", "144", "240", "Unlimited"];
 impl Default for Settings {
-    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, subtitles: true, high_contrast: false, ui_scale: 1, fullscreen: false, touch_controls: false, keys: [0; Bind::ALL.len()], quick: 5, toggle_heavy: false, assist: true, pad_deadzone: 0.22, left_touch: false, fov: 90., sensitivity: 1., invert_y: false, bob: true, calm: false, marks: true, wounds: Default::default(), quality: 0, sharp: 0, prefer: 0, rate: 0 } }
+    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, subtitles: true, high_contrast: false, ui_scale: 1, fullscreen: false, touch_controls: false, keys: [0; Bind::ALL.len()], quick: 5, toggle_heavy: false, assist: true, pad_deadzone: 0.22, left_touch: false, simple: false, fov: 90., sensitivity: 1., invert_y: false, bob: true, calm: false, marks: true, wounds: Default::default(), quality: 0, sharp: 0, prefer: 0, rate: 0 } }
 }
 
 /// What the shell tells the interface each frame.

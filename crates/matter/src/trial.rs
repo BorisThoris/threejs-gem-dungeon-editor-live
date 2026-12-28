@@ -115,7 +115,7 @@ pub fn may(a: Stuff, b: Stuff, how: Meet) -> bool {
     let (r, o) = (a.written(), b.written());
     let runs = r.flow.is_some();
     a != b && match how {
-        Meet::Quench => runs && b == Stuff::Ember, Meet::Light => b == Stuff::Ember && r.tinder > 0., Meet::Melt => b == Stuff::Ember && r.warmth.melts.is_some(),
+        Meet::Quench => runs && b == Stuff::Ember, Meet::Light => crate::bank::sears(b) && r.tinder > 0., Meet::Melt => b == Stuff::Ember && r.warmth.melts.is_some(),
         // What comes of it lies there from then on, so it neither runs nor grows.
         Meet::Set(into) => runs && into.written().flow.is_none() && into.written().grows.is_none() && into != Stuff::Ember && b != Stuff::Ember, Meet::Eat => runs && b != Stuff::Ember, Meet::Temper => r.warmth.takes > 0. && o.warmth.boils.is_some(), Meet::Feed => r.grows.is_some() && o.grows.is_none(),
         // How tough it gets is `temper::quenched`, by how fast the bath takes heat.
@@ -124,7 +124,7 @@ pub fn may(a: Stuff, b: Stuff, how: Meet) -> bool {
         Meet::Float | Meet::Foul => runs && o.flow.is_some() && b != Stuff::Ember,
         Meet::Sicken | Meet::Mend => runs && b == Stuff::Flesh,
         Meet::Cure => runs && o.flow.is_some(),
-        Meet::Flash => b == Stuff::Ember && r.airs.is_some_and(|a| a.fuel > 0.),
+        Meet::Flash => crate::bank::sears(b) && r.airs.is_some_and(|a| a.fuel > 0.),
         Meet::Smother => crate::bank::rests(a).is_some() && b == Stuff::Ember,
         // It turns where it lies in its heap.
         Meet::Slake(into) => crate::bank::rests(a).is_some() && crate::damp::wets(b) && into.written().flow.is_none() && into.written().grows.is_none() && into != Stuff::Ember,

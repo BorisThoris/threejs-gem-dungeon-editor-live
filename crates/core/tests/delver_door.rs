@@ -31,6 +31,29 @@ fn steps(w: &mut World, input: &Input, ticks: usize) {
     for _ in 0..ticks { w.step(input); }
 }
 
+/// With fewer buttons Use bars a door, and only one that is looked at, where Use has nothing else to do.
+#[test]
+fn use_may_bar_the_door_that_is_looked_at() {
+    let mut w = leaf(Biome::Timber, 0.);
+    for t in &mut w.floor.things { t.gone = true; }
+    let (cx, cy) = w.floor.doors[0].center();
+    puts_delver(&mut w, cx + 1.2, cy);
+    w.player.kits = 1;
+    let west = Input { aim: Some(std::f32::consts::PI), ..Input::default() };
+    steps(&mut w, &west, 4);
+    assert_eq!(w.bars_ahead().map(|q| (q.x, q.y, q.ok)), Some((cx, cy, true)), "beside {:?}", w.prompt);
+    let mut away = w.clone();
+    steps(&mut away, &Input { aim: Some(0.), ..Input::default() }, 4);
+    assert!(away.bars_ahead().is_none(), "it is behind one's back");
+    let mut none = w.clone();
+    none.player.kits = 0;
+    assert!(none.bars_ahead().is_none(), "there are no planks");
+    steps(&mut w, &Input { bar: true, ..west }, 1);
+    assert!(w.floor.doors[0].barred, "the planks go across the door that was named");
+    steps(&mut w, &west, 1);
+    assert!(w.prompt.is_some() && w.bars_ahead().is_none(), "now Use takes them down");
+}
+
 #[test]
 fn the_open_leaf_blocks_a_lane_outside_its_doorway_tiles() {
     let mut w = leaf(Biome::Timber, 1.);
@@ -112,6 +135,18 @@ fn the_delver_can_walk_straight_through_a_door_from_either_side() {
         }
         assert!(widest > 0.5, "approach {approach}: the leaf only opened {widest}");
         assert!((w.player.x - cx) * approach > 0.75, "approach {approach}: the delver stopped at {}, opening {widest}", w.player.x);
+    }
+}
+
+/// Half a tile from the pin the shoulder brushes the open leaf by a hair. It holds nobody.
+#[test]
+fn a_delver_walks_past_an_open_leaf_on_the_side_of_its_pin() {
+    for approach in [-1., 1.] {
+        let mut w = leaf(Biome::Timber, 1.);
+        let (cx, cy) = w.floor.doors[0].center();
+        puts_delver(&mut w, cx - approach * 2.4, cy + 0.5);
+        steps(&mut w, &Input { mx: approach, ..Input::default() }, 90);
+        assert!((w.player.x - cx) * approach > 0.75, "approach {approach}: the delver stopped at {}, {}", w.player.x, w.player.y);
     }
 }
 

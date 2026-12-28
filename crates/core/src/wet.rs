@@ -394,7 +394,14 @@ impl World {
         Stuff::ALL.into_iter().filter_map(|s| Some((s, s.row().flow.filter(|f| f.fuel > 0.)?))).map(|(s, f)| { f.fuel * (self.pools.on(tx, ty, |o| o == s) / (f.stands * (CELLS * CELLS) as f32 * 0.5)).smaller(1.) }).fold(0., Alike::larger)
     }
     /// Ankle deep in something that puts fires out.
-    pub(crate) fn doused_at(&self, x: f32, y: f32) -> bool { self.wades(x, y) || self.streams.spate.showers(self.floor.idx(x, y)) || self.pools.place(self.pools.cell(x, y)).and_then(|i| self.pools.cells[i].bare(&douses)).is_some_and(|b| b.1 > 0.15) }
+    pub(crate) fn doused_at(&self, x: f32, y: f32) -> bool { self.bath_at(x, y).is_some() }
+    /// What that is. Where there is water in it, it is water, whatever has gone through that.
+    pub(crate) fn bath_at(&self, x: f32, y: f32) -> Option<Stuff> {
+        if self.soaked_at(x, y) { return Some(Stuff::Water); }
+        self.pools.place(self.pools.cell(x, y)).and_then(|i| self.pools.cells[i].bare(&douses)).filter(|b| b.1 > 0.15).map(|b| b.0)
+    }
+    /// Ankle deep in water. That washes and rusts as well, and cools all at once.
+    pub(crate) fn soaked_at(&self, x: f32, y: f32) -> bool { self.wades(x, y) || self.streams.spate.showers(self.floor.idx(x, y)) || self.pools.bare_at(x, y, |s| s == Stuff::Water) > 0.15 }
 }
 
 impl Grain {

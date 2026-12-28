@@ -312,6 +312,13 @@ impl Game {
         self.world.is_some() && !self.paused && !self.ui.wants_pointer()
     }
 
+    /// What the smaller set of buttons has to know of the world: whether Use would bar a door now, and whether the next weapon, or the
+    /// one before, is no weapon but empty hands.
+    pub fn fewer(&self) -> (bool, [bool; 2]) {
+        let Some(w) = self.world.as_ref().filter(|_| self.settings.simple && self.playing()) else { return Default::default() };
+        (!self.ui.channel.near && w.bars_ahead().is_some(), [false, true].map(|back| w.at_last_weapon(back)))
+    }
+
     pub fn frame(&mut self, dt: f32, hands: &Hands) {
         #[cfg(feature = "diagnostics")] self.evidence.begin();
         self.time += dt;
@@ -929,7 +936,7 @@ fn found_from(t: &str) -> Option<(u32, usize, f32)> {
 }
 fn settings_text(s: &Settings) -> String {
     let b = |v: bool| v as u8;
-    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} sharp={} prefer={} rate={} heavy={} quick={} assist={} pad_deadzone={} left_touch={} kick={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality, s.sharp, s.prefer, s.rate, b(s.toggle_heavy), s.quick, b(s.assist), s.pad_deadzone, b(s.left_touch), crate::keys::VERSION,
+    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} sharp={} prefer={} rate={} heavy={} quick={} assist={} pad_deadzone={} left_touch={} simple={} kick={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality, s.sharp, s.prefer, s.rate, b(s.toggle_heavy), s.quick, b(s.assist), s.pad_deadzone, b(s.left_touch), b(s.simple), crate::keys::VERSION,
         s.keys.map(|k| k.to_string()).join(","))
 }
 #[cfg(any(test, not(target_arch = "wasm32")))]
@@ -951,7 +958,7 @@ fn settings_and_moved(t: &str) -> (Settings, Vec<crate::keys::Moved>) {
             "kick" => kicks = v.parse().unwrap_or(0),
             "prefer" => s.prefer = n.unwrap_or(0.).clamp(0., (gem_ui::PREFER.len() - 1) as f32) as u32, "rate" => s.rate = n.unwrap_or(0.).clamp(0., (gem_ui::RATE.len() - 1) as f32) as u32,
             "heavy" => s.toggle_heavy = on, "assist" => s.assist = on,
-            "left_touch" => s.left_touch = on, "pad_deadzone" => s.pad_deadzone = n.unwrap_or(s.pad_deadzone).clamp(0., 0.50),
+            "left_touch" => s.left_touch = on, "simple" => s.simple = on, "pad_deadzone" => s.pad_deadzone = n.unwrap_or(s.pad_deadzone).clamp(0., 0.50),
             "quick" => s.quick = v.parse().ok().filter(|k| matches!(k, 1..=6 | 8..=19)).unwrap_or(5),
             "keys" => for (to, k) in s.keys.iter_mut().zip(v.split(',')) { *to = k.parse().unwrap_or(0); },
             _ => {}
@@ -968,9 +975,10 @@ mod tests {
     use super::*;
     #[test]
     fn settings_survive_the_trip() {
-        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, subtitles: false, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, calm: true, marks: false, wounds: gem_core::wounds::Bites::Full, quality: 2, sharp: 3, prefer: 1, rate: 4, toggle_heavy: true, quick: 15, assist: false, left_touch: true, pad_deadzone: 0.08, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
+        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, subtitles: false, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, calm: true, marks: false, wounds: gem_core::wounds::Bites::Full, quality: 2, sharp: 3, prefer: 1, rate: 4, toggle_heavy: true, quick: 15, assist: false, left_touch: true, simple: true, pad_deadzone: 0.08, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
         assert_eq!(settings_from(&settings_text(&s)), s);
         assert_eq!(settings_from("rubbish volume=NaN scale=900 quality=77 sharp=88 wounds=dire keys=x"), Settings { ui_scale: 2, quality: gem_ui::QUALITY.len() as u32 - 1, sharp: gem_ui::SHARP.len() as u32 - 1, ..Settings::default() });
+        assert!(!settings_from("set1 volume=0.8").simple, "nobody loses the buttons they know");
         assert_eq!(settings_from("set1 volume=0.8").quality, 0, "what was kept before there was a choice is left to the renderer");
         // Less than the full picture was chosen when there was nothing sharper than Retro. The full one means as good as can be.
         assert_eq!([1, 2, 3].map(|q| settings_from(&format!("set1 quality={q}")).sharp), [0, 4, 4]);

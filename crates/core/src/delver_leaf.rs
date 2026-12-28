@@ -5,8 +5,8 @@ use crate::doors::{Leaf, placement};
 use crate::map::{Door, Floor};
 use crate::nav::{self, Point};
 use crate::state::World;
-use crate::tuning::{PLAYER_R, crowd::SEAM};
-use gem_matter::same::Alike;
+use crate::tuning::{PLAYER_R, crowd::SEAM, wall_pose::{EASES_PAST, EASE_TRIES, STOPPED}};
+use gem_matter::same::{Alike, Same};
 use gem_matter::{V, yaw};
 use std::ops::Range;
 
@@ -127,7 +127,8 @@ fn slide_delver(f: &Floor, leaves: &[Leaf], at: Point, probe: f32, dx: f32, dy: 
         return nav::slide_at(f, at, dx, dy, PLAYER_R, head, blocked, careful);
     }
     let from = V(at.0, at.1, at.2);
-    let mut bounds = Bounds::along(from, from + V(dx, dy, 0.), PLAYER_R);
+    // Room enough to look beside a leaf that is in the way, and a little past it.
+    let mut bounds = Bounds::along(from, from + V(dx, dy, 0.), PLAYER_R + 2. * EASES_PAST);
     // Terrain can change the delver's height between successive axis steps.
     (bounds.low.2, bounds.high.2) = (f32::MIN, f32::MAX);
     let mut panels = vec![];
@@ -135,19 +136,44 @@ fn slide_delver(f: &Floor, leaves: &[Leaf], at: Point, probe: f32, dx: f32, dy: 
         let (origin, face) = placement(f, door, door.open);
         panels.push(Panel { origin, normal: yaw(face).0, parts });
     });
-    nav::slide_at_with(f, at, dx, dy, PLAYER_R, head, blocked, careful, |a, b| {
-        let (from, to) = (V(a.0, a.1, a.2), V(b.0, b.1, b.2));
-        let mut stop = 1.;
-        for panel in &panels {
-            let parts = &room.placed[panel.parts.clone()];
-            if panel.leaves(from, to) && parts.iter().any(|leaf| leaf.stops_delver(from, head, RADIUS)) { continue; }
-            stop = parts.iter().fold(stop, |until, leaf| leaf.delver_travel(from, to, head, until));
-        }
-        let accepted = if stop == 1. { b } else {
-            let at = from.lerp(to, (stop - GAP / (to - from).len()).larger(0.));
-            (at.0, at.1, at.2)
-        };
-        path.leg((a.0, a.1, z), (accepted.0, accepted.1, z));
-        accepted
-    })
+    // Where a step from there ends, whether anything stopped it, and whether that was a leaf.
+    let goes = |at: Point, dx: f32, dy: f32, mut path: Option<&mut crate::delver_path::Track>| {
+        let mut caught = false;
+        let (x, y, hit) = nav::slide_at_with(f, at, dx, dy, PLAYER_R, head, blocked, careful, |a, b| {
+            let (from, to) = (V(a.0, a.1, a.2), V(b.0, b.1, b.2));
+            let mut stop = 1.;
+            for panel in &panels {
+                let parts = &room.placed[panel.parts.clone()];
+                if panel.leaves(from, to) && parts.iter().any(|leaf| leaf.stops_delver(from, head, RADIUS)) { continue; }
+                stop = parts.iter().fold(stop, |until, leaf| leaf.delver_travel(from, to, head, until));
+            }
+            caught |= stop < 1.;
+            let accepted = if stop == 1. { b } else {
+                let at = from.lerp(to, (stop - GAP / (to - from).len()).larger(0.));
+                (at.0, at.1, at.2)
+            };
+            if let Some(path) = path.as_deref_mut() { path.leg((a.0, a.1, z), (accepted.0, accepted.1, z)); }
+            accepted
+        });
+        (x, y, hit, caught)
+    };
+    let (x1, y1, hit, caught) = goes(at, dx, dy, Some(&mut *path));
+    let length = dx.hypotenuse(dy);
+    let ahead = V(dx / length, dy / length, 0.);
+    if !caught || (x1 - x) * ahead.0 + (y1 - y) * ahead.1 >= length * STOPPED { return (x1, y1, hit); }
+    // The shoulder has caught on the edge of a leaf. If there is a way past close beside it, that is where the step goes.
+    let here = (x1, y1, probe);
+    let far = length.larger(EASES_PAST);
+    for k in 1..=EASE_TRIES { for side in [1., -1.] {
+        let shift = EASES_PAST * k as f32 / EASE_TRIES as f32;
+        let (sx, sy) = (-ahead.1 * side, ahead.0 * side);
+        let (bx, by, _, snags) = goes(here, sx * shift, sy * shift, None);
+        if snags || (bx - x1 - sx * shift).hypotenuse(by - y1 - sy * shift) > GAP { continue; }
+        let (cx, cy, _, snags) = goes((bx, by, probe), ahead.0 * far, ahead.1 * far, None);
+        if snags || (cx - bx) * ahead.0 + (cy - by) * ahead.1 < length * STOPPED { continue; }
+        let step = shift.smaller(length);
+        let (x2, y2, ..) = goes(here, sx * step, sy * step, Some(&mut *path));
+        return (x2, y2, true);
+    } }
+    (x1, y1, hit)
 }

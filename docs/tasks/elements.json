@@ -484,7 +484,10 @@
    "scripts/ether-build exec cargo run -p gem_core --release --example sweep -- --runs 200 --styles plain"
   ],
   "risk": "Balance: more fires in Ember and Moss halls. FLOORS MAY CHANGE where a hem is chosen by a pair: renew the fingerprint on purpose, in the commit that means it. Running saves fall back (shape_sum). bank.rs:571 asks that what flows and has fuel is lit by Ember, and the other way round. PAYS per pair goes down as pairs are added.",
-  "value": 4
+  "value": 4,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "elem-14",
@@ -519,7 +522,10 @@
    "scripts/ether-build exec cargo run -p gem_core --release --example sweep -- --runs 200 --styles plain"
   ],
   "risk": "Balance: a wounded creature that bleeds puts out small fires, and stone walls crack after a fire. Running saves fall back (shape_sum). Floors change only if hems do. With Temper on Brick, matter looks.rs:70 (`snaps`) also paints cracks on it: look at a picture.",
-  "value": 3
+  "value": 3,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "elem-15",

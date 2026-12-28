@@ -24,6 +24,7 @@ impl World {
         if !lit { return false; }
         let at = (x.floor() as i32, y.floor() as i32);
         self.sim.sparks.retain(|s| s.0 != at);
+        if by == Spark::Slag { self.came_to(gem_matter::Stuff::Slag, gem_matter::Meet::Light, at.0, at.1); }
         if by != Spark::Stray { self.sim.sparks.push((at, by)); }
         true
     }

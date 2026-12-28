@@ -11,31 +11,34 @@ WebAssembly for the browser (WebGPU, or WebGL 2 where there is none).
 
 | | Keyboard and mouse | Controller |
 | --- | --- | --- |
-| Move, dash | WASD, Shift | left stick, LB |
+| Move, run | WASD, Shift | left stick, LB |
 | Look | mouse | right stick |
 | Right hand, left hand | Left click or R, Q | RT, LT |
 | Kick, jump, crouch or slide | F, Space, Ctrl | Tap R3, A, B |
 | Guard, parry or special | right click or U | RB |
 | Next weapon | T or mouse wheel | Tap Y |
 | Heavy move or draw a bow | V | hold Y |
-| Quick action | Z | hold Back |
-| Interact, hold for oversized weapons | E | X |
+| Quick action, chosen in Arms and runes | Z | hold Back |
+| Interact, hold to pick up an oversized weapon | E | X |
 | Raise or lower the lantern | `~` | Hold L3 and press A |
 | Bar a doorway | B | Hold L3 and press B |
 | Draw or stow a weapon | 1 left, 2 back, 3 right | Satchel |
 | Stow all weapons | H | Satchel |
-| Equip belt item | 4 to 7 | D-pad |
-| Inventory, cycle map, pause | Tap I, Tab or M, Esc | Tap Back, hold L3 and press Y, Start |
+| Ready a belt item, again to put it away | 4 to 7 | D-pad |
+| Open the satchel | Tap I | Tap Back |
+| Take the satchel off or put it on | Hold I | Hold L3 |
+| Cycle map, pause | Tab or M, Esc | Hold L3 and press Y, Start |
 | Throw held weapon | G | Hold L3 and press X |
-| Throw a supply | Y to charge and release, or choose Throw in Inventory | Choose Throw in Inventory |
+| Throw a supply | Tap Y, hold it to throw farther, or Pause, Satchel, Throw | Pause, Satchel, Throw |
 | Work ether: tap to use, hold for the next power | C | hold L3 and press RB |
-| Mark a room, drop a key | J, X | Hold R3, hold L3 and press LT |
+| Mark a room | J | Hold R3 |
+| Drop a key, or gear in use | X | Hold L3 and press LT |
 
-Tap **I** to set the satchel down and open it. Left-click a weapon’s name to draw it into your left hand, or right-click for your right hand. Use the **L** and **R** buttons on touch or controller. The back button secures an oversized weapon diagonally across your back. Choose **Close and wear** to take the bag with you or **Leave here** to set out without it. The satchel shows the weight you still carry and how it affects your run.
+Tap **I** to set the satchel down and open it. Left-click a weapon’s name to draw it into your left hand, or right-click for your right hand. Use the **L** and **R** buttons on touch or controller. The button marked **B** beside a weapon’s name, for back, secures an oversized one diagonally across your back. Choose **Close and wear** to take the bag with you or **Leave here** to set out without it. The satchel shows the weight you still carry and how it affects your run.
 
 Press **1**, **2**, or **3** to draw or stow that slot’s weapon. **H** puts your weapons away so you can fight with your fists. A weapon still weighs the same when you sheath it. To lighten your load, leave weapons in courtyard storage or intentionally set them down. Hold **Interact** to pick up or swap an oversized weapon.
 
-Select a belt slot or choose **Equip** on a supply in the inventory to ready it. Use the right-hand action to use it. Selecting the same belt slot again puts it away.
+Select a belt slot, or choose **Equip** on a supply under **Satchel** in the pause menu, to ready it. Use the right-hand action to use it. Selecting the same belt slot again puts it away.
 
 While unarmed, tap a free hand’s action to punch or hold and release for a power punch. Use **Left click** or **R** for the right fist and **Q** for the left fist. On a controller, use **RT** and **LT**. **Right click** or **RB** raises a ready shield or shoves with a free hand. On touch, use **Punch**, **L punch**, and **Guard** or **Shove**.
 
@@ -47,7 +50,9 @@ The turquoise arrow points where you look. The white dot is your aim. For the fu
 
 Tap Guard to parry, hold it for a weapon special. With a shield ready, Guard raises it.
 On touch, Guard shares a position with Heavy, which is available when you equip a bow or firearm.
-Every key can be changed in Options. Touch controls appear when a finger does. F11 is fullscreen.
+Every key can be changed in Options. The two mouse buttons and the controller’s buttons cannot.
+**Fewer buttons** in Options is off at first. With it on, **Interact** also bars the door you face when there is nothing else to use, and **Next weapon** puts your weapons away after the last one. The usual keys still work.
+Touch controls appear when a finger does. F11 is fullscreen.
 
 What there is to know, and the game never says outright:
 

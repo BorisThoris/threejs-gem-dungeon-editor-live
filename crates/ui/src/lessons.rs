@@ -111,7 +111,7 @@ impl Lesson {
                 Bind::Sprint => "Run: the Warden is slower. Then hide with the lantern lowered, or bar a door behind you.",
                 Bind::Bar => "Go through a door and bar it. Planks hold the Warden for a while.",
                 Bind::Kick => "Kick it off you, or into something worse. The heavier it is, the more of it comes back to you.",
-                Bind::Slot1 => "Select a belt slot to hold the item. Press your main attack button to use it.",
+                Bind::Slot1 => "A belt button brings its item to hand. Then your right hand uses it instead of striking.",
                 Bind::NextWeapon => "You carry more than one weapon, and can change when you like.",
                 _ => "",
             },

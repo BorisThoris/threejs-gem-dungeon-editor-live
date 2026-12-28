@@ -2,7 +2,7 @@
 
 use gem_core::map::{DoorKind, Tile};
 use gem_core::*;
-use gem_matter::Stuff;
+use gem_matter::{Stuff, bank::Pair};
 
 fn room() -> World { let mut w = World::lab(5); w.mobs.clear(); (w.player.x, w.player.y) = (3.5, 10.5); w }
 fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { w.player.lives = 9; w.step(&Input { aim: Some(0.), ..Default::default() }); w.audit().unwrap(); } }
@@ -45,6 +45,23 @@ fn water_puts_out_what_oil_carries() {
     wait(&mut w, 20.);
     assert_eq!(burning(&w), 0);
     assert!(deep(&w, Stuff::Oil) < had, "and what burnt is gone");
+}
+
+/// As water does, and without what water does besides: what is hot does not crack in it.
+#[test]
+fn blood_and_bile_put_out_a_fire_and_crack_nothing() {
+    for s in [Stuff::Water, Stuff::Blood, Stuff::Bile] {
+        let mut w = room();
+        w.lab_light(9.5, 7.5);
+        for f in &mut w.fires { f.fuel = 30.; }
+        let i = w.lab_rest(map::ThingKind::Crate, 9.5, 7.5);
+        w.lab_made_of(i, Stuff::Stone);
+        wait(&mut w, 3.);
+        assert!(burning(&w) > 0);
+        for _ in 0..4 { w.lab_pour(s, 9.5, 7.5); wait(&mut w, 0.5); }
+        assert_eq!(burning(&w), 0, "{s:?}");
+        assert_eq!(w.met.has(Pair(Stuff::Stone, Stuff::Water)), s == Stuff::Water, "{s:?}");
+    }
 }
 
 #[test]

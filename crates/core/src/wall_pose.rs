@@ -17,7 +17,7 @@ mod delver_leaf;
 #[path = "delver_tilt.rs"]
 mod delver_tilt;
 pub(crate) use delver_leaf::{delver_fits, delver_vertical};
-pub(crate) use door_sweep::wait_for_swing;
+pub(crate) use door_sweep::{steps_out_of_swing, wait_for_swing};
 
 #[derive(Clone, Copy)]
 struct Bounds { low: V, high: V }

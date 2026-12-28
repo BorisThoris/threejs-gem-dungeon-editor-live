@@ -222,7 +222,7 @@ impl World {
         let far = |p: &(f32, f32)| (p.0 - m.x).hypotenuse(p.1 - m.y);
         let (x, y, n) = (m.x as i32, m.y as i32, WATER_SEEN as i32);
         let tiles = (-n..=n).flat_map(|b| (-n..=n).map(move |a| (x + a, y + b))).filter(|t| t.0 > 0 && t.1 > 0 && t.0 < self.floor.w && t.1 < self.floor.h).map(|t| (t.0 as f32 + 0.5, t.1 as f32 + 0.5)).filter(|p| self.watery(p.0, p.1));
-        let pools = self.pools.cells.iter().filter(|c| c.deep > 0.2 && crate::wet::douses(c.stuff)).map(|c| self.pools.spot(c.at));
+        let pools = self.pools.cells.iter().filter(|c| c.deep > 0.2 && crate::wet::douses(c.stuff) && !gem_matter::damp::harms(c.stuff)).map(|c| self.pools.spot(c.at));
         let mut all: Vec<(f32, f32)> = tiles.chain(pools).filter(|p| far(p) < WATER_SEEN).collect();
         all.sort_by(|a, b| far(a).against(&far(b)));
         // The first it can run straight at.

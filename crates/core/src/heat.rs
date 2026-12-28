@@ -147,16 +147,18 @@ impl World {
         out
     }
 
-    /// Everything hot on a body that has come into water is cold, and what the bank says goes brittle does. Says whether
-    /// anything was hot enough to hiss.
+    /// Everything hot on a body that has come into what puts fires out is cold, and what the bank says goes brittle in that does. Says
+    /// whether anything was hot enough to hiss.
     pub(crate) fn quench(&mut self, b: &mut Body, x: f32, y: f32, h: f32) -> bool {
         if b.warm == 0 { return false; }
         let boils = Stuff::Water.row().warmth.boils.unwrap_or(f32::MAX);
+        // Whoever has only a foot in it has it in water.
+        let bath = self.bath_at(x, y).unwrap_or(Stuff::Water);
         let (mut n, mut what) = (0, None);
         for i in 0..b.skin.len() {
             let s = b.skin[i];
             if !s.held || s.heat == 0 || s.heat > ALIGHT { continue; }
-            let sharp = degrees(s.heat) > boils && meet(s.stuff, Stuff::Water) == Some((Meet::Temper, true));
+            let sharp = degrees(s.heat) > boils && meet(s.stuff, bath) == Some((Meet::Temper, true));
             b.warms(i, 0, if sharp { BRITTLE } else { s.frail });
             n += sharp as u32;
             if sharp { what = Some(s.stuff); }
@@ -164,7 +166,7 @@ impl World {
         let Some(what) = what else { return false };
         let went = self.pools.drain(x as i32, y as i32, n as f32 / 1000. * STEAMS, crate::wet::douses);
         self.gas_steam(x, y, went);
-        self.came(what, Stuff::Water, x, y);
+        self.came(what, bath, x, y);
         self.hiss(x, y, h);
         true
     }
@@ -209,7 +211,8 @@ impl World {
         else if self.bathes(tx, ty) {}
         // Poison goes through the water it is in.
         else if !hot && self.poison_at(tx, ty, false) > 0. { self.dip(tx, ty); }
-        else if self.doused_at(tx, ty) {
+        // A cold blade only comes up wet with whatever else puts a fire out.
+        else if self.soaked_at(tx, ty) || hot && self.doused_at(tx, ty) {
             let rinsed = self.rinse(tx, ty);
             if hot { self.player.blade_lit_until = 0.; self.hiss(tx, ty, 0.1); }
             else if !rinsed { let (s, k) = (self.blade_is(), self.player.blade_heat(self.time)); self.tries(s, Stuff::Water, Lacks::Heat(k / BLADE_SEARS), tx, ty); }

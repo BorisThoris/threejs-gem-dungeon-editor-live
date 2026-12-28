@@ -77,6 +77,28 @@ fn a_full_shoulder_refuses_another_stow_and_the_back_key_exchanges_arms() {
     w.audit().unwrap();
 }
 
+/// With fewer buttons the way through the weapons goes on to empty hands, but only where they can be emptied.
+#[test]
+fn the_row_of_weapons_ends_where_the_hands_can_be_emptied() {
+    let ends = |w: &World| [false, true].map(|back| w.at_last_weapon(back));
+    let mut w = bare();
+    assert_eq!(ends(&w), [false, true], "the sword is the first of two");
+    step(&mut w, Input { next: true, ..Default::default() });
+    for _ in 0..60 { step(&mut w, Input::default()); }
+    assert_eq!((w.player.weapon, ends(&w)), (Weapon::Knife, [true, false]));
+    step(&mut w, Input { loadout: 4, ..Default::default() });
+    for _ in 0..60 { step(&mut w, Input::default()); }
+    assert!(w.player.unarmed() && ends(&w) == [false, false]);
+    step(&mut w, Input { next: true, ..Default::default() });
+    assert_eq!(w.player.visible_weapon_in(w.player.weapon_hand()), Some(Weapon::Sword), "the row begins again");
+
+    let mut w = bare();
+    let (a, b) = (Weapon::Greatsword, Weapon::Maul);
+    w.player.weapons.extend([a, b]);
+    assert!(w.assign_back(a).is_empty() && w.assign_loadout(Hand::Right, b).is_empty());
+    assert_eq!(ends(&w), [false, false], "the strap is full, so the next weapon comes and not a refusal");
+}
+
 fn bare() -> World {
     let mut w = World::lab(5);
     w.mobs.clear();

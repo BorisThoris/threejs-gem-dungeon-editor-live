@@ -184,6 +184,7 @@ impl App {
         if !self.hands.playing { self.hands.puts_back(); }
         self.hands.bow = self.game.playing() && self.game.world.as_ref().is_some_and(|w| w.player.weapon == gem_core::Weapon::Bow);
         self.hands.bow_left = self.hands.bow && self.game.world.as_ref().is_some_and(|w| w.player.weapon_hand() == gem_core::wield::Hand::Left);
+        (self.hands.bars, self.hands.empties) = self.game.fewer();
         self.game.ui.raised = self.hands.raised();
         self.game.ui.throw_force = self.hands.throw_force();
         #[cfg(not(target_arch = "wasm32"))]

@@ -84,8 +84,8 @@ impl Ui {
         }
     }
 
-    pub(crate) fn touch_overlay(&mut self, ctx: &Ctx, w: &World, pen: &mut Pen, left: bool) {
-        let (cw, ch) = (ctx.w, ctx.h);
+    pub(crate) fn touch_overlay(&mut self, ctx: &Ctx, w: &World, pen: &mut Pen, s: &Settings) {
+        let (cw, ch, left) = (ctx.w, ctx.h, s.left_touch);
         let sheet = pen.sheet;
         self.touch.regions.clear();
         // Everything stands on the strip, not on the edge of the glass.
@@ -108,7 +108,7 @@ impl Ui {
         let at = |dx: f32, dy: f32| (side(cw - dx), floor - dy);
         let weapon = w.player.visible_weapon_in(w.player.weapon_hand());
         let guard = if w.player.weapon.uses_shafts() || w.player.weapon.info().balls > 0 { Touch::Heavy } else { Touch::Guard };
-        let can_use = w.prompt.as_ref().is_some_and(|p| p.ok);
+        let can_use = w.prompt.as_ref().is_some_and(|p| p.ok) || s.simple && w.bars_ahead().is_some();
         for (what, (x, y), icon, live) in [
             (Touch::Attack, at(70., 66.), Icon::Sword, true), (Touch::Use, at(26., 90.), Icon::Hand, can_use),
             (Touch::Offhand, at(26., 44.), Icon::Sword, true), (Touch::Kick, at(26., 136.), Icon::Kick, true),

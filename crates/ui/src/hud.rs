@@ -216,10 +216,12 @@ impl Ui {
         pen.para(r(at.x + 9., at.y + 5., width - 18., h), Al::Mid, &words, GOLD, On::Shade);
         if reply {
             let y = at.y + h + 8.;
-            let use_w = bind_glyph(pen, ctx, s, Bind::Use, at.x + 13., y, true);
+            // A pad answers as in a menu, and not with the button that uses things.
+            let pad = ctx.device == Device::Pad;
+            let use_w = if pad { pad_glyph(pen, at.x + 13., y + 1., PadButton::A) } else { bind_glyph(pen, ctx, s, Bind::Use, at.x + 13., y, true) };
             pen.line(r(at.x + use_w + 18., y, 80., 12.), Al::Left, "Accept", TEXT, On::Shade);
-            let back = if ctx.device == Device::Pad { "B  Decline" } else { "Esc  Decline" };
-            pen.line(r(at.x + width - 110., y, 97., 12.), Al::Right, back, TEXT, On::Shade);
+            pen.line(r(at.x + width - 110., y, 97., 12.), Al::Right, if pad { "Decline" } else { "Esc  Decline" }, TEXT, On::Shade);
+            if pad { let words = pen.width("Decline"); pad_glyph(pen, (at.x + width - 13. - words - 16.).round(), y + 1., PadButton::B); }
         }
     }
 
@@ -413,7 +415,8 @@ impl Ui {
         self.hints.hold = w.boss.is_some() || w.arena.is_some() || w.memory.as_ref().is_some_and(|m| m.room == p.room && !m.order.is_empty());
         let (line, new) = self.hints.say(w, &ctx.records.learnt, ctx.records.runs, quiet, dt);
         let line = line.map(|(l, k)| (l.to_string(), k));
-        let button = self.hints.button;
+        // With fewer buttons it is Interact that bars a door.
+        let button = self.hints.button.map(|b| if s.simple && b == Bind::Bar { Bind::Use } else { b });
         if let Some(id) = new { acts.push(Action::Told(id)); }
         // Up here, where no hand can cover it.
         let nw = if tall { ctx.w - 24. } else { (ctx.w - aside.max(map_at.w + if touch { 40. } else { 12. }) * 2.).min(320.) };
@@ -441,9 +444,10 @@ impl Ui {
 
         self.status(ctx, w, s, pen, touch);
         if s.subtitles && let Some(l) = &ctx.speech { subtitle(ctx, pen, l, touch); }
-        if touch { self.touch_overlay(ctx, w, pen, s.left_touch); }
+        if touch { self.touch_overlay(ctx, w, pen, s); }
         pen.layer();
-        if let Some(q) = &w.prompt {
+        let bars = if s.simple { w.bars_ahead() } else { None };
+        if let Some(q) = w.prompt.as_ref().or(bars.as_ref()) {
             // Where there is a choice, Use asks.
             let asks = w.bench_asks().filter(|b| b.jobs.iter().any(|j| j.can.is_ok() && j.work != gem_core::craft::Work::Snuff)).map(|_| gem_core::Prompt { text: "Choose what to do here".into(), ..q.clone() });
             // Never over a face: under the chin of whoever it is, as long as that is on the screen.

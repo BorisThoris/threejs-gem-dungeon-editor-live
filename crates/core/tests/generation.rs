@@ -526,7 +526,12 @@ fn every_way_down_finds_its_floor_ready() {
         if other.floor.things.iter().any(|t| t.kind == map::ThingKind::Line) {
             chains += 1;
             let real: std::collections::HashSet<u32> = other.pools.cells.iter().map(|c| { let (x, y) = other.pools.spot(c.at); other.floor.idx(x, y) as u32 }).collect();
-            let anew: Vec<_> = crumbs::Crumbs::of(&other.floor).lie.into_iter().filter(|c| !real.contains(&c.tile)).collect();
+            // They fell off the walls as those were built. The old tears came after, and what lies before them is their own.
+            let mut built = other.floor.clone();
+            built.walls = Default::default();
+            built.walls.may = masonry::may_open(&built).into();
+            built.walls.plots = bond::plots(&built);
+            let anew: Vec<_> = crumbs::Crumbs::of(&built).lie.into_iter().filter(|c| !real.contains(&c.tile)).collect();
             assert!(!anew.is_empty() && other.floor.crumbs.lie == anew, "seed {s} depth {}: {} lie, and anew it is {}", d + 1, other.floor.crumbs.lie.len(), anew.len());
         }
     } } }

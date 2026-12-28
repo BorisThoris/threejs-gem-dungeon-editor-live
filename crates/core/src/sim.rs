@@ -1832,16 +1832,27 @@ impl World {
         self.sim.dirty = true;
     }
 
+    /// The doorway that planks go across from here, and how far off it is.
+    fn doorway(&self) -> Option<(usize, f32)> {
+        let (x, y) = (self.player.x, self.player.y);
+        self.floor.doors.iter().enumerate().filter(|(_, d)| !matches!(d.kind, DoorKind::Crack | DoorKind::Arch) && !d.locked).map(|(i, d)| (i, (d.center().0 - x).hypotenuse(d.center().1 - y))).filter(|d| d.1 < 1.9).min_by(|a, b| a.1.against(&b.1))
+    }
+    /// What Use may do as well for whoever plays with fewer buttons: bar the doorway that is looked at, where there is nothing else to use.
+    pub fn bars_ahead(&self) -> Option<Prompt> {
+        if self.prompt.is_some() || self.player.kits == 0 || self.share_waiting().is_some() { return None; }
+        let (i, dist) = self.doorway()?;
+        let (x, y) = self.floor.doors[i].center();
+        let aside = angle_gap((y - self.player.y).arctangent2(x - self.player.x), self.player.face);
+        (!self.floor.doors[i].barred && dist >= UNDER_LINTEL && aside < BARS_ASIDE).then(|| Prompt { text: "Bar the door".into(), x, y, ok: true })
+    }
     /// Planks across the nearest doorway, or down again. Loud either way.
     pub(crate) fn bar(&mut self) {
-        let (x, y) = (self.player.x, self.player.y);
-        let near = self.floor.doors.iter().enumerate().filter(|(_, d)| !matches!(d.kind, DoorKind::Crack | DoorKind::Arch) && !d.locked).map(|(i, d)| (i, (d.center().0 - x).hypotenuse(d.center().1 - y))).filter(|d| d.1 < 1.9).min_by(|a, b| a.1.against(&b.1));
-        let Some((i, dist)) = near else { return self.say("There is no doorway here to bar.") };
+        let Some((i, dist)) = self.doorway() else { return self.say("There is no doorway here to bar.") };
         let (cx, cy) = self.floor.doors[i].center();
         let d = &mut self.floor.doors[i];
         if d.barred { d.barred = false; self.player.kits += 1; self.emit(Ev::Unbar, cx, cy, 0.); }
         else if self.player.kits == 0 { return self.say("You have no planks left. Take some down."); }
-        else if dist < 0.75 || self.mobs.iter().any(|m| m.walks() && !m.gone && (m.x - cx).hypotenuse(m.y - cy) < 0.9) { return self.say("Step out of the doorway first."); }
+        else if dist < UNDER_LINTEL || self.mobs.iter().any(|m| m.walks() && !m.gone && (m.x - cx).hypotenuse(m.y - cy) < 0.9) { return self.say("Step out of the doorway first."); }
         else { d.barred = true; self.player.kits -= 1; self.emit(Ev::Bar, cx, cy, 0.); }
         self.noise(cx, cy, noise::BAR, true);
         self.sim.dirty = true;

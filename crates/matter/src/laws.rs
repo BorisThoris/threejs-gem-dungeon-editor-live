@@ -139,18 +139,11 @@ pub fn eats_metal(s: Stuff) -> bool { meet(s, Iron) == Some((Meet::Eat, true)) }
 /// What the laws say and the bank does not, the one that does it first. Each would change what happens in a run, so none of it is so
 /// until somebody has seen it played.
 pub const LATE: &[(Stuff, Stuff)] = &[
-    // What a fire lights, and slag.
+    // Creatures and what they wear are of these, and so is most of what is built. They burn by their tinder already, grain by grain: with
+    // a row as well each of them would take fire twice.
     (Bone, Ember), (Bone, Slag), (Flesh, Ember), (Flesh, Slag), (Cloth, Ember), (Cloth, Slag), (Wood, Ember), (Wood, Slag),
-    (Leaf, Ember), (Glimmer, Ember), (Bark, Ember), (Petal, Ember), (Oil, Slag), (Tallow, Slag), (Creeper, Slag), (Fungus, Slag),
-    (Leaf, Slag), (Venom, Slag), (Damp, Slag), (Glimmer, Slag), (Bark, Slag), (Sap, Slag), (Coal, Slag), (Petal, Slag),
-    // What puts a fire out, and what sets slag and slakes lime.
-    (Blood, Ember), (Bile, Ember), (Limestone, Ember), (Slag, Bile), (Quicklime, Bile),
-    // What bile eats.
-    (Bile, Wilful), (Bile, Lime),
-    // What lies on what, and what fouls it.
-    (Tallow, Blood), (Bile, Blood), (Blood, Balm), (Oil, Bile), (Oil, Venom), (Oil, Balm), (Tallow, Bile), (Tallow, Venom),
-    (Tallow, Balm), (Bile, Balm), (Bile, Quicksilver), (Venom, Quicksilver), (Balm, Quicksilver), (Sap, Quicksilver),
-    // Hot things in a bath.
-    (Gold, Water), (Gold, Oil), (Gold, Tallow), (Gem, Water), (Wilful, Water), (Lode, Water), (Brick, Water), (Lime, Water),
-    (Flint, Water), (Sandstone, Water), (Slate, Water), (Granite, Water), (Fireglass, Water), (Wilful, Oil), (Wilful, Tallow),
+    // Gems and gold are what a run is for: nothing that lies about may crack them, or make another thing of them. Lodestone goes with them.
+    (Gold, Water), (Gold, Oil), (Gold, Tallow), (Gem, Water), (Lode, Water),
+    // Nothing is made of wilful iron yet, so nobody could ever see what it does.
+    (Wilful, Water), (Wilful, Oil), (Wilful, Tallow), (Bile, Wilful),
 ];

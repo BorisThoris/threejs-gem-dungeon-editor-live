@@ -311,11 +311,11 @@ impl Meet {
     /// What comes of it, as a sentence about any two stuffs: a new row needs no words of its own, and a new way of meeting
     /// has to bring its sentence here. The handbook, the lessons and the lab's page of reasons all say this one.
     pub fn says(self, a: Stuff, b: Stuff) -> String {
-        let burns = a.row().tinder > 0.;
+        let (burns, flame) = (a.row().tinder > 0., b == Stuff::Ember);
         let (a, b) = (name(a), name(b));
         let mut s = match self {
             Meet::Quench => format!("{a} puts out {b}."),
-            Meet::Light => format!("{a} takes {b}."),
+            Meet::Light => if flame { format!("{a} takes {b}.") } else { format!("{a} takes fire from {b}.") },
             Meet::Set(into) => format!("{a} sets hard in {b}, as {}.", name(into)),
             Meet::Eat => format!("{a} eats {b}."),
             Meet::Temper => format!("{a}, hot, goes cold and brittle in {b}."),
@@ -380,7 +380,7 @@ impl FromIterator<Pair> for Pairs {
 /// A row of `MEETINGS`, as a sentence. Nothing, where there is none.
 pub fn fact(p: Pair) -> String { p.how().map_or(String::new(), |how| how.says(p.0, p.1)) }
 /// The whole of the chemistry. Either order may be asked for; the answer is told from the side of the row.
-pub const MEETINGS: [(Stuff, Stuff, Meet); 50] = {
+pub const MEETINGS: [(Stuff, Stuff, Meet); 93] = {
     use Stuff::*;
     [
         (Water, Ember, Meet::Quench),
@@ -434,6 +434,53 @@ pub const MEETINGS: [(Stuff, Stuff, Meet); 50] = {
         (Tallow, Quicksilver, Meet::Float),
         (Coal, Ember, Meet::Light),
         (Bile, Limestone, Meet::Eat),
+        (Leaf, Ember, Meet::Light),
+        (Petal, Ember, Meet::Light),
+        (Bark, Ember, Meet::Light),
+        (Glimmer, Ember, Meet::Light),
+        // Slag is as hot as a fire, and lights what a fire lights.
+        (Oil, Slag, Meet::Light),
+        (Tallow, Slag, Meet::Light),
+        (Creeper, Slag, Meet::Light),
+        (Fungus, Slag, Meet::Light),
+        (Leaf, Slag, Meet::Light),
+        (Petal, Slag, Meet::Light),
+        (Bark, Slag, Meet::Light),
+        (Sap, Slag, Meet::Light),
+        (Coal, Slag, Meet::Light),
+        (Venom, Slag, Meet::Light),
+        (Glimmer, Slag, Meet::Light),
+        (Damp, Slag, Meet::Flash),
+        // What is hot and cannot give cracks in water, whatever it was cut or burnt out of.
+        (Brick, Water, Meet::Temper),
+        (Lime, Water, Meet::Temper),
+        (Flint, Water, Meet::Temper),
+        (Sandstone, Water, Meet::Temper),
+        (Slate, Water, Meet::Temper),
+        (Granite, Water, Meet::Temper),
+        (Fireglass, Water, Meet::Temper),
+        // The lighter lies on the heavier.
+        (Oil, Bile, Meet::Float),
+        (Oil, Venom, Meet::Float),
+        (Oil, Balm, Meet::Float),
+        (Tallow, Blood, Meet::Float),
+        (Tallow, Bile, Meet::Float),
+        (Tallow, Venom, Meet::Float),
+        (Tallow, Balm, Meet::Float),
+        (Bile, Quicksilver, Meet::Float),
+        (Venom, Quicksilver, Meet::Float),
+        (Balm, Quicksilver, Meet::Float),
+        (Sap, Quicksilver, Meet::Float),
+        (Bile, Blood, Meet::Foul),
+        (Bile, Balm, Meet::Foul),
+        (Blood, Balm, Meet::Foul),
+        // They are mostly water, and do what water does.
+        (Blood, Ember, Meet::Quench),
+        (Bile, Ember, Meet::Quench),
+        (Slag, Bile, Meet::Set(Stone)),
+        (Quicklime, Bile, Meet::Slake(Lime)),
+        (Limestone, Ember, Meet::Smother),
+        (Bile, Lime, Meet::Eat),
     ]
 };
 /// What `meet` answers for any two, by their places in `Stuff::ALL`: looked up, as some rooms ask a million times while they are made.

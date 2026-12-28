@@ -187,7 +187,7 @@ impl World {
         let speed = speed * m.pace() * self.gas_slows(m) * self.icehouse_pace(m.id) * if m.flies() { 1. } else { self.snow_drags(m.x, m.y) };
         if support >= 1. {
             let step = (speed * DT).smaller(d);
-            let hit = self.mob_slides(m, dx / d * step, dy / d * step, r, true);
+            let hit = self.sets_foot(m, dx / d * step, dy / d * step, r);
             if !hit { self.leans_over(m, step, r); }
             let gap = (want - m.face + PI).rem_euclid(PI * 2.) - PI;
             let most = crate::tuning::tumble::HEELS * DT;
@@ -205,9 +205,18 @@ impl World {
         let want = speed.smaller(cap) * ahead * (pull * (1. - support) + support);
         let change = (DRAG_ACCEL + (FOOT_ACCEL - DRAG_ACCEL) * support) * grip * DT;
         let step = ((old + (want - old).clamp(-change, change)).smaller(cap) * DT).smaller(d);
-        let hit = self.mob_slides(m, c * step, s * step, r, true);
+        let hit = self.sets_foot(m, c * step, s * step, r);
         if !hit { self.leans_over(m, step, r); }
         hit
+    }
+
+    /// A step, or one back out of the way of a leaf that is opening onto them.
+    fn sets_foot(&self, m: &mut Mob, dx: f32, dy: f32, r: f32) -> bool {
+        let z = if self.floor.tall { m.z } else { self.floor.ground_at(m.x, m.y) };
+        let wide = gem_matter::plan(m.figure()).size.0 * 0.5;
+        let by = crate::wall_pose::steps_out_of_swing(&self.floor, &self.building.leaves, &self.sim.door_shut_at, self.time, V(m.x, m.y, z), wide, V(dx, dy, 0.));
+        let (dx, dy) = by.unwrap_or((dx, dy));
+        self.mob_slides(m, dx, dy, r, true)
     }
 
     /// What pulls sideways takes a walker along with it, step by step.

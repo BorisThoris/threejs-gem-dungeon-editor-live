@@ -13,7 +13,7 @@ use crate::ether::{Body, parts};
 use crate::lost::Lost;
 use crate::map::*;
 use crate::state::*;
-use crate::tuning::DT;
+use crate::tuning::{DT, falls::BEARS_UP};
 use crate::tuning::tumble::*;
 use crate::wall_pose::Room;
 use crate::whole::HIGH;
@@ -303,7 +303,7 @@ impl Limp {
         for l in &mut self.limbs { l.v = l.v + push * ((1. - takes) * (l.at.2 - low).larger(0.) / all.larger(1e-6)); }
     }
     /// One step. The floor bears weight and the room stops bone corners as they move. True when it lies still.
-    fn step(&mut self, f: Figure, ground: impl Fn(f32, f32) -> f32, walls: Option<(&Room<'_>, V, &WallProbes)>, bed: &[(V, f32)], pull: Option<&Pull>, mut palm: Option<&mut PalmProbe>, still: f32) -> (bool, bool) {
+    fn step(&mut self, f: Figure, ground: impl Fn(f32, f32) -> f32, walls: Option<(&Room<'_>, V, &WallProbes)>, bed: &[(V, f32)], pull: Option<&Pull>, mut palm: Option<&mut PalmProbe>, still: f32) -> (bool, bool, Option<V>) {
         let b: &Frame = frame(f);
         // As the muscles regain control, a small step towards their goal is possible when the whole way is clear.
         if let Some(pull) = pull && self.firm > 1. && palm.is_none() {
@@ -332,7 +332,7 @@ impl Limp {
             let clear = clear && walls.is_none_or(|(room, base, probes)| wants.iter().zip(&self.limbs).enumerate().all(|(k, (l, was))| {
                 l.mass <= 0. || probes.near(k, room, base, *was, *l).all(|(q, r)| { let p = l.put(q) + base; let a = was.put(q) + base; room.contact(p, r, a).is_none() && room.sweep(a, p, r).is_none() })
             }));
-            if clear { self.limbs = wants; return (false, false); }
+            if clear { self.limbs = wants; return (false, false, None); }
         }
         // Who hardly moves any more is as well off with half the sums.
         let parts = if self.limbs.iter().filter(|l| l.mass > 0.).all(|l| l.v.len() + l.spin.len() * l.round.sqrt() < SLOW) { PARTS / 2 } else { PARTS };
@@ -346,7 +346,7 @@ impl Limp {
         let mut from = 0;
         let reach: Vec<f32> = self.ends.iter().map(|e| { let r = self.hull[from..*e as usize].iter().map(|q| q.len()).fold(0., Alike::larger); from = *e as usize; r }).collect();
         let began = self.limbs.clone();
-        let mut met = false;
+        let (mut met, mut stop) = (false, None);
         for _ in 0..parts {
             let was: Vec<Limb> = self.limbs.clone();
             if let Some(pull) = pull { self.pulls(pull, h, b); }
@@ -392,8 +392,9 @@ impl Limp {
                 (l.at, l.turn) = (was.at + l.v * h, square(by(l.spin * h).then(was.turn)));
             }
             if let Some((room, base, probes)) = walls {
-                let (touched, held) = self.meets_room(room, base, probes, b, &was, h);
+                let (touched, held, wall) = self.meets_room(room, base, probes, b, &was, h);
                 met |= touched;
+                stop = stop.or(wall);
                 if held { break; }
             }
             // A joint is stiff: two bones do not swing against each other for long.
@@ -410,16 +411,18 @@ impl Limp {
         // By how far it got: what weight pulls down and the floor sends back is not moving.
         let fast = self.limbs.iter().zip(&began).filter(|(l, _)| l.mass > 0.).map(|(l, b)| (l.at - b.at).len() + angle(within(b.turn, l.turn)).0 * l.round.sqrt()).fold(0f32, Alike::larger) / DT;
         self.still = if fast < still { self.still + DT } else { 0. };
-        (self.still > LIES, met)
+        (self.still > LIES, met, stop)
     }
+    /// Says whether a surface was met, whether the bones had to stay where they were, and where what is no ground stood in the way.
     /// Reuse a surface constraint while the joints and contact share out its load. Ask the room again after both have moved.
-    fn meets_room(&mut self, room: &Room<'_>, base: V, probes: &WallProbes, b: &Frame, was: &[Limb], h: f32) -> (bool, bool) {
+    fn meets_room(&mut self, room: &Room<'_>, base: V, probes: &WallProbes, b: &Frame, was: &[Limb], h: f32) -> (bool, bool, Option<V>) {
         let hit = |at: V, from: V, r| {
             let (at, from) = (at + base, from + base);
             room.sweep_hit(from, at, r).map(|(p, n)| n * (p - at).dot(n).larger(0.)).or_else(|| room.contact(at, r, from))
                 .filter(|d| d.dot(*d) > 1e-10)
         };
         let mut contacts = Vec::<(usize, V, V, f32)>::new();
+        let wall = |limbs: &[Limb], contacts: &[(usize, V, V, f32)]| contacts.iter().find(|c| c.2.2 < BEARS_UP).map(|c| limbs[c.0].put(c.1));
         for pass in 0..=WALL_CHECKS {
             let mut found = false;
             for (k, (&last, &l)) in was.iter().zip(&self.limbs).enumerate() {
@@ -436,13 +439,24 @@ impl Limp {
             }
             if !found { break; }
             if pass == WALL_CHECKS {
+                // Ground that rises under a step is stepped up onto, by the whole body at once.
+                let lift = contacts.iter().filter(|c| c.2.2 >= BEARS_UP).map(|&(k, q, n, face)| (face - self.limbs[k].put(q).dot(n)) / n.2).fold(0., Alike::larger);
+                if lift > 0. && lift <= CONTACT_MARGIN {
+                    let low = self.limbs.clone();
+                    for l in &mut self.limbs { l.at = l.at + V(0., 0., lift + WALL_GAP); }
+                    let fits = was.iter().zip(&self.limbs).enumerate().all(|(k, (&last, &l))| {
+                        l.mass <= 0. || probes.near(k, room, base, last, l).all(|(q, r)| hit(l.put(q), last.put(q), r).is_none())
+                    });
+                    if fits { break; }
+                    self.limbs = low;
+                }
                 let clear = was.iter().enumerate().all(|(k, l)| {
                     l.mass <= 0. || probes.near(k, room, base, *l, *l).all(|(q, r)| { let p = l.put(q) + base; room.contact(p, r, p).is_none() })
                 });
                 if clear {
                     for (l, old) in self.limbs.iter_mut().zip(was) { (l.at, l.turn, l.v, l.spin) = (old.at, old.turn, V::default(), V::default()); }
                     // More substeps would repeat the same blocked motion from the same place.
-                    return (true, true);
+                    return (true, true, wall(&self.limbs, &contacts));
                 }
                 break;
             }
@@ -459,13 +473,13 @@ impl Limp {
                 }
             }
         }
-        if contacts.is_empty() { return (false, false); }
+        if contacts.is_empty() { return (false, false, None); }
         let cap = |w: V, most: f32| w * (most / w.len().larger(1e-6)).smaller(1.);
         for (l, old) in self.limbs.iter_mut().zip(was).filter(|(l, _)| l.mass > 0.) {
             let (a, n) = angle(l.turn.then(back(old.turn)));
             (l.v, l.spin) = (cap((l.at - old.at) * (1. / h), FASTEST), cap(n * (a / h), WHIRLS));
         }
-        (true, false)
+        (true, false, wall(&self.limbs, &contacts))
     }
 
     /// Muscles: every bone goes to where it wants to be as fast as there is strength for it, and does not swing past it. The whole
@@ -749,7 +763,7 @@ impl World {
             let walls = room.as_ref().zip(probes.as_ref()).map(|(r, p)| (r, rise, p));
             let mut palm = arm.and_then(|z| PalmProbe::of(m, z, &at, &pull));
             if palm.is_some() { l.holds = l.holds.smaller(1. - m.crawl_low()); }
-            let (_, met) = l.step(f, |x, y| floor.bears(x, y, z) - z, walls, &[], Some(&pull), palm.as_mut(), STILL);
+            let (_, met, stop) = l.step(f, |x, y| floor.bears(x, y, z) - z, walls, &[], Some(&pull), palm.as_mut(), STILL);
             loaded = palm.and_then(|p| p.held).map(|p| PalmLoad { at: p.at + rise, floor: p.floor + z, ..p });
             if met && let Some((body, (target, _))) = l.limbs.first().zip(pull.to.first()).filter(|(l, _)| l.mass > 0.) {
                 // A step can run out of room at the trunk. Do not let the mind go on ahead of the body. Whoever is steady and goes
@@ -757,10 +771,28 @@ impl World {
                 let quiet = matches!(m.mode, Mode::Idle | Mode::Wander) && m.flung == (0., 0.) && l.dazed <= 0. && l.firm >= 1.;
                 let travel = V(m.x - m.px, m.y - m.py, 0.);
                 let direction = travel.norm();
-                let took = (*target - body.at).dot(direction).clamp(0., travel.len());
-                if !quiet && took > WALL_GAP {
-                    let from = (m.x, m.y);
+                let lags = *target - body.at;
+                let took = lags.dot(direction).clamp(0., travel.len());
+                let from = (m.x, m.y);
+                if let Some(stop) = stop.filter(|_| !quiet && took > WALL_GAP) {
                     self.mob_slides(m, -direction.0 * took, -direction.1 * took, 0.3, true);
+                    // The same step again would end the same way. Whoever is on their feet sets them down to one side of what caught
+                    // them, and keeps to that side until the body is round it. No blow and no push goes round anything.
+                    let walks = matches!(m.mode, Mode::Idle | Mode::Wander | Mode::Seek | Mode::Chase | Mode::Flee | Mode::Away | Mode::Carry)
+                        && m.flung == (0., 0.) && l.dazed <= 0. && l.firm >= crate::tuning::footing::CONTROL;
+                    let left = V(-direction.1, direction.0, 0.);
+                    let strays = lags.dot(left);
+                    let side = if strays.abs() > GRAIN { strays.signum() } else if (stop - body.at).dot(left) > 0. { -1. } else { 1. };
+                    if walks && strays * side < STEPS_ROUND { self.mob_slides(m, left.0 * side * took, left.1 * side * took, 0.3, true); }
+                }
+                // Something can push the bones aside, as a door does. The feet go after them, or a leaf would come to lie between the two.
+                let apart = V(m.x - from.0 + lags.0, m.y - from.1 + lags.1, 0.);
+                let far = apart.len() - PARTED;
+                if far > 0. {
+                    let back = apart.norm() * -far.smaller(FASTEST * DT);
+                    self.mob_slides(m, back.0, back.1, 0.3, true);
+                }
+                if (m.x, m.y) != from {
                     m.limit_drive(m.drive.0 + (m.x - from.0) / DT, m.drive.1 + (m.y - from.1) / DT);
                     m.moving = (m.x - m.px).hypotenuse(m.y - m.py) > WALL_GAP;
                     m.room = floor.room_of(m.x, m.y);
@@ -844,7 +876,7 @@ impl World {
         let room = Room::may_meet(floor, mid, reach).then(|| Room::around_world(self, mid, reach));
         let probes = room.as_ref().map(|_| WallProbes::of(l.figure, &l.body, &l.parts, was.iter().map(|b| (b.at, b.turn))));
         let walls = room.as_ref().zip(probes.as_ref()).map(|(r, p)| (r, V::default(), p));
-        let (lies, _) = limp.step(l.figure, |x, y| floor.bears(x, y, mid.2) + GRAIN * 0.5, walls, &bed, None, None, STILL * (1. + l.t));
+        let (lies, ..) = limp.step(l.figure, |x, y| floor.bears(x, y, mid.2) + GRAIN * 0.5, walls, &bed, None, None, STILL * (1. + l.t));
         limp.carry(&was, l.figure, &mut l.parts);
         // Somebody tall has further to go.
         let tall = (plan(l.figure).size.1 / A_HEAD).larger(1.).sqrt();

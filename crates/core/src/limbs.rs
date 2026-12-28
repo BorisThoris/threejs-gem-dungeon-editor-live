@@ -252,16 +252,17 @@ impl World {
 
     // ------------------------------------------------------------ warmth
     pub(crate) fn limb_quenched(&mut self, p: Place, x: f32, y: f32) {
+        let bath = self.bath_at(x, y).unwrap_or(Stuff::Water);
         let Some(l) = &mut self.player.limbs.0[p as usize] else { return };
         if l.heat <= 0. { return; }
-        let sharp = degrees(l.heat as u8) > Stuff::Water.row().warmth.boils.unwrap_or(f32::MAX) && meet(l.stuff, Stuff::Water) == Some((Meet::Temper, true));
+        let sharp = degrees(l.heat as u8) > Stuff::Water.row().warmth.boils.unwrap_or(f32::MAX) && meet(l.stuff, bath) == Some((Meet::Temper, true));
         l.heat = 0.;
         if !sharp { return; }
         l.frail = BRITTLE_FOR;
         let s = l.stuff;
-        self.came(s, Stuff::Water, x, y);
+        self.came(s, bath, x, y);
         self.steam(x, y);
-        self.say(format!("It screams in the water. The {} is brittle now, for a while: let nothing heavy find it.", s.row().name));
+        self.say(format!("It screams in the {}. The {} is brittle now, for a while: let nothing heavy find it.", bath.row().name, s.row().name));
     }
     /// Whether the coals there would do anything for a foot that does not burn.
     fn limb_heats(&self) -> Option<&Limb> { self.player.limbs.of(Place::Legs).filter(|l| holds_hot(l.stuff) && l.heat < SEARING as f32) }

@@ -18,7 +18,6 @@ use crate::state::*;
 use crate::tuning::cages::*;
 use crate::tuning::heat::{HEARTH, THAWS};
 use crate::tuning::{DT, wet::CELLS};
-use crate::wet::douses;
 use gem_matter::bank::AIR;
 use gem_matter::{Figure, GRAIN, Meet, Stuff, meet, plan};
 use std::collections::VecDeque;
@@ -281,7 +280,7 @@ impl World {
         let heats = w.takes > 0. && w.melts.is_none() && self.fierce(x, y).is_some();
         if !warm && !heats && eats.is_none() && melts <= 0. { return; }
         let mut p = self.unprop(i);
-        if warm && (self.doused_at(x, y) || self.pools.on(tx, ty, douses) > LEAST) { self.quench(&mut p.body, x, y, 0.6); }
+        if warm && (self.doused_at(x, y) || self.pools.on(tx, ty, |s| s == Stuff::Water) > LEAST) { self.quench(&mut p.body, x, y, 0.6); }
         if eats.is_some() || melts > 0. {
             let mut pose = std::mem::take(&mut self.sim.pose);
             stand(&self.floor.things[i], p.sunk, &mut pose);

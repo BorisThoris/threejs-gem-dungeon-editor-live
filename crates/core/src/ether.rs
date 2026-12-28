@@ -1199,10 +1199,12 @@ impl World {
     /// Water cools a chip. Solid material waits until it can be gathered or the bed can take it.
     fn wet_chip(&self, g: &mut Grain) -> bool {
         let wades = self.wades(g.x, g.y);
-        let pooled = (g.stays() || g.heat > 0.) && self.pools.bare_at(g.x, g.y, crate::wet::douses) > g.h.larger(0.);
-        if wades || pooled {
+        // Whatever puts a fire out cools it. Only water takes hold of what lies in it.
+        let lies = |is: fn(Stuff) -> bool| self.pools.bare_at(g.x, g.y, is) > g.h.larger(0.);
+        let (cooled, soaked) = (wades || g.heat > 0. && lies(crate::wet::douses), wades || g.stays() && lies(|s| s == Stuff::Water));
+        if cooled || soaked {
             g.heat = 0.;
-            if g.worth == Grain::STAYS {
+            if soaked && g.worth == Grain::STAYS {
                 *g = if g.stuff == Stuff::Gem || crate::crumbs::settles_as(g.stuff).is_none() {
                     g.splinter()
                 } else { g.rubble() };
@@ -1659,9 +1661,12 @@ impl World {
         for k in (beat % 4..self.grains.len()).step_by(4) {
             let g = &self.grains[k];
             if g.h > 0.6 || g.x < a.0 || g.x > b.0 || g.y < a.1 || g.y > b.1 || g.mind == Mind::Reel || g.heat > 0.8 || !hot[self.floor.idx(g.x, g.y)] { continue; }
-            let r = g.stuff.row();
+            let (s, x, y, r) = (g.stuff, g.x, g.y, g.stuff.row());
             // What does not burn only grows hot.
-            if r.tinder > 0. { self.grains[k].heat += r.tinder * 4. * DT * 2.; } else if r.warmth.takes > 0. { self.grains[k].heat += (ALIGHT as f32 / 255. - g.heat) * r.warmth.takes * 4. * DT * 2.; }
+            if r.tinder > 0. {
+                self.grains[k].heat += r.tinder * 4. * DT * 2.;
+                if self.grains[k].heat > 0.8 { self.came(s, Stuff::Ember, x, y); }
+            } else if r.warmth.takes > 0. { self.grains[k].heat += (ALIGHT as f32 / 255. - g.heat) * r.warmth.takes * 4. * DT * 2.; }
         }
     }
     /// A thing that fire has had all of.

@@ -296,7 +296,10 @@
   ],
   "risk": "Controls people know: off means exactly as now. The rules still get the same Input, so tapes and party play hold. Settings file gains a word, run saves do not. What it needs is there only because of shared files.",
   "value": 3,
-  "choice": "Which actions may share a button: bar with interact, putting weapons away with next weapon? And who can playtest?"
+  "choice": "Which actions may share a button: bar with interact, putting weapons away with next weapon? And who can playtest?",
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "magic-01",

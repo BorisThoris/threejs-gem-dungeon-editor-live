@@ -187,3 +187,10 @@ fn a_seep_makes_up_for_nothing_but_its_own() {
     assert!(on(&w, Stuff::Water) > 0.1, "and the water is still there");
     assert!(all(&w) < water * 1.5 + 2., "and no more of it than there was, whatever lay on it: {water} and {}", all(&w));
 }
+
+/// Cloth keeps on a wall by what lies about there, and a new way for two stuffs to meet does not move it: the dice of a floor hang on it.
+#[test]
+fn cloth_hangs_where_it_always_hung() {
+    use gem_core::hems::hangs;
+    assert_eq!([Biome::Timber, Biome::Stone, Biome::Moss, Biome::Cistern, Biome::Ember, Biome::Bone].map(hangs), [1., 1., 0.4, 0.4, 0., 1.]);
+}

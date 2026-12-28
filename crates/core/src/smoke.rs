@@ -677,7 +677,7 @@ impl World {
         let n = s.n();
         s.burns = s.on.iter().any(|i| (0..KINDS).any(|k| airs(k).fuel > 0. && s.thick[k * n + *i as usize] > 0.));
         self.smoke = s;
-        for g in (0..KINDS).filter(|g| kinds[*g]) { self.came(HANGS[g], Stuff::Ember, x, y); }
+        for g in (0..KINDS).filter(|g| kinds[*g]) { self.came(HANGS[g], if by == Spark::Slag { Stuff::Slag } else { Stuff::Ember }, x, y); }
         self.emit(Ev::Flash, x, y, been.len() as f32);
         self.noise(x, y, 8. + (been.len() as f32).sqrt(), true);
         self.gas_burns();

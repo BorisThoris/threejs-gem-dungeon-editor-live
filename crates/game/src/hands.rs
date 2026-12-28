@@ -42,6 +42,8 @@ pub struct Hands {
     pack: Option<f32>,
     throwing: Option<f32>, belt_choice: u8, /// Whether there is a world to do things in, and no menu before it.
     pub playing: bool,
+    /// With fewer buttons: whether Use would bar the door ahead, and whether the next weapon, or the one before, is empty hands.
+    pub bars: bool, pub empties: [bool; 2],
     /// A short press changes weapon or opens the bag. A long press does neither.
     /// The left stick pressed in and let go does nothing by itself; held, it takes the satchel off or on.
     pad_l3: Option<f32>, pad_use: bool, pad_attack: bool, pad_offhand: bool, pad_guard: bool, offhand_cancelled: bool, pad_y: Option<f32>, pad_back: Option<f32>, quick: bool, heavy_down: bool, prepared: bool,
@@ -52,7 +54,7 @@ impl Hands {
     pub fn new() -> Hands {
         Hands {
             held: vec![], press: Press::default(), shot: Input::default(), look: (0., 0.), wheel: 0., mouse: None, mouse_held: [false; 2], fingers: vec![], guard_tap: None, touch: Input::default(), tools: vec![], device: Device::Keyboard, pad_kind: PadKind::Xbox, pad_lost: false, running: false, bow: false, bow_left: false, bow_focus: false,
-            pad: Gilrs::new().ok(), pad_stick: (0., 0.), pad_aim: (0., 0.), pad_run: false, pad_running: false, pad_power: false, pad_repeat: 0., pad_r3: None, belt: None, pack: None, throwing: None, belt_choice: 1, playing: false, pad_l3: None, pad_use: false, pad_attack: false, pad_offhand: false, pad_guard: false, offhand_cancelled: false, pad_y: None, pad_back: None, quick: false, heavy_down: false, prepared: false,
+            pad: Gilrs::new().ok(), pad_stick: (0., 0.), pad_aim: (0., 0.), pad_run: false, pad_running: false, pad_power: false, pad_repeat: 0., pad_r3: None, belt: None, pack: None, throwing: None, belt_choice: 1, playing: false, bars: false, empties: [false; 2], pad_l3: None, pad_use: false, pad_attack: false, pad_offhand: false, pad_guard: false, offhand_cancelled: false, pad_y: None, pad_back: None, quick: false, heavy_down: false, prepared: false,
         }
     }
 
@@ -350,6 +352,13 @@ impl Hands {
         }
     }
 
+    /// One button does for two where there is only one thing it can mean. The rules hear what the other button would have told them.
+    fn fewer(&self, i: &mut Input) {
+        // Both at once would put the planks up and take them down again.
+        if self.bars && i.use_ { (i.use_, i.bar) = (false, true); }
+        if i.next && self.empties[0] || i.prev && self.empties[1] { (i.next, i.prev, i.loadout) = (false, false, Bind::LOADOUT.len() as u8); }
+    }
+
     /// Everything the hands did since the last frame. Movement is relative to the view: x to the right, y backwards. The
     /// third part is how far the view turns, right and up.
     pub fn take(&mut self, dt: f32, s: &Settings) -> (Input, Press, (f32, f32)) {
@@ -428,6 +437,7 @@ impl Hands {
         let alternate = defend || i.combat && !self.bow_focus;
         if alternate { i.attack = false; }
         i.combat = alternate || i.attack;
+        if s.simple { self.fewer(&mut i); }
         let p = Press { offhand, quick_move: self.holds(KeyCode::ShiftLeft) || self.holds(KeyCode::ShiftRight),
             blow: holds.0 && !alternate, combat: defend || holds.0 && !alternate, heavy: holds.1, power: holds.2, ..self.press };
         self.press = Press { held: p.held, secondary_held: p.secondary_held, ..Press::default() };
@@ -612,6 +622,32 @@ mod tests {
             only(b, if run { &[Bind::Sprint] } else { &[] }, &i, &p, "keys");
         } }
     }
+    /// By key, by pad and by the wheel, wherever one stands. When it is on, each button still does what it did where there is nothing to spare.
+    #[test]
+    fn the_smaller_scheme_changes_nothing_while_it_is_off() {
+        let key = |b: Bind| keys::key(settings().keys[b as usize]).unwrap();
+        let taps: [(&str, &dyn Fn(&mut Hands)); 8] = [
+            ("E", &|h| h.key(key(Bind::Use), true, false, &settings(), false)), ("X", &|h| h.pad_press(Button::West)),
+            ("T", &|h| h.key(key(Bind::NextWeapon), true, false, &settings(), false)), ("Y", &|h| { h.pad_press(Button::North); h.pad_release(Button::North); }),
+            ("wheel down", &|h| h.scroll(-1.)), ("wheel up", &|h| h.scroll(1.)),
+            ("B", &|h| h.key(key(Bind::Bar), true, false, &settings(), false)), ("H", &|h| h.key(key(Bind::Sheath), true, false, &settings(), false)),
+        ];
+        // Use, bar, next, the one before, and the weapons put away.
+        let came = |simple: bool, there: bool, tap: &dyn Fn(&mut Hands)| {
+            let mut h = hands();
+            (h.playing, h.bars, h.empties) = (true, there, [there; 2]);
+            tap(&mut h);
+            let i = h.take(0.01, &Settings { simple, ..settings() }).0;
+            [i.use_, i.bar, i.next, i.prev, i.loadout == 4]
+        };
+        let one = |n: usize| std::array::from_fn::<bool, 5, _>(|k| k == n);
+        for ((name, tap), (off, on)) in taps.into_iter().zip([(0, 1), (0, 1), (2, 4), (2, 4), (2, 4), (3, 4), (1, 1), (4, 4)]) {
+            for there in [false, true] { assert_eq!(came(false, there, tap), one(off), "{name}, off, there {there}"); }
+            assert_eq!(came(true, false, tap), one(off), "{name}, on, with nothing to spare");
+            assert_eq!(came(true, true, tap), one(on), "{name}, on");
+        }
+    }
+
     #[test]
     fn a_hold_does_not_also_tap_and_quick_cannot_force_a_bite() {
         let mut h = hands();

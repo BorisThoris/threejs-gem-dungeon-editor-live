@@ -967,6 +967,34 @@ fn the_prompt_says_when_there_is_a_choice() {
     }
 }
 
+/// Whoever plays with fewer buttons reads at the crosshair that Interact bars the door ahead. Nobody else is told so.
+#[test]
+fn fewer_buttons_offer_the_door_ahead() {
+    let (atlas, _) = stage::atlas();
+    let mut sc = scene("satchel_use");
+    (sc.paused, sc.script) = (false, vec![]);
+    let mut made = World::lab(5);
+    made.lab_leaf(9., 7.);
+    made.floor.doors[0].barred = false;
+    let mut w = World::lab_on(made.floor);
+    w.mobs.clear();
+    for t in &mut w.floor.things { t.gone = true; }
+    let (x, y) = w.floor.doors[0].center();
+    w.lab_stand(x + 1.2, y);
+    w.player.kits = 1;
+    for _ in 0..4 { w.step(&Input { aim: Some(std::f32::consts::PI), ..Default::default() }); }
+    assert!(w.prompt.is_none());
+    sc.world = Some(w);
+    for (sw, sh) in SIZES { for device in [Device::Keyboard, Device::Pad, Device::Touch] { for simple in [false, true] {
+        sc.device = device;
+        let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+        ui.frame(&ctx(&sc, sw, sh), &mut Settings { simple, ..sc.settings.clone() }, &mut out);
+        assert_eq!(ui.log.lines.iter().any(|l| l.2 == "Bar the door"), simple, "{sw}x{sh} {device:?}");
+        let bad = faults("the door ahead", sw, sh, &ui.log, &out);
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    } } }
+}
+
 /// Over an open satchel what Use would do is said low, out of the way of what one chooses between: the thing in one line, and what
 /// is given for it in another.
 #[test]
@@ -1435,6 +1463,28 @@ fn over_the_leather_the_glove_has_what_is_held_and_over_the_belt_it_is_a_picture
     s.press(accept);
     s.go(13);
     assert_eq!(s.out.reach, Some(Reach { over: Some(9), holds: Some((Item::Bomb, None)) }));
+}
+
+/// On a pad it is the button that accepts in a menu that takes an offer, and not the one that uses things.
+#[test]
+fn an_offer_is_answered_with_the_buttons_that_are_shown() {
+    use gem_core::share::Share;
+    let mut s = PadAtSatchel::new((640., 360.));
+    let bag = s.bag;
+    let w = s.sc.world.as_mut().unwrap();
+    assert_eq!(w.joins(Delver::Courier), Some(1));
+    w.sit(1);
+    w.lab_stand(7.5, 8.5);
+    assert!(w.share(Share::Request(bag, 1, Item::Mapping)));
+    w.sit(0);
+    assert!(w.share_waiting().is_some());
+    s.press(Press::default());
+    let lines = &s.ui.log.lines;
+    let y = |of: &str| lines.iter().find(|l| l.2 == of).unwrap_or_else(|| panic!("no {of}")).0;
+    for (button, word) in [("A", "Accept"), ("B", "Decline")] {
+        let at = y(word);
+        assert!(lines.iter().any(|l| l.2 == button && l.0.x < at.x + at.w && (l.0.mid().1 - at.mid().1).abs() < 6.), "{word} is not beside {button}");
+    }
 }
 
 #[test]

@@ -54,6 +54,8 @@ fn every_meeting_is_noticed_when_it_comes_about() {
         match (b, how) {
             (Stuff::Ember, Meet::Quench) => { w.lab_light(9.5, 5.5); w.lab_light(9.5, 6.5); }
             (Stuff::Ember, _) => w.lab_light(9.5, 6.5),
+            // What is worth something is not eaten, and a heap of it cannot be poured: chips of it lie there.
+            (Stuff::Lime, Meet::Eat) => for k in 0..12 { let mut g = w.grain_for_tools(b); (g.x, g.y, g.h, g.worth) = (9.4 + k as f32 * 0.015, 6.5, 0.1, -1.); w.grains.push(g); },
             (Stuff::Iron, _) => { w.lab_guard(9.5, 6.5, true); w.mobs[0].set(Mode::Stagger); }
             // Flesh is not poured either: somebody lives in it, and lacks some, and what they lack lies about.
             (Stuff::Flesh, Meet::Sicken | Meet::Mend) => { w.lab_pour(b, 9.5, 5.5); w.lab_beast(map::MobKind::Harrier, 9.5, 6.5); let m = &mut w.mobs[0]; m.gone = false; m.set(Mode::Stagger); (m.hp, m.max_hp) = (900, 900); m.strip(&[gem_matter::Zone::ArmL]); }

@@ -191,7 +191,7 @@ impl World {
         self.bare();
         let blunt = w.info().balls > 0 || matches!(w, Maul | Staff | Flail);
         let lit = self.blade_sears();
-        let brace = heavy && w == Spear && self.player.vz == 0. && self.player.vx.hypotenuse(self.player.vy) <= STAND && !self.doused_at(x, y);
+        let brace = heavy && w == Spear && self.player.vz == 0. && self.player.vx.hypotenuse(self.player.vy) <= STAND && !self.soaked_at(x, y);
         let (mut contact, mut body) = (None, false);
         // What is no body is heard as far as ever.
         let (mut heard, mut thing) = (0f32, false);

@@ -31,9 +31,11 @@ pub struct Kin {
     pub rots: bool,
     /// What it goes hard as: robbed of its heat if it comes molten, and wetted if it comes dry.
     pub sets: Option<Stuff>,
+    /// How damp the walls are where it lies about, from 0 to 1: cloth and paper do not keep on them. What puts a fire out does not always.
+    pub damps: f32,
 }
 /// It is neither sour nor alive nor ever was, and stays as it is.
-const DULL: Kin = Kin { melts: None, sour: 0., yields: false, mixes: false, density: None, life: 0., heals: false, rots: false, sets: None };
+const DULL: Kin = Kin { melts: None, sour: 0., yields: false, mixes: false, density: None, life: 0., heals: false, rots: false, sets: None, damps: 0. };
 const WATERY: Kin = Kin { mixes: true, ..DULL };
 const DEAD: Kin = Kin { rots: true, ..DULL };
 const fn melts(at: f32) -> Kin { Kin { melts: Some(at), ..DULL } }
@@ -41,7 +43,7 @@ const fn melts(at: f32) -> Kin { Kin { melts: Some(at), ..DULL } }
 impl Stuff {
     pub const fn kin(self) -> &'static Kin {
         match self {
-            Stuff::Water => const { &WATERY },
+            Stuff::Water => const { &Kin { damps: 1., ..WATERY } },
             Stuff::Blood => const { &Kin { rots: true, ..WATERY } },
             Stuff::Bile => const { &Kin { sour: 1., ..WATERY } },
             // It burns, and goes through water all the same.

@@ -8,6 +8,7 @@ use crate::map::{Door, DoorKind, Floor, MobKind};
 use crate::pose_sweep::path_clear;
 use crate::state::{Mob, Player, World};
 use crate::tuning::crowd::{SEAM, TURN_REFINE};
+use gem_matter::doors::DOOR_W;
 use gem_matter::same::{Alike, Same};
 use gem_matter::{Act, Figure, Part, R, V, plan, pose, yaw};
 
@@ -129,11 +130,49 @@ impl<'a> Sweep<'a> {
     }
 }
 
+/// How far from its pin an open leaf still meets a body that is so wide.
+fn swing_reach(sweep: &Sweep, pin: V, wide: f32) -> f32 {
+    let hinge = sweep.frame(0.).local(pin);
+    sweep.leaf.placed.iter().flat_map(|part| part.bounds.corners())
+        .map(|at| (at.0 - hinge.0).hypotenuse(at.1 - hinge.1)).fold(0., Alike::larger) + wide + super::GAP
+}
+
+/// Whoever walks at a leaf that is still opening onto them steps straight back from the doorway until it has room. Otherwise the
+/// leaf holds against them and they against the leaf, for good.
+pub(crate) fn steps_out_of_swing(f: &Floor, leaves: &[Leaf], shut_at: &[f32], time: f32, at: V, wide: f32, by: V) -> Option<(f32, f32)> {
+    let mut parts = vec![];
+    for (i, d) in f.doors.iter().enumerate() {
+        if d.open <= 0. || d.open >= 1. || d.broken || d.locked || d.barred || !shut_at.get(i).is_some_and(|&t| t > time) { continue; }
+        let (x, y) = d.center();
+        if (at.0 - x).hypotenuse(at.1 - y) > DOOR_REACH || (at.2 - f.ground_at(x, y)).abs() >= DOOR_H { continue; }
+        let Some(pin) = swing_hinge(f, d) else { continue };
+        let (middle, face) = placement(f, d, 0.);
+        let turn = yaw(face);
+        let flat = V(at.0, at.1, 0.);
+        let offset = turn.back(flat - middle);
+        let swing = turn.back(placement(f, d, 1.).0 - middle);
+        if offset.0 * swing.0 <= 0. || offset.0 * turn.back(by).0 >= 0. || offset.1.abs() >= DOOR_W * 0.5 + wide { continue; }
+        // What the leaf has gone past already is not in its way.
+        let pin = V(pin.0, pin.1, 0.);
+        let from_pin = |open: f32| placement(f, d, open).0 - pin;
+        let cross = |a: V, b: V| a.0 * b.1 - a.1 * b.0;
+        let (shut, now) = (from_pin(0.), from_pin(d.open));
+        if cross(now, flat - pin) * cross(shut, from_pin(1.)) <= 0. { continue; }
+        let skin = leaves.iter().find(|l| l.door == i).map(|l| &l.body);
+        let sweep = Sweep::of(f, d, skin, &mut parts);
+        if (at.0 - pin.0).hypotenuse(at.1 - pin.1) >= swing_reach(&sweep, pin, wide) { continue; }
+        let back = turn.go(V(offset.0.signum() * by.len(), 0., 0.));
+        return Some((back.0, back.1));
+    }
+    None
+}
+
 /// A walking delver who is still clear of an opening swing can wait for its path to clear.
 pub(crate) fn wait_for_swing(f: &Floor, leaves: &[Leaf], shut_at: &[f32], time: f32, p: &Player, dx: f32, dy: f32) -> (f32, f32) {
     if dx == 0. && dy == 0. { return (dx, dy); }
     let from = V(p.x, p.y, 0.);
     let by = V(dx, dy, 0.);
+    if let Some(back) = steps_out_of_swing(f, leaves, shut_at, time, V(p.x, p.y, p.z), RADIUS, by) { return back; }
     let mut parts = vec![];
     let mut clear = 1.;
     for (i, d) in f.doors.iter().enumerate() {
@@ -141,9 +180,7 @@ pub(crate) fn wait_for_swing(f: &Floor, leaves: &[Leaf], shut_at: &[f32], time: 
         let skin = leaves.iter().find(|l| l.door == i).map(|l| &l.body);
         let sweep = Sweep::of(f, d, skin, &mut parts);
         let Travel::Hinge(pin) = sweep.travel else { continue };
-        let hinge = sweep.frame(0.).local(pin);
-        let reach = sweep.leaf.placed.iter().flat_map(|part| part.bounds.corners())
-            .map(|at| (at.0 - hinge.0).hypotenuse(at.1 - hinge.1)).fold(0., Alike::larger) + RADIUS + super::GAP;
+        let reach = swing_reach(&sweep, pin, RADIUS);
         let clears = |along| {
             let at = from + by * along;
             (at.0 - pin.0).hypotenuse(at.1 - pin.1) >= reach

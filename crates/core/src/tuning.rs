@@ -28,6 +28,10 @@ pub const CHARGES_PRICE: i32 = 1;
 pub const CHARGES_BOX: i32 = 4;
 pub const HURT_GRACE: f32 = 1.5;
 pub const USE_REACH: f32 = 1.35;
+/// How far to one side of the eyes a doorway may be for Use to bar it, in radians.
+pub const BARS_ASIDE: f32 = 0.8;
+/// Nearer than this to the middle of a doorway one stands in it, and it cannot be barred, in tiles.
+pub const UNDER_LINTEL: f32 = 0.75;
 pub mod fists {
     /// Seconds to draw back a powered punch.
     pub const CHARGE: f32 = 0.42;
@@ -1044,7 +1048,7 @@ pub mod minds {
     pub const LUNGE_NEAR: f32 = 1.3;
     pub const LUNGE_GOES: f32 = 0.9;
     /// The part of a swing that can wound, in seconds from when it starts to fall.
-    pub const SWING_TOUCH: f32 = 0.15;
+    pub const SWING_TOUCH: f32 = 0.25;
     /// How long a Harrier waits before it falls, and seconds of the fall.
     pub const DIVE_TELL: f32 = 1.5;
     pub const DIVE_TOUCH: f32 = 0.32;
@@ -1878,7 +1882,8 @@ pub mod fate {
     pub const PURSE: usize = 100;
     /// And for the first time of each: a longer table does not pay more in all.
     pub const PAYS: f32 = pays(gem_matter::bank::MEETINGS.len());
-    pub const fn pays(ways: usize) -> f32 { PURSE as f32 / ways as f32 }
+    /// The next fraction under an even share, so that all of them together are never more than the purse.
+    pub const fn pays(ways: usize) -> f32 { f32::from_bits((PURSE as f32 / ways as f32).to_bits() - 1) }
     /// How long, and how far about, what comes of something let loose is still the doing of whoever let it; and how many
     /// such places are kept.
     pub const WAKE_S: f32 = 8.;
@@ -4470,6 +4475,10 @@ pub mod tumble {
     /// Length of one recovery probe and the skin of free space left outside a surface, in tiles.
     pub const SWEEP: f32 = 0.09;
     pub const WALL_GAP: f32 = 0.002;
+    /// How far to one side a walker sets their feet to bring the body round what caught it, and how far feet and trunk can be apart
+    /// before the feet go after it, in tiles.
+    pub const STEPS_ROUND: f32 = 0.3;
+    pub const PARTED: f32 = 0.5;
     /// Side of a bin of nearby contact grains, in tiles.
     pub const WALL_CELL: f32 = 0.25;
     /// Grounded limbs take up their weight onto the surrounding floor within this many tiles of their usual stance.
@@ -5618,5 +5627,10 @@ pub mod wall_pose {
     pub const FIT_MARGIN: f32 = 1.;
     pub const GAP: f32 = 0.001;
     pub const FITS: usize = 4;
+    /// How far a delver shifts to one side to get past the edge of an open leaf, in tiles, and in how many tries that is looked for.
+    pub const EASES_PAST: f32 = 0.3;
+    pub const EASE_TRIES: usize = 6;
+    /// Whoever gets less than this share of a step forward has been stopped by the leaf.
+    pub const STOPPED: f32 = 0.25;
     pub const BENDS: [f32; 5] = [0.12, 0.25, 0.5, 0.85, 1.25];
 }

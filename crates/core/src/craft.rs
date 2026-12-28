@@ -345,7 +345,7 @@ impl World {
         let w = self.player.weapon as usize;
         let Some(c) = self.player.gear.bound.coats[w] else { return false };
         let much = takes(c.stuff) * c.left as f32 / COAT_LASTS as f32;
-        if self.doused_at(x, y) && mixes_with_water(c.stuff) { self.pour(c.stuff, x, y, much); }
+        if self.soaked_at(x, y) && mixes_with_water(c.stuff) { self.pour(c.stuff, x, y, much); }
         else if self.pools.drain(x as i32, y as i32, much, |s| meet(s, c.stuff) == Some((Meet::Cure, true))) > 0. { self.came(Stuff::Balm, c.stuff, x, y); }
         else { return false; }
         self.player.gear.bound.coats[w] = None;
