@@ -254,6 +254,9 @@ fn a_wasted_bomb_is_not_the_end() {
     step(&mut w, Input::default());
     let slot = w.player.find(Item::Bomb).unwrap() as u8 + 1;
     step(&mut w, Input { slot, ..Default::default() });
+    // The hands are at it for a moment, and only then does the fuse burn.
+    wait(&mut w, gem_core::tuning::item_use::LIGHT.1 as f32 * DT);
+    assert!(w.player.find(Item::Bomb).is_none() && w.floor.things.iter().any(|t| !t.gone && t.kind == ThingKind::Bomb && t.on), "it is not lit");
     assert_eq!(w.powder(), None, "it is lit");
     wait(&mut w, BOMB_FUSE + 0.1);
     assert!(!w.stair_kept(), "it kneels");

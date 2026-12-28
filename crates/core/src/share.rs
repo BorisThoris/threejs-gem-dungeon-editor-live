@@ -157,9 +157,12 @@ mod tests {
         assert_eq!(w.player.at(0), Some(Item::Healing));
         read.on(&mut w);
         let pending = w.by(1, |w| w.share_waiting().unwrap());
+        // Whoever receives it has things of their own, and those stay where they are.
+        let (own, free) = (w.seat(1).items.clone(), (0..).find(|p| w.seat(1).at(*p).is_none()));
         assert!(w.by(1, |w| w.share(Share::Answer(pending.id, true))));
         assert_eq!(w.player.at(0), None);
-        assert_eq!(w.seat(1).find(Item::Healing), Some(0));
+        assert_eq!(w.seat(1).find(Item::Healing), free);
+        assert_eq!(w.seat(1).items.iter().copied().filter(|i| *i != Item::Healing).collect::<Vec<_>>(), own);
         assert!(!w.by(1, |w| w.share(Share::Answer(pending.id, true))));
         w.audit().unwrap();
     }

@@ -35,7 +35,7 @@ fn a_new_creature_is_named_wherever_one_has_to_be() {
     letters.sort();
     letters.dedup();
     assert!(plan.contains("    mob(LampMan, '") && plan.contains("    mob(TinMan, '") && letters.len() == n + 2, "{letters:?}");
-    assert!(s.now["crates/core/tests/codex.rs"].contains("Wick LampMan TinMan) {"));
+    assert!(s.now["crates/core/tests/codex.rs"].contains("Wick Outfitter LampMan TinMan) {"));
     let sheet = &s.now["crates/matter/sheets/tin_man.txt"];
     assert!(sheet.contains("like Golem\nwho a tin man\n"), "{sheet}");
     for (name, like) in [("wick", None), ("lamp_man", None), ("Lamp", None), ("other", Some("Nobody"))] { assert!(s.creature(name, like).is_err(), "{name}"); }

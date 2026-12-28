@@ -9,6 +9,8 @@ use gem_core::*;
 use gem_matter::{Figure, Stuff};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+/// How far below the eye the middle of a crate, a barrel or a table is, in tiles.
+const LOW: f32 = 0.9;
 const SEEDS: [u32; 8] = [5, 60, 200, 415, 777, 1234, 3021, 9001];
 /// The room with nobody else in it, and no torch for a blade to knock down: out of ash nothing comes back.
 fn room(seed: u32) -> World {
@@ -25,13 +27,14 @@ fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { w.player.lives =
 fn open(w: &World, x: f32, y: f32) -> bool { let i = w.floor.idx(x, y); w.floor.tiles[i].open() && w.floor.flags[i] & SOLID == 0 && w.floor.door_at[i] < 0 && !w.floor.things.iter().any(|t| !t.gone && is_trap(t.kind) && w.floor.idx(t.x, t.y) == i) }
 fn way(w: &World) -> (f32, f32) { let f = w.floor.things[stone(w)].face; (f.cos(), f.sin()) }
 fn along(d: (f32, f32), v: (f32, f32)) -> f32 { d.0 * v.0 + d.1 * v.1 }
-fn act(w: &mut World, weapon: Weapon, kick: bool, at: (f32, f32)) {
+fn act(w: &mut World, weapon: Weapon, kick: bool, at: (f32, f32)) { act_at(w, weapon, kick, at, 0.); }
+fn act_at(w: &mut World, weapon: Weapon, kick: bool, at: (f32, f32), pitch: f32) {
     if !w.player.weapons.contains(&weapon) { w.player.weapons.push(weapon); }
     w.equip(weapon);
     (w.player.ready_at, w.player.kick_at, w.player.charges, w.player.lives) = (0., 0., 12, 9);
     let aim = Some((at.1 - w.player.y).atan2(at.0 - w.player.x));
-    w.step(&Input { attack: !kick, kick, aim, ..Default::default() });
-    for _ in 0..40 { w.step(&Input { aim, ..Default::default() }); }
+    w.step(&Input { attack: !kick, kick, aim, pitch, ..Default::default() });
+    for _ in 0..40 { w.step(&Input { aim, pitch, ..Default::default() }); }
     w.audit().unwrap();
 }
 /// Next to a thing, on the side from which a push goes that way, or the nearest side to it there is room on.
@@ -47,8 +50,15 @@ fn aside(w: &mut World, from: (f32, f32)) {
     let to = (0..w.floor.tiles.len()).map(|i| ((i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5)).filter(|p| w.floor.room_of(p.0, p.1) == r && open(w, p.0, p.1)).max_by(|a, b| (a.0 - from.0).hypot(a.1 - from.1).total_cmp(&(b.0 - from.0).hypot(b.1 - from.1))).unwrap();
     stand(w, to.0, to.1);
 }
+/// Looks at the middle of what is low. A level blow goes over a table, and over what is left of a crate.
+fn chops(w: &mut World, i: usize) {
+    let to = place(w, i);
+    let low = matches!(w.floor.things[i].kind, ThingKind::Crate | ThingKind::Barrel | ThingKind::Table);
+    let pitch = if low { -LOW.atan2((to.0 - w.player.x).hypot(to.1 - w.player.y)) } else { 0. };
+    act_at(w, Weapon::Axe, false, to, pitch);
+}
 /// Strikes it until it is gone. Says how many blows that took.
-fn fell(w: &mut World, i: usize) -> usize { for n in 1..60 { let (p, to) = (behind(w, i, 0.), place(w, i)); stand(w, p.0, p.1); act(w, Weapon::Axe, false, to); if w.floor.things[i].gone { return n; } } let t = &w.floor.things[i]; panic!("{:?} stands for ever: n {} state {}, prop {:?}; you {} {} act {:?} phase {:?} lives {} weapon {:?}, seed {} depth {} time {}, it is at {} {}, about: {:?}, said {:?}", t.kind, t.n, t.state, w.prop(i).map(|p| (p.body.left, p.body.skin.len())), w.player.x, w.player.y, w.player.act, w.phase, w.player.lives, w.player.weapon, w.floor.seed, w.depth, w.time, t.x, t.y, w.floor.things.iter().filter(|o| (o.x - t.x).hypot(o.y - t.y) < 2.).map(|o| (o.kind, o.x, o.y, o.gone)).collect::<Vec<_>>(), w.events.iter().rev().take(30).map(|e| e.kind).collect::<Vec<_>>()) }
+fn fell(w: &mut World, i: usize) -> usize { for n in 1..60 { let p = behind(w, i, 0.); stand(w, p.0, p.1); chops(w, i); if w.floor.things[i].gone { return n; } } let t = &w.floor.things[i]; panic!("{:?} stands for ever: n {} state {}, prop {:?}; you {} {} act {:?} phase {:?} lives {} weapon {:?}, seed {} depth {} time {}, it is at {} {}, about: {:?}, said {:?}", t.kind, t.n, t.state, w.prop(i).map(|p| (p.body.left, p.body.skin.len())), w.player.x, w.player.y, w.player.act, w.phase, w.player.lives, w.player.weapon, w.floor.seed, w.depth, w.time, t.x, t.y, w.floor.things.iter().filter(|o| (o.x - t.x).hypot(o.y - t.y) < 2.).map(|o| (o.kind, o.x, o.y, o.gone)).collect::<Vec<_>>(), w.events.iter().rev().take(30).map(|e| e.kind).collect::<Vec<_>>()) }
 /// A run of clear floor with a stop within four seconds of sliding, even in a very wide room.
 fn drops(w: &mut World, s: f32) -> ((f32, f32), (f32, f32)) {
     let (at, d) = (place(w, stone(w)), way(w));
@@ -571,6 +581,8 @@ fn the_pull_lifts_a_flying_shaft() {
         if !w.player.weapons.contains(&Weapon::Bow) { w.player.weapons.push(Weapon::Bow); }
         w.equip(Weapon::Bow);
         w.player.arms.arrows = 2;
+        // It comes off the back before the string is drawn.
+        while w.time < w.player.ready_at { w.step(&Input { aim: Some(0.), ..Default::default() }); }
         for k in 0..80 {
             w.step(&Input { aim: Some(0.), attack: k < 42, ..Default::default() });
             if !w.shafts().is_empty() { break; }

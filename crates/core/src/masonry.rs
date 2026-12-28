@@ -2310,6 +2310,8 @@ fn a_ball_and_an_arrow_can_cross_a_slit_in_stone() {
             w.player.arms.arrows = 2;
             // The bolt starts seated so this comparison measures the shot, not the loading stroke.
             if weapon == crate::Weapon::Crossbow { w.player.arms.draw = 1.; }
+            // It comes off the back before a finger is on it.
+            while w.time < w.player.ready_at { w.step(&crate::Input { aim: Some(0.), ..Default::default() }); }
             let ray = crate::nav::shot(&w.floor, (6.5, y, crate::tuning::EYE_H - 0.1), (1., 0., 0.), 2.);
             assert_eq!(ray.wall == 2., open, "stone contact at {} on the lane for {weapon:?}", ray.wall);
             for step in 0..100 {
