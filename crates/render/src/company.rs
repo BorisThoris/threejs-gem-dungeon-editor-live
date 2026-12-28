@@ -16,6 +16,7 @@ use gem_core::{Act, Player, Weapon, World};
 use gem_matter::moves::{self, Grip, Moves};
 use gem_matter::{Figure, Part, R, V, plan};
 
+mod arms;
 mod crossbow;
 mod draw;
 mod dual;
@@ -35,7 +36,7 @@ const WITHIN: f32 = 0.5;
 pub(crate) const LOOK_AT_BODY: f32 = -0.62;
 
 type Held = (Figure, Body, Option<(V, R)>);
-struct One { id: u32, own: bool, used: bool, arrival: f32, slung: [Option<Slung>; 3], at: (f32, f32), now: Moves, since: f32, weapon: Weapon, shows: Option<Shows>, body: Body, blades: [Option<Held>; 2], draws: draw::Draws, blades_in_motion: dual::Blades, support: support::Passes, brace: f32, caught: Option<(Weapon, Hand, f32)>, shield_jolt: [f32; 2], moved: [Option<(Weapon, Held)>; 2], held: [Option<(Weapon, Grip)>; 2], putting: Option<Transfer> }
+struct One { id: u32, own: bool, used: bool, arrival: f32, slung: [Option<Slung>; 3], at: (f32, f32), now: Moves, since: f32, weapon: Weapon, shows: Option<Shows>, body: Body, arms: arms::Arms, blades: [Option<Held>; 2], draws: draw::Draws, blades_in_motion: dual::Blades, support: support::Passes, brace: f32, caught: Option<(Weapon, Hand, f32)>, shield_jolt: [f32; 2], moved: [Option<(Weapon, Held)>; 2], held: [Option<(Weapon, Grip)>; 2], putting: Option<Transfer> }
 struct Slung { weapon: Weapon, wear: (u32, u32), held: Held }
 
 #[derive(Default)]
@@ -58,7 +59,7 @@ impl Company {
         let own = seat as usize == w.seated();
         let (x, y) = (p.px + (p.x - p.px) * alpha, p.py + (p.y - p.py) * alpha);
         let k = self.all.iter().position(|a| a.id == seat && a.own == own).unwrap_or_else(|| {
-            self.all.push(One { id: seat, own, used: true, arrival: 0., slung: Default::default(), at: (x, y), now: Moves { lamp: if p.lamp_up { 1. } else { 0. }, ..Default::default() }, since: 99., weapon: p.weapon, shows: None, body: Body::default(), blades: Default::default(), draws: Default::default(), blades_in_motion: Default::default(), support: Default::default(), brace: 0., caught: None, shield_jolt: [0.; 2], moved: Default::default(), held: [None; 2], putting: None });
+            self.all.push(One { id: seat, own, used: true, arrival: 0., slung: Default::default(), at: (x, y), now: Moves { lamp: if p.lamp_up { 1. } else { 0. }, ..Default::default() }, since: 99., weapon: p.weapon, shows: None, body: Body::default(), arms: arms::Arms::default(), blades: Default::default(), draws: Default::default(), blades_in_motion: Default::default(), support: Default::default(), brace: 0., caught: None, shield_jolt: [0.; 2], moved: Default::default(), held: [None; 2], putting: None });
             self.all.len() - 1
         });
         let one = &mut self.all[k];
@@ -196,10 +197,14 @@ impl Company {
             putting[hand.index()] = true;
             if t.lay.weapon.needs_both_hands() {
                 let index = hand.index();
-                let along = grip.at - grip.turn.2 * 0.23;
+                let side = if hand == Hand::Right { -1. } else { 1. };
                 let follow = if t.thrown() { 1. - gem_matter::smooth(0., 0.48, t.progress()) }
                     else { 1. - gem_matter::smooth(0.5, 1., t.progress()) };
-                pose.reach[index] = Some(Grip { at: ready[index].at.lerp(along, follow), turn: ready[index].turn.blend(grip.turn, follow) });
+                let (along, turn) = if matches!(t.lay.weapon, Weapon::Greatsword | Weapon::Maul) {
+                    gem_matter::hands::long_support(t.lay.weapon.arm(), grip.at, grip.turn, side)
+                }
+                    else { (grip.at - grip.turn.2 * 0.23, grip.turn) };
+                pose.reach[index] = Some(Grip { at: ready[index].at.lerp(along, follow), turn: ready[index].turn.blend(turn, follow) });
                 putting[hand.other().index()] = true;
             }
             if let Some(id) = frame.draw(&mut self.parts, out) { self.placed.push(id); }
@@ -266,7 +271,18 @@ impl Company {
                 trim(out);
             }
         };
-        out.body(id, f, &one.body, g, flash, (1. - coming) * 0.38, |parts, _| std::mem::swap(parts, &mut self.parts));
+        let sleeved = if far < 5. && coming == 1. && flash == 0. && out.solid_surfaces() && p.act != Act::Dead
+            && p.gear.plates.is_none() && p.ill == 0. && p.wounds.of(Ail::Burn) == 0. && p.wounds.of(Ail::Chill) == 0.
+            && !p.climbing() && !p.motion.swim && using.is_none() && offered.is_none() && passing.is_none()
+        {
+            let release = one.putting.filter(|t| putting[t.lay.hand.index()]);
+            let holding = visible[active.index()].filter(|_| moving[active.index()].is_none() || lifting.is_some());
+            let grip = arms::grips(holding, active, one.brace, release);
+            one.arms.draw(who, p, &mut self.rev, &one.body, f, &pose, hands, grip, gem_matter::yaw(face), V(x, y, g), out)
+        } else { None };
+        // Each alternate skin has its own row, after the slung and waiting weapons.
+        let (body_id, body) = sleeved.map_or((id, &one.body), |(mask, body)| (CARRY | seat << 3 | (4 + mask), body));
+        out.body(body_id, f, body, g, flash, (1. - coming) * 0.38, |parts, _| std::mem::swap(parts, &mut self.parts));
         trim(out);
         if coming < 1. {
             let h = coming * 2.03;

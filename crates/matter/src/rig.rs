@@ -152,12 +152,15 @@ pub fn legs(m: &mut Model, b: &Body, j: &Joints, cloth: Mat, boot: Mat, r: f32) 
 /// Upper sleeve, lower sleeve, hand.
 pub fn arm(m: &mut Model, b: &Body, j: &Joints, i: usize, sleeve: [Mat; 2], hand: Mat, r: f32) {
     let s = b.size;
-    let side = if i == 0 { -1. } else { 1. };
     let zone = std::mem::replace(&mut m.zone, if i == 0 { Zone::ArmL } else { Zone::ArmR });
-    let pole = j.spine.go(v(-0.7, side * 0.8, -0.5));
-    m.bend(sleeve, j.shoulder[i], j.hand[i], (b.arm * s, b.arm * s), pole, [r * s, r * 0.92 * s, r * 0.85 * s]);
+    m.bend(sleeve, j.shoulder[i], j.hand[i], (b.arm * s, b.arm * s), arm_pole(j, i), [r * s, r * 0.92 * s, r * 0.85 * s]);
     m.join(0., hand, orb(r * 1.2 * s), j.hand[i]);
     m.zone = zone;
+}
+
+pub(crate) fn arm_pole(j: &Joints, i: usize) -> V {
+    let side = if i == 0 { -1. } else { 1. };
+    j.spine.go(v(-0.7, side * 0.8, -0.5))
 }
 
 /// Hangs from the hand and lags behind it.

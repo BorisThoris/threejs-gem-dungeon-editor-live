@@ -62,6 +62,15 @@ pub fn body_below_eyes(who: Delver, p: &Player, rev: u32) -> Body {
     visible_body(who, p, rev, |zone| matches!(zone, Zone::Torso | Zone::Heart | Zone::LegL | Zone::LegR))
 }
 
+/// A spectator's body under the separate sleeve meshes.
+pub fn body_under_sleeves(who: Delver, p: &Player, rev: u32, removed: [bool; 2]) -> Body {
+    visible_body(who, p, rev, |zone| match zone {
+        Zone::ArmL => !removed[0],
+        Zone::ArmR => !removed[1],
+        _ => true,
+    })
+}
+
 /// One limb from the same dressed figure used in the world.
 pub fn limb_of(who: Delver, p: &Player, rev: u32, zone: Zone) -> Body {
     let _view = gem_matter::moves::near_view(figure(who));

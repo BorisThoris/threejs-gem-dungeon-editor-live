@@ -294,9 +294,31 @@ impl Sleeve {
     {
         let [upper, lower, _] = self.parts.map(|i| parts.get(i));
         let (Some(upper), Some(lower)) = (upper, lower) else { return false; };
-        let shoulder = upper.at;
-        let elbow = lower.at;
         let wrist = cuff.at - cuff.turn.2 * 0.085;
+        self.draw_arm(out, scratch, hold, side, palm, [upper.at, lower.at, wrist], go, eye, shift, string, (open, width, fingers), true)
+    }
+
+    pub(crate) fn in_world(&self, out: &mut Vec<Vertex>, scratch: &mut Vec<Vertex>, HoldAt { hold, grip, side, open }: HoldAt,
+        [shoulder, elbow]: [V; 2], yaw: R, origin: V) -> bool
+    {
+        let hand = if side == 0 { -1. } else { 1. };
+        let forearm = grip.at - elbow;
+        let radial = forearm - grip.turn.2 * forearm.dot(grip.turn.2);
+        let share = gem_matter::smooth(0.03, 0.13, radial.len());
+        let near = aim(grip.turn.2, radial);
+        let turn = if share == 0. { grip.turn } else { grip.turn.blend(near, share) };
+        let palm = Part { at: grip.at + turn.go(V(-0.012, (hold.radii().0 + 0.045) * hand, 0.)), turn };
+        let first = out.len();
+        let drawn = self.draw_arm(out, scratch, hold, side, palm, [shoulder, elbow, grip.at], &|v| yaw.go(v),
+            origin, V::default(), None, (open, 1., (0., 0.)), false);
+        for vertex in &mut out[first..] { vertex.depth = 1.; }
+        drawn
+    }
+
+    fn draw_arm(&self, out: &mut Vec<Vertex>, scratch: &mut Vec<Vertex>, hold: Hold, side: usize,
+        palm: Part, [shoulder, elbow, wrist]: [V; 3], go: &impl Fn(V) -> V, eye: V, shift: V, string: Option<V>,
+        (open, width, fingers): (f32, f32, (f32, f32)), close: bool) -> bool
+    {
         if (elbow - shoulder).len() < 0.06 || (wrist - elbow).len() < 0.06 { return false; }
 
         let (posed, radius) = hold.radii();
@@ -355,7 +377,7 @@ impl Sleeve {
             out.extend(hand.iter().copied().map(draw));
         }
 
-        let tuck_shoulder = matches!(hold, Hold::Maul | Hold::Greatsword | Hold::Fist);
+        let tuck_shoulder = close && matches!(hold, Hold::Maul | Hold::Greatsword | Hold::Fist);
         let wrist_turn = bent.as_ref().map_or(grip, |wrist| grip.then(wrist.turn));
         let hem = root + grip.go(bent.as_ref().map_or(hem_at, |wrist| wrist.bend(hem_at).0));
         // Keep the cuff on the glove axis and round the rest of the sleeve back to the elbow.
@@ -402,6 +424,8 @@ impl Sleeve {
         true
     }
 }
+
+pub(crate) struct HoldAt { pub hold: Hold, pub grip: gem_matter::moves::Grip, pub side: usize, pub open: f32 }
 
 pub(super) fn set(mut v: Vertex, at: V, turn: R, finish: Finish) -> Vertex {
     let R(a, b, c) = turn;

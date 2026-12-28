@@ -213,6 +213,20 @@ pub fn stand(who: Figure, now: &Moves, out: &mut Vec<Part>) -> [Grip; 2] {
     }, out);
     grips(who, now, hands)
 }
+
+/// A delver's shoulders and elbows in the same frame as the standing grips.
+pub fn arm_joints(who: Figure, now: &Moves) -> [[V; 2]; 2] {
+    let pose = delvers::held_up(who, of(who, now));
+    let b = delvers::body(who);
+    let j = b.joints(&pose);
+    let (at, turn) = delvers::toppled(&pose);
+    std::array::from_fn(|i| {
+        let shoulder = j.shoulder[i];
+        let len = b.arm * b.size;
+        let (elbow, _) = joint(shoulder, j.hand[i], (len, len), arm_pole(&j, i));
+        [shoulder, elbow].map(|p| (at + turn.go(p)) * scale(who))
+    })
+}
 thread_local! { static OWN: std::cell::Cell<Figure> = const { std::cell::Cell::new(Figure::Vagrant) }; }
 
 /// The close model is chosen for the duration of a view.

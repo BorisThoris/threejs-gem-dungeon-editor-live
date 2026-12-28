@@ -450,6 +450,12 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
                     }
                     "hit" => o.attack = true,
                     "use" => (o.use_, secs) = (true, gem_core::tuning::DT),
+                    "wield-left" => {
+                        let weapon = weapon(3);
+                        let said = world.by(k, |w| w.equip_in(gem_core::wield::Hand::Left, weapon));
+                        assert!(said.is_empty(), "the companion could not wield that weapon: {said}");
+                        secs = gem_core::tuning::DT;
+                    }
                     "stow" => {
                         let weapon = weapon(3);
                         assert!(world.by(k, |w| w.stow_arm(weapon)), "the companion could not stow that weapon");
