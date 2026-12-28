@@ -134,7 +134,7 @@ fn idle_phase(still: f32, f: Figure) -> f32 { (still / span(f, Do::Idle).0.max(0
 fn smooth(k: f32) -> f32 { let k = k.clamp(0., 1.); k * k * (3. - 2. * k) }
 
 /// The authored contact beat divides the approach from the time it takes to bring the weapon home.
-pub(crate) const BLOW_LANDS: f32 = 3. / 7.;
+pub(crate) use gem_matter::hands::BLOW_LANDS;
 
 pub(crate) fn stroke_phase(age: f32, wind: f32, recover: f32) -> f32 {
     if age < wind { age / wind * BLOW_LANDS }
@@ -143,6 +143,9 @@ pub(crate) fn stroke_phase(age: f32, wind: f32, recover: f32) -> f32 {
 
 pub(crate) fn charge_pose(p: &gem_core::Player, age: f32) -> (Do, f32) {
     use gem_core::tuning::guard::DRAWN;
+    if matches!(p.weapon, Weapon::Greatsword | Weapon::Maul) {
+        return (Do::Attack, (age / p.working_arm().windup).min(DRAWN) * BLOW_LANDS);
+    }
     let drawn = (age / p.charge_time()).min(1.);
     if drawn < 0.3 { (Do::Attack, (age / p.gear.info(p.weapon).windup).min(DRAWN) * BLOW_LANDS) }
     else { (Do::Charge, smooth(drawn) * DRAWN * BLOW_LANDS) }
@@ -601,8 +604,11 @@ impl Hands {
         let plant = p.kick_windup();
         let kicked = if kicking { smooth(act_t / plant) * (1. - smooth((act_t - plant) / (kick::LASTS - plant))) } else { 0. };
         // The arm goes out of its way to what the blow is meant for, as the rules have it, and comes back; what stops it throws it back.
-        let goes = if gun || crossbow { 0. } else { returning::reach(t, wind, recover) };
-        let mut settled = 1. - returning::away_from_ready(t, wind, recover);
+        let drawing_heavy = p.act == Act::Charge && !away && weapon == p.weapon
+            && matches!(weapon, Weapon::Greatsword | Weapon::Maul);
+        let goes = if gun || crossbow || drawing_heavy { 0. } else { returning::reach(t, wind, recover) };
+        let settle_age = if drawing_heavy { u / BLOW_LANDS * wind } else { t };
+        let mut settled = 1. - returning::away_from_ready(settle_age, wind, recover);
         if p.act == Act::Attack && weapon == p.weapon && matches!(weapon, Weapon::Greatsword | Weapon::Maul)
             && let Some(left) = p.swing.rebound_left(t, wind, recover)
         {
@@ -615,14 +621,14 @@ impl Hands {
             else if long_grip { (0.66, 0.12, 0.30) } else { (0.86, 0.12, 0.30) };
         let tilt = draw_tilt + settled * ready_tilt - rest * rest_tilt - 0.11 * jolt;
         let view = cam;
-        let u = if matches!(act, Do::Attack | Do::Open | Do::Stir | Do::Dive | Do::Charge) && !gun && !crossbow {
+        let u = if matches!(act, Do::Attack | Do::Open | Do::Stir | Do::Dive | Do::Charge) && !gun && !crossbow && !drawing_heavy {
             p.swing.rebound(t, wind, recover, BLOW_LANDS).unwrap_or(u)
         } else { u };
         let low = kicked * 0.10 + rest * rest_low;
         let lit = p.blade_lit_until > time && !gun;
         let (closer, lift) = ready_weapon_offset(weapon, f);
         let shift = drift + V(-closer * settled - 0.15 * jolt, rest * rest_side, settled * lift - low) + draw_shift + pull(main_tight);
-        let point = (weapon == p.weapon && matches!(act, Do::Attack | Do::Open | Do::Charge) && t < whole)
+        let point = (weapon == p.weapon && matches!(act, Do::Attack | Do::Open | Do::Charge) && t < whole && !drawing_heavy)
             .then(|| p.thrust_tip(u)).flatten();
         let bend = point.and_then(|tip| {
             let fit = Fit::of(f, view.tan);
@@ -857,6 +863,53 @@ impl Hands {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_heavy_weapon_keeps_its_draw_on_a_tap_or_charged_release() {
+        for weapon in [Weapon::Greatsword, Weapon::Maul] {
+            for (hand, held) in [(Hand::Right, 0.18), (Hand::Right, 0.58), (Hand::Right, 1.12),
+                (Hand::Left, 0.18), (Hand::Left, 0.58), (Hand::Left, 1.12)] {
+                let mut w = World::lab(5);
+                w.mobs.clear();
+                w.player.weapons.push(weapon);
+                if hand == Hand::Left { assert!(w.equip_in(hand, w.player.weapon).is_empty()); }
+                assert!(w.equip_in(hand, weapon).is_empty());
+                while w.time < w.player.ready_at { w.step(&gem_core::Input::default()); }
+                let f = weapon.arm();
+                let anchors = |(act, u)| {
+                    let (at, turn) = gem_matter::hands::grip(f, act, u);
+                    [at, at + turn.2 * 1.4]
+                };
+                let drawn = |p: &gem_core::Player, age| anchors(charge_pose(p, age));
+                let span = w.player.charge_time();
+                let mut prev = drawn(&w.player, 0.);
+                // Look between simulation ticks as well as at the moment the input is released.
+                for i in 1..=240 {
+                    let age = span * i as f32 / 240.;
+                    let next = drawn(&w.player, age);
+                    let gap = (next[0] - prev[0]).len().max((next[1] - prev[1]).len());
+                    assert!(gap < 0.035, "{weapon:?} jumped {gap:.3} while drawing at {age:.3}s");
+                    prev = next;
+                }
+                let limit = w.player.charge_time() * held;
+                let hold = gem_core::Input { attack: hand == Hand::Right, combat: hand == Hand::Right,
+                    offhand: hand == Hand::Left, offhand_draw: hand == Hand::Left, ..Default::default() };
+                w.step(&hold);
+                assert_eq!(w.player.act, Act::Charge);
+                while w.player.act_t < limit { w.step(&hold); }
+                let before = drawn(&w.player, w.player.act_t + DT);
+                w.step(&gem_core::Input::default());
+                assert_eq!(w.player.act, Act::Attack);
+                assert_eq!(w.player.arms.charged(), held >= 1.);
+                let (wind, recover) = w.player.swing_times();
+                let u = stroke_phase(w.player.act_t, wind, recover);
+                let after = anchors((w.player.blow_motion(weapon), u));
+                let gap = (before[0] - after[0]).len().max((before[1] - after[1]).len());
+                assert!(gap < 0.001, "{hand:?} {weapon:?} jumped {gap:.3} on release after drawing to {held:.2}");
+            }
+        }
+    }
+
     #[test]
     fn arrow_profile_is_narrower_without_moving_the_nock_or_tip() {
         let tail = V(3., -2., 1.);

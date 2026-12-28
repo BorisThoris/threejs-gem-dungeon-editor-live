@@ -6,7 +6,8 @@ use crate::hands::{BLOW_LANDS, charge_pose, stroke_phase};
 
 /// Carry the heavy weapon through its authored arc, in the aim frame while the torso turns under it.
 fn long_grip(p: &Player, who: Figure, hand: Hand, pose: &Moves, (age, body_turn): (f32, f32)) -> Option<Grip> {
-    let (act, phase) = if p.act == Act::Charge { charge_pose(p, p.act_t) }
+    let drawing = p.act == Act::Charge;
+    let (act, phase) = if drawing { charge_pose(p, age.min(p.act_t)) }
         else if p.weapon == Weapon::Maul && p.arms.wedged { (Motion::Kneel, 1.) }
         else { stroke(p, age)? };
     let f = p.gear.like(p.weapon).arm();
@@ -20,8 +21,9 @@ fn long_grip(p: &Player, who: Figure, hand: Hand, pose: &Moves, (age, body_turn)
     let center = V(anchor.at.0 * 0.20, 0., anchor.at.2);
     let pull = mirror(at - home) * 0.64;
     let ease = if act == Motion::Kneel { 1. } else { smooth(0., 0.18, phase) * (1. - smooth(0.82, 1., phase)) };
-    let aim = yaw(p.swing.lean.0 * ease - body_turn);
-    let turn = aim.then(gem_matter::pitch(-pose.pitch - p.swing.lean.1 * ease))
+    let lean = if drawing { (0., 0.) } else { p.swing.lean };
+    let aim = yaw(lean.0 * ease - body_turn);
+    let turn = aim.then(gem_matter::pitch(-pose.pitch - lean.1 * ease))
         .then(R(mirror(turn.0), mirror(turn.1) * side, mirror(turn.2)));
     Some(Grip { at: center + aim.go(anchor.at - center + pull), turn: anchor.turn.blend(turn, ease) })
 }

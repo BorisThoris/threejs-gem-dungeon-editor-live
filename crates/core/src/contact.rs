@@ -52,7 +52,7 @@ struct Line { hand: (f32, f32), tip: (f32, f32) }
 const FROM: f32 = 2. / 7.;
 const TO: f32 = 4. / 7.;
 /// Where the picture has the blow land.
-pub(crate) const LANDS: f32 = 3. / 7.;
+pub(crate) const LANDS: f32 = gem_matter::hands::BLOW_LANDS;
 
 fn stroke_span(act: Act) -> (f32, f32) {
     if act == Act::Dive { gem_matter::hands::TURN_SPAN } else { (FROM, TO) }

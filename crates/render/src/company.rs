@@ -417,7 +417,7 @@ impl One {
         (self.now.limp, self.now.arm) = (p.wounds.of(Ail::Leg), p.wounds.of(Ail::Arm));
         self.since += dt;
         if self.weapon != p.weapon { (self.weapon, self.since) = (p.weapon, 99.); }
-        if p.act == Act::Attack { self.since = p.swing_view_age(alpha * gem_core::tuning::DT); }
+        if matches!(p.act, Act::Attack | Act::Charge) { self.since = p.swing_view_age(alpha * gem_core::tuning::DT); }
         self.now.gun = p.gear.info(p.weapon).balls > 0;
         (self.now.does, self.now.u) = seen::does(p, self.since);
         self.now.lamp_right = p.lamp_hand() == Hand::Right;

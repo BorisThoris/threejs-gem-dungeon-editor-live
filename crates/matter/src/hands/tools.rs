@@ -345,6 +345,15 @@ pub(super) fn held(f: Figure, act: Act, t: f32) -> Hold {
         _ => &SPEAR,
     };
     let mut h = match act {
+        Act::Charge if long && t < BLOW_LANDS => {
+            // Both blows leave the same draw. The heavier stroke then takes its own path.
+            let draw = DRAWN * BLOW_LANDS;
+            let from = swing(keys, Act::Attack, t.smaller(draw));
+            let to = charged(f, t);
+            let k = smooth(draw, BLOW_LANDS, t);
+            hold(from.at.lerp(to.at, k), from.dir.lerp(to.dir, k), from.edge.lerp(to.edge, k),
+                lerp(from.round, to.round, k), from.elbow.lerp(to.elbow, k))
+        }
         Act::Charge => charged(f, t),
         Act::Open => swing(keys, Act::Attack, t),
         Act::Cast if f == ArmStaff => swing(&SPEAR, Act::Attack, t),

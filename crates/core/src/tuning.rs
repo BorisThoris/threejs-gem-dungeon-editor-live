@@ -4241,7 +4241,7 @@ pub mod guard {
     /// The time held to commit the weight, and the part of its windup spent drawing it back.
     pub const CHARGE: f32 = 0.17;
     pub const WEIGHT: f32 = 0.68;
-    pub const DRAWN: f32 = 0.62;
+    pub const DRAWN: f32 = gem_matter::hands::DRAWN;
 }
 pub mod contact {
     /// Moments the swing is looked at in, and how much of a weapon's length its end is.

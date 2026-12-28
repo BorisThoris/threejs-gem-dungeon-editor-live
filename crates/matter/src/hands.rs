@@ -272,6 +272,10 @@ pub const TURN_SPAN: (f32, f32) = (0.25, 0.87);
 
 pub fn turn_angle(t: f32) -> f32 { 1.12 - TAU * smooth(TURN_SPAN.0, TURN_SPAN.1, t) }
 
+/// The contact key of a stroke and the fraction of the windup spent drawing the weapon.
+pub const BLOW_LANDS: f32 = 3. / 7.;
+pub const DRAWN: f32 = 0.62;
+
 /// Between which of `last` + 1 key poses `t` is, and how far. The move into the one that `lands` comes late and fast.
 fn beat(t: f32, last: usize, lands: usize) -> (usize, f32) {
     let x = (t * last as f32 + 1e-4).clamp(0., last as f32);
