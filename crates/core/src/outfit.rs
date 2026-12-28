@@ -162,7 +162,7 @@ impl World {
             return match p.fist_charge() {
                 Some(1.) => "Release for a power punch",
                 Some(_) => "Drawing back",
-                None if p.fist_hand().is_some() => "Punch · Hold Attack for power · Guard shoves",
+                None if p.fist_hand().is_some() => "Punch · Hold for power · Guard shoves",
                 None => "Free a hand to punch",
             }.into();
         }

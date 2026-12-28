@@ -773,8 +773,8 @@ impl Hands {
             for side in Hand::ALL {
                 if !p.free_fist(side) || placing_hand[side.index()] || putting[side.index()] { continue; }
                 let (draw, outwards) = fist_pose(p, side, age);
-                let shift = drift + V(0.68 + 0.44 * outwards - 0.24 * draw, 0.28 - 0.13 * outwards + 0.15 * draw,
-                    -0.29 + 0.15 * outwards + 0.10 * draw - kicked * 0.15);
+                let shift = drift + V(0.68 + 0.44 * outwards - 0.15 * draw, 0.27 - 0.13 * outwards + 0.025 * draw,
+                    -0.15 + 0.09 * outwards + 0.06 * draw - kicked * 0.15);
                 out.held_on(f, self.arm(f, None, p, bled), Do::Idle, 0., shift, view, 0., 0., side == Hand::Left);
             }
         }
