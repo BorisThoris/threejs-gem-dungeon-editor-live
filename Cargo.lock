@@ -563,7 +563,6 @@ dependencies = [
  "gem_asked",
  "gem_core",
  "gem_matter",
- "gem_talk",
 ]
 
 [[package]]

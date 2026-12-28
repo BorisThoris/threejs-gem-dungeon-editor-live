@@ -33,10 +33,7 @@ impl Shower {
     pub(crate) fn next(&self, u: f32, dice: &mut Dice) -> (Grain, f32) {
         let fewer = (self.end / self.rate).log2();
         let rate = self.rate * (fewer * u.sqrt()).exp2();
-        // One crack sets off the next: a third of them come on its heels, and the rest wait that much longer.
-        let (tick, r) = (dice.jit(0.2), dice.unit().max(1e-3));
-        let chance = if self.beat > 0. || self.up > 0. { -r.ln() } else if r < 0.35 { -0.15 * (r / 0.35).ln() } else { -1.46 * ((r - 0.35) / 0.65).max(1e-3).ln() };
-        let wait = (self.beat * tick + (1. - self.beat) * chance) / rate.max(0.5);
+        let wait = (self.beat * dice.jit(0.2) - (1. - self.beat) * dice.unit().max(1e-3).ln()) / rate.max(0.5);
         // Energy from a thousandth to one, by a power law.
         let k = 1. - self.tilt;
         let least = 0.001f32.powf(k);
@@ -71,17 +68,6 @@ pub fn apart(k: &mut Kit, t: Touch, run: u32) {
     let more = if clatter { 0 } else { (1.6 * much * (0.4 + 0.6 * t.size)).round() as usize };
     let f = r.pitch.max(140.) * (0.6 - 0.6 * t.size).exp2();
     let long = 0.6 + 0.6 * t.size;
-    if let Some(m) = k.form.take() {
-        // The whole of it is heard for as long as it is whole: until the crack is through.
-        if how != Breaks::Gives { k.t(Tone { src: Shape(m.parts, 0.9), f: m.f, d: 0.05 + 0.05 * t.size, own: m.own, amp: 0.9 * g, loose: 0.03, ..T }); }
-        // And what else was in it goes the way that goes: the straps of a crate, the glass of a lamp.
-        if let Some((s, share)) = m.of[1..].iter().copied().find(|o| o.1 > 0.06 && o.0 != t.on && o.0.ring().hard > 0.2) && !clatter {
-            let size = (t.size + 0.12 * share.log2()).clamp(0.05, 1.);
-            let other = Touch { on: s, size, force: much * 0.7, ..t };
-            if s.breaks() == Breaks::Rings { for i in 0..2 { let at = 0.03 + 0.09 * i as f32 * (0.6 + k.roll()); touch::strike(&mut k.later(at), Touch { by: t.by, force: 0.4, ..other }, 0.6 * g * share.sqrt(), 0.); } }
-            else { apart(&mut k.later(0.015), other, 3); }
-        }
-    }
     match how {
         // Each crack is a board's worth of fibre letting go; between them it tears, fibre by fibre.
         Breaks::Splinters => {

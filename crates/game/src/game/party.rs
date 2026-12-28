@@ -147,7 +147,7 @@ impl Game {
         let out = self.party_tells(&mut p);
         self.party = Some(p);
         if moved && let Some(w) = &self.world {
-            if let Some(e) = &mut self.ears { e.step(w); }
+            if let Some(e) = &mut self.ears { e.step(w); self.events.extend(voiced(e)); }
             if self.records.learnt.watch(w) | self.records.odd.watch(w) { self.store.put("records", &self.records.to_text()); }
         }
         self.ends();

@@ -504,7 +504,7 @@ impl Write for Sum { fn write_str(&mut self, s: &str) -> std::fmt::Result { for 
 /// A number for every part of the world that decides how it goes on, by name. Field by field, so that a build in which
 /// something has got a new field can still be held to a tape from before it.
 ///
-/// Not in it, because nothing follows from them: words (`notice`, `prompt`, `lore.unknown`), `events` and what `rung` with them, `lights` and `tread`, what was seen to happen (`codex`), colours, `rev`s,
+/// Not in it, because nothing follows from them: words (`notice`, `prompt`, `lore.unknown`), `events`, `lights` and `tread`, what was seen to happen (`codex`), colours, `rev`s,
 /// the places that sleep, for all of them was counted while somebody was there, and `Ways::stays`, which the tape itself says,
 /// what is worked out afresh from the rest (the fields that lead somewhere, `Below`) and room to work in. Not in it, because
 /// they are private to their modules: which body a grain is climbing onto, how pieces and lost weapons tumble (a piece is only counted), how
@@ -520,7 +520,7 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
         hems,
         streams,
         jobs,
-        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, odds, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, fate, deeds: _, events: _, rung: _, tread: _, traces, mire: _, smoke, codex: _, ways, flies, sim: s, slab, asleep: _ } = w;
+        lights: _, alarm: _, heat: _, warden_says: _, toll: _, prompt: _, secrets, hoard, wonder, odds, notice: _, notice_at: _, mapped: _, lore: _, arena: _, boss: _, memory: _, stats: _, ended_by: _, fate, deeds: _, events: _, tread: _, traces, mire: _, smoke, codex: _, ways, flies, sim: s, slab, asleep: _ } = w;
     vec![
         part("run", &|h| {
             h.i(&[w.seed as i32, w.cycle as i32, w.depth as i32, w.delver as i32, w.phase as i32, w.toll, w.stats.taken, w.stats.spent, w.stats.lives_lost, w.stats.kills, w.stats.rooms]);

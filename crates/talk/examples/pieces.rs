@@ -1,4 +1,4 @@
-//! The table of everything that can be said: `cargo run -p gem_talk --example pieces > pieces.tsv`. With names, only for those.
+//! The table of what has to be recorded: `cargo run -p gem_talk --example pieces > pieces.tsv`. With names, only for those.
 use gem_talk::{Who, pieces::*};
 
 fn main() {

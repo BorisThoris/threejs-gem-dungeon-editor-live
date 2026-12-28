@@ -565,6 +565,7 @@ impl Game {
             }
             self.far.extend(w.heard_through());
             self.events.append(&mut w.events);
+            if let Some(e) = &self.ears { self.events.extend(voiced(e)); }
         }
         // An edge with no step yet must wait. A held key after its step is sampled again next frame.
         if stepped { *p = still_down(p, &Press::default(), false); }
@@ -836,19 +837,13 @@ impl Game {
     pub fn speech(&self) -> Option<gem_audio::speech::Speech> {
         let w = self.world.as_ref().filter(|w| w.phase == Phase::Play)?;
         if w.is_above() { return self.yard_voice.audio(w, f64::from(self.time)); }
-        let (line, m) = self.ears.as_ref()?.speaks(w)?;
+        let (line, (x, y)) = self.ears.as_ref()?.now(w)?;
         let (piece, starts) = line.piece_at(f64::from(w.time))?;
-        let letters = piece.chars().count();
-        Some(gem_audio::speech::Speech { words: gem_audio::say::Words::new(piece), throat: throat(line, m), within: (gem_talk::talk::takes(letters) - gem_talk::talk::LEAD) as f32, starts, elapsed: f64::from(w.time) - starts, x: m.x, y: m.y, over_menu: false })
+        let clip = gem_audio::speech::Clip::find(line.who.name(), gem_core::rng::hash(piece))?;
+        Some(gem_audio::speech::Speech { clip, starts, elapsed: f64::from(w.time) - starts, x, y, over_menu: false })
     }
 }
-/// The body of whoever speaks, and how it is with them, as far as what they believe goes.
-fn throat(l: &gem_talk::talk::Line, m: &gem_core::Mob) -> gem_audio::throat::Throat {
-    use gem_talk::{facts::Mood, rules::Reading};
-    let raised = match l.reading { Reading::Calm => 0., Reading::Low => -0.6, Reading::Raised => 0.8 };
-    let (afraid, hurt) = match l.mood { Mood::Easy => (0., 0.), Mood::Uneasy => (0.2, 0.), Mood::Afraid => (0.6, 0.), Mood::Hurt => (0.3, 0.8) };
-    gem_audio::throat::Throat::mob(m, Some(l.who.name())).feels(gem_audio::throat::Feels { afraid, hurt, raised, tired: 0. }).speaking()
-}
+fn voiced(e: &gem_talk::Ears) -> impl Iterator<Item = Event> { e.voice.iter().filter(|s| gem_audio::speech::Clip::find(s.who.name(), s.piece).is_none()).map(|s| Event { kind: Ev::Speaks, x: s.x, y: s.y, n: s.note, h: 1.5, ..Event::default() }) }
 
 /// Thumbs are not mice: a blow or a ball bends a few degrees towards whatever is nearly in front.
 fn assist(w: &World, yaw: f32) -> f32 {
@@ -1029,43 +1024,6 @@ mod tests {
             assert!(g.events.iter().any(|e| voice::heard(w, e).is_some_and(|(p, _)| p.kind == who.kind)), "Use reached {}", who.name);
             assert_eq!(g.yard_voice.subtitle(w, f64::from(g.time)).unwrap().text, voice::words(who.hello));
         }
-    }
-
-    /// The two who stand guard are heard from where they stand, each in the voice of their own bones, and each piece within its time.
-    #[test]
-    fn the_guards_below_are_heard_in_voices_of_their_own() {
-        let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
-        // The player stands within hearing and out of their sight, and nobody else comes by.
-        let beside = |seed| {
-            let mut w = World::new(seed, Delver::Vagrant);
-            let two = w.pair?;
-            w.mobs.retain(|m| two.contains(&m.id));
-            let (x, y) = w.mobs.first().map(|m| (m.x, m.y))?;
-            let deaf: Vec<bool> = w.floor.flags.iter().map(|g| g & gem_core::map::OPAQUE != 0).collect();
-            let mut walk = gem_core::nav::Field::new(&w.floor);
-            walk.flood(x, y, &deaf, 9);
-            let near = (0..w.floor.w * w.floor.h).map(|i| ((i % w.floor.w) as f32 + 0.5, (i / w.floor.w) as f32 + 0.5)).find(|p| (3. ..8.).contains(&(p.0 - x).hypot(p.1 - y)) && walk.at(p.0, p.1) != gem_core::nav::FAR
-                && w.floor.flags[w.floor.idx(p.0, p.1)] & gem_core::map::SOLID == 0 && w.floor.room_of(p.0, p.1) >= 0 && w.mobs.iter().all(|m| !gem_core::nav::clear(&w.floor, m.x, m.y, p.0, p.1, false)))?;
-            (w.player.x, w.player.y) = near;
-            Some(w)
-        };
-        let mut w = (0..60).find_map(beside).expect("a first floor with the two of them");
-        let mut ears = gem_talk::Ears::new(w.seed, 1, gem_talk::Said::default());
-        let mut voices = std::collections::BTreeMap::new();
-        for _ in 0..60 * 60 {
-            w.step(&Input::default());
-            ears.step(&w);
-            w.events.clear();
-            (g.world, g.ears) = (Some(w), Some(ears));
-            if let Some(s) = g.speech() {
-                let at = g.world.as_ref().unwrap().mobs.iter().any(|m| (m.x, m.y) == (s.x, s.y));
-                assert!(at && !s.words.text().is_empty() && s.elapsed >= -gem_talk::talk::LEAD - 1e-6 && !s.over_menu, "{}", s.words.text());
-                voices.insert(g.ears.as_ref().unwrap().speaks(g.world.as_ref().unwrap()).unwrap().0.who.name(), s.throat);
-            }
-            (w, ears) = (g.world.take().unwrap(), g.ears.take().unwrap());
-        }
-        let (nine, four) = (voices["Nine"], voices["Four"]);
-        assert!(nine.of == gem_matter::Stuff::Bone && four.pitch > nine.pitch * 1.2, "{nine:?} {four:?}");
     }
 
     #[test]
