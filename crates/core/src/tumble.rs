@@ -13,7 +13,7 @@ use crate::ether::{Body, parts};
 use crate::lost::Lost;
 use crate::map::*;
 use crate::state::*;
-use crate::tuning::{DT, falls::BEARS_UP};
+use crate::tuning::{DT, falls::{BEARS_UP, SET_DOWN}};
 use crate::tuning::tumble::*;
 use crate::wall_pose::Room;
 use crate::whole::HIGH;
@@ -726,6 +726,8 @@ impl World {
         if m.stuck > 0. { m.stuck -= DT; return None; }
         let f = m.figure();
         if m.mode == Mode::Dead || m.gone { m.limp = None; return None; }
+        // Whoever is set down somewhere else stands there anew. Limbs left behind would draw the feet back to where they lay.
+        if (m.x - m.stood.0).hypotenuse(m.y - m.stood.1) > SET_DOWN { m.limp = None; }
         if m.limp.is_none() && !parts(m.kind) { return None; }
         let floor = &self.floor;
         let z = if floor.tall { m.z } else { floor.ground_at(m.x, m.y) };

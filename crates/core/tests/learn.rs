@@ -49,7 +49,12 @@ fn every_meeting_is_noticed_when_it_comes_about() {
             assert!(l.met.contains(&(a, b)), "{a:?} and {b:?}: {l:?}");
             continue;
         }
-        w.lab_pour(a, 9.5, 6.5);
+        // Loose chips of what takes a while to catch would be gathered up before they burn: these are worth nothing to anybody.
+        let lays = |w: &mut World| {
+            w.lab_pour(a, 9.5, 6.5);
+            if (b, how) == (Stuff::Ember, Meet::Light) { for g in w.grains.iter_mut().filter(|g| g.stuff == a) { g.worth = -1.; } }
+        };
+        lays(&mut w);
         wait(&mut w, &mut l, 0.5);
         assert!(l.stuffs.contains(&a) && l.met.is_empty(), "{a:?} by itself: {l:?}");
         match (b, how) {
@@ -66,7 +71,7 @@ fn every_meeting_is_noticed_when_it_comes_about() {
         }
         // It takes a fire a while to get through ice.
         if how == Meet::Melt { wait(&mut w, &mut l, 15.); }
-        for _ in 0..8 { wait(&mut w, &mut l, 0.25); w.lab_pour(a, 9.5, 6.5); for m in &mut w.mobs { m.set(Mode::Stagger); (m.x, m.y) = (9.5, 6.5); } }
+        for _ in 0..8 { wait(&mut w, &mut l, 0.25); lays(&mut w); for m in &mut w.mobs { m.set(Mode::Stagger); (m.x, m.y) = (9.5, 6.5); } }
         assert!(l.met.contains(&(a, b)), "{a:?} and {b:?}: {l:?}");
         assert!(l.stuffs.contains(&b));
     }

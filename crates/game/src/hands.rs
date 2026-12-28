@@ -764,7 +764,8 @@ mod tests {
                     m.face = std::f32::consts::FRAC_PI_2;
                     m.wits.by = Move::Blow;
                     m.set(Mode::Windup);
-                    m.t = 9.;
+                    // It has stood drawn back for long: a blow that begins and falls in one step has not got its arm up yet.
+                    (m.t, m.since) = (9., 9.);
                     w.events.clear();
                     w.step(&Input::default());
                     assert!(w.events.iter().any(|e| e.parry() == Some((0, Hand::Right, Weapon::Sword))), "{device:?}");

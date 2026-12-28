@@ -1754,7 +1754,8 @@ impl World {
     fn smoulder(&mut self) {
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && parts(m.kind)) {
-            let wet = m.h < 0.4 && self.doused_at(m.x, m.y);
+            // Whoever is falling is over the pool and not in it.
+            let wet = m.h < 0.4 && !m.falling() && self.doused_at(m.x, m.y);
             if !wet && m.h < 0.8 && m.body.hot < 40 && self.hot(m.x, m.y) { self.kindle(m, 0.1); }
             if m.body.hot == 0 { continue; }
             if wet { self.came_to_fire(Meet::Quench, m.x.floor() as i32, m.y.floor() as i32); m.body.douse(); continue; }

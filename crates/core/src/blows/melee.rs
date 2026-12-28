@@ -54,8 +54,11 @@ impl Mob {
         self.lane() * share.clamp(0., 1.)
     }
 
-    /// It leans into a blow that has not come down yet, and is not on its way anywhere.
-    pub(crate) fn leans_in(&self) -> bool { self.active_foe_blow() && !self.diving_blow() && self.wits.by.reach().dash == 0. }
+    /// It draws back for a blow or leans into one that has not come down yet, and is not on its way anywhere.
+    pub(crate) fn leans_in(&self) -> bool {
+        let draws = self.mode == Mode::Windup && self.foe_blows() && self.blow_can_land();
+        (draws || self.active_foe_blow()) && !self.diving_blow() && self.wits.by.reach().dash == 0.
+    }
 
     fn blow_falls_for(&self) -> f32 {
         if self.diving_blow() { return crate::tuning::minds::DIVE_TOUCH; }

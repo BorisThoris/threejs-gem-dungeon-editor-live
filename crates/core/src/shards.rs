@@ -1115,14 +1115,14 @@ impl World {
             let (id, at) = (lost[k].id, lost[k].at);
             let g = self.floor.ground_at(at.0, at.1);
             let under = lost[k].shard.as_ref().map(|s| s.block(id, at, lost[k].v, g)).expect("it is one");
-            // What lies on it, and what lies on that.
+            // What lies on it, and what lies on that. A stone may lie on a low shoulder of it, with its own middle the lower of the two.
             let mut under = vec![under];
             let mut on: Vec<(u32, f32, V)> = vec![];
             let mut n = 0;
             while n < under.len() {
                 let b = under[n];
                 n += 1;
-                for l in lost.iter().filter(|l| l.id != id && l.at.2 > at.2 && !on.iter().any(|o| o.0 == l.id)).collect::<Vec<_>>() {
+                for l in lost.iter().filter(|l| l.id != id && !on.iter().any(|o| o.0 == l.id)).collect::<Vec<_>>() {
                     let Some(s) = l.shard.as_ref().filter(|s| s.tie.is_none() && s.hinge.is_none() && s.falls > 0. && (l.at - b.at).len() < s.reach + b.reach) else { continue };
                     let gl = self.floor.ground_at(l.at.0, l.at.1);
                     // A finger under its lowest points: is that inside what is below?

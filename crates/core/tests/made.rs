@@ -205,7 +205,9 @@ fn the_tub_in_the_oil_store_puts_out_what_burns_beside_it() {
     let (mut w, _) = room(Made::Oilstore);
     let tub = thing(&w, ThingKind::Tub);
     let t = at(&w, tub);
-    let p = before(&w, t, 1.1, |_, _, _| true).unwrap();
+    // A swing that starts in a wall is caught there: whoever strikes has room about them.
+    let open = |w: &World, x: f32, y: f32| w.floor.tile(x, y).open() && w.floor.flags[w.floor.idx(x, y)] & SOLID == 0;
+    let p = before(&w, t, 1.1, |w, x, y| (0..8).map(|k| k as f32 * std::f32::consts::FRAC_PI_4).all(|a| open(w, x + a.cos() * tuning::contact::SWING_ROOM, y + a.sin() * tuning::contact::SWING_ROOM))).unwrap();
     let f = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].map(|d| (t.0 + d.0, t.1 + d.1)).into_iter().find(|f| (f.0 - p.0).hypot(f.1 - p.1) > 1. && w.floor.flags[w.floor.idx(f.0, f.1)] & SOLID == 0).unwrap();
     stand(&mut w, p.0, p.1);
     w.lab_light(f.0, f.1);

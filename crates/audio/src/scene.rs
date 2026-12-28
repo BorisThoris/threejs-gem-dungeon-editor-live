@@ -50,7 +50,8 @@ impl Scene {
 pub struct Ears { /// How sound gets to them, from every place on the floor.
     pub way: Soundway, /// Where each tile seems to be heard from, by the last few times together: nothing leaps from ear to ear.
     seem: Vec<(f32, f32)>, /// The open ways to other rooms, whose answers come along them.
-    walk: Field, deaf: Vec<bool>, floor: (Which, i32), stale: f32, chase: f32, fight: f32, at: (f32, f32), yaw: f32,
+    walk: Field, deaf: Vec<bool>, /// How thick the smoke hangs in each tile, and empty where there is none.
+    hazy: Vec<f32>, floor: (Which, i32), stale: f32, chase: f32, fight: f32, at: (f32, f32), yaw: f32,
     /// Frames until the loose grains are gone through again, and the tiles round the player they are sorted into.
     sift: u32, tiles: Vec<Heap>, corner: (i32, i32), fallen: Heap, /// Where most of the creeping ones are, and where the falling ones have just come to rest.
     swarms: [Heap; 3], rain: Heap, /// What the place answers, and which faces of it first.
@@ -79,6 +80,10 @@ const ANSWERS: u16 = 44;
 /// What gets here only by being thrown back or round a corner has lost its edge: the corner of what is left, and what is
 /// left of its loudness.
 const ROUND: (f32, f32) = (5200., 0.75);
+/// The lowest corner of what is in plain sight, for one who faces it. The floor and the roof it goes along take no more of it than that.
+const PLAIN: f32 = 9000.;
+/// How thick smoke has to be to take more, 0 to 1.
+const HAZE: f32 = 0.02;
 /// Straight through the rock: as far as so many times the way and so many tiles more, what is left of its loudness, and the
 /// corner. It is heard that way where every other is longer.
 const ROCK: (f32, f32, f32, f32) = (1.1, 12., 0.5, 500.);
@@ -116,12 +121,22 @@ impl Ears {
             let k = if *was == (0., 0.) { 1. } else { TURNS };
             *was = (was.0 + (now.0 - was.0) * k, was.1 + (now.1 - was.1) * k);
         }
+        self.hazy.clear();
+        if w.smoke.any { self.hazy.extend(w.smoke.thick.iter().take(f.tiles.len())); }
         self.deaf.clear();
         self.deaf.extend(f.flags.iter().map(|g| g & OPAQUE != 0));
         self.walk.flood(x, y, &self.deaf, ANSWERS);
         self.asked.look(f, &self.deaf);
         self.around = around::around(&mut self.air, f, &self.walk, usize::try_from(f.room_of(x, y)).ok(), self.asked.says());
         self.faces = answers::faces(f, x, y);
+    }
+
+    /// Whether smoke hangs anywhere on the straight way to a point.
+    fn hazed(&self, f: &Floor, x: f32, y: f32) -> bool {
+        if self.hazy.is_empty() { return false; }
+        let (dx, dy) = (x - self.at.0, y - self.at.1);
+        let n = (dx.hypot(dy) * 2.).ceil().max(1.);
+        (0..=n as u32).any(|k| { let t = k as f32 / n; self.hazy.get(f.idx(self.at.0 + dx * t, self.at.1 + dy * t)).is_some_and(|h| *h > HAZE) })
     }
 
     /// The same for what is `h` over the ground. Under the open sky what is high up is over every wall.
@@ -150,11 +165,12 @@ impl Ears {
         let near = d + 0.5;
         let (ahead, side) = ((ex * cos + ey * sin) / near, (ey * cos - ex * sin) / near);
         let (pan, behind) = (0.92 * side, (-ahead).max(0.));
-        let (far, cut, keep) = if clear { (d, (22000. - 650. * d).max(9000.), 1.) } else if rock { (d * ROCK.0 + ROCK.1, ROCK.3, ROCK.2) } else if h.far.is_infinite() { (d, 9000., 1.) } else {
+        let (far, cut, keep) = if clear { (d, (22000. - 650. * d).max(PLAIN), 1.) } else if rock { (d * ROCK.0 + ROCK.1, ROCK.3, ROCK.2) } else if h.far.is_infinite() { (d, PLAIN, 1.) } else {
             // Of what the stuffs on its way have taken, `far` has how much, and the corner has how much more of the high.
             let taken = dulled(&h.left, straight);
+            let taken = if straight && !self.hazed(f, x, y) { taken.max(PLAIN) } else { taken };
             // The specks tell a place by its tile; how near it is within that, the ears know better.
-            if straight { (d + (h.far - h.late * FAST).max(0.), taken.min((22000. - 650. * d).max(9000.)), 1.) }
+            if straight { (d + (h.far - h.late * FAST).max(0.), taken.min((22000. - 650. * d).max(PLAIN)), 1.) }
             else { let run = h.far.max(d); (run, taken.min(ROUND.0 / (1. + 0.09 * run)), ROUND.1) }
         };
         let q = far / reach.max(0.1);

@@ -682,7 +682,7 @@ mod version_tests {
             // What a held blow has inside is marked as well, and goes with it.
             let end = marks[k + 1..].iter().find(|m| !m.1.starts_with("Drawn.")).unwrap().0;
             let gone = marks[k].0..end;
-            for (at, _) in &mut marks[k + 1..] { *at = (*at).max(end) - gone.len(); }
+            for (at, _) in &mut marks[k + 1..] { *at = std::cmp::max(*at, end) - gone.len(); }
             out.0.drain(gone);
         }
         without_dust(out);

@@ -2391,7 +2391,13 @@ impl Door {
 }
 
 impl Mob {
-    pub fn set(&mut self, mode: Mode) { if self.mode != mode { self.leave(self.act()); self.mode = mode; self.t = 0.; } }
+    pub fn set(&mut self, mode: Mode) {
+        if self.mode == mode { return; }
+        self.leave(self.act());
+        (self.mode, self.t) = (mode, 0.);
+        // Whoever draws back begins another blow, and that has met nobody yet.
+        if mode == Mode::Windup { self.wits.landed = false; }
+    }
     /// It was seen doing `did`, and now does something else. What it had hardly begun was never seen.
     pub(crate) fn leave(&mut self, did: (gem_matter::Act, f32)) { if self.since >= 0.06 { self.was = did; } self.since = 0.; }
     /// Knocked back into the start of its stagger, whatever it was at.

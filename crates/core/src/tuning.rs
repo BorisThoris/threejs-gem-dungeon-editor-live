@@ -156,7 +156,8 @@ pub const ESCAPE_MARGIN: f32 = 1.15;
 pub fn warden_speed(alarm: f32) -> f32 { 2.6 + 2.6 * (alarm / ALARM_MAX).clamp(0., 1.) }
 pub const WARDEN_HP: i32 = 12;
 pub const WARDEN_R: f32 = 0.42;
-pub const WARDEN_REACH: f32 = 1.5;
+/// How near it comes before it strikes, in tiles. From further off its blade passes whoever stands a little to one side of where it looks.
+pub const WARDEN_REACH: f32 = 1.25;
 pub const WARDEN_WINDUP: f32 = 0.5;
 pub const WARDEN_SIGHT: f32 = 8.5;
 pub const WARDEN_STAGGER: f32 = 3.5;

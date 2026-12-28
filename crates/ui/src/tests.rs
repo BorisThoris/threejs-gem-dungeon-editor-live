@@ -670,7 +670,9 @@ fn a_blow_reads_by_its_shape() {
         ui.frame(&ctx(&sc, 640., 360.), &mut sc.settings.clone(), &mut out);
         (sc.then)(sc.world.as_mut().unwrap());
         let world = sc.world.as_ref().unwrap();
-        if let Some(kind) = kind { ui.events(world, &[Event { kind, n: 0.9, x: world.player.x + 1., y: world.player.y, mob: Some(map::MobKind::Bonehand), ..Default::default() }]); }
+        // A hit says whose it was, and only one's own is marked.
+        let cells = if kind == Some(Ev::Hit) { (world.seated() as u64 + 1) << 32 } else { 0 };
+        if let Some(kind) = kind { ui.events(world, &[Event { kind, n: 0.9, x: world.player.x + 1., y: world.player.y, cells, mob: Some(map::MobKind::Bonehand), ..Default::default() }]); }
         ui.frame(&ctx(&sc, 640., 360.), &mut sc.settings.clone(), &mut out);
         let mut at: Vec<_> = out.quads.iter().filter(|q| q.w <= 12. && q.h <= 12. && (q.x - 320.).abs() < 24. && (q.y - 180.).abs() < 24.).map(|q| (q.x as i32, q.y as i32, q.w as i32, q.h as i32)).collect();
         at.sort();

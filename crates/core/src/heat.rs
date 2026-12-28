@@ -76,7 +76,7 @@ impl World {
             let by = if low { self.fierce(m.x, m.y) } else { None };
             let by = if m.stoked() { Some(Fierce { up: crate::tuning::crown::STOKED, fades: crate::tuning::crown::FADES }) } else { by };
             if by.is_none() && m.body.warm == 0 && m.body.hot == 0 { continue; }
-            if low && (self.doused_at(m.x, m.y) || self.crown_wet(m)) && self.quench(&mut m.body, m.x, m.y, m.h + 0.6) { continue; }
+            if low && !m.falling() && (self.doused_at(m.x, m.y) || self.crown_wet(m)) && self.quench(&mut m.body, m.x, m.y, m.h + 0.6) { continue; }
             let f = m.figure();
             if m.body.skin.is_empty() { m.body = Body::of(f, true, m.body.rev); }
             let mut pose = std::mem::take(&mut self.sim.pose);
