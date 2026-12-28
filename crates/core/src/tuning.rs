@@ -1824,6 +1824,10 @@ pub mod wares {
     pub const BOOT_REACH: f32 = 1.3;
     pub const BOOT_WIDE: f32 = 1.1;
     pub const BOOT_SECS: f32 = 20.;
+    /// A step with it: how far before the foot the cold is, how far about that place it goes, in tiles, and how many seconds of cold it is.
+    pub const BOOT_AHEAD: f32 = 0.5;
+    pub const BOOT_TREADS: f32 = 1.1;
+    pub const BOOT_STEP_SECS: f32 = 2.5;
     /// How far off a blow with the pommel puts its spark, and how far about it what is brittle splits.
     pub const FLINT_REACH: f32 = 1.1;
     pub const SPLIT_REACH: f32 = 1.1;

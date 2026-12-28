@@ -78,6 +78,30 @@ fn the_boot_reaches_as_far_as_a_leg_and_no_further() {
     kick(&mut w, a);
     assert!((0..w.floor.doors.len()).all(|i| !w.iced(i)));
 }
+/// Water from wall to wall for eight tiles, and the way across it.
+fn over_water(relics: &[Relic]) -> World {
+    let mut w = with(relics);
+    for x in 6..14 { for y in 3..14 { let i = w.floor.idx(x as f32, y as f32); if w.floor.tiles[i].open() { w.floor.tiles[i] = Tile::Water; } } }
+    w
+}
+#[test]
+fn water_freezes_under_the_boot_and_whoever_wears_it_slides() {
+    let go = |w: &mut World| {
+        for _ in 0..50 { step(w, Input { mx: 0., my: -1., ..Default::default() }); }
+        let from = w.player.y;
+        for _ in 0..40 { step(w, Input::default()); }
+        from - w.player.y
+    };
+    let (mut cold, mut plain) = (over_water(&[Relic::Glove]), over_water(&[]));
+    let (slid, stopped) = (go(&mut cold), go(&mut plain));
+    assert!(cells(&cold, Stuff::Ice) > 20 && !cold.wades(cold.player.x, cold.player.y));
+    assert!(cells(&plain, Stuff::Ice) == 0 && plain.wades(plain.player.x, plain.player.y));
+    assert!(slid > stopped * 2.5, "{slid} tiles on the ice, {stopped} in the water");
+    // On dry stone there is nothing to freeze and nothing to slide on.
+    let (mut dry, mut bare) = (with(&[Relic::Glove]), with(&[]));
+    assert_eq!(go(&mut dry), go(&mut bare));
+    assert!(dry.pools.cells.is_empty());
+}
 
 // ------------------------------------------------------------ the pommel
 #[test]
