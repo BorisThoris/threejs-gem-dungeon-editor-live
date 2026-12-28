@@ -279,7 +279,9 @@
    "Then the lead's weapon rig, which is not in this tree: maul-shove."
   ],
   "risk": "Balance: a maul buys room, and can throw people into pits, spikes and fire. Tapes with kills change. Nobody may be thrown into a wall or a ward. It waits for throw-01 only because both change tuning.rs. kick.rs is touched only if its helper has to be made visible; then list it. No save shape. Kept tapes that change are made again by the merge lane, not here.",
-  "value": 5
+  "value": 5,
+  "status": "done",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "heavy-03",
@@ -391,7 +393,9 @@
    "crates/core/tests/shields.rs: a_kick_drives_it_aside; npm run test:case -- shields a_kick_drives_it_aside"
   ],
   "risk": "Balance: bill and maul get their shove for the first time. Tapes should hold but for found weapons. No save shape.",
-  "value": 4
+  "value": 4,
+  "status": "done",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "throw-01",

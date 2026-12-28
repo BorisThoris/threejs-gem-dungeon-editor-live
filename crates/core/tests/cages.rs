@@ -50,11 +50,13 @@ fn opens(w: &mut World) {
 // ------------------------------------------------------------ through them
 #[test]
 fn wood_gives_to_an_axe_and_sooner_than_to_a_sword() {
+    // At the breast of whoever strikes: a blow goes in where one looks.
+    const LOW: f32 = -0.1;
     let (mut w, b, _) = cage(Stuff::Wood);
-    let axe = strike(&mut w, b, Weapon::Axe, 0., 12).expect("an axe is for wood");
+    let axe = strike(&mut w, b, Weapon::Axe, LOW, 12).expect("an axe is for wood");
     is_through(&mut w, b);
     let (mut w, b, _) = cage(Stuff::Wood);
-    let sword = strike(&mut w, b, Weapon::Sword, 0., 30).expect("a sword does it in the end");
+    let sword = strike(&mut w, b, Weapon::Sword, LOW, 30).expect("a sword does it in the end");
     println!("wood: axe {axe}, sword {sword}");
     assert!(axe > 1 && axe < sword);
 }

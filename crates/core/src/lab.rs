@@ -128,6 +128,7 @@ impl World {
         let (f, r) = if what == crate::made::Made::Draft { let f = crate::plans::lab_floor(seed); let r = of(&f).expect("it was drawn for that"); (f, r) } else { (0..600).find_map(|k: u32| { let f = Floor::generate(seed.wrapping_add(k / 3), k % 3 + 1, Options::default()); let r = of(&f)?; Some((f, r)) }).unwrap_or_else(|| panic!("no floor has {what:?}: does its room ever get filled?")) };
         let mut w = World::lab_on(f);
         w.mobs.retain(|m| m.room == r as i32 && m.kind != MobKind::Warden && !crate::beings::made(m.kind));
+        w.icehouse_emptied();
         // Just inside a door, looking at what it is made of: the door from which that is in sight, and nearest.
         let f = &w.floor;
         let wet: Vec<(f32, f32)> = (0..f.tiles.len()).filter(|&i| f.room_at[i] == r as i16 && f.tiles[i] == Tile::Water).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).collect();

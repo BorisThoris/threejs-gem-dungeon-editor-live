@@ -650,3 +650,12 @@ fn no_wrought_weapon_beats_every_other_at_everything() {
         assert!(named.iter().any(|o| o.reach > i.reach || often(o) > often(&i)), "{r:?}: {i:?}");
     }
 }
+
+/// Whatever is made for a hand and falls flat lies there at once, to be taken up again.
+#[test]
+fn what_is_long_does_not_rock_on_the_floor() {
+    for f in [Figure::WSpear, Figure::WSword, Figure::WAxe, Figure::WStaff, Figure::WBill, Figure::WMaul] {
+        let w = before(f, WHOLE);
+        assert!(w.lost.iter().all(|l| l.rests), "{f:?} still moves after a second: {:?}", w.lost[0].at);
+    }
+}

@@ -11,7 +11,7 @@ use crate::map::Floor;
 use crate::shards::{G, held, weight};
 use crate::state::*;
 use crate::takes::{Piece, Wear};
-use crate::tuning::{hurled::*, takes::{POINTED, POLE, WRIST}};
+use crate::tuning::{DT, hurled::*, takes::{POINTED, POLE, WRIST}};
 use gem_matter::arms::{Force, Shape, force};
 use gem_matter::{Act, GRAIN, V, lerp, plan, pose};
 
@@ -84,6 +84,10 @@ pub(super) fn tips(l: &Lost) -> Option<V> {
     let half = (on[1] - on[0]).hypotenuse(on[3] - on[2]) * 0.5;
     if x.hypotenuse(y) <= GRAIN && l.at.2 <= half + GRAIN { return None; }
     let lean = V(l.at.0 - (on[0] + on[1]) * 0.5, l.at.1 - (on[2] + on[3]) * 0.5, 0.);
+    // Nearer to flat than one step turns it, it would only rock from one end to the other.
+    let under = stands_on(l, GRAIN * FLAT + lean.len() * TIPS * DT);
+    if (l.at.0 - l.at.0.clamp(under[0], under[1])).hypotenuse(l.at.1 - l.at.1.clamp(under[2], under[3])) <= GRAIN
+        && l.at.2 <= (under[1] - under[0]).hypotenuse(under[3] - under[2]) * 0.5 + GRAIN { return None; }
     let to = if lean.len() > 1e-3 { lean.norm() } else { V(1., 0., 0.) };
     Some(V(-to.1, to.0, 0.) * TIPS)
 }

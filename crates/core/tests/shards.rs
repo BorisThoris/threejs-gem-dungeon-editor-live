@@ -135,6 +135,8 @@ fn furniture_goes_to_pieces_and_gives_up_what_is_in_it() {
 fn nobody_is_shut_in_by_what_fell() {
     for n in 0..6 {
         let mut w = lab();
+        // With nothing but rock under it: elsewhere so many bombs side by side go through the floor, and nobody walks into a hole.
+        w.depth = tuning::FLOORS;
         for k in 0..5 { w.lab_pillar(8.5, 5.5 + k as f32); }
         for k in 0..5 { w.lab_bomb(7.6 + n as f32 * 0.35, 5.5 + k as f32); }
         for _ in 0..500 { w.player.lives = 9; (w.player.x, w.player.y) = (4.5, 7.5); w.step(&Input::default()); }

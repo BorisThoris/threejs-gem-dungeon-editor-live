@@ -198,7 +198,9 @@ fn a_maul_sends_a_crate_and_a_knife_does_not() {
 }
 #[test]
 fn what_holds_the_roof_is_not_pushed_by_a_maul() {
-    for kind in [ThingKind::Post, ThingKind::Pillar] { assert_eq!(sent_by(Weapon::Maul, kind), (false, false), "{kind:?}"); }
+    assert_eq!(sent_by(Weapon::Maul, ThingKind::Pillar), (false, false));
+    // Wood breaks by the weight of it, and a post does so where it stands.
+    assert!(!sent_by(Weapon::Maul, ThingKind::Post).0);
 }
 
 /// A timber door with planks across it, so that it stays shut, and somebody before it with that in hand.

@@ -103,6 +103,10 @@ fn the_next_run_finds_what_its_seed_makes() {
     let mut w = begun(6, true);
     takes(&mut w, 0);
     plays(&mut w, 20.);
+    // A floor stays awake for as long as something is still falling there.
+    let falls = |w: &World| w.lost.iter().any(|l| l.t >= 0. && l.goods().is_some());
+    for _ in 0..(5. / DT) as u32 { if !falls(&w) { break; } step(&mut w, &Input::default()); }
+    assert!(!falls(&w), "what was dropped comes to rest");
     let fresh = { let mut w = begun(6, true); takes(&mut w, 0); told(&w) };
     let mut next = begun(6, true);
     takes(&mut next, 0);

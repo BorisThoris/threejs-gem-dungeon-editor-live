@@ -99,6 +99,7 @@ impl World {
             (World::lab_on(f), r)
         };
         w.mobs.retain(|m| m.room == r as i32 && m.kind != MobKind::Warden);
+        w.icehouse_emptied();
         let f = &w.floor;
         let mid = { let r = &f.rooms[r]; (r.x as f32 + r.w as f32 / 2., r.y as f32 + r.h as f32 / 2.) };
         let mut tiles: Vec<(f32, f32)> = (0..f.tiles.len()).filter(|&i| f.room_at[i] == r as i16 && f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && f.door_at[i] < 0).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).filter(|p| !f.things.iter().any(|t| (t.x - p.0).hypotenuse(t.y - p.1) < 0.7)).collect();

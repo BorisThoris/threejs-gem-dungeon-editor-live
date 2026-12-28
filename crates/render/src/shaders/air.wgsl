@@ -41,11 +41,10 @@ fn gas_at(p: vec3f) -> Hangs {
         if ((i32(v.a * 255.0 + 0.5) & 1) == 1) { dust += v.a * v.a * near; v.a = 0.0; }
         much += v * v * near; all += near;
     }
-    much /= max(all, 0.05);
-    dust /= max(all, 0.05);
+    all = max(all, 0.05); much /= all; dust /= all;
     let high = (p.z - foot(vec2i(floor(p.xy)))) / GAS_ROOM;
-    return Hangs(much * clamp((vec4f(GAS_DEEP.x) + GAS_DEEP.y * much - abs(vec4f(high) - GAS_RISES)) / GAS_EDGE, vec4f(0.0), vec4f(1.0)),
-        dust * clamp((GAS_DEEP.x + GAS_DEEP.y * dust - abs(high - GAS_RISES.w)) / GAS_EDGE, 0.0, 1.0));
+    let from_ = vec4f(GAS_DEEP.x) - abs(vec4f(high) - GAS_RISES);
+    return Hangs(much * saturate((from_ + GAS_DEEP.y * much) / GAS_EDGE), dust * saturate((from_.w + GAS_DEEP.y * dust) / GAS_EDGE));
 }
 
 /// What there is at a point: how much it takes on a tile's length, and its colour.
@@ -70,8 +69,9 @@ fn air_at(p: vec3f, clean: f32) -> Air {
             let roll = noise(p.xy * 1.7 + vec2f(p.z * 1.1 - t * 0.35, t * 0.2 - p.z * 1.6));
             let fine = noise(p.xy * 5.0 + vec2f(sin(p.z * 3.0 + t * 0.6), cos(p.z * 2.3 - t * 0.5)) * 0.35);
             let bed = sin(p.z * 26.0 + roll * 9.0 + t * 0.9);
-            let each = g.air.x * much * GAS_TAKES * vec4f(1.82 * smoothstep(0.2, 0.75, roll * 0.7 + fine * 0.3), 1.0, 3.65 * smoothstep(0.5, 0.8, fine), 1.79 * smoothstep(-0.3, 0.9, bed) + 0.29);
-            let dust = g.air.x * hangs.dust * GAS_DUST * 1.82 * smoothstep(0.2, 0.75, roll * 0.7 + fine * 0.3);
+            let rolls = 1.82 * smoothstep(0.2, 0.75, roll * 0.7 + fine * 0.3);
+            let each = g.air.x * much * GAS_TAKES * vec4f(rolls, 1.0, 3.65 * smoothstep(0.5, 0.8, fine), 1.79 * smoothstep(-0.3, 0.9, bed) + 0.29);
+            let dust = g.air.x * hangs.dust * GAS_DUST * rolls;
             let all = dot(each, vec4f(1.0)) + dust;
             a = mixed(a, dust * vec3f(0.59, 0.56, 0.52) + each.x * vec3f(0.8, 0.87, 0.92) + each.y * vec3f(0.85, 0.5, 0.22) + each.z * vec3f(0.5, 0.15, 0.85) + each.w * vec3f(0.52, 0.62, 0.14), all);
         }

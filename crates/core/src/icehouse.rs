@@ -134,6 +134,13 @@ impl World {
         };
         self.floor.things[b.thing].n = n;
     }
+    /// Whoever was taken off the floor is in no block of it any more.
+    pub(crate) fn icehouse_emptied(&mut self) {
+        let mobs = &self.mobs;
+        for t in self.floor.things.iter_mut().filter(|t| t.kind == ThingKind::Icefast) {
+            if !mobs.iter().any(|m| m.id as i32 + 1 == t.n) { t.n = 0; }
+        }
+    }
     /// Scene import assigns fresh ids. Bind by position before anybody can hear a noise.
     pub(crate) fn icehouse_read(&mut self) {
         self.icehouse_look();

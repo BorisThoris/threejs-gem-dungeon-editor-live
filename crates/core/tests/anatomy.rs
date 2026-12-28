@@ -44,7 +44,7 @@ fn armour_comes_off_before_the_bones_do() {
 #[test]
 fn whoever_is_struck_out_of_its_hand_comes_back_for_it() {
     let mut w = meet(true, 1.3);
-    let had = all(&w);
+    let (had, tried) = (all(&w), w.fate.tries());
     for _ in 0..8 { if !w.lost.is_empty() { break; } w.mobs[0].hp = 9; blow(&mut w, 0.); }
     assert!(saw(&w, Ev::Disarm) && w.lost.len() == 1, "a weapon is on the floor");
     assert!(w.mobs[0].disarmed());
@@ -55,16 +55,20 @@ fn whoever_is_struck_out_of_its_hand_comes_back_for_it() {
     w.mobs[0].set(Mode::Chase);
     for _ in 0..30 { w.mobs[0].timer = 6.; wait(&mut w, 0.5); if saw(&w, Ev::Rearm) { break; } }
     if grip { assert!(saw(&w, Ev::Rearm) && !w.mobs[0].disarmed() && w.lost.is_empty(), "it is armed again"); }
-    let has = all(&w);
-    assert!((had - has).abs() < 0.5, "{had} before, {has} now");
+    // Sparks off its plates are a find, and what is found for the first time is paid for.
+    let paid = (w.fate.tries() - tried) as f32 * tuning::fate::PAYS;
+    let has = all(&w) - paid;
+    assert!((had - has).abs() < 0.5, "{had} before, {has} now and {paid} for what was found");
 }
 
 #[test]
 fn a_weapon_nobody_comes_for_falls_to_grains() {
+    // A blow goes in where one looks, and the hand with the weapon in it is below the eyes.
+    const HAND: f32 = -0.2;
     let mut w = meet(true, 1.3);
-    for _ in 0..8 { if !w.lost.is_empty() { break; } w.mobs[0].hp = 9; blow(&mut w, 0.); }
+    for _ in 0..8 { if !w.lost.is_empty() { break; } w.mobs[0].hp = 9; blow(&mut w, HAND); }
     let id = w.mobs[0].id;
-    for _ in 0..12 { if w.mobs.iter().all(|m| m.id != id || m.mode == Mode::Dead) { break; } if let Some(m) = w.mobs.iter_mut().find(|m| m.id == id) { m.hp = 1; } blow(&mut w, 0.); }
+    for _ in 0..12 { if w.mobs.iter().all(|m| m.id != id || m.mode == Mode::Dead) { break; } if let Some(m) = w.mobs.iter_mut().find(|m| m.id == id) { m.hp = 1; } blow(&mut w, HAND); }
     let weapon = w.lost.iter().find(|l| l.owner == id && l.limp.is_none() && l.body.share(Zone::Held) > 0.).expect("there is a dropped weapon to come apart");
     // See the fallen weapon within gathering range, wherever the blows sent it.
     w.lab_stand(weapon.at.0, weapon.at.1 + 0.65);

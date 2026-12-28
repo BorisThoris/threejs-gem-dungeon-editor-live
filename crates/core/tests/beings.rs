@@ -159,8 +159,8 @@ fn it_does_not_mind_a_fire() {
 fn a_hole_in_it_runs_it_down_and_a_pool_of_oil_winds_it_up() {
     let mut w = with(MobKind::Clockwork);
     let (legs, tell) = (w.mobs[0].legs(), w.mobs[0].tell());
-    wield(&mut w, Weapon::Sword);
-    // Through the plates first.
+    // Through the plates first, with a ball: iron on iron throws sparks, and they light what runs out.
+    wield(&mut w, Weapon::Pistol);
     for _ in 0..5 { if blow(&mut w, 1.2, 0.) > 0 { break; } }
     (w.player.x, w.player.y) = (3.5, 11.);
     pin(&mut w, 2.);

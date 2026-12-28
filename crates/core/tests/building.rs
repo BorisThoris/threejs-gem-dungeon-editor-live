@@ -275,6 +275,8 @@ fn nothing_stands_before_a_cracked_wall() {
 fn nothing_else_ever_opens() {
     for n in gem_asked::seeds(40) {
         let mut w = World::new(seed(n) ^ 77, Delver::ALL[n as usize % Delver::ALL.len()]);
+        // With nothing but rock under it: elsewhere so many bombs drop the player to the next floor, and these are the walls of this one.
+        w.depth = FLOORS;
         let was = w.floor.tiles.clone();
         let weak: Vec<usize> = w.building.weak.iter().map(|k| (k.y * w.floor.w + k.x) as usize).collect();
         let may = w.floor.walls.may.clone();

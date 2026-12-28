@@ -710,6 +710,8 @@ fn the_full_turn_can_meet_a_crate_behind_the_player() {
         let mut w = before_link(weapon, 3, Hand::Right);
         let id = w.floor.add_thing(ThingKind::Crate, w.player.x + 1.4, 6., 0).id;
         linked_cut(&mut w, Hand::Right, 0., 3);
+        // The weight of a maul goes on into the crate and sends it off, and then nothing is left there to stop it.
+        if weapon == Weapon::Maul { assert!(w.floor.things[id].gone, "the turn sends the rear crate off"); continue; }
         assert!(w.prop(id).is_some() && w.player.swing.met > 0., "{weapon:?}: the turn meets the rear crate and recoils ({:?})", w.player.swing);
     }
 }
@@ -808,7 +810,7 @@ fn an_edge_lands_on_whoever_the_arm_brings_it_to() {
 fn whoever_only_the_arm_reaches_is_no_shield_for_whoever_is_nearer() {
     for weapon in [Weapon::Maul, Weapon::Sword, Weapon::Greatsword] {
         let struck = |far: f32, behind: bool| {
-            let mut w = before(far, 0., |w| { w.lab_beast(MobKind::Gob, 9.5, 6.); if behind { w.lab_guard(8.75, 6., false); } });
+            let mut w = before(far, 0., |w| { w.lab_beast(MobKind::Gob, 9.5, 6.); if behind { w.lab_guard(8.7, 6., false); } });
             w.player.weapon = weapon;
             if !w.player.weapons.contains(&weapon) { w.player.weapons.push(weapon); }
             wait_for_grip(&mut w);

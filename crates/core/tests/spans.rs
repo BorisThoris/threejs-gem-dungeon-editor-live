@@ -86,7 +86,8 @@ fn a_block_comes_to_lie_on_the_bridge_and_goes_down_with_it() {
     wait(&mut w, 1.);
     let empty = most(&w);
     let p = at(9.5);
-    let id = piece(&mut w, p.0, p.1, STOREY + 0.8, 60);
+    // From so low that it does not break on the planks: the heavier a piece is, the sooner it does.
+    let id = piece(&mut w, p.0, p.1, STOREY + 0.5, 60);
     let kg = w.lost.last().unwrap().shard.as_ref().unwrap().mass;
     wait(&mut w, 3.);
     let (z, lies) = high(&w, id).expect("it did not break");
@@ -95,11 +96,16 @@ fn a_block_comes_to_lie_on_the_bridge_and_goes_down_with_it() {
     assert!(lies && z > STOREY && z < STOREY + 0.8 && laden > empty);
     let l = w.lost.iter().find(|l| l.id == id).unwrap();
     let (x, y) = (l.at.0, l.at.1);
+    let of = l.shard.as_ref().unwrap().of;
     w.lab_undeck(x, y);
     wait(&mut w, 4.);
-    let (z, lies) = high(&w, id).expect("it did not break");
-    println!("then at {z:.2}, lies {lies}");
-    assert!(lies && z < STOREY - 1., "nothing hangs where the planks were");
+    // It may break down there: then it goes for all that is left of it.
+    let left: Vec<u32> = w.lost.iter().filter(|l| l.shard.as_ref().is_some_and(|s| s.of == of)).map(|l| l.id).collect();
+    assert!(!left.is_empty());
+    for (z, lies) in left.iter().filter_map(|i| high(&w, *i)) {
+        println!("then at {z:.2}, lies {lies}");
+        assert!(lies && z < STOREY - 1., "nothing hangs where the planks were");
+    }
 }
 #[test]
 fn what_falls_strikes_who_is_on_that_level() {

@@ -279,7 +279,9 @@ mod tests {
             let m = Make::roll(230, 3, a);
             w.drop_make(m,9.5,8.5);
             let id = w.lost.last().unwrap().id;
-            for _ in 0..100 { w.step(&Input::default()); }
+            // What is long goes over before it lies, and has so long for that.
+            let most = ((crate::tuning::hurled::SETTLES + 1.) / crate::tuning::DT) as usize;
+            for n in 0..most { if n >= 100 && w.lost.iter().any(|l| l.id == id && l.rests) { break; } w.step(&Input::default()); }
             w.audit().unwrap();
             let l = w.lost.iter().find(|l| l.id == id).unwrap();
             assert!(l.rests, "{a:?}");

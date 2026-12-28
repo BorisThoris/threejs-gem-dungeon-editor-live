@@ -263,7 +263,11 @@ impl World {
     pub(crate) fn rune_way(&self) -> f32 {
         let w = self.player.weapon;
         if w == Weapon::Staff || w.uses_shafts() || w.info().balls > 0 { return 1.; }
-        let l = length(arm(w));
+        let (l, slots) = (length(arm(w)), &plan(arm(w)).slots);
+        // It is on what was forged to strike. A ring on the wood or a guard at the hand leads to nothing where that is gone, or is of stone.
+        let strikes = |i: usize| l.at[i] >= l.fist && slots[i].stuff == Stuff::Iron && self.in_place(i).is_some_and(leads);
+        let headless = self.player.gear.blades[w as usize].broke == Broke::Headless;
+        if headless || w != Weapon::Found && !(0..l.at.len()).any(strikes) { return 0.; }
         let n = led(&l.at, l.fist, |i| self.in_place(i));
         if n >= WHOLE_WAY { 1. } else { n as f32 / 10. }
     }

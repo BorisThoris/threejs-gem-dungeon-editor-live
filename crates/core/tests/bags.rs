@@ -304,6 +304,8 @@ fn a_blow_taken_over_the_open_satchel_spills_it() {
         let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap();
         m.face = to;
         m.set(Mode::Windup);
+        // Nothing hurts whoever has just been set down.
+        w.player.safe_until = 0.;
         let struck = (0..90).any(|_| { step(&mut w, Input::default()); w.events.iter().any(|e| e.kind == Ev::Hurt) });
         assert!(struck, "it never hit, near {near}");
         w.mobs.clear();

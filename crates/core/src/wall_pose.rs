@@ -5,7 +5,7 @@ use gem_matter::same::{Alike, Same};
 use gem_matter::{Act, Figure, GRAIN, Part, R, V, Zone, bones::frame, plan, pose, yaw};
 use crate::doors::DoorPose;
 use crate::ether::Body;
-use crate::map::{DOOR_H, DoorKind, Floor, OPAQUE, ROUND, ROUND_R, SOLID};
+use crate::map::{DOOR_H, DoorKind, Floor, OPAQUE, ROUND, ROUND_R, SOLID, Tile};
 use crate::pose_sweep::{PartPath, path_clear};
 use crate::state::{Mob, World};
 use crate::tuning::wall_pose::*;
@@ -408,7 +408,7 @@ impl<'a> Room<'a> {
             let g = f.ground[i];
             if Self::roof_top(f, i).is_some_and(|top| b.low.2 < top && b.high.2 > f.ceil[i])
                 || f.deck_over(i).is_some_and(|k| { let (under, top) = f.deck_faces(k); b.high.2 > under && b.low.2 < top }) { return true; }
-            if f.flags[i] & SOLID != 0 && !self.shaped.contains(&i) && b.low.2 < g + FURNITURE { return true; }
+            if self.plain(i) && b.low.2 < g + FURNITURE { return true; }
             if bed && (!f.lies_level(i) || b.low.2 < g - SOLE) { return true; }
         } }
         false
@@ -466,11 +466,13 @@ impl<'a> Room<'a> {
         }
         if let Some(k) = f.deck_over(i) {
             let (under, top) = f.deck_faces(k);
-            add(Slab { bounds: Bounds { low: V(tile.low.0, tile.low.1, under), high: V(tile.high.0, tile.high.1, top) }, surface: Surface::Deck(k) });
+            // Feet settle into planks as they do into the floor, or whoever comes to a deck as high as the ground would trip on its edge.
+            add(Slab { bounds: Bounds { low: V(tile.low.0, tile.low.1, under), high: V(tile.high.0, tile.high.1, top - SOLE) }, surface: Surface::Deck(k) });
         }
     }
 
-    fn plain(&self, i: usize) -> bool { self.f.flags[i] & SOLID != 0 && self.f.tiles[i].open() && !self.shaped.contains(&i) }
+    /// Something stands there that has no shape of its own. The deep of a lake is shut to feet as well, and nothing stands in it.
+    fn plain(&self, i: usize) -> bool { self.f.flags[i] & SOLID != 0 && self.f.tiles[i].open() && self.f.tiles[i] != Tile::Water && !self.shaped.contains(&i) }
     fn round_push(&self, p: V, r: f32, from: V, x: i32, y: i32, i: usize, g: f32) -> Option<V> {
         if p.2 - r >= g + FURNITURE || p.2 + r <= g { return None; }
         let center = V(x as f32 + 0.5, y as f32 + 0.5, p.2);
