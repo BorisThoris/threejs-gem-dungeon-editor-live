@@ -1,5 +1,6 @@
 //! Rows of the bank as somebody in the lab would have them. A world that has some says so for as long as its own rules run
 //! (`read`), and only on the thread they run on; everybody else goes on reading the bank as it is written. A run has none.
+//! Two stuffs do here what they did before a number was changed. Written into the bank, the laws read that number too, and it may change that.
 
 use crate::same::Alike;
 use crate::bank::{MEETINGS, MET, Meet, Met, Row, tabled};
@@ -162,7 +163,7 @@ pub fn said(w: &str) -> Option<Option<Meet>> {
     [None, Some(Meet::Quench), Some(Meet::Light), Some(Meet::Eat), Some(Meet::Temper), Some(Meet::Melt), Some(Meet::Feed), Some(Meet::Float), Some(Meet::Foul),
         Some(Meet::Sicken), Some(Meet::Mend), Some(Meet::Cure), Some(Meet::Flash), Some(Meet::Toughen), Some(Meet::Smother)].into_iter().find(|h| word(*h) == w)
 }
-/// The row of `MEETINGS`, to paste.
+/// That meeting as a line of `laws::OWN`, to paste. `make bank` writes it, or takes it out again, where the laws say so by themselves.
 pub fn row_of(a: Stuff, b: Stuff, how: Meet) -> String { format!("({a:?}, {b:?}, Meet::{how:?}),") }
 
 /// The arm of `Stuff::written` that would make it so, to paste.

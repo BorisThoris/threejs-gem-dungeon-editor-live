@@ -28,6 +28,7 @@ const GAS_TAKES: vec4f = vec4f(0.9375, 0.28125, 0.375, 0.28125);
 const GAS_DUST: f32 = 0.84375;
 /// How thick the others are at a point: steam, spores, poison fumes, foul air. Each keeps to its own height and reaches further
 /// up and down from there the more of it there is, as the rules have it (`smoke::at`).
+/// Dust hangs with the foul air, at its height, and `dust` is its share of that.
 struct Hangs { much: vec4f, dust: f32 }
 fn gas_at(p: vec3f) -> Hangs {
     let c = p.xy - 0.5; let i = vec2i(floor(c)); let f = c - floor(c);
@@ -36,15 +37,15 @@ fn gas_at(p: vec3f) -> Hangs {
         let t = i + vec2i(k & 1, k >> 1u);
         if (t.x < 0 || t.y < 0 || t.x >= MAP || t.y >= MAP || tile_at(t).r > 0.5) { continue; }
         let near = select(1.0 - f.x, f.x, (k & 1) == 1) * select(1.0 - f.y, f.y, k > 1);
-        var v = textureLoad(ground, t + vec2i(0, GAS), 0);
+        let v = textureLoad(ground, t + vec2i(0, GAS), 0);
         // The last is dust where it is odd, and foul air where it is even.
-        if ((i32(v.a * 255.0 + 0.5) & 1) == 1) { dust += v.a * v.a * near; v.a = 0.0; }
+        if ((i32(v.a * 255.0 + 0.5) & 1) == 1) { dust += v.a * v.a * near; }
         much += v * v * near; all += near;
     }
-    all = max(all, 0.05); much /= all; dust /= all;
+    dust /= max(much.w, 1e-5);
+    much /= max(all, 0.05);
     let high = (p.z - foot(vec2i(floor(p.xy)))) / GAS_ROOM;
-    let from_ = vec4f(GAS_DEEP.x) - abs(vec4f(high) - GAS_RISES);
-    return Hangs(much * saturate((from_ + GAS_DEEP.y * much) / GAS_EDGE), dust * saturate((from_.w + GAS_DEEP.y * dust) / GAS_EDGE));
+    return Hangs(much * clamp((vec4f(GAS_DEEP.x) + GAS_DEEP.y * much - abs(vec4f(high) - GAS_RISES)) / GAS_EDGE, vec4f(0.0), vec4f(1.0)), dust);
 }
 
 /// What there is at a point: how much it takes on a tile's length, and its colour.
@@ -61,7 +62,7 @@ fn air_at(p: vec3f, clean: f32) -> Air {
     if (g.gas.x > 0.5) {
         let hangs = gas_at(p);
         let much = hangs.much;
-        if (dot(much, vec4f(1.0)) + hangs.dust > 0.004) {
+        if (dot(much, vec4f(1.0)) > 0.004) {
             // Each has a grain of its own, so that nobody needs its colour: steam comes in rolls, fumes in threads that stand, foul air in
             // thin beds that lie on each other, dust in rolls as steam does. Spores are even, and the specks in them tell of them. A grain is 1 in the middle of
             // all it can be, so that as much is hidden as the guards go by.
@@ -70,10 +71,9 @@ fn air_at(p: vec3f, clean: f32) -> Air {
             let fine = noise(p.xy * 5.0 + vec2f(sin(p.z * 3.0 + t * 0.6), cos(p.z * 2.3 - t * 0.5)) * 0.35);
             let bed = sin(p.z * 26.0 + roll * 9.0 + t * 0.9);
             let rolls = 1.82 * smoothstep(0.2, 0.75, roll * 0.7 + fine * 0.3);
-            let each = g.air.x * much * GAS_TAKES * vec4f(rolls, 1.0, 3.65 * smoothstep(0.5, 0.8, fine), 1.79 * smoothstep(-0.3, 0.9, bed) + 0.29);
-            let dust = g.air.x * hangs.dust * GAS_DUST * rolls;
-            let all = dot(each, vec4f(1.0)) + dust;
-            a = mixed(a, dust * vec3f(0.59, 0.56, 0.52) + each.x * vec3f(0.8, 0.87, 0.92) + each.y * vec3f(0.85, 0.5, 0.22) + each.z * vec3f(0.5, 0.15, 0.85) + each.w * vec3f(0.52, 0.62, 0.14), all);
+            let each = g.air.x * much * vec4f(GAS_TAKES.xyz, 1.0) * vec4f(rolls, 1.0, 3.65 * smoothstep(0.5, 0.8, fine), mix(GAS_TAKES.w * (1.79 * smoothstep(-0.3, 0.9, bed) + 0.29), GAS_DUST * rolls, hangs.dust));
+            let all = dot(each, vec4f(1.0));
+            a = mixed(a, each.x * vec3f(0.8, 0.87, 0.92) + each.y * vec3f(0.85, 0.5, 0.22) + each.z * vec3f(0.5, 0.15, 0.85) + each.w * mix(vec3f(0.52, 0.62, 0.14), vec3f(0.59, 0.56, 0.52), hangs.dust), all);
         }
     }
     if (g.fall.z > 0.0) {

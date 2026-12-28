@@ -65,6 +65,9 @@ impl World {
         if m.mode == Mode::Attack && m.wits.by.reach().dash > 0. { return; }
         let size = plan(m.figure()).size;
         let want = if self.player.moving { WALKED_INTO } else { APART * (size.1 / EYE_H).smaller(APART_MOST) };
+        // Whoever has only its hands left has to come nearer than that to use them.
+        let near = m.comes_within(m.best());
+        let want = if near < want { want.smaller(near * AT_HAND) } else { want };
         let (dx, dy) = (m.x - self.player.x, m.y - self.player.y);
         let d = dx.hypotenuse(dy);
         if size.1 < EYE_H * 0.75 || d >= want || d < 1e-4 || self.mob_above(m).abs() > 1. { return; }

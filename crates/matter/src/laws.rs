@@ -1,6 +1,6 @@
 //! Why two stuffs do anything at all where they meet. A law asks the rows of both (the bank, `goes`, `breaks`, `damp`, `kin`) and never
-//! which stuffs they are, so whatever has a row has its meetings. They give every row of `MEETINGS`, and the pairs in `LATE` besides.
-//! The rules of the game read `MEETINGS`; `tests/laws.rs` holds the two together.
+//! which stuffs they are, so whatever has a row has its meetings. `MEETINGS` is filled from here while the game is compiled, and
+//! that is what its rules read. What the game has otherwise than the laws is in `LATE` and `OWN`; what it has to have is in `tests/laws.rs`.
 //!
 //! The questions a rule asks of one stuff alone, whether it burns, cracks, floats or eats metal, are here as well, each in one place.
 
@@ -105,16 +105,57 @@ const fn spoken(a: Stuff, b: Stuff) -> Option<(Law, Meet, bool)> {
 pub const fn law(a: Stuff, b: Stuff) -> Option<(Meet, bool)> { match spoken(a, b) { Some((_, m, first)) => Some((m, first)), None => None } }
 /// Which law that is.
 pub const fn why(a: Stuff, b: Stuff) -> Option<Law> { match spoken(a, b) { Some((law, ..)) => Some(law), None => None } }
-/// What of it is so in the game: the law, but for the pairs in `LATE`.
+const fn same(a: Stuff, b: Stuff) -> bool { a as u8 == b as u8 }
+/// What of it is so in the game: the law, but for the pairs in `OWN` and in `LATE`.
 pub const fn now(a: Stuff, b: Stuff) -> Option<(Meet, bool)> {
     let mut i = 0;
+    while i < OWN.len() {
+        let (p, q, how) = OWN[i];
+        if same(p, a) && same(q, b) { return Some((how, true)); }
+        if same(p, b) && same(q, a) { return Some((how, false)); }
+        i += 1;
+    }
+    i = 0;
     while i < LATE.len() {
-        let (p, q) = (LATE[i].0 as u8, LATE[i].1 as u8);
-        if p == a as u8 && q == b as u8 || p == b as u8 && q == a as u8 { return None; }
+        let (p, q) = LATE[i];
+        if same(p, a) && same(q, b) || same(p, b) && same(q, a) { return None; }
         i += 1;
     }
     law(a, b)
 }
+
+const N: usize = Stuff::ALL.len();
+/// Every meeting there is, from the side of whoever does it, and how many. Those in `ORDER` come first, and behind them all others, each
+/// where the later of its two stuffs has its place: a new stuff is behind all that were there. Nothing goes by how a machine counts.
+const FOUND: ([(Stuff, Stuff, Meet); N * N], usize) = {
+    let (mut all, mut n) = ([(Void, Void, Meet::Eat); N * N], 0);
+    let mut listed = [[false; N]; N];
+    let mut i = 0;
+    while i < ORDER.len() {
+        let (a, b) = ORDER[i];
+        listed[a as usize][b as usize] = true;
+        listed[b as usize][a as usize] = true;
+        if let Some((how, first)) = now(a, b) { all[n] = if first { (a, b, how) } else { (b, a, how) }; n += 1; }
+        i += 1;
+    }
+    i = 0;
+    while i < N * N {
+        let (late, old) = (i / N, i % N);
+        if old < late && !listed[late][old] {
+            let (a, b) = (Stuff::ALL[late], Stuff::ALL[old]);
+            if let Some((how, first)) = now(a, b) { all[n] = if first { (a, b, how) } else { (b, a, how) }; n += 1; }
+        }
+        i += 1;
+    }
+    (all, n)
+};
+/// How many there are, and all of them, for `MEETINGS`.
+pub(crate) const MANY: usize = FOUND.1;
+pub(crate) const ALL_OF_THEM: [(Stuff, Stuff, Meet); MANY] = {
+    let (mut all, mut i) = ([(Void, Void, Meet::Eat); MANY], 0);
+    while i < MANY { all[i] = FOUND.0[i]; i += 1; }
+    all
+};
 
 // What one stuff does with fire, water or iron. A rule that knows both stuffs asks `meet`; one that knows only the one asks here. The
 // answer is that of `meet`, with whatever the lab is trying in it. The laws say more than that, `LATE`, so they are not asked.
@@ -146,4 +187,25 @@ pub const LATE: &[(Stuff, Stuff)] = &[
     (Gold, Water), (Gold, Oil), (Gold, Tallow), (Gem, Water), (Lode, Water),
     // Nothing is made of wilful iron yet, so nobody could ever see what it does.
     (Wilful, Water), (Wilful, Oil), (Wilful, Tallow), (Bile, Wilful),
+];
+/// What the game has two stuffs do though the laws say something else, or nothing. The laws come first: a line belongs here only where
+/// neither a row nor a law could say it.
+pub const OWN: &[(Stuff, Stuff, Meet)] = &[];
+/// In what order `MEETINGS` begins, and no more than that: what the two do is for the laws. Old saves know the first `bank::PLACED` by
+/// their places, and what a wall says, or a page says first, goes by the order of all of them. A new stuff needs no line here.
+const ORDER: [(Stuff, Stuff); 93] = [
+    (Water, Ember), (Oil, Ember), (Tallow, Ember), (Slag, Water), (Slag, Blood), (Bile, Iron), (Iron, Water), (Ice, Ember), (Slag, Ice),
+    (Creeper, Water), (Fungus, Blood), (Fungus, Tallow), (Fungus, Flesh), (Fungus, Bone), (Creeper, Ember), (Fungus, Ember), (Bile, Creeper),
+    (Bile, Fungus), (Venom, Ember), (Venom, Flesh), (Balm, Flesh), (Balm, Venom), (Stone, Water), (Oil, Water), (Tallow, Water), (Oil, Blood),
+    (Bile, Water), (Blood, Water), (Venom, Water), (Venom, Blood), (Iron, Oil), (Iron, Tallow), (Damp, Ember), (Lightstone, Water),
+    (Fungus, Wood), (Sap, Ember), (Sand, Ember), (Gravel, Ember), (Earth, Ember), (Clay, Ember), (Quicklime, Ember), (Quicklime, Water),
+    (Quicklime, Blood), (Quicksilver, Gold), (Water, Quicksilver), (Blood, Quicksilver), (Oil, Quicksilver), (Tallow, Quicksilver), (Coal, Ember),
+    (Bile, Limestone),
+    // From here on nobody knows them by their places.
+    (Leaf, Ember), (Petal, Ember), (Bark, Ember), (Glimmer, Ember), (Oil, Slag), (Tallow, Slag), (Creeper, Slag), (Fungus, Slag), (Leaf, Slag),
+    (Petal, Slag), (Bark, Slag), (Sap, Slag), (Coal, Slag), (Venom, Slag), (Glimmer, Slag), (Damp, Slag), (Brick, Water), (Lime, Water),
+    (Flint, Water), (Sandstone, Water), (Slate, Water), (Granite, Water), (Fireglass, Water), (Oil, Bile), (Oil, Venom), (Oil, Balm),
+    (Tallow, Blood), (Tallow, Bile), (Tallow, Venom), (Tallow, Balm), (Bile, Quicksilver), (Venom, Quicksilver), (Balm, Quicksilver),
+    (Sap, Quicksilver), (Bile, Blood), (Bile, Balm), (Blood, Balm), (Blood, Ember), (Bile, Ember), (Slag, Bile), (Quicklime, Bile),
+    (Limestone, Ember), (Bile, Lime),
 ];

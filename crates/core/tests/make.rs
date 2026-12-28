@@ -5,6 +5,7 @@
 #[path = "../examples/make/edits.rs"]
 mod edits;
 use edits::{Src, names};
+use gem_matter::{Stuff, laws::LATE};
 
 /// How many a list says it has, and how many there are.
 fn counted(t: &str, from: &str, each: &str) -> (usize, usize) {
@@ -57,18 +58,19 @@ fn a_new_room_is_named_wherever_one_has_to_be() {
 fn a_new_stuff_does_what_the_one_it_is_like_does() {
     let mut s = Src::here();
     let done = s.stuff("sea_brine", "water").unwrap();
-    assert!(done.0.contains("carries"), "{done:?}");
+    assert!(done.0.contains("the laws say"), "{done:?}");
     let bank = &s.now["crates/matter/src/bank.rs"];
     let row = bank.lines().find(|l| l.trim().starts_with("Stuff::SeaBrine => const { &Row { name: \"sea brine\"")).expect("its row");
     assert!(row.contains("freezes: None") && row.contains("boils: Some(100.0)"), "{row}");
-    assert!(bank.contains("(SeaBrine, Ember, Meet::Quench),") && bank.contains("(Slag, SeaBrine, Meet::Set(Stone)),") && bank.contains("Stuff::Water | Stuff::SeaBrine | Stuff::Blood"));
-    let (says, has) = counted(bank, "pub const MEETINGS: [(Stuff, Stuff, Meet); ", "Meet::");
-    assert_eq!(says, has);
+    // A remark that speaks of water is not the arm that does.
+    assert!(s.now["crates/matter/src/damp.rs"].contains("            Stuff::Water | Stuff::SeaBrine | Stuff::Quicksilver"), "{:#?}", s.changed());
+    // Nobody writes what it does: it is water by nature, and the laws ask that. Only what is kept from water is kept from it.
+    let laws = &s.now["crates/matter/src/laws.rs"];
+    assert!(bank.matches("SeaBrine").count() == 2 && !listed(laws, "OWN").contains("SeaBrine") && listed(laws, "LATE").contains("(Gold, SeaBrine), (Gem, SeaBrine)") && laws.matches("SeaBrine").count() == LATE.iter().filter(|m| m.0 == Stuff::Water || m.1 == Stuff::Water).count(), "{:#?}", s.changed());
     // Told of by name wherever the bank has a list without a rest to it, and called something else in the air.
     // Whatever answers for every stuff there is answers for this one, in whatever file it stands.
     assert!(s.now["crates/matter/src/breaks.rs"].contains("Stuff::Water | Stuff::SeaBrine | Stuff::Blood"));
-    for f in ["crates/matter/src/goes.rs", "crates/matter/tests/decided.rs"] { assert!(s.now[f].contains("Stuff::Water | Stuff::SeaBrine =>"), "{f}"); }
-    for f in ["fn grip(", "fn carries("] { let b = &bank[bank.find(f).unwrap()..]; assert!(b[..b.find("\n}").unwrap().min(b.find("\n/// ").unwrap_or(usize::MAX))].contains("Stuff::SeaBrine"), "{f}"); }
+    for f in ["crates/matter/src/goes.rs", "crates/matter/src/kin.rs", "crates/matter/tests/decided.rs"] { assert!(s.now[f].contains("Stuff::Water | Stuff::SeaBrine =>"), "{f}"); }
     // Behind all the others in the test of the codex, whichever there are by now.
     let names = |t: &str| { let t = &t[t.find("in all!(Stuff: ").unwrap() + 15..]; t[..t.find(") {").unwrap()].split(' ').map(String::from).collect::<Vec<_>>() };
     let (mut was, is) = (names(include_str!("codex.rs")), names(&s.now["crates/core/tests/codex.rs"]));
@@ -77,16 +79,30 @@ fn a_new_stuff_does_what_the_one_it_is_like_does() {
     assert!(bank.contains("name: \"sea brine fumes\"") && bank.matches("name: \"steam\"").count() == 1);
     assert!(s.stuff("water", "blood").is_err() && s.stuff("mud", "porridge").is_err());
 }
+/// Wood burns by its tinder, and has no meeting with fire though the laws would give it one. What is made like it has none either.
+#[test]
+fn a_new_stuff_is_kept_out_of_what_the_one_it_is_like_is_kept_out_of() {
+    let mut s = Src::here();
+    let done = s.stuff("bog_oak", "wood").unwrap();
+    let laws = &s.now["crates/matter/src/laws.rs"];
+    assert!(listed(laws, "LATE").contains("(BogOak, Ember), (BogOak, Slag),") && !listed(laws, "OWN").contains("BogOak") && whole(laws) && done.0.contains("but for 2 lines"), "{done:?} {:#?}", s.changed());
+}
+/// One of the two lists of what the game has otherwise than the laws.
+fn listed<'a>(laws: &'a str, name: &str) -> &'a str { let t = &laws[laws.find(&format!("pub const {name}: ")).unwrap()..]; &t[..t.find("];").unwrap()] }
 #[test]
 fn a_line_of_the_lab_goes_into_the_bank() {
     let mut s = Src::here();
     s.bank("lab1 at=assay seed=5 you=1,1,1 row=iron,edge,9 meet=lamp_oil,iron,eat meet=water,ember,nothing meet=bile,iron,temper").unwrap_err();
     let mut s2 = Src::here();
     s2.bank("lab1 at=assay seed=5 you=1,1,1 row=iron,edge,9 meet=lamp_oil,iron,eat meet=water,ember,nothing").unwrap();
-    let bank = &s2.now["crates/matter/src/bank.rs"];
-    assert!(bank.contains("Stuff::Iron => const { &Row { name: \"iron\", edge: 9.0") && bank.contains("        (Oil, Iron, Meet::Eat),\n") && !bank.contains("(Water, Ember, Meet::Quench)"));
-    let (says, has) = counted(bank, "pub const MEETINGS: [(Stuff, Stuff, Meet); ", "Meet::");
-    assert_eq!(says, has);
+    let (bank, laws) = (&s2.now["crates/matter/src/bank.rs"], &s2.now["crates/matter/src/laws.rs"]);
+    assert!(bank.contains("Stuff::Iron => const { &Row { name: \"iron\", edge: 9.0"));
+    // The laws have iron go tough in oil, and water put out a fire.
+    assert!(listed(laws, "OWN").contains("\n    (Oil, Iron, Meet::Eat),\n") && listed(laws, "LATE").contains("\n    (Water, Ember),\n") && whole(laws), "{:#?}", s2.changed());
+    // Back to what the laws say, and no line is left of it.
+    s2.bank("lab1 meet=lamp_oil,stone,eat meet=wood,ember,light").unwrap();
+    let laws = &s2.now["crates/matter/src/laws.rs"];
+    assert!(listed(laws, "OWN").contains("(Oil, Stone, Meet::Eat),") && !listed(laws, "LATE").contains("(Wood, Ember)") && !listed(laws, "OWN").contains("Wood") && listed(laws, "LATE").contains("(Cloth, Slag), (Wood, Slag),"), "{:#?}", s2.changed());
     assert!(s.bank("lab1 at=assay seed=5").is_err());
 }
 #[test]

@@ -103,10 +103,12 @@ fn a_slope_draws_a_falling_tree_down_it() {
         let up = w.floor.idx(x + 1., y);
         w.floor.ground[up] += rise;
         w.player.weapon = Weapon::ALL[0];
+        // At one height of the trunk, whatever height the eyes are at.
+        let pitch = ((1.25 - gem_core::tuning::EYE_H) / 1.2).atan();
         for _ in 0..60 {
             if trunk(&w).is_some_and(|t| t.0 >= 500) { break; }
-            w.step(&Input { attack: true, aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() });
-            run(&mut w, 1.2, Input::default());
+            w.step(&Input { attack: true, aim: Some(-std::f32::consts::FRAC_PI_2), pitch, ..Default::default() });
+            run(&mut w, 1.2, Input { pitch, ..Default::default() });
             (w.player.x, w.player.y, w.player.face) = (x, y + 1.2, -std::f32::consts::FRAC_PI_2);
         }
         run(&mut w, 6., Input::default());

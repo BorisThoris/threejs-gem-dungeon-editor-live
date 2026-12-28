@@ -1,13 +1,18 @@
 //! What `make` does to the source, as text. Each list is found by what it begins with and grown at its end, so whatever
 //! others have put in it since is left alone; and nothing is written before every one of them has been found.
 
-use gem_matter::bank::{MEETINGS, MOST};
-use gem_matter::{Meet, Stuff, sheet, trial};
+use gem_matter::bank::MOST;
+use gem_matter::laws::{self, LATE, OWN};
+use gem_matter::{Stuff, sheet, trial};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 const BODIES: &str = "crates/matter/src/lib.rs";
 const BANK: &str = "crates/matter/src/bank.rs";
+const LAWS: &str = "crates/matter/src/laws.rs";
+/// What the game has otherwise than the laws: the pairs that do nothing, and those that do something else.
+const NOTHING: &str = "pub const LATE: &[(Stuff, Stuff)] = &[";
+const ELSE: &str = "pub const OWN: &[(Stuff, Stuff, Meet)] = &[";
 const SHEET: &str = "crates/matter/src/sheet.rs";
 const LENS: &str = "crates/render/src/lens.rs";
 const MAP: &str = "crates/core/src/map.rs";
@@ -63,6 +68,8 @@ fn arms(t: &str, open: usize) -> Option<Vec<std::ops::Range<usize>>> {
     }
     Some(all)
 }
+/// The same text with every remark in it blank, so that whatever is found stands where it stood.
+fn unremarked(t: &str) -> String { t.split_inclusive('\n').map(|l| match l.find("//") { Some(i) => l[..i].to_string() + &" ".repeat(l.trim_end_matches('\n').len() - i) + if l.ends_with('\n') { "\n" } else { "" }, None => l.into() }).collect() }
 /// Where a word stands by itself.
 fn word(t: &str, w: &str) -> Option<usize> { let part = |c: char| c.is_alphanumeric() || c == '_'; t.match_indices(w).map(|m| m.0).find(|&i| !t[..i].ends_with(part) && !t[i + w.len()..].starts_with(part)) }
 fn once(t: &str, what: &str) -> Result<usize, String> { let mut all = t.match_indices(what); match (all.next(), all.next()) { (Some(a), None) => Ok(a.0), (None, _) => Err(format!("there is no `{what}`")), _ => Err(format!("there is more than one `{what}`")) } }
@@ -130,6 +137,24 @@ impl Src {
         t.replace_range(end..e, &new);
         Ok(())
     }
+    /// Takes those two out of a list of the laws, whichever of them is named first.
+    fn struck(&mut self, list: &str, a: Stuff, b: Stuff) -> Result<(), String> {
+        let t = self.file(LAWS)?;
+        let from = once(t, list).map_err(|e| format!("{LAWS}: {e}"))? + list.len();
+        for (a, b) in [(a, b), (b, a)] {
+            let end = closes(t, from - 1).ok_or(format!("{LAWS}: `{list}` never closes"))?;
+            let is = format!("({a:?}, {b:?}");
+            let Some(i) = t[from..end].match_indices(&is).map(|m| from + m.0).find(|i| t[i + is.len()..].starts_with([',', ')'])) else { continue };
+            let mut e = closes(t, i).ok_or(format!("{LAWS}: {is} never closes"))? + 1;
+            if t[e..].starts_with(',') { e += 1; }
+            // One that has a line to itself takes the line with it.
+            let line = t[..i].rfind('\n').map_or(0, |n| n + 1);
+            if t[line..i].trim().is_empty() && t[e..].starts_with('\n') { t.replace_range(line..=e, ""); }
+            else if t[e..].starts_with(' ') { t.replace_range(i..=e, ""); }
+            else { let i = t[..i].trim_end().len(); t.replace_range(i..e, ""); }
+        }
+        Ok(())
+    }
     /// Every `match` that names all stuffs one by one has no answer for another: it goes with the one it is like. Says how many
     /// there were.
     fn answered(&mut self, of: Stuff, camel: &str) -> Result<usize, String> {
@@ -144,10 +169,12 @@ impl Src {
                 from = i + 6;
                 let Some(open) = t[i..].find('{').map(|k| i + k) else { break };
                 let Some(arms) = arms(t, open) else { continue };
-                let said = |w: &str| arms.iter().any(|a| word(&t[a.clone()], w).is_some());
+                // A remark over an arm may speak of a stuff that the arm is not about.
+                let arms: Vec<(usize, String)> = arms.into_iter().map(|a| (a.start, unremarked(&t[a]))).collect();
+                let said = |w: &str| arms.iter().any(|a| word(&a.1, w).is_some());
                 if said(camel) || !Stuff::ALL.iter().all(|s| said(&format!("{s:?}"))) { continue; }
                 let is = format!("{of:?}");
-                let Some(k) = arms.iter().find_map(|a| word(&t[a.clone()], &is).map(|k| a.start + k)) else { continue };
+                let Some(k) = arms.iter().find_map(|a| word(&a.1, &is).map(|k| a.0 + k)) else { continue };
                 let first = if t[..k].ends_with("Stuff::") { "Stuff::" } else { "" };
                 t.insert_str(k + is.len(), &format!(" | {first}{camel}"));
                 n += 1;
@@ -244,28 +271,17 @@ impl Src {
         let f = once(t, "pub const fn written(self)")?;
         let head = t[f..f + t[f..].find("match self {").ok_or("`written` matches nothing")? + "match self {".len()].to_string();
         self.grow(BANK, &head, '{', &row)?;
-        let mut n = 0;
-        for (a, b, how) in MEETINGS.into_iter().filter(|m| (m.0 == of || m.1 == of) && m.2 != Meet::Melt) {
-            let own = |s: Stuff| if s == of { camel.clone() } else { format!("{s:?}") };
-            self.grow(BANK, "pub const MEETINGS: [(Stuff, Stuff, Meet); ", '[', &format!("({}, {}, Meet::{how:?}),", own(a), own(b)))?;
-            n += 1;
-        }
-        // Whatever else is asked by name in the bank.
-        let t = self.file(BANK)?;
-        let mut also = vec![];
-        for (f, what) in [("carries", "pub fn carries(s: Stuff) -> bool {"), ("slick", "pub fn slick(s: Stuff) -> bool {"), ("sears", "pub fn sears(s: Stuff) -> bool {"), ("runs", "pub fn runs(s: Stuff) -> f32 {")] {
-            let i = once(t, what)?;
-            let e = closes(t, i + what.len() - 1).ok_or(format!("`{f}` never closes"))?;
-            let list = t[i..e].to_string();
-            let is = format!("Stuff::{of:?}");
-            if let Some(k) = list.match_indices(&is).map(|m| m.0 + is.len()).find(|k| !list[*k..].starts_with(char::is_alphanumeric)) { t.insert_str(i + k, &format!(" | Stuff::{camel}")); also.push(f); }
-        }
+        // What it does with every other follows from its rows. Only where the game has the one it is like otherwise than the laws, it has this so too.
+        let own = |s: Stuff| if s == of { camel.clone() } else { format!("{s:?}") };
+        let late: Vec<String> = LATE.iter().filter(|m| m.0 == of || m.1 == of).map(|m| format!("({}, {}),", own(m.0), own(m.1))).collect();
+        let other: Vec<String> = OWN.iter().filter(|m| m.0 == of || m.1 == of).map(|m| format!("({}, {}, Meet::{:?}),", own(m.0), own(m.1), m.2)).collect();
+        for (list, all) in [(NOTHING, &late), (ELSE, &other)] { if !all.is_empty() { self.grow(LAWS, list, '[', &format!("// As it is with {}.\n    {}", of.written().name, all.join(" ")))?; } }
         let rgb = self.apart()?;
         self.paged("Stuff", &camel)?;
         let lists = self.answered(of, &camel)?;
         self.grow(LENS, "const STUFFS: [[u8; 3]; ", '[', &format!("{rgb:?},"))?;
         let rest = format!("Stuff::{of:?}");
-        Ok(Done(format!("{camel} is a stuff: a row, {n} meetings{}{}, {lists} lists that leave nobody out, and a colour in the lens. Nothing is made of it yet: pour or paint it in the lab. Rules that ask for {rest} by name do not mean it (`make where {of:?}`).", if also.is_empty() { "" } else { ", " }, also.join(", "))))
+        Ok(Done(format!("{camel} is a stuff: a row, {lists} lists that leave nobody out, and a colour in the lens. What it does with the others the laws say, by its rows in bank.rs, goes.rs and kin.rs{}. Nothing is made of it yet: pour or paint it in the lab. Rules that ask for {rest} by name do not mean it (`make where {of:?}`).", match late.len() + other.len() { 0 => String::new(), n => format!(", but for {n} lines in laws.rs") })))
     }
     /// A colour for the lens that is far from all the others.
     fn apart(&mut self) -> Result<[u8; 3], String> {
@@ -305,17 +321,16 @@ impl Src {
             t.replace_range(i..e + 2, &trial::printed(rows, *s));
         }
         for (a, b, how) in &met {
-            let from = "pub const MEETINGS: [(Stuff, Stuff, Meet); ";
-            let t = self.file(BANK)?;
-            let at = [(a, b), (b, a)].into_iter().find_map(|(a, b)| t.find(&format!("\n        ({a:?}, {b:?}, Meet::")));
-            match (at, how) {
-                (Some(i), Some(h)) => { let e = i + 1 + t[i + 1..].find('\n').unwrap_or(0); t.replace_range(i..e, &format!("\n        {}", trial::row_of(*a, *b, *h))); }
-                (Some(i), None) => { let e = i + 1 + t[i + 1..].find('\n').unwrap_or(0); t.replace_range(i..e, ""); let i = once(t, from)? + from.len(); let d = t[i..].bytes().take_while(u8::is_ascii_digit).count(); let n: usize = t[i..i + d].parse().map_err(|_| "a length")?; t.replace_range(i..i + d, &(n - 1).to_string()); }
-                (None, Some(h)) => self.grow(BANK, from, '[', &trial::row_of(*a, *b, *h))?,
-                (None, None) => return Err(format!("the bank has no line of its own for {a:?} and {b:?}")),
+            // The laws come first: a line stands only where they say something else.
+            for list in [NOTHING, ELSE] { self.struck(list, *a, *b)?; }
+            let by = laws::law(*a, *b);
+            match how {
+                Some(h) if by != Some((*h, true)) => self.grow(LAWS, ELSE, '[', &trial::row_of(*a, *b, *h))?,
+                None if let Some((_, first)) = by => { let (a, b) = if first { (a, b) } else { (b, a) }; self.grow(LAWS, NOTHING, '[', &format!("({a:?}, {b:?}),"))?; }
+                _ => {}
             }
         }
-        Ok(Done(format!("The bank has it: {} rows, {} meetings.", of.len(), met.len())))
+        Ok(Done(format!("It is written: {} rows, {} meetings.{}", of.len(), met.len(), if of.is_empty() { "" } else { " The laws read the numbers as well, so what a row does with others may have changed: `cargo test -p gem_matter --test laws`." })))
     }
 
     /// Every line of the source that has the name in it as a word, in any of the ways it is written.

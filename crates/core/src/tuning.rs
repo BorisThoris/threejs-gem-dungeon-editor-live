@@ -1826,6 +1826,8 @@ pub mod fair {
     pub const GIVES_WAY: f32 = 30.;
     /// How near a player who walks into them gets, in tiles: what is less is left to the parts that touch.
     pub const WALKED_INTO: f32 = 0.55;
+    /// Whoever strikes from nearer than it would stay comes to this share of how near it strikes from.
+    pub const AT_HAND: f32 = 0.85;
 }
 /// What is put near the way in of the first floor: see `crate::first`.
 pub mod first {

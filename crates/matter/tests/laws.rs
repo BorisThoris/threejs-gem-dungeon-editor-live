@@ -1,8 +1,8 @@
-//! The laws beside the rows that were written by hand. Every pair is asked both ways round.
+//! The laws, what they fill `MEETINGS` with, and the rows that people wrote by hand. Every pair is asked both ways round.
 
 use gem_matter::{Meet, Stuff, trial};
-use gem_matter::bank::meet;
-use gem_matter::laws::{self, LATE, Law, law, now, why};
+use gem_matter::bank::{MEETINGS, PLACED, carries, draws, fumes, grip, grip_wet, meet};
+use gem_matter::laws::{self, LATE, Law, OWN, law, now, why};
 
 fn pairs() -> impl Iterator<Item = (Stuff, Stuff)> { Stuff::ALL.into_iter().flat_map(|a| Stuff::ALL.into_iter().map(move |b| (a, b))) }
 
@@ -12,12 +12,79 @@ fn the_laws_give_every_meeting_the_bank_has_and_no_other() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// Every row that was written by hand, in its order. The game does these whatever becomes of the laws.
+const HELD: [(Stuff, Stuff, Meet); 93] = { use Stuff::*; [
+    (Water, Ember, Meet::Quench), (Oil, Ember, Meet::Light), (Tallow, Ember, Meet::Light), (Slag, Water, Meet::Set(Stone)),
+    (Slag, Blood, Meet::Set(Stone)), (Bile, Iron, Meet::Eat), (Iron, Water, Meet::Temper), (Ice, Ember, Meet::Melt),
+    (Slag, Ice, Meet::Set(Stone)), (Creeper, Water, Meet::Feed), (Fungus, Blood, Meet::Feed), (Fungus, Tallow, Meet::Feed),
+    (Fungus, Flesh, Meet::Feed), (Fungus, Bone, Meet::Feed), (Creeper, Ember, Meet::Light), (Fungus, Ember, Meet::Light),
+    (Bile, Creeper, Meet::Eat), (Bile, Fungus, Meet::Eat), (Venom, Ember, Meet::Light), (Venom, Flesh, Meet::Sicken), (Balm, Flesh, Meet::Mend),
+    (Balm, Venom, Meet::Cure), (Stone, Water, Meet::Temper), (Oil, Water, Meet::Float), (Tallow, Water, Meet::Float), (Oil, Blood, Meet::Float),
+    (Bile, Water, Meet::Foul), (Blood, Water, Meet::Foul), (Venom, Water, Meet::Foul), (Venom, Blood, Meet::Foul), (Iron, Oil, Meet::Toughen),
+    (Iron, Tallow, Meet::Toughen), (Damp, Ember, Meet::Flash), (Lightstone, Water, Meet::Temper), (Fungus, Wood, Meet::Feed),
+    (Sap, Ember, Meet::Light), (Sand, Ember, Meet::Smother), (Gravel, Ember, Meet::Smother), (Earth, Ember, Meet::Smother),
+    (Clay, Ember, Meet::Smother), (Quicklime, Ember, Meet::Smother), (Quicklime, Water, Meet::Slake(Lime)), (Quicklime, Blood, Meet::Slake(Lime)),
+    (Quicksilver, Gold, Meet::Eat), (Water, Quicksilver, Meet::Float), (Blood, Quicksilver, Meet::Float), (Oil, Quicksilver, Meet::Float),
+    (Tallow, Quicksilver, Meet::Float), (Coal, Ember, Meet::Light), (Bile, Limestone, Meet::Eat),
+    // The ones from here on came after saves had stopped counting.
+    (Leaf, Ember, Meet::Light), (Petal, Ember, Meet::Light), (Bark, Ember, Meet::Light), (Glimmer, Ember, Meet::Light), (Oil, Slag, Meet::Light),
+    (Tallow, Slag, Meet::Light), (Creeper, Slag, Meet::Light), (Fungus, Slag, Meet::Light), (Leaf, Slag, Meet::Light), (Petal, Slag, Meet::Light),
+    (Bark, Slag, Meet::Light), (Sap, Slag, Meet::Light), (Coal, Slag, Meet::Light), (Venom, Slag, Meet::Light), (Glimmer, Slag, Meet::Light),
+    (Damp, Slag, Meet::Flash), (Brick, Water, Meet::Temper), (Lime, Water, Meet::Temper), (Flint, Water, Meet::Temper),
+    (Sandstone, Water, Meet::Temper), (Slate, Water, Meet::Temper), (Granite, Water, Meet::Temper), (Fireglass, Water, Meet::Temper),
+    (Oil, Bile, Meet::Float), (Oil, Venom, Meet::Float), (Oil, Balm, Meet::Float), (Tallow, Blood, Meet::Float), (Tallow, Bile, Meet::Float),
+    (Tallow, Venom, Meet::Float), (Tallow, Balm, Meet::Float), (Bile, Quicksilver, Meet::Float), (Venom, Quicksilver, Meet::Float),
+    (Balm, Quicksilver, Meet::Float), (Sap, Quicksilver, Meet::Float), (Bile, Blood, Meet::Foul), (Bile, Balm, Meet::Foul),
+    (Blood, Balm, Meet::Foul), (Blood, Ember, Meet::Quench), (Bile, Ember, Meet::Quench), (Slag, Bile, Meet::Set(Stone)),
+    (Quicklime, Bile, Meet::Slake(Lime)), (Limestone, Ember, Meet::Smother), (Bile, Lime, Meet::Eat),
+] };
+
+#[test]
+fn the_fifty_that_were_written_by_hand_still_hold() {
+    // Old saves know these by their places, and by what they do.
+    assert_eq!((PLACED, &MEETINGS[..PLACED]), (50, &HELD[..50]));
+    assert_eq!(MEETINGS[PLACED..HELD.len()], HELD[PLACED..]);
+    // Among the stuffs of that time there is nothing more. What came later has its meetings by the laws, behind these.
+    let more: Vec<_> = MEETINGS[HELD.len()..].iter().filter(|m| m.0 as usize <= Stuff::Petal as usize && m.1 as usize <= Stuff::Petal as usize).collect();
+    assert!(more.is_empty(), "{more:?}");
+}
+
+#[test]
+fn what_is_new_goes_behind_all_that_was_there() {
+    let late = |m: &(Stuff, Stuff, Meet)| (m.0 as usize).max(m.1 as usize);
+    assert!(MEETINGS[HELD.len()..].iter().map(late).is_sorted());
+    for (i, m) in MEETINGS.iter().enumerate() { assert!(m.0 != m.1 && meet(m.0, m.1) == Some((m.2, true)) && MEETINGS[..i].iter().all(|o| (o.0, o.1) != (m.0, m.1) && (o.0, o.1) != (m.1, m.0)), "{m:?}"); }
+}
+
+/// A line that says what the laws say already hides the day when they no longer do.
+#[test]
+fn what_the_game_has_of_its_own_is_not_what_the_laws_say() {
+    for (i, &(a, b, how)) in OWN.iter().enumerate() {
+        assert!(a != b && law(a, b) != Some((how, true)), "{a:?} and {b:?}: the laws say {how:?} too");
+        assert!(OWN[..i].iter().all(|o| (o.0, o.1) != (a, b) && (o.0, o.1) != (b, a)) && !LATE.contains(&(a, b)) && !LATE.contains(&(b, a)), "{a:?} and {b:?} are there twice");
+    }
+}
+
+#[test]
+fn what_carries_slips_and_draws_is_as_it_was() {
+    use Stuff::*;
+    // Of the stuffs there were, and of no other: a new one says so itself.
+    let of = |is: &dyn Fn(Stuff) -> bool| Stuff::ALL[..=Petal as usize].iter().copied().filter(|s| is(*s)).collect::<Vec<_>>();
+    assert_eq!(of(&carries), [Water, Blood, Bile, Venom, Balm, Quicksilver]);
+    assert_eq!(of(&draws), [Iron]);
+    let slips: Vec<_> = of(&|s| grip(s) != 1.).into_iter().map(|s| (s, grip(s))).collect();
+    assert_eq!(slips, [(Oil, 0.16), (Tallow, 0.16), (Ice, 0.16), (Balm, 0.6), (Quicksilver, 0.5)]);
+    assert_eq!((of(&|s| grip_wet(s) != grip(s)), grip_wet(Clay)), (vec![Clay], 0.5));
+    let up: Vec<_> = of(&|s| fumes(s).is_some()).into_iter().map(|s| (s, fumes(s))).collect();
+    assert_eq!(up, [(Venom, Some(Venom)), (Quicksilver, Some(Venom))]);
+}
+
 #[test]
 fn what_the_laws_would_add_is_on_the_list_and_nothing_on_it_is_there_already() {
     // Told once each, from the side of whoever does it.
     let adds: Vec<_> = pairs().filter(|&(a, b)| law(a, b).is_some_and(|l| l.1) && meet(a, b).is_none()).collect();
     let unlisted: Vec<_> = adds.iter().filter(|p| !LATE.contains(p)).collect();
-    assert!(unlisted.is_empty(), "the laws have these as well: write a row for each in the bank, or put it in LATE: {unlisted:?}");
+    assert!(unlisted.is_empty(), "the laws have these as well, and the game does not: put them in LATE: {unlisted:?}");
     let idle: Vec<_> = LATE.iter().enumerate().filter(|(i, p)| !adds.contains(p) || LATE[..*i].contains(p)).map(|(_, p)| p).collect();
     assert!(idle.is_empty(), "these are in LATE for nothing: the bank has them, no law gives them so, or they are there twice: {idle:?}");
 }

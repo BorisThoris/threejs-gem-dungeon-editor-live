@@ -15,6 +15,8 @@ use crate::tuning::{DT, heaps::HIGH, masonry::{BITES, BURNS_EVERY, DISSOLVES, LA
 
 /// What one grain costs whatever eats it, in full cells of a pool. It is the same for a grain of a wall and for one of a guard's plates.
 pub const A_GRAIN: f32 = BITES / (DISSOLVES * BURNS_EVERY as f32 * DT * (TILE * TILE * TILE) as f32);
+/// The same for a heap: how much of what eats it goes for as much of the heap.
+pub(crate) const A_HEAP: f32 = A_GRAIN / BIT;
 /// How many grains at the most a pool takes on one beat out of what lies against one side of one of its cells: as many as out of a wall.
 const A_SIDE: f32 = BITES / A_GRAIN / CELLS as f32;
 /// How far the ground in a tile may lie from where a step up is too high, in tiles. The sums do not come out even.

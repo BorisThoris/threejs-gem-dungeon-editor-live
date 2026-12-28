@@ -13,7 +13,8 @@ use crate::tuning::*;
 
 #[derive(Default)]
 pub struct Bot {
-    walk: Vec<bool>, soft: Vec<bool>, to: Field, depth: (u32, u32),
+    walk: Vec<bool>, soft: Vec<bool>, to: Field, depth: (u32, u32), /// How many tiles the floor has that it thinks of. `to` has a place more for each deck.
+    tiles: usize,
     think: u32, goal: Option<Goal>, given_up: Vec<(usize, f32)>, since: f32, last: (f32, f32), stuck: f32, dodge: f32, bombed: f32,
     /// Leaves with exactly the toll when false; otherwise clears what it can reach first.
     pub greedy: bool,
@@ -149,7 +150,7 @@ impl Bot {
         let mut i = Input::default();
         let p = &w.player;
         if w.phase != Phase::Play { return i; }
-        if self.depth != (w.depth, w.cycle) || self.to.d.len() != w.floor.tiles.len() { *self = Bot { habits: self.habits.again(), greedy: self.greedy, falls: self.falls, depth: (w.depth, w.cycle), to: Field::new(&w.floor), last: (p.x, p.y), ..Default::default() }; }
+        if self.depth != (w.depth, w.cycle) || self.tiles != w.floor.tiles.len() { *self = Bot { habits: self.habits.again(), greedy: self.greedy, falls: self.falls, depth: (w.depth, w.cycle), tiles: w.floor.tiles.len(), to: Field::new(&w.floor), last: (p.x, p.y), ..Default::default() }; }
         if p.using.is_some() { return Input { aim: Some(p.face), ..i }; }
         if p.lives < p.max_lives && p.lives <= 2 && !matches!(p.act, Act::Attack | Act::Kick | Act::Hurt)
             && p.arms.load <= 0. && p.arms.draw <= 0. && !p.arms.wedged
@@ -331,6 +332,15 @@ impl Bot { pub fn goal_text(&self, w: &World) -> String { self.goal.map_or("none
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The yard has a bridge, whose decks are places besides its tiles.
+    #[test]
+    fn a_bot_keeps_its_mind_where_there_are_decks() {
+        let mut w = World::above(7, Delver::ALL[0]);
+        assert!(!w.floor.decks.is_empty());
+        let mut b = Bot::new(false);
+        for n in 1..=3 { let i = b.play(&w); w.step(&i); assert_eq!(b.think, n); }
+    }
 
     #[test]
     fn no_short_cut_leads_over_an_edge() {

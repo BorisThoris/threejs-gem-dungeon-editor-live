@@ -584,7 +584,7 @@ fn all_the_way_down_with_a_pick() {
     assert!(blows >= down * 2 * 6, "{blows} blows for {down} times two floors");
 }
 
-/// Bile lowers bare limestone under it by no more than one can step out of, and only where the ground is anybody's.
+/// Bile lowers bare rock that it eats by no more than one can step out of, and only where the ground is anybody's.
 #[test]
 fn bile_makes_a_hollow_only_where_the_ground_may_be_opened() {
     use gem_matter::{GRAIN, Stuff};
@@ -597,11 +597,11 @@ fn bile_makes_a_hollow_only_where_the_ground_may_be_opened() {
             let (x, y) = ((i % w) as f32 + 0.5, (i / w) as f32 + 0.5);
             f.tiles[i] == Tile::Floor && f.soil.get(i) == Some(&land::Soil::Rock)
                 && [i - 1, i + 1, i - w, i + w].iter().all(|&j| f.tiles[j] == Tile::Floor && (0. ..0.13).contains(&(f.ground[j] - f.ground[i])))
-                && (0..8).all(|k| f.rock_at(x, y, f.ground_at(x, y) - 0.05 * k as f32 - 0.01) == Stuff::Limestone)
+                && (0..8).all(|k| gem_matter::bank::eats(Stuff::Bile, f.rock_at(x, y, f.ground_at(x, y) - 0.05 * k as f32 - 0.01)))
                 && !f.things.iter().any(|t| (t.x - x).hypot(t.y - y) < 2.)
         })?;
         Some((f, i))
-    }).expect("no cave has a hollow in limestone");
+    }).expect("no cave has a hollow in what bile eats");
     let sinks = |on: Stuff, kind: RoomKind| {
         let mut w = World::lab_on(f.clone());
         w.mobs.clear();

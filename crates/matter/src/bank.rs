@@ -379,110 +379,9 @@ impl FromIterator<Pair> for Pairs {
 }
 /// A row of `MEETINGS`, as a sentence. Nothing, where there is none.
 pub fn fact(p: Pair) -> String { p.how().map_or(String::new(), |how| how.says(p.0, p.1)) }
-/// The whole of the chemistry. Either order may be asked for; the answer is told from the side of the row.
-pub const MEETINGS: [(Stuff, Stuff, Meet); 93] = {
-    use Stuff::*;
-    [
-        (Water, Ember, Meet::Quench),
-        (Oil, Ember, Meet::Light),
-        (Tallow, Ember, Meet::Light),
-        (Slag, Water, Meet::Set(Stone)),
-        (Slag, Blood, Meet::Set(Stone)),
-        (Bile, Iron, Meet::Eat),
-        (Iron, Water, Meet::Temper),
-        (Ice, Ember, Meet::Melt),
-        (Slag, Ice, Meet::Set(Stone)),
-        (Creeper, Water, Meet::Feed),
-        (Fungus, Blood, Meet::Feed),
-        (Fungus, Tallow, Meet::Feed),
-        (Fungus, Flesh, Meet::Feed),
-        (Fungus, Bone, Meet::Feed),
-        (Creeper, Ember, Meet::Light),
-        (Fungus, Ember, Meet::Light),
-        (Bile, Creeper, Meet::Eat),
-        (Bile, Fungus, Meet::Eat),
-        (Venom, Ember, Meet::Light),
-        (Venom, Flesh, Meet::Sicken),
-        (Balm, Flesh, Meet::Mend),
-        (Balm, Venom, Meet::Cure),
-        (Stone, Water, Meet::Temper),
-        (Oil, Water, Meet::Float),
-        (Tallow, Water, Meet::Float),
-        (Oil, Blood, Meet::Float),
-        (Bile, Water, Meet::Foul),
-        (Blood, Water, Meet::Foul),
-        (Venom, Water, Meet::Foul),
-        (Venom, Blood, Meet::Foul),
-        (Iron, Oil, Meet::Toughen),
-        (Iron, Tallow, Meet::Toughen),
-        (Damp, Ember, Meet::Flash),
-        (Lightstone, Water, Meet::Temper),
-        // Old boards, in the damp.
-        (Fungus, Wood, Meet::Feed),
-        (Sap, Ember, Meet::Light),
-        (Sand, Ember, Meet::Smother),
-        (Gravel, Ember, Meet::Smother),
-        (Earth, Ember, Meet::Smother),
-        (Clay, Ember, Meet::Smother),
-        (Quicklime, Ember, Meet::Smother),
-        (Quicklime, Water, Meet::Slake(Lime)),
-        (Quicklime, Blood, Meet::Slake(Lime)),
-        (Quicksilver, Gold, Meet::Eat),
-        (Water, Quicksilver, Meet::Float),
-        (Blood, Quicksilver, Meet::Float),
-        (Oil, Quicksilver, Meet::Float),
-        (Tallow, Quicksilver, Meet::Float),
-        (Coal, Ember, Meet::Light),
-        (Bile, Limestone, Meet::Eat),
-        (Leaf, Ember, Meet::Light),
-        (Petal, Ember, Meet::Light),
-        (Bark, Ember, Meet::Light),
-        (Glimmer, Ember, Meet::Light),
-        // Slag is as hot as a fire, and lights what a fire lights.
-        (Oil, Slag, Meet::Light),
-        (Tallow, Slag, Meet::Light),
-        (Creeper, Slag, Meet::Light),
-        (Fungus, Slag, Meet::Light),
-        (Leaf, Slag, Meet::Light),
-        (Petal, Slag, Meet::Light),
-        (Bark, Slag, Meet::Light),
-        (Sap, Slag, Meet::Light),
-        (Coal, Slag, Meet::Light),
-        (Venom, Slag, Meet::Light),
-        (Glimmer, Slag, Meet::Light),
-        (Damp, Slag, Meet::Flash),
-        // What is hot and cannot give cracks in water, whatever it was cut or burnt out of.
-        (Brick, Water, Meet::Temper),
-        (Lime, Water, Meet::Temper),
-        (Flint, Water, Meet::Temper),
-        (Sandstone, Water, Meet::Temper),
-        (Slate, Water, Meet::Temper),
-        (Granite, Water, Meet::Temper),
-        (Fireglass, Water, Meet::Temper),
-        // The lighter lies on the heavier.
-        (Oil, Bile, Meet::Float),
-        (Oil, Venom, Meet::Float),
-        (Oil, Balm, Meet::Float),
-        (Tallow, Blood, Meet::Float),
-        (Tallow, Bile, Meet::Float),
-        (Tallow, Venom, Meet::Float),
-        (Tallow, Balm, Meet::Float),
-        (Bile, Quicksilver, Meet::Float),
-        (Venom, Quicksilver, Meet::Float),
-        (Balm, Quicksilver, Meet::Float),
-        (Sap, Quicksilver, Meet::Float),
-        (Bile, Blood, Meet::Foul),
-        (Bile, Balm, Meet::Foul),
-        (Blood, Balm, Meet::Foul),
-        // They are mostly water, and do what water does.
-        (Blood, Ember, Meet::Quench),
-        (Bile, Ember, Meet::Quench),
-        (Slag, Bile, Meet::Set(Stone)),
-        (Quicklime, Bile, Meet::Slake(Lime)),
-        (Limestone, Ember, Meet::Smother),
-        (Bile, Lime, Meet::Eat),
-    ]
-};
+/// The whole of the chemistry, as the laws have it: nobody writes a row, and a new stuff has its own by what it is. Either order may be asked
+/// for; the answer is told from the side of the row.
+pub const MEETINGS: [(Stuff, Stuff, Meet); crate::laws::MANY] = crate::laws::ALL_OF_THEM;
 /// What `meet` answers for any two, by their places in `Stuff::ALL`: looked up, as some rooms ask a million times while they are made.
 pub(crate) type Met = [[Option<(Meet, bool)>; Stuff::ALL.len()]; Stuff::ALL.len()];
 /// The table of a list of meetings. Of two rows about the same pair the first counts.
@@ -504,31 +403,13 @@ pub fn meet(a: Stuff, b: Stuff) -> Option<(Meet, bool)> { crate::trial::table()[
 pub fn eats(a: Stuff, b: Stuff) -> bool { meet(a, b) == Some((Meet::Eat, true)) }
 pub fn devours(s: Stuff) -> bool { crate::trial::meetings().iter().any(|m| m.0 == s && m.2 == Meet::Eat) }
 /// Whether a charge runs through it.
-pub fn carries(s: Stuff) -> bool { matches!(s, Stuff::Water | Stuff::Quicksilver | Stuff::Blood | Stuff::Bile
-    | Stuff::Venom | Stuff::Balm) }
+pub fn carries(s: Stuff) -> bool { s.kin().carries }
 /// Whether a charge out of the air goes to it before anything else: lightning, and what hangs in the north by night.
-pub fn draws(s: Stuff) -> bool { matches!(s, Stuff::Iron) }
+pub fn draws(s: Stuff) -> bool { s.kin().draws }
 /// How much of its footing a foot has on it, whoever's foot it is: how soon it is as fast as it would be, and how soon it stands. 1 is dry stone.
-pub const fn grip(s: Stuff) -> f32 {
-    match s {
-        Stuff::Oil | Stuff::Tallow | Stuff::Ice => 0.16,
-        Stuff::Stone | Stuff::Lime | Stuff::Brick | Stuff::Lightstone | Stuff::Clinker | Stuff::Wood | Stuff::Bone | Stuff::Iron | Stuff::Gold | Stuff::Gem | Stuff::Fireglass => 1.,
-        Stuff::Flint | Stuff::Limestone | Stuff::Sandstone | Stuff::Slate | Stuff::Coal | Stuff::Granite => 1.,
-        Stuff::Cloth | Stuff::Flesh | Stuff::Ash | Stuff::Ember | Stuff::Creeper | Stuff::Fungus | Stuff::Leaf | Stuff::Petal | Stuff::Glimmer => 1.,
-        Stuff::Water | Stuff::Blood | Stuff::Bile | Stuff::Slag | Stuff::Ether => 1.,
-        // It rolls away from under a foot.
-        Stuff::Quicksilver => 0.5,
-        // Bark is rough, and sap sticks.
-        Stuff::Bark | Stuff::Sap => 1.,
-        // A salve: it gives a little.
-        Stuff::Balm => 0.6,
-        Stuff::Venom | Stuff::Damp | Stuff::Wilful | Stuff::Lode | Stuff::Void => 1.,
-        // It gives under a foot, but nobody goes over on it.
-        Stuff::Sand | Stuff::Quicklime | Stuff::Gravel | Stuff::Earth | Stuff::Clay => 1.,
-    }
-}
-/// The same when a heap of it is wet through: nobody stands fast on wet clay.
-pub fn grip_wet(s: Stuff) -> f32 { if s == Stuff::Clay { 0.5 } else { grip(s) } }
+pub const fn grip(s: Stuff) -> f32 { s.kin().grips }
+/// The same when a heap of it is wet through.
+pub fn grip_wet(s: Stuff) -> f32 { s.kin().grips_wet.unwrap_or(grip(s)) }
 /// How far it is from holding a foot, beside oil: 0 where one stands fast.
 pub fn slides(s: Stuff) -> f32 { (1. - grip(s)) / (1. - grip(Stuff::Oil)) }
 /// Whether a foot slides on it.
@@ -555,7 +436,7 @@ pub fn soaks(s: Stuff) -> f32 { s.goes().gives }
 /// How steeply it rests when it is wet through, of how it does dry: earth runs, sand holds together, clay is butter, and gravel lets water by.
 pub fn slumps(s: Stuff) -> f32 { s.goes().slumps }
 /// As what it goes up over a fire, a little at a time: what burns as its own air, and what does not burn as somebody else's.
-pub fn fumes(s: Stuff) -> Option<Stuff> { if s == Stuff::Quicksilver { return Some(Stuff::Venom); } (s.row().airs.is_some() && s.row().flow.is_some_and(|f| f.fuel > 0.)).then_some(s) }
+pub fn fumes(s: Stuff) -> Option<Stuff> { if s.kin().fumes.is_some() { return s.kin().fumes; } (s.row().airs.is_some() && s.row().flow.is_some_and(|f| f.fuel > 0.)).then_some(s) }
 /// The same when water stands in it up to its top and nothing in it lies on anything else: sand lies nearly level.
 pub fn drowns(s: Stuff) -> f32 { s.goes().drowns }
 /// How many times as hard as iron it has to be for iron to come off worse.

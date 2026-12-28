@@ -93,7 +93,7 @@ fn a_hole_is_cut_by_hand() {
         assert!(blows < 90, "{} blocks left", held(&w, 7, 8));
         // Up and down, and from side to side.
         (w.player.x, w.player.y) = (6.3, if blows % 4 < 2 { 8.25 } else { 8.75 });
-        let pitch = [0f32, -0.35, -0.7, -0.95][blows % 7 % 4];
+        let pitch = (([1.25f32, 1., 0.65, 0.25][blows % 7 % 4] - EYE_H) / 0.7).atan();
         w.step(&Input { aim, attack: true, pitch, ..Default::default() });
         go(&mut w, &Input { aim, pitch, ..Default::default() }, 0.6);
         if blows % 5 == 0 { println!("blow {blows}: {:?} open {} flags {} sees {}", w.floor.walls.at(7, 8).map(|b| b.stand().count()), open(&w, 7, 8), w.floor.flags[(8 * w.floor.w + 7) as usize], sees(&w)); }

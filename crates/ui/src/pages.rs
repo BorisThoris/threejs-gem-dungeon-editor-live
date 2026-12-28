@@ -62,7 +62,14 @@ fn stuff(s: Stuff, l: &Learnt) -> Page {
     let mut does: Vec<String> = says(s).into_iter().filter(|t| l.knows(s, t.0)).map(|t| t.1).collect();
     let mut more = Trait::ALL.into_iter().any(|t| t.shows(s) && !l.knows(s, t));
     let mut others: Vec<(&str, String)> = vec![];
-    for (a, b, _) in MEETINGS.iter().filter(|m| concerns(s, m)) { let i = Pair(*a, *b); if !l.met.contains(&(*a, *b)) { more = true; } else if s == *a { does.push(fact(i)); } else if s == *b { others.push((name(*a), fact(i)[name(*a).len()..].into())); } else { does.push(heading(&format!("{} leaves it on {}.", name(*a), name(*b)))); } }
+    let mut its: Vec<(Vec<String>, String)> = vec![];
+    for (a, b, _) in MEETINGS.iter().filter(|m| concerns(s, m)) { let i = Pair(*a, *b); if !l.met.contains(&(*a, *b)) { more = true; } else if s == *a { its.push((fact(i).split(name(*b)).map(String::from).collect(), name(*b).into())); } else if s == *b { others.push((name(*a), fact(i)[name(*a).len()..].into())); } else { does.push(heading(&format!("{} leaves it on {}.", name(*a), name(*b)))); } }
+    // What it does with several alike is one sentence, if that names them once.
+    while let Some((how, _)) = its.first().cloned() {
+        let to: Vec<String> = its.iter().filter(|i| i.0 == how).map(|i| i.1.clone()).collect();
+        its.retain(|i| i.0 != how);
+        if how.len() == 2 { does.push(how.join(&list(&to))); } else { does.extend(to.iter().map(|b| how.join(b))); }
+    }
     // What is true of several is said of one, and then who else.
     while let Some((who, what)) = others.first().cloned() {
         let too: Vec<String> = others.iter().skip(1).filter(|o| o.1 == what).map(|o| o.0.into()).collect();

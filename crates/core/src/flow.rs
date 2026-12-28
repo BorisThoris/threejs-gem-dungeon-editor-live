@@ -10,11 +10,12 @@ use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::ether::Mind;
 use crate::map::*;
+use crate::reacts::A_HEAP;
 use crate::state::*;
 use crate::tuning::flow::*;
 use crate::tuning::wet::{CELLS, REACHES, REST};
 use crate::wet::{Cell, Pools, kin};
-use gem_matter::{Meet, Stuff, bank::{carries, rests, rides, runs}, meet};
+use gem_matter::{Meet, Stuff, bank::{carries, eats, rests, rides, runs}, meet};
 use std::collections::VecDeque;
 
 mod cuts;
@@ -234,14 +235,22 @@ impl World {
         // Each is spent on the other: what undoes the other, and what eats it. Of a heap only whole units go.
         let spends = |o: Stuff| matches!(meet(s, o), Some((Meet::Cure | Meet::Eat, _)));
         if let Some((o, deep, below)) = c.bare(&spends) {
-            let n = deep.smaller(much);
-            let n = if rests(s).is_some() || rests(o).is_some() { crate::sands::whole(n) } else { n };
+            let whole = crate::sands::whole;
+            // Each pays for the other like for like, but whatever eats a heap pays what it pays for the grains of one anywhere.
+            let (n, gone) = if eats(s, o) && rests(o).is_some() { let gone = whole((much / A_HEAP).smaller(deep)); ((gone * A_HEAP).smaller(much), gone) }
+                else if eats(o, s) && rests(s).is_some() { let n = whole((deep / A_HEAP).smaller(much)); (n, (n * A_HEAP).smaller(deep)) }
+                else { let n = deep.smaller(much); let n = if rests(s).is_some() || rests(o).is_some() { whole(n) } else { n }; (n, n) };
             if n <= 0. { return 0.; }
             let (x, y) = self.pools.spot(at);
-            self.pools.draw(at, below, n);
+            let leaves = |of: Stuff, much: f32| of.kin().eaten.map(|(into, share)| (into, whole(much * share)));
+            // What is left of a heap lies under the rest of it.
+            if !below && eats(s, o) && rests(o).is_some() && let Some((into, much)) = leaves(o, gone) { self.pools.sifts(at, into, much); }
+            self.pools.draw(at, below, gone);
             self.came(s, o, x, y);
             self.pools.run.went(s, n, Why::Used);
-            self.pools.run.went(o, n, Why::Used);
+            self.pools.run.went(o, gone, Why::Used);
+            // And what is left of one that fell in lies where it fell, as far as there is room.
+            if eats(o, s) && rests(s).is_some() && let Some((into, much)) = leaves(s, n) { let got = self.flow_enter(at, into, much); self.pools.run.came(into, got); }
             return n;
         }
         if c.stuff == s { let n = (stands - c.on - c.deep).smaller(much).larger(0.); if n > 0. { self.pools.cells[i].deep += n; self.pools.wake(at); } return n; }

@@ -82,7 +82,7 @@ Creatures meeting on foot make room according to their breadth, weight and the f
 takes balance and begins a recoil. The room and the edge of the ground decide where that shove can go.
 The [creature contact guide](CREATURE-CONTACT.md) covers the research, contact model and verification cases.
 
-**A meeting** is one row in `MEETINGS`: two stuffs and one of quench, light, set, eat. A new stuff needs an entry in `props::holds` before a barrel can hold it. One with a `flow` and a row
+**A meeting** is one row in `MEETINGS`: two stuffs and one of quench, light, set, eat. Nobody writes one: the laws (`matter/src/laws.rs`) fill the table from what each stuff is. A new stuff needs an entry in `props::holds` before a barrel can hold it. One with a `flow` and a row
 there works in barrels, wounds, pools and fire at once, and that is the test of any further rule: it goes in the bank or
 it says why not.
 
@@ -834,7 +834,7 @@ the same harm as before, to the grain, and the older tests were not changed to p
 
 ## 8. Adding to it
 
-- *A stuff:* a name in `Stuff`, a row in `bank.rs`, and a line in `MEETINGS` for each thing it does. The tests there check it.
+- *A stuff:* a name in `Stuff`, a row each in `bank.rs`, `kin.rs`, `goes.rs`, `breaks.rs` and `damp.rs`. What it does with the others follows from those by the laws. The tests there check it.
 - *A creature:* a figure, and a line in `anatomy.rs`. It can then be disarmed, lamed, blinded, burnt and bled.
 - *Armour:* `Model::wear(|m| ..)` round the parts that are put on.
 - *Looking at it:* start the game with `--lab`. The Assay Room has a workbench (`core/src/bench.rs`): paint any stuff, set anything

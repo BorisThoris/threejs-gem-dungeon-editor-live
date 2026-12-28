@@ -1,5 +1,5 @@
-//! What a stuff is by nature, as far as that decides what it does with another: how sour it is, whether it spoils, whether it
-//! mixes with water. One row each, and no row for the rest of them: a stuff that nobody has decided about does not compile. What the
+//! What a stuff is by nature, as far as that decides what it does with another, or with a foot or a charge: how sour it is, whether it
+//! spoils, whether it mixes with water, how one stands on it. One row each, and no row for the rest of them: a stuff that nobody has decided about does not compile. What the
 //! other rows say already is not said again here. What comes of all this is in `laws`.
 //!
 //! A row says what holds in this game. Where nature says more, the laws would have these too, and nothing in them says why it is not so:
@@ -35,11 +35,21 @@ pub struct Kin {
     pub damps: f32,
     /// What is left of it where something has eaten it, and how much of it that is, from 0 to 1. None: nothing that anybody could find.
     pub eaten: Option<(Stuff, f32)>,
+    /// A charge runs through a pool of it. Through a metal it runs anyhow.
+    pub carries: bool,
+    /// A charge out of the air goes to it before anything else.
+    pub draws: bool,
+    /// How much of its footing a foot has on it, over 0: 1 is dry stone, and under that one slides. And in a heap that is wet through; None: the same.
+    pub grips: f32, pub grips_wet: Option<f32>,
+    /// As what it goes up over a fire, where that is not its own air. None: as `airs` in the bank has it.
+    pub fumes: Option<Stuff>,
 }
 /// It is neither sour nor alive nor ever was, and stays as it is.
-const DULL: Kin = Kin { melts: None, sour: 0., yields: false, mixes: false, density: None, life: 0., heals: false, rots: false, sets: None, damps: 0., eaten: None };
-const WATERY: Kin = Kin { mixes: true, ..DULL };
+const DULL: Kin = Kin { melts: None, sour: 0., yields: false, mixes: false, density: None, life: 0., heals: false, rots: false, sets: None, damps: 0., eaten: None, carries: false, draws: false, grips: 1., grips_wet: None, fumes: None };
+const WATERY: Kin = Kin { mixes: true, carries: true, ..DULL };
 const DEAD: Kin = Kin { rots: true, ..DULL };
+/// What is fat, or as smooth: nobody stops on it where they would.
+const SLICK: f32 = 0.16;
 const fn melts(at: f32) -> Kin { Kin { melts: Some(at), ..DULL } }
 
 impl Stuff {
@@ -50,14 +60,16 @@ impl Stuff {
             Stuff::Bile => const { &Kin { sour: 1., ..WATERY } },
             // It burns, and goes through water all the same.
             Stuff::Venom => const { &Kin { life: -1., ..WATERY } },
-            Stuff::Balm => const { &Kin { life: 1., ..WATERY } },
-            Stuff::Oil => const { &Kin { density: Some(0.33), ..DULL } },
-            Stuff::Tallow => const { &Kin { density: Some(0.35), rots: true, ..melts(45.) } },
+            // A salve: it gives a little under a foot.
+            Stuff::Balm => const { &Kin { life: 1., grips: 0.6, ..WATERY } },
+            Stuff::Oil => const { &Kin { density: Some(0.33), grips: SLICK, ..DULL } },
+            Stuff::Tallow => const { &Kin { density: Some(0.35), rots: true, grips: SLICK, ..melts(45.) } },
             Stuff::Flesh => const { &Kin { heals: true, ..DEAD } },
             Stuff::Bone | Stuff::Wood => const { &DEAD },
             Stuff::Creeper | Stuff::Fungus => const { &Kin { yields: true, ..DULL } },
-            // Wilful iron is iron.
-            Stuff::Iron | Stuff::Wilful => const { &Kin { yields: true, ..melts(1538.) } },
+            Stuff::Iron => const { &Kin { yields: true, draws: true, ..melts(1538.) } },
+            // Wilful iron is iron, but lightning does not look for it.
+            Stuff::Wilful => const { &Kin { yields: true, ..melts(1538.) } },
             // Nothing sour touches it.
             Stuff::Gold => const { &melts(1064.) },
             // What is sour is spent on these, and they on it.
@@ -72,10 +84,14 @@ impl Stuff {
             Stuff::Sand | Stuff::Flint => const { &melts(1700.) },
             Stuff::Fireglass => const { &melts(1000.) },
             // At what heat ice melts is in the bank, as it melts into something.
-            Stuff::Ice => const { &DULL },
-            Stuff::Gem | Stuff::Lightstone | Stuff::Brick | Stuff::Sandstone | Stuff::Slate | Stuff::Gravel | Stuff::Earth | Stuff::Clay => const { &DULL },
+            Stuff::Ice => const { &Kin { grips: SLICK, ..DULL } },
+            // It gives under a foot, but nobody goes over on it until it is wet through.
+            Stuff::Clay => const { &Kin { grips_wet: Some(0.5), ..DULL } },
+            // It rolls away from under a foot, and what comes off it over a fire is poison.
+            Stuff::Quicksilver => const { &Kin { carries: true, grips: 0.5, fumes: Some(Stuff::Venom), ..DULL } },
+            Stuff::Gem | Stuff::Lightstone | Stuff::Brick | Stuff::Sandstone | Stuff::Slate | Stuff::Gravel | Stuff::Earth => const { &DULL },
             Stuff::Cloth | Stuff::Leaf | Stuff::Petal | Stuff::Bark | Stuff::Sap | Stuff::Coal | Stuff::Glimmer | Stuff::Ash => const { &DULL },
-            Stuff::Quicksilver | Stuff::Ember | Stuff::Ether | Stuff::Damp | Stuff::Void => const { &DULL },
+            Stuff::Ember | Stuff::Ether | Stuff::Damp | Stuff::Void => const { &DULL },
         }
     }
 }

@@ -631,7 +631,9 @@ impl Game {
             let held = playing && self.bot.is_none() && !(self.lab && clock.shown && clock.hand);
             *p = still_down(p, &hands.press, held);
             for e in &w.events {
-                self.held = self.held.max(match e.kind { Ev::Kill | Ev::Hurt => 0.07, Ev::Hit if e.n > 0. => 0.035, Ev::Boom | Ev::BossDead => 0.09, _ => 0. });
+                // Creatures bite each other all over the floor, and what nobody sees holds nothing.
+                let felt = matches!(e.kind, Ev::Kill | Ev::Hit) && floor == w.floor.place && felt(w, e);
+                self.held = self.held.max(match e.kind { Ev::Hurt => 0.07, Ev::Kill if felt => 0.07, Ev::Hit if felt && e.n > 0. => 0.035, Ev::Boom | Ev::BossDead => 0.09, _ => 0. });
             }
             self.far.extend(w.heard_through());
             self.events.append(&mut w.events);
@@ -907,6 +909,13 @@ fn pressed(w: &World, view: &View, p: &Input, hands: &Hands, playing: bool, help
 fn still_down(p: &Input, press: &Press, held: bool) -> Input {
     Input { mx: p.mx, my: p.my, aim: p.aim, pitch: p.pitch, sprint: p.sprint, use_held: p.use_held && held, attack: press.blow && held, combat: press.combat && held, offhand: press.offhand && held, offhand_draw: p.offhand_draw && press.offhand && held, heavy: press.heavy && held, power: press.power && held, ..Input::default() }
 }
+/// Whether a blow on somebody else lands at hand or in plain view of the player.
+fn felt(w: &World, e: &Event) -> bool {
+    let p = &w.player;
+    (e.x - p.x).hypot(e.y - p.y) < AT_HAND || gem_core::nav::clear(&w.floor, p.x, p.y, e.x, e.y, false)
+}
+/// So near, in tiles, a blow is felt whatever ledge or post is between.
+const AT_HAND: f32 = 3.;
 /// What is said just now, to be heard.
 impl Game {
     pub fn speech(&self) -> Option<gem_audio::speech::Speech> {
@@ -1292,8 +1301,9 @@ mod tests {
                 200 => g.act(Action::Swap(0, 1)),
                 300 => { g.act(Action::Pause(true)); g.act(Action::Equip(Weapon::Pistol)); }
                 310 => { g.act(Action::UseItem(1)); g.act(Action::Pause(false)); }
-                330 => { g.act(Action::Pause(true)); g.act(Action::Toss(0)); g.act(Action::Pause(false)); }
-                333 => assert!(g.world.as_ref().unwrap().lost.iter().any(|l| l.goods().is_some()), "it is out of the window and in the air"),
+                // The hands have put away what was used, and are free to throw.
+                335 => { assert!(g.world.as_ref().unwrap().player.using.is_none()); g.act(Action::Pause(true)); g.act(Action::Toss(0)); g.act(Action::Pause(false)); }
+                338 => assert!(g.world.as_ref().unwrap().lost.iter().any(|l| l.goods().is_some()), "it is out of the window and in the air"),
                 _ => {}
             }
         }
@@ -2021,6 +2031,23 @@ mod tests {
                 g.held = held;
                 let n: i32 = (0..rate * 2).map(|_| steps(&mut g, 1. / rate as f32, Input::default())).sum();
                 assert!((n - (120 - frames as i32)).abs() <= 1, "held for {held} at {rate} a second: {n} steps in two seconds");
+            }
+        }
+    }
+    /// One creature that bites another behind a wall does not stop the picture; the same bite beside the player does.
+    #[test]
+    fn a_blow_that_nobody_sees_holds_nothing() {
+        for kind in [Ev::Hit, Ev::Kill] {
+            for seen in [true, false] {
+                let mut g = alone();
+                let w = g.world.as_mut().unwrap();
+                let (px, py, f) = (w.player.x, w.player.y, &w.floor);
+                let hidden = (0..f.tiles.len()).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5))
+                    .find(|q| (q.0 - px).hypot(q.1 - py) > AT_HAND && !gem_core::nav::clear(f, px, py, q.0, q.1, false)).expect("a place behind a wall");
+                let (x, y) = if seen { (px + 1., py) } else { hidden };
+                w.events.push(Event { kind, x, y, n: 1., ..Event::default() });
+                assert_eq!(steps(&mut g, DT, Input::default()), 1);
+                assert_eq!(g.held > 0., seen, "{kind:?} at {x}, {y}");
             }
         }
     }
