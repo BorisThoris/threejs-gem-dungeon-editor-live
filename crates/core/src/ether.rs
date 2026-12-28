@@ -688,7 +688,9 @@ impl World {
     /// The same, told in heights over ground that is so high: what is struck may stand on another level.
     pub(crate) fn aimed_at(&self, angle: f32, ball: bool, ground: f32) -> Cut {
         let ((s, c), (up, flat)) = (angle.sine_cosine(), self.sim.pitch.sine_cosine());
-        let eye = V(self.player.x, self.player.y, self.player.eyes() - 0.1 + if self.floor.tall || self.player.moves_vertically() { self.player.z - ground } else { 0. });
+        let mut eye = self.sight_eye(ground);
+        // What a gun sends starts under the eye, where its barrel is.
+        if self.player.weapon.info().balls > 0 { eye.2 -= 0.1; }
         if ball { return Cut::Ball { eye, dir: V(c * flat, s * flat, up) }; }
         let (ts, tc) = self.sim.swing_tilt.sine_cosine();
         // The view's own up and right, turned by the slant of the swing.

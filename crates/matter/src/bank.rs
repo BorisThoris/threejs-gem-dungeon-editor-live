@@ -481,6 +481,9 @@ fn harder(s: Stuff) -> bool { s.row().edge >= SCRATCHES * Stuff::Iron.row().edge
 /// Whether iron that strikes it throws sparks that live long enough to light something: it is much harder, and its splinters are sharp
 /// enough to cut some off.
 pub fn sparks(s: Stuff) -> bool { harder(s) && s.breaks() == crate::breaks::Breaks::Shatters }
+/// Whether a filing of it burns as it flies: a metal that rusts does slowly in one piece what it does at once as dust. One that nothing
+/// eats comes off cold.
+pub fn fines(s: Stuff) -> bool { s.goes().metal && s.kin().yields }
 /// Whether a point turns on it: as hard as that, and it does not go to splinters.
 pub fn turns(s: Stuff) -> bool { harder(s) && s.breaks() == crate::breaks::Breaks::Blocks }
 /// Whether it comes away in sheets: it goes along a crack all at once, and is a rock, too soft to throw sparks.

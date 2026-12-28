@@ -2111,7 +2111,7 @@ fn rock_behind_a_generated_tear_can_be_picked_out() {
     let before = w.floor.clone();
     let ground = w.floor.ground_at(x as f32 + 0.5, y as f32 - 0.5);
     let aim = Input { aim: Some(std::f32::consts::FRAC_PI_2),
-        pitch: (at[2] - ground - crate::tuning::EYE_H + 0.1).arctangent2(y as f32 - w.player.y), ..Default::default() };
+        pitch: (at[2] - ground - crate::tuning::EYE_H).arctangent2(y as f32 - w.player.y), ..Default::default() };
     w.step(&Input { attack: true, ..aim });
     for _ in 0..60 { w.step(&aim); }
     let freshly_cut = w.floor.walls.removed_at(x, y).iter().filter(|g| before.walls.removed_at(x, y).binary_search(g).is_err()).any(|g| {
@@ -2501,7 +2501,7 @@ fn a_pick_recovers_the_actual_gem_grains_cut_from_a_cave() {
     let stock = |w: &World| w.player.craft.store.of(Stuff::Gem) as usize;
     let loose = |w: &World| w.grains.iter().filter(|g| g.stuff == Stuff::Gem && g.stays()).count();
     let (initial, on_floor) = (stock(&w), loose(&w));
-    let aim = Input { aim: Some(0.), pitch: (z - w.player.z - crate::tuning::EYE_H + 0.1).arctangent2(edge - stand), ..Default::default() };
+    let aim = Input { aim: Some(0.), pitch: (z - w.player.z - crate::tuning::EYE_H).arctangent2(edge - stand), ..Default::default() };
     w.step(&Input { attack: true, ..aim });
     for _ in 0..60 {
         if !w.floor.walls.removed.is_empty() { break; }

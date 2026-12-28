@@ -120,7 +120,9 @@ fn show(w: &mut World, l: &mut Learnt, s: Stuff, t: Trait) {
                     w.player.safe_until = 0.;
                     w.equip(if ball { Weapon::Pistol } else { Weapon::Sword });
                     let on = |k: usize| (8.1 + (k % 20) as f32 * 0.04, -((k / 20) as f32) * 0.05);
-                    let k = (0..400).find(|k| { let (y, pitch) = on(*k); w.floor.shows_at(6.95, y, tuning::EYE_H - 0.1 + pitch.tan() * 0.7, (-1, 0)) == s }).expect("there is some in reach");
+                    // A gun is lower than the eye that aims a blade.
+                    let eye = tuning::EYE_H - if ball { 0.1 } else { 0. };
+                    let k = (0..400).find(|k| { let (y, pitch) = on(*k); w.floor.shows_at(6.95, y, eye + pitch.tan() * 0.7, (-1, 0)) == s }).expect("there is some in reach");
                     let (y, pitch) = on(k);
                     (w.player.x, w.player.y, w.player.ready_at, w.player.charges) = (6.3, y, 0., 9);
                     play(w, l, 0.7, Input { attack: true, aim: Some(0.), pitch, ..still });

@@ -720,7 +720,7 @@ fn both_break_one_wall_from_its_two_sides() {
             let at = w.floor.walls.at(7, 8).and_then(|b| w.floor.walls.left(b).filter(|q| q.to[2] as f32 / t > 0.4 && (q.from[2] as f32) < 1.75 * t).max_by_key(|q| (q.from[2], -q.from[1])).map(|q| ((q.from[1] + q.to[1]) as f32 / 2. / t, (q.from[2] + q.to[2]) as f32 / 2. / t)));
             let (y, z) = at.map_or((8.25, 1.7), |q| (q.0.clamp(8.1, 8.9), q.1.clamp(0.3, 1.7)));
             for (k, x) in [(0, 6.4), (1, 8.6)] { puts(&mut w, k, x, y); w.by(k, |w| w.player.ready_at = 0.); }
-            let i = [0., std::f32::consts::PI].map(|aim| Input { aim: Some(aim), pitch: ((z - EYE_H + 0.1) / 0.6).atan(), ..REST });
+            let i = [0., std::f32::consts::PI].map(|aim| Input { aim: Some(aim), pitch: ((z - EYE_H) / 0.6).atan(), ..REST });
             for step in 0..54 {
                 w.step_party(&[0, 1].map(|k| Input { attack: step == 0 && who[k], ..i[k] }));
                 let mut ids: Vec<u32> = w.lost.iter().map(|l| l.id).collect();

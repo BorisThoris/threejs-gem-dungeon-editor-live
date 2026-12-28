@@ -58,12 +58,33 @@ fn the_edge_is_where_the_wound_is() {
         let on = |v: V| (v.1 / v.0 * tuning::contact::SEEN, v.2 / v.0 * tuning::contact::SEEN);
         let edge: Vec<(f32, f32)> = (2..=9).map(|k| on(at + turn.go(V(0., 0., k as f32 * 0.1)))).collect();
         let ((s, c), (up, flat)) = ((p.face + p.swing.lean.0).sin_cos(), (pitch + p.swing.lean.1).sin_cos());
-        let eye = V(p.x, p.y, tuning::EYE_H - 0.1);
+        let eye = V(p.x, p.y, p.eyes());
         let seen = |v: V| { let d = v - eye; let x = d.dot(V(c * flat, s * flat, up)); (d.dot(V(-s, c, 0.)) / x, d.dot(V(-c * up, -s * up, flat)) / x) };
         let near = gone(&w.mobs[0]).iter().map(|v| { let q = seen(*v); edge.iter().map(|e| (e.0 - q.0).hypot(e.1 - q.1)).fold(f32::MAX, f32::min) }).fold(f32::MAX, f32::min);
         println!("clad {clad}, {far} off at {pitch}: {near:.3} from the edge, at {u:.3}");
         assert!(near < 0.08, "clad {clad}, {far} off at {pitch}: the nearest place that went is {near} from the edge");
     } }
+}
+/// The point goes in on the line one looks along, from where the camera stands, whether one stands up or bends low.
+#[test]
+fn the_eye_that_aims_is_the_eye_that_sees() {
+    for low in [false, true] {
+        let mut w = before(1.2, 0., guard(false));
+        (w.mobs[0].hp, w.mobs[0].max_hp) = (90, 90);
+        w.player.weapons.push(Weapon::Spear);
+        assert!(w.equip_in(gem_core::wield::Hand::Right, Weapon::Spear).is_empty());
+        wait_for_grip(&mut w);
+        if low { (w.player.motion.low, w.player.motion.bend) = (true, 1.); }
+        let eyes = w.player.eyes();
+        assert_eq!(eyes < tuning::EYE_H, low);
+        // At the same chest from either height.
+        let pitch = ((1. - eyes) / 1.2).atan();
+        strikes(&mut w, pitch, |w| w.events.iter().any(|e| e.kind == Ev::Hit));
+        let g = gone(&w.mobs[0]);
+        assert!(!g.is_empty(), "nothing went, low {low}");
+        let over = g.iter().map(|v| v.2 - (eyes + pitch.tan() * (w.player.x - v.0))).sum::<f32>() / g.len() as f32;
+        assert!(over.abs() < 0.05, "low {low}: the hole is {over} over the line of sight");
+    }
 }
 #[test]
 fn whoever_is_struck_stops_with_the_blade_and_nothing_else_does() {

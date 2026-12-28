@@ -32,7 +32,7 @@ fn slots() -> &'static [Slot] { &plan(Figure::Ironhand).slots }
 fn left(w: &World, of: impl Fn(&Slot) -> bool) -> f32 { let (mut n, mut all) = (0, 0); for (k, s) in w.mobs[0].body.skin.iter().zip(slots()) { if of(s) { all += 1; n += k.held as u32; } } n as f32 / all as f32 }
 fn iron(s: &Slot) -> bool { s.worn && s.stuff == Stuff::Iron }
 /// Up or down to `h` on somebody `d` away.
-fn to(h: f32, d: f32) -> f32 { ((h - (tuning::EYE_H - 0.1)) / d).atan() }
+fn to(h: f32, d: f32) -> f32 { ((h - tuning::EYE_H) / d).atan() }
 fn legs(w: &World) -> f32 { left(w, |s| matches!(s.zone, Zone::LegL | Zone::LegR) && !s.worn) }
 /// One blow at `h` up him.
 fn at(arm: Weapon, dull: f32, h: f32) -> World { let mut w = meet(arm, dull, 1.2); blow(&mut w, UP, to(h, 1.2)); w }

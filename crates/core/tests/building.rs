@@ -18,7 +18,7 @@ fn a_maul_takes_grains_out_of_a_sound_wall() {
     w.lab_stand(px, py);
     w.player.weapons.push(Weapon::Maul);
     w.equip(Weapon::Maul);
-    let h = w.floor.ground_at(px, py) + gem_core::tuning::EYE_H - 0.1;
+    let h = w.floor.ground_at(px, py) + gem_core::tuning::EYE_H;
     let struck = [px, y as f32 + 1. - GRAIN * 0.5, h];
     let beside = [px, struck[1], h + GRAIN * 8.];
     let of = w.floor.stands_at(struck).unwrap().0.of;

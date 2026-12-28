@@ -342,9 +342,16 @@ impl World {
         Some(point.on(base).meets(spots, plan.grain * COVER_GRAIN, |_| true))
     }
 
+    /// The eye one sees by, which is where the camera stands. What the hand holds is aimed from there, bent low or not. Its height is told
+    /// over ground that is so high.
+    pub(crate) fn sight_eye(&self, ground: f32) -> V {
+        let p = &self.player;
+        V(p.x, p.y, p.eyes() + if self.floor.tall || p.moves_vertically() { p.z - ground } else { 0. })
+    }
+
     fn eye_on(&self, ground: f32, lean: (f32, f32)) -> Eye {
         let ((s, c), (up, flat)) = ((self.player.face + lean.0).sine_cosine(), (self.sim.pitch + lean.1).sine_cosine());
-        Eye { at: V(self.player.x, self.player.y, self.player.eyes() - 0.1 + if self.floor.tall || self.player.moves_vertically() { self.player.z - ground } else { 0. }), ahead: V(c * flat, s * flat, up), right: V(-s, c, 0.), up: V(-c * up, -s * up, flat) }
+        Eye { at: self.sight_eye(ground), ahead: V(c * flat, s * flat, up), right: V(-s, c, 0.), up: V(-c * up, -s * up, flat) }
     }
     /// Which places of it are to be met, in the world, and whether that is one of its limbs.
     fn bones_of(&mut self, m: &Mob, to: &mut Vec<(V, bool)>) {

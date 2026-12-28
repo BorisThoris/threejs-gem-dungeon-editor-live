@@ -23,7 +23,7 @@ fn walk(f: &Floor, from: (f32, f32), gates: &[usize]) -> Vec<bool> {
 fn blow(w: &mut World, y: f32, z: f32) {
     w.player.y = y;
     let far = nav::ray(&w.floor, w.player.x, y, 0., 3.).min(1.);
-    let i = Input { aim: Some(0.), pitch: ((z - EYE_H + 0.1) / far).atan(), ..Default::default() };
+    let i = Input { aim: Some(0.), pitch: ((z - EYE_H) / far).atan(), ..Default::default() };
     w.player.ready_at = 0.;
     w.step(&Input { attack: true, ..i });
     go(w, &i, 0.9);

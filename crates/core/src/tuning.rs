@@ -4331,7 +4331,8 @@ pub mod contact {
     pub const GUARD_REBUFF: f32 = 0.75;
     /// Width to look on either side of the line and height above the feet when there is no edge sample, in tiles.
     pub const COVER_WIDTH: f32 = 0.9;
-    pub const COVER_SHOULDER: f32 = 0.55;
+    /// How far under the eye the shoulder is, in tiles.
+    pub const COVER_SHOULDER: f32 = 0.65;
     /// Maximum horizontal distance for a thrust to converge on a grain under the sight.
     pub const POINT_SIGHT: f32 = 1.4;
     /// The wrist follows a struck point this far from the sight, in radians.

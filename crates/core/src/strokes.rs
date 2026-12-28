@@ -50,7 +50,7 @@ impl World {
     fn reaches(&self, reach: f32, arc: f32) -> Vec<(f32, Hit, f32)> {
         let p = &self.player;
         let mut hits = vec![];
-        let eye = p.z + crate::tuning::EYE_H;
+        let eye = p.z + p.eyes();
         let mut test = |x: f32, y: f32, z: f32, r: f32, hit: Hit| {
             let (dx, dy) = (x - p.x, y - p.y);
             let d = dx.hypotenuse(dy);

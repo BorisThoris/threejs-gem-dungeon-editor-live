@@ -9,7 +9,7 @@ use crate::nav;
 use crate::rng::Rng;
 use crate::shove::Shove;
 use crate::state::*;
-use crate::tuning::{EYE_H, building::*, frame::LOOSENS};
+use crate::tuning::{building::*, frame::LOOSENS};
 use crate::support::{Load, On, Rest, rests};
 use gem_matter::{Stuff, V};
 
@@ -317,7 +317,7 @@ impl World {
             return true;
         }
         let Some(m) = hole.or_else(|| meets(&self.floor, x, y, face, reach)) else { return false };
-        let h = (EYE_H - 0.1 + self.sim.pitch.tangent() * m.far).clamp(0.1, 2.4);
+        let h = (self.player.eyes() + self.sim.pitch.tangent() * m.far).clamp(0.1, 2.4);
         let (hx, hy) = (x + face.cosine() * (m.far - 0.05), y + face.sine() * (m.far - 0.05));
         // How deep it goes is for what the wall is made of; what the blow itself meets is the grain there, and that may be mortar.
         let (sx, sy) = SIDES[m.side as usize];
@@ -522,7 +522,7 @@ fn a_cracked_wall_loses_grains_before_it_loses_a_block() {
         SIDES.into_iter().enumerate().find_map(|(side, (dx, dy))| {
             let (x, y) = (k.x as f32 + 0.5 + dx as f32, k.y as f32 + 0.5 + dy as f32);
             if !f.tile(x, y).open() || f.flags[f.idx(x, y)] & SOLID != 0 { return None; }
-            let at = [k.x as f32 + 0.5 + dx as f32 * (0.5 - GRAIN / 2.), k.y as f32 + 0.5 + dy as f32 * (0.5 - GRAIN / 2.), f.ground_at(x, y) + EYE_H - 0.1];
+            let at = [k.x as f32 + 0.5 + dx as f32 * (0.5 - GRAIN / 2.), k.y as f32 + 0.5 + dy as f32 * (0.5 - GRAIN / 2.), f.ground_at(x, y) + crate::tuning::EYE_H];
             f.stands_at(at)?;
             Some((at, Meets { x: k.x, y: k.y, side: side as u8, along: 0.5, far: 0.5 }))
         }).map(|(at, m)| (w, at, m))
@@ -562,7 +562,7 @@ fn a_pick_chips_a_generated_foothill_cave_and_keeps_the_cliff_cap() {
             let front = ((y + out.1) * f.w + x + out.0) as usize;
             if approach[front] == u16::MAX || from_stair[front] == u16::MAX || !w.grain_wall(x, y) { return None; }
             let at = (x as f32 + 0.5 + out.0 as f32, y as f32 + 0.5 + out.1 as f32);
-            let z = f.ground_at(at.0, at.1) + EYE_H - 0.1;
+            let z = f.ground_at(at.0, at.1) + crate::tuning::EYE_H - 0.1;
             let of = f.rock_at(x as f32 + 0.5 + out.0 as f32 * 0.45, y as f32 + 0.5 + out.1 as f32 * 0.45, z);
             matches!(of.breaks(), Breaks::Blocks | Breaks::Shatters).then_some((x, y, out))
         }))?;
@@ -614,7 +614,7 @@ fn the_courtyard_masonry_chips_locally() {
     w.player.face = std::f32::consts::PI;
     w.player.weapons.push(Weapon::Maul);
     w.equip(Weapon::Maul);
-    let h = w.floor.ground_at(48.5, 48.5) + EYE_H - 0.1;
+    let h = w.floor.ground_at(48.5, 48.5) + crate::tuning::EYE_H;
     let hit = [48. - GRAIN * 0.5, 48.5, h];
     let deep = [48. - GRAIN * 6.5, 48.5, h];
     let before = w.floor.stands_at(deep).unwrap().0.id;
