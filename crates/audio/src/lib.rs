@@ -38,6 +38,13 @@ pub use scene::{Ears, Scene, listen};
 use gem_core::{Ev, Event, View, World};
 use voice::{HERE, Place};
 
+/// For so many noises in a frame it is worked out what the faces round them give back, and only for what is this loud. Whatever else
+/// there is comes back from the faces round the ears.
+const THROWN: usize = 6;
+const LOUD: f32 = 0.02;
+/// How many places are kept in mind in which pieces have come down, for when their turn to be heard comes.
+const FELL: usize = 16;
+
 /// Turns frames of the game into commands. Separate from `Sound` so a run can be rendered to a file.
 #[derive(Default)]
 pub struct Listener { ears: Ears, /// When each kind last sounded, by `Ev as usize`, on `clock`.
@@ -45,7 +52,8 @@ pub struct Listener { ears: Ears, /// When each kind last sounded, by `Ev as usi
     purse: Option<(f32, f32, f32, f32)>, /// Pieces of things that have come down.
     heap: heap::Heap, /// And that have come apart.
     breaking: heap::Heap, /// How near the last syllable was, and seconds since.
-    speech: (f32, f32), voice: Option<speech::Speech> }
+    speech: (f32, f32), voice: Option<speech::Speech>, /// Where the last pieces came down, and how that was heard.
+    fell: std::collections::VecDeque<(Place, f32, f32)> }
 /// Seconds after a syllable for which somebody is still speaking, and that it then takes to be over.
 const SPEAKS: (f32, f32) = (0.35, 0.5);
 impl Listener {
@@ -66,7 +74,9 @@ impl Listener {
         });
         // The scene first: a gem's chord is built on the alarm it has just caused.
         send(Cmd::Scene(scene));
+        if let Some((v, at)) = &voice && let Some(w) = world && at.gain >= LOUD && let Some(n) = self.ears.echoes(&w.floor, v.x, v.y) { send(Cmd::Near(n)); }
         send(Cmd::Speech(voice));
+        let mut thrown = 0;
         if let Some((kind, s)) = self.pour.take() { send(Cmd::Pour(kind, s)); }
         // Grains arrive a few a step for as long as there are any, and are heard a handful at a time.
         for e in events.iter().filter(|e| e.kind == Ev::Unravel) {
@@ -81,13 +91,25 @@ impl Listener {
             for e in events {
                 let heap = match e.kind { Ev::PieceDown => &mut self.heap, Ev::ComesApart => &mut self.breaking, _ => continue };
                 let at = hear(e.x, e.y);
-                if at.gain >= 0.004 && let Some(n) = touch::heard(w, e) { heap.add(touch::Touch::of(n), at); }
+                if at.gain >= 0.004 && let Some(n) = touch::heard(w, e) {
+                    heap.add(touch::Touch::of(n), at);
+                    if self.fell.len() == FELL { self.fell.pop_front(); }
+                    self.fell.push_back((at, e.x, e.y));
+                }
             }
             let slides = self.heap.slides(w, if paused { 0. } else { dt }, hear);
-            self.heap.next(dt, heap::APART, |t, at| send(Cmd::Play { ev: Ev::PieceDown, n: t.pack(), at }));
-            self.breaking.next(dt, heap::BREAKS, |t, at| send(Cmd::Play { ev: Ev::ComesApart, n: t.pack(), at }));
+            // The heaps keep how a piece was heard, and that says which it was.
+            let (ears, fell) = (&self.ears, &self.fell);
+            let mut near = |at: &Place| {
+                if thrown == THROWN || at.gain < LOUD { return None; }
+                let (_, x, y) = fell.iter().rev().find(|p| p.0 == *at)?;
+                thrown += 1;
+                ears.echoes(&w.floor, *x, *y)
+            };
+            self.heap.next(dt, heap::APART, |t, at| { if let Some(n) = near(&at) { send(Cmd::Near(n)); } send(Cmd::Play { ev: Ev::PieceDown, n: t.pack(), at }); });
+            self.breaking.next(dt, heap::BREAKS, |t, at| { if let Some(n) = near(&at) { send(Cmd::Near(n)); } send(Cmd::Play { ev: Ev::ComesApart, n: t.pack(), at }); });
             if let Some((t, at)) = slides { send(Cmd::Play { ev: Ev::PieceDown, n: t.pack(), at }); }
-        } else { (self.heap, self.breaking) = Default::default(); }
+        } else { (self.heap, self.breaking) = Default::default(); self.fell.clear(); }
         for e in events.iter().filter(|e| !matches!(e.kind, Ev::Unravel | Ev::Grain | Ev::PieceDown | Ev::ComesApart)).chain(&handful) {
             if e.kind == Ev::Speaks && e.mob.is_some() { continue; }
             if e.floor_pickup().is_some_and(|p| world.is_some_and(|w| p.seat != w.seated())) { continue; }
@@ -109,6 +131,7 @@ impl Listener {
             let size = if e.kind == Ev::Shed { 0.55 + 0.45 * (e.cells as f32 / 300.).min(1.) }
                 else if e.charged_swing() { 1.22 } else { 1. };
             let touch = world.and_then(|w| touch::heard(w, e));
+            if let Some(w) = world && m.reach > 0. && at.gain >= LOUD && thrown < THROWN { thrown += 1; if let Some(n) = self.ears.echoes(&w.floor, e.x, e.y) { send(Cmd::Near(n)); } }
             if let Some((_, _, f)) = cry::of(e.kind, e.n) && let Some(w) = world { send(Cmd::Throat(cry::whose(w, e, f))); }
             if let Some((cry, loud, t)) = world.and_then(|w| cry::struck(w, e)) { send(Cmd::Cry(cry, t, Place { gain: at.gain.min(1.), ..at }, loud)); }
             let n = match e.kind { Ev::Pour => patches::much(e.n, e.cells as f32 / 30.), Ev::Clink => patches::much(e.n, e.cells as f32 / 100.), Ev::Kick => 0., Ev::BowDraws => e.bow_release().map_or(e.n, |(_, draw)| 2.5 + 0.4 * draw), _ => e.n };

@@ -1,7 +1,10 @@
 //! The first few echoes: what the nearest faces give back, one by one, before the rest has run together into a tail. They say how
-//! large a place is sooner than the tail does. Six places to read from in one line of the past.
+//! large a place is sooner than the tail does. Six places to read from in one line of the past: one such line for what sounds all
+//! along, by the faces round the ears, and a few (`Nooks`) for single noises, each by the faces round the place it was made in.
 
 use crate::dsp::*;
+use crate::rate::Down;
+use crate::voice::{Bus, LINES};
 
 const LINE: usize = 1 << 14;
 /// One echo as it is heard: samples behind, how much, on which side, and the corner its face damps it above.
@@ -14,6 +17,14 @@ struct Now { late: f32, l: f32, r: f32, lp: f32 }
 pub struct Taps { sr: f32, buf: Vec<f32>, w: usize, now: [Now; TAPS] }
 impl Taps {
     pub fn new(sr: f32) -> Taps { Taps { sr, buf: vec![0.; LINE], w: 0, now: [Now::default(); TAPS] } }
+    /// Forgets all that was said, and is at once where `to` has it: for a noise after a silence.
+    fn begin(&mut self, to: &[Tap; TAPS], gain: f32) {
+        self.buf.fill(0.);
+        for (n, t) in self.now.iter_mut().zip(to) {
+            let (a, b) = crate::voice::sides(t.pan);
+            *n = Now { late: (t.late * self.sr).clamp(1., (LINE - 2 * BLOCK) as f32), l: t.gain * a * gain, r: t.gain * b * gain, lp: 0. };
+        }
+    }
     /// Adds what `send` left behind to `l` and `r`. `late` of each is in seconds.
     pub fn run(&mut self, send: &Buf, to: &[Tap; TAPS], l: &mut Buf, r: &mut Buf, gain: f32) {
         for (i, x) in send.iter().enumerate() { self.buf[(self.w + i) & (LINE - 1)] = *x; }
@@ -55,6 +66,80 @@ impl Taps {
         }
         self.w = (self.w + BLOCK) & (LINE - 1);
     }
+}
+
+/// Lines for noises that come and go. The last three belong to what meets, to whoever cries and to whoever speaks.
+const SHOTS: usize = LINES - 3;
+pub const MEETS: u8 = LINES as u8 - 2;
+pub const CRIES: u8 = LINES as u8 - 1;
+pub const SPEAKS: u8 = LINES as u8;
+/// Two noises whose faces are as far off as each other, to so many seconds, are in one place.
+const SAME: f32 = 0.0015;
+/// How strong an echo is against what it is an echo of. All that faces give back at once would stand before the noise itself.
+const STRONG: f32 = 0.5;
+
+struct Nook { taps: Taps, to: [Tap; TAPS], full: [f32; 2 * BLOCK], down: Down, /// Seconds until the last of it has come back.
+    left: f32, /// Something came in at the full rate in this pair of blocks.
+    fed: bool }
+/// A few places at once in which something has just been heard. Each is worked out only while there is something in it.
+pub struct Nooks { of: [Nook; LINES], sr: f32 }
+impl Nooks {
+    pub fn new(sr: f32) -> Nooks { Nooks { of: std::array::from_fn(|_| Nook { taps: Taps::new(sr), to: Default::default(), full: [0.; 2 * BLOCK], down: Down::default(), left: 0., fed: false }), sr } }
+    /// Whether nothing sounds in a line.
+    pub fn over(&self, line: u8) -> bool { (line as usize).checked_sub(1).and_then(|k| self.of.get(k)).is_none_or(|n| n.left <= 0.) }
+    /// How many are being worked out.
+    pub fn busy(&self) -> usize { self.of.iter().filter(|n| n.left > 0.).count() }
+    /// A line for a noise that begins in `late` seconds: the one of that very place, or one that is over, or the one that is over soonest.
+    pub fn shot(&mut self, to: &[Tap; TAPS], late: f32) -> u8 {
+        let same = |n: &Nook| n.left > 0. && n.to.iter().zip(to).all(|(a, b)| (a.gain == 0.) == (b.gain == 0.) && (a.late - b.late).abs() < SAME);
+        let shots = &self.of[..SHOTS];
+        let k = shots.iter().position(same).unwrap_or_else(|| (0..SHOTS).min_by(|a, b| shots[*a].left.total_cmp(&shots[*b].left)).unwrap_or(0));
+        self.set(k as u8 + 1, to, late);
+        k as u8 + 1
+    }
+    /// The faces round that line are these now. One in which something still sounds goes over to them bit by bit.
+    pub fn set(&mut self, line: u8, to: &[Tap; TAPS], late: f32) {
+        let Some(n) = (line as usize).checked_sub(1).and_then(|k| self.of.get_mut(k)) else { return };
+        let finite = |t: &Tap| t.late.is_finite() && t.gain.is_finite() && t.pan.is_finite() && t.cut.is_finite();
+        n.to = to.map(|t| if finite(&t) { Tap { gain: t.gain.clamp(0., 1.), ..t } } else { Tap::default() });
+        n.wakes();
+        n.left = n.left.max(if late.is_finite() { late.clamp(0., 1.) } else { 0. } + n.tail());
+    }
+    /// Half a pair of blocks at the full rate, the second of them if `odd`.
+    pub fn feed(&mut self, bus: &Bus, odd: bool) {
+        let o = odd as usize * BLOCK;
+        for (n, b) in self.of.iter_mut().zip(&bus.near) {
+            let any = b.iter().any(|x| *x != 0.);
+            if any { n.wakes(); n.fed = true; }
+            if n.left > 0. { n.full[o..o + BLOCK].copy_from_slice(b); }
+        }
+    }
+    /// The pair is whole: what comes back of it, and of what `low` has at half the rate, goes into `low`.
+    pub fn run(&mut self, low: &mut Bus) {
+        for k in 0..LINES {
+            let n = &mut self.of[k];
+            if low.near[k].iter().any(|x| *x != 0.) { n.wakes(); }
+            if n.left <= 0. { continue; }
+            let mut b = [0.; BLOCK];
+            n.down.run(&n.full, &mut b);
+            for (b, x) in b.iter_mut().zip(&low.near[k]) { *b += x; }
+            n.left -= BLOCK as f32 / self.sr;
+            if n.fed || b.iter().any(|x| x.abs() > 1e-6) { n.left = n.left.max(n.tail()); }
+            n.fed = false;
+            let Nook { taps, to, .. } = n;
+            taps.run(&b, to, &mut low.l, &mut low.r, STRONG);
+        }
+    }
+}
+impl Nook {
+    /// Something is heard in it after a silence.
+    fn wakes(&mut self) {
+        if self.left > 0. { return; }
+        self.taps.begin(&self.to, STRONG);
+        (self.down, self.full, self.left) = (Down::default(), [0.; 2 * BLOCK], self.tail());
+    }
+    /// Until the farthest face has answered, and a line that was taken over has let go of the last one.
+    fn tail(&self) -> f32 { self.to.iter().fold(0f32, |a, t| a.max(t.late)) + 0.2 }
 }
 
 #[cfg(test)]
