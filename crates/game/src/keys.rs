@@ -3,7 +3,7 @@
 use gem_ui::{Bind, Tool};
 use winit::keyboard::KeyCode::{self, *};
 
-pub(crate) const VERSION: u8 = 6;
+pub(crate) const VERSION: u8 = 7;
 
 /// A key's code is its place here, plus one. Append only: saved settings refer to it.
 const KEYS: &[(KeyCode, &str)] = &[
@@ -28,7 +28,7 @@ pub fn digit(k: KeyCode) -> Option<u8> {
 
 fn default_for(b: Bind) -> u16 {
     code(match b {
-        Bind::Up => KeyW, Bind::Down => KeyS, Bind::Left => KeyA, Bind::Right => KeyD, Bind::Sprint => ShiftLeft, Bind::Use => KeyE, Bind::Attack => KeyR, Bind::Kick => KeyK,
+        Bind::Up => KeyW, Bind::Down => KeyS, Bind::Left => KeyA, Bind::Right => KeyD, Bind::Sprint => ShiftLeft, Bind::Use => KeyE, Bind::Attack => KeyR, Bind::Kick => KeyF,
         Bind::Lamp => KeyL, Bind::Bar => KeyB, Bind::Mark => KeyH, Bind::DropKey => KeyX, Bind::Inventory => KeyI, Bind::Slot1 => Digit1, Bind::Slot2 => Digit2, Bind::Slot3 => Digit3, Bind::Slot4 => Digit4, Bind::NextWeapon => KeyT, Bind::Power => KeyC, Bind::Heavy => KeyV, Bind::Quick => KeyZ, Bind::Offhand => KeyQ, Bind::Throw => KeyG, Bind::Jump => Space, Bind::Low => ControlLeft, Bind::Guard => KeyU, Bind::ThrowItem => KeyY,
     }).unwrap_or(0)
 }
@@ -45,7 +45,7 @@ pub fn fill(keys: &mut [u16; Bind::ALL.len()]) {
         let own = default_for(Bind::ALL[i]);
         let reserved = |k| Bind::ALL.iter().any(|b| default_for(*b) == k);
         keys[i] = if !keys.contains(&own) { own } else {
-            (1..=KEYS.len() as u16).find(|k| !keys.contains(k) && !reserved(*k) && (Bind::ALL[i] != Bind::Kick || code(KeyF) != Some(*k))).unwrap_or(own)
+            (1..=KEYS.len() as u16).find(|k| !keys.contains(k) && !reserved(*k) && (Bind::ALL[i] != Bind::Kick || code(KeyK) != Some(*k))).unwrap_or(own)
         };
     }
 }
@@ -59,16 +59,19 @@ pub fn moved(keys: &mut [u16; Bind::ALL.len()], version: u8) {
         keys[Bind::Throw as usize] = 0;
     }
     let is = |keys: &[u16], b: Bind, k| code(k) == Some(keys[b as usize]);
-    if is(keys, Bind::Kick, KeyF) { keys[Bind::Kick as usize] = 0; }
-    if version >= 3 { return; }
-    let old_kick = version == 0 && is(keys, Bind::Kick, KeyQ);
-    let old_lamp = old_kick && is(keys, Bind::Lamp, KeyF);
-    for (bind, old) in [(Bind::Attack, KeyT), (Bind::NextWeapon, KeyR),
-        (Bind::Lamp, KeyQ), (Bind::Offhand, KeyF), (Bind::Low, KeyN)] {
-        if is(keys, bind, old) { keys[bind as usize] = 0; }
+    if version < 3 {
+        let old_kick = version == 0 && is(keys, Bind::Kick, KeyQ);
+        let old_lamp = old_kick && is(keys, Bind::Lamp, KeyF);
+        for (bind, old) in [(Bind::Attack, KeyT), (Bind::NextWeapon, KeyR),
+            (Bind::Lamp, KeyQ), (Bind::Offhand, KeyF), (Bind::Low, KeyN)] {
+            if is(keys, bind, old) { keys[bind as usize] = 0; }
+        }
+        if old_kick { keys[Bind::Kick as usize] = 0; }
+        if old_lamp { keys[Bind::Lamp as usize] = 0; }
     }
-    if old_kick { keys[Bind::Kick as usize] = 0; }
-    if old_lamp { keys[Bind::Lamp as usize] = 0; }
+    if is(keys, Bind::Kick, KeyK) && !keys.contains(&default_for(Bind::Kick)) {
+        keys[Bind::Kick as usize] = default_for(Bind::Kick);
+    }
 }
 
 /// The inspector's keys. None of them is in `KEYS`, so nobody can have bound one to anything else.
@@ -102,7 +105,7 @@ mod tests {
         keys[Bind::Mark as usize] = c(KeyY);
         super::moved(&mut keys, 2);
         super::fill(&mut keys);
-        for (bind, key) in [(Bind::Attack, KeyR), (Bind::NextWeapon, KeyT), (Bind::Kick, KeyK),
+        for (bind, key) in [(Bind::Attack, KeyR), (Bind::NextWeapon, KeyT), (Bind::Kick, KeyF),
             (Bind::Lamp, KeyL), (Bind::Offhand, KeyQ), (Bind::Low, ControlLeft), (Bind::Mark, KeyY)] {
             assert_eq!(keys[bind as usize], c(key), "{bind:?}");
         }
@@ -112,19 +115,22 @@ mod tests {
         original[Bind::Throw as usize] = c(KeyM);
         super::moved(&mut original, 0);
         super::fill(&mut original);
-        assert_eq!((original[Bind::Kick as usize], original[Bind::Lamp as usize]), (c(KeyK), c(KeyJ)));
+        assert_eq!((original[Bind::Kick as usize], original[Bind::Lamp as usize]), (c(KeyF), c(KeyJ)));
         assert_eq!((original[Bind::Throw as usize], original[Bind::ThrowItem as usize]), (c(KeyG), c(KeyM)));
         keys[Bind::Kick as usize] = c(KeyF);
         super::moved(&mut keys, 3);
         super::fill(&mut keys);
-        assert_eq!(keys[Bind::Kick as usize], c(KeyK));
+        assert_eq!(keys[Bind::Kick as usize], c(KeyF));
         assert_eq!(keys[Bind::Offhand as usize], c(KeyQ));
 
-        keys[Bind::Bar as usize] = c(KeyK);
-        keys[Bind::Kick as usize] = c(KeyF);
-        super::moved(&mut keys, 5);
+        keys[Bind::Bar as usize] = c(KeyF);
+        keys[Bind::Kick as usize] = c(KeyK);
+        super::moved(&mut keys, 6);
         super::fill(&mut keys);
-        assert_eq!(keys[Bind::Bar as usize], c(KeyK));
+        assert_eq!(keys[Bind::Bar as usize], c(KeyF));
+        assert_eq!(keys[Bind::Kick as usize], c(KeyK));
+        keys[Bind::Kick as usize] = 0;
+        super::fill(&mut keys);
         assert!(![c(KeyF), c(KeyK)].contains(&keys[Bind::Kick as usize]));
 
         keys[Bind::Kick as usize] = c(KeyY);
@@ -133,12 +139,12 @@ mod tests {
     }
 
     #[test]
-    fn saved_kick_on_f_moves_to_k_without_moving_the_throw_keys() {
+    fn saved_kick_on_k_moves_to_f_without_moving_the_throw_keys() {
         use gem_ui::Bind;
         use winit::keyboard::KeyCode::*;
         let c = |k| super::code(k).unwrap();
         let mut keys = [0; Bind::ALL.len()];
-        keys[Bind::Kick as usize] = c(KeyF);
+        keys[Bind::Kick as usize] = c(KeyK);
         keys[Bind::Throw as usize] = c(KeyM);
         let keys = keys.map(|n| n.to_string()).join(",");
         let load = |version| {
@@ -146,10 +152,10 @@ mod tests {
             super::fill(&mut s.keys);
             s.keys
         };
-        let old = load(5);
-        assert_eq!(old[Bind::Kick as usize], c(KeyK));
+        let old = load(6);
+        assert_eq!(old[Bind::Kick as usize], c(KeyF));
         assert_eq!(old[Bind::Throw as usize], c(KeyM));
-        assert_eq!(load(super::VERSION)[Bind::Kick as usize], c(KeyF));
+        assert_eq!(load(super::VERSION)[Bind::Kick as usize], c(KeyK));
     }
 
     #[test]
