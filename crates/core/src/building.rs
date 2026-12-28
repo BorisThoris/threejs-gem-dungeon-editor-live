@@ -203,11 +203,12 @@ impl Floor {
 impl World {
     /// Something hard meets a wall `h` above the ground in front of it.
     pub(crate) fn mar(&mut self, m: Meets, h: f32, force: f32) {
-        self.wall_impact(m, h, force, 1., false);
+        self.wall_impact(m, h, force, 1., false, DUST_CRUSHED);
     }
 
     /// `wider`: how many times as much comes out at the place itself as a blow of that force takes.
-    fn wall_impact(&mut self, m: Meets, h: f32, force: f32, wider: f32, cuts_grains: bool) {
+    /// `fine`: the share of what comes loose that goes up as dust.
+    fn wall_impact(&mut self, m: Meets, h: f32, force: f32, wider: f32, cuts_grains: bool, fine: f32) {
         let s = SIDES[m.side as usize];
         let g = self.floor.ground_at((m.x + s.0) as f32 + 0.5, (m.y + s.1) as f32 + 0.5);
         let r = (CHIP * (force * wider).cube_root()).smaller(CHIP_MOST);
@@ -229,7 +230,7 @@ impl World {
         let r = r * scar;
         let chip = Chip { side: m.side, along: m.along, h: g + h, r };
         if (cuts_grains || abrasion && r >= gem_matter::GRAIN) && stone && crate::crumbs::settles_as(of).is_some() {
-            self.loosen_wall_grains(m.x, m.y, chip, (of, rgb), place, way, speed);
+            self.loosen_wall_grains(m.x, m.y, chip, (of, rgb), place, way, speed, fine);
         } else if !(cave || stone) {
             let out = self.building.mark(m.x, m.y, chip);
             let real = self.wall_yields((of, rgb), out, place, way, speed);
@@ -257,7 +258,7 @@ impl World {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn loosen_wall_grains(&mut self, x: i32, y: i32, chip: Chip, (face, rgb): (gem_matter::Stuff, [u8; 3]), at: (f32, f32, f32), way: f32, speed: f32) {
+    fn loosen_wall_grains(&mut self, x: i32, y: i32, chip: Chip, (face, rgb): (gem_matter::Stuff, [u8; 3]), at: (f32, f32, f32), way: f32, speed: f32, fine: f32) {
         if chip.r <= 0. { return; }
         let mut counts = self.wall_grains(x, y, chip);
         let gems = std::mem::take(&mut counts[Stuff::Gem as usize]);
@@ -269,8 +270,21 @@ impl World {
         }
         for (of, n) in gem_matter::Stuff::ALL.into_iter().zip(counts).filter(|(_, n)| *n > 0) {
             let colour = if of == face { rgb } else { of.rgb().unwrap_or(rgb) };
+            let n = n - self.wall_dusts(of, n, at, way, fine);
             self.wall_yields((of, colour), n as f32 * gem_matter::GRAIN.raised(3), at, way, speed);
         }
+    }
+
+    /// Of so many grains that came loose at a place, `at.2` over the ground, a share hangs in the air before it lies, if they are of a stuff
+    /// that does. Says how many: they come down out of there.
+    pub(crate) fn wall_dusts(&mut self, of: Stuff, n: u32, at: (f32, f32, f32), way: f32, share: f32) -> u32 {
+        if crate::smoke::kind_of(of).and_then(crate::smoke::settles).is_none() { return 0; }
+        let up = (n as f32 * share).smaller(DUST_MOST) as u32;
+        if up > 0 {
+            let (x, y) = self.within(at.0, at.1);
+            self.billow(of, V(x, y, at.2), up as f32 / crate::tuning::gas::DUST_GRAINS, DUST_EACH, V(way.cosine() * DUST_FLUNG, way.sine() * DUST_FLUNG, 0.));
+        }
+        up
     }
 
     /// So much has come out of a wall, in cubic tiles, and no more or less than that is there now: a few chips fly, and whoever is quick
@@ -333,7 +347,7 @@ impl World {
         let mut goes = self.digs_into(of);
         let cracked = self.building.weak_at(m.x, m.y).is_some() || self.yard_grain_wall(m.x, m.y);
         if cracked { goes = goes.larger(1.); }
-        let (mut cuts_grains, mut wider) = (false, 1.);
+        let (mut cuts_grains, mut wider, mut fine) = (false, 1., DUST_CUT);
         if !self.sim.fist && self.grain_wall(m.x, m.y) {
             use gem_matter::breaks::Breaks;
             let force = self.sim.force.unwrap_or_else(|| self.wields());
@@ -342,6 +356,7 @@ impl World {
             let crushes = brittle && force.blunt >= force.edge + force.point;
             cuts_grains = crushes || brittle && self.digs() > 0. || how == Breaks::Splinters && force.edge > force.blunt || how == Breaks::Gives;
             if crushes {
+                fine = DUST_CRUSHED;
                 let (dx, dy) = SIDES[m.side as usize];
                 let into = (dx as f32 * face.cosine() + dy as f32 * face.sine()).abs();
                 if cracked { goes += (CRACK_CRUSH * force.heft().sqrt() * into).smaller(1.); }
@@ -349,7 +364,7 @@ impl World {
                 else { wider += crate::tuning::arms::SOUND_CRUSH * force.heft() * into; }
             }
         }
-        self.wall_impact(m, h, damage as f32 * goes, wider, cuts_grains);
+        self.wall_impact(m, h, damage as f32 * goes, wider, cuts_grains, fine);
         self.codex_saw(met, crate::codex::Trait::Blade, hx, hy);
         // Stone all the way: nothing is harder on an edge.
         if let Some(e) = &mut self.sim.edge { e.1 = 1.; }
@@ -382,7 +397,7 @@ impl World {
                 let way = (s.1 as f32).arctangent2(s.0 as f32);
                 let at = (at.0, at.1, up);
                 if self.grain_wall(bx, by) {
-                    if crate::crumbs::settles_as(of.0).is_some() { self.loosen_wall_grains(bx, by, chip, of, at, way, 2.); }
+                    if crate::crumbs::settles_as(of.0).is_some() { self.loosen_wall_grains(bx, by, chip, of, at, way, 2., DUST_BLAST); }
                 } else if !self.floor.cave_rock_face(bx, by, s) {
                     let out = self.building.mark(bx, by, chip);
                     self.wall_yields(of, out, at, way, 2.);

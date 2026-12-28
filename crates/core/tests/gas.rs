@@ -39,7 +39,7 @@ fn whatever_the_bank_lets_hang_in_the_air_is_in_the_field() {
 #[test]
 fn a_scene_keeps_its_air_and_a_rubbed_out_place_has_none() {
     let mut w = room();
-    for (s, x) in HANGS.into_iter().zip([4.5, 6.5, 8.5, 10.5, 12.5]) { put(&mut w, s, x, 5.5, 4., 0.8); }
+    for (s, x) in HANGS.into_iter().zip([4.5, 6.5, 8.5, 10.5, 12.5, 14.5]) { put(&mut w, s, x, 5.5, 4., 0.8); }
     let text = w.lab_text(5, scene::Place::Own);
     let (v, ..) = World::lab_read(&text).unwrap();
     v.audit().unwrap();
@@ -797,4 +797,44 @@ fn air_ends_at_the_edge_of_the_land() {
         assert_eq!(last, wide - 1, "it never got to the edge, and this shows nothing");
         assert_eq!(over, 0, "it came out on the other side");
     }
+}
+
+/// Whoever is behind a wall as it comes down is not seen at once.
+#[test]
+fn a_wall_that_comes_down_hides_whoever_is_behind_it_for_a_while() {
+    let faced = |w: &World| { let k = &w.building.weak[0]; w.floor.faced((k.y * w.floor.w + k.x) as usize) == Stuff::Stone };
+    let mut w = (1..80).map(World::lab_weak).find(faced).expect("a cracked wall of stone");
+    let (a, on) = (w.player.face, w.floor.ground_at(w.player.x, w.player.y));
+    let far = |k: &building::Weak| (k.x as f32 + 0.5 - w.player.x).hypot(k.y as f32 + 0.5 - w.player.y);
+    let k = *w.building.weak.iter().min_by(|p, q| far(p).total_cmp(&far(q))).unwrap();
+    let (x, y) = (k.x as f32 + 0.5, k.y as f32 + 0.5);
+    let hides = |w: &World| { let to = |d: f32, h: f32| (x + a.cos() * d, y + a.sin() * d, on + h); w.air_hides(to(-3., 1.25), to(3., 1.2)) };
+    let open = |w: &World| w.floor.tile(x, y).open();
+    assert!(!hides(&w));
+    for _ in 0..40 {
+        if open(&w) { break; }
+        stand(&mut w, x - a.cos() * 1.1, y - a.sin() * 1.1);
+        for j in 0..60 { if open(&w) { break; } w.player.lives = 9; w.step(&Input { attack: j == 0, aim: Some(a), ..Default::default() }); }
+    }
+    assert!(open(&w), "it came down");
+    let mut hid = 0;
+    for _ in 0..120 { hid += hides(&w) as u32; wait(&mut w, 1. / 60.); }
+    println!("GAS dust hides for {hid} of 120 steps");
+    assert!(hid > 30, "{hid}");
+    wait(&mut w, 60.);
+    assert!(!hides(&w), "it has come down");
+}
+#[test]
+fn dust_comes_down_as_what_it_was() {
+    let mut w = room();
+    let had = w.pools.all_of(Stuff::Gravel);
+    put(&mut w, Stuff::Stone, 9.5, 6.5, 4., 0.9);
+    let came = all(&w, Stuff::Stone);
+    assert!(came > 3.9);
+    wait(&mut w, 90.);
+    assert_eq!(all(&w, Stuff::Stone), 0.);
+    // Grains in it, and how much of a cell one of them is.
+    let want = came * DUST_GRAINS * gem_matter::GRAIN.powi(3) * tuning::wet::CELLS.pow(2) as f32 / tuning::heaps::HIGH;
+    let lies = w.pools.all_of(Stuff::Gravel) - had;
+    assert!((lies / want - 1.).abs() < 0.05, "{lies} lie there, of {want}");
 }

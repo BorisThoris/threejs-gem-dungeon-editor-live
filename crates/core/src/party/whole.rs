@@ -16,8 +16,10 @@ pack!(Seat { player, delver, prompt, notice, notice_at, fate, haven, under, air,
 pack!(Aside { place, after, lamps });
 pack!(After { mob, seat, till });
 
-const HEAD: &str = "party5";
-/// The same, from when two that meet were known by their place in the table.
+const HEAD: &str = "party6";
+/// The same, from before dust hung in the air.
+const DUSTLESS: &str = "party5";
+/// And from when two that meet were known by their place in the table.
 const PLACED: &str = "party4";
 
 impl World {
@@ -56,14 +58,14 @@ impl World {
     pub fn party_again(text: &str) -> Option<World> {
         let mut words = text.trim_end().splitn(3, ' ');
         let (head, of, all) = (words.next()?, words.next()?, words.next()?);
-        if ![HEAD, PLACED].contains(&head) || of != format!("{:016x}", sum(&[all])) { return None; }
-        World::party_unpack_version(&miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?, head == PLACED)
+        if ![HEAD, DUSTLESS, PLACED].contains(&head) || of != format!("{:016x}", sum(&[all])) { return None; }
+        World::party_unpack_version(&miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?, head == PLACED, head != HEAD)
     }
     /// Whoever leads a party can send anything, with the right sum under it: what comes of it can be played, or is None.
-    pub fn party_unpack(packed: &[u8]) -> Option<World> { World::party_unpack_version(packed, false) }
-    fn party_unpack_version(packed: &[u8], placed: bool) -> Option<World> {
+    pub fn party_unpack(packed: &[u8]) -> Option<World> { World::party_unpack_version(packed, false, false) }
+    fn party_unpack_version(packed: &[u8], placed: bool, dustless: bool) -> Option<World> {
         let mut i = In::new(packed);
-        (i.before_pairs, i.before_mob_rejoin) = (placed, placed);
+        (i.before_pairs, i.before_mob_rejoin, i.before_dust) = (placed, placed, dustless);
         let lives = i32::get(&mut i)?;
         let mut w = World::get(&mut i)?;
         let n = usize::get(&mut i).filter(|n| *n <= PARTY_MAX && *n != 1)?;

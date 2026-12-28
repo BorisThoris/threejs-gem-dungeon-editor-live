@@ -471,6 +471,16 @@ pub mod building {
     pub const WALL_REACH: f32 = 1.6;
     pub const WALL_CRUMBS: usize = 220;
     pub const FALL_HEARD: f32 = 16.;
+    /// The share of what comes loose that is too fine to fall at once: under an edge or a point, under something blunt, by a blast, and
+    /// of all that stood in a tile of wall that comes down. And no more grains of it at a time than this.
+    pub const DUST_CUT: f32 = 0.01;
+    pub const DUST_CRUSHED: f32 = 0.4;
+    pub const DUST_BLAST: f32 = 0.04;
+    pub const DUST_FALLS: f32 = 0.02;
+    pub const DUST_MOST: f32 = 512.;
+    /// Tilefuls of it that a tile is given at the most, and how fast it goes off, in tiles a second.
+    pub const DUST_EACH: f32 = 0.9;
+    pub const DUST_FLUNG: f32 = 0.8;
     /// A pillar, across, for a blade.
     pub const PILLAR_R: f32 = 0.42;
     /// A roof: how long it warns, what it does to whoever is there, and how far it is heard.
@@ -2978,6 +2988,8 @@ pub mod gas {
     /// What a burning tile of something that hangs in the air gives of that in a second, and what is over a pour may go on
     /// into so many tiles.
     pub const FUMES: f32 = 0.7;
+    /// Grains of what breaks small in a tileful of its dust, both ways: up into the air, and down on the floor.
+    pub const DUST_GRAINS: f32 = 64.;
     /// The same of a lantern that is up, with something in it that hangs in the air.
     pub const LAMP_FUMES: f32 = 0.04;
     pub const POURS_OVER: usize = 90;

@@ -157,7 +157,7 @@ impl Stuff {
             Stuff::Flesh => const { &dry("flesh", 1., 1., 0.5, 0) },
             Stuff::Cloth => const { &dry("cloth", 1., 1., 1., 0) },
             Stuff::Wood => const { &dry("wood", 1.3, 1., 0.6, 0) },
-            Stuff::Stone => const { &Row { cracks: 4, warmth: holds(0.12, 0.3), ..dry("stone", 9., 6., 0., 1) } },
+            Stuff::Stone => const { &Row { cracks: 4, warmth: holds(0.12, 0.3), airs: Some(Airs { name: "stone dust", rises: 0., lasts: 5., spreads: 1.2, hides: 0.9, chokes: 0.3, scalds: 0., fuel: 0., rgb: [150, 143, 132] }), ..dry("stone", 9., 6., 0., 1) } },
             Stuff::Gold => const { &Row { warmth: holds(0.45, 4.), ..dry("gold", 2.5, 2., 0., 11) } },
             Stuff::Gem => const { &Row { cracks: 4, gleams: 14., warmth: holds(0.05, 0.6), ..dry("gemstone", 12., 8., 0., 14) } },
             Stuff::Ember => const { &Row { glow: 0, warmth: Warmth { comes: 900., ..PLAIN }, ..dry("ember", 1., 1., 0., 0) } },

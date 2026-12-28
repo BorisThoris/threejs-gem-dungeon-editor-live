@@ -33,15 +33,15 @@ pub fn figure(kind: MobKind) -> Figure {
 /// The same in the armour it died in, if it has that on.
 pub fn dressed(kind: MobKind, clad: bool) -> Figure { if clad { Figure::Ironhand } else { figure(kind) } }
 /// Whether a creature comes apart at all. The Keeper is one stone.
-pub fn parts(kind: MobKind) -> bool { crate::beings::made(kind) || crate::folk::is(kind) || matches!(kind, MobKind::Warden | MobKind::Bonehand | MobKind::Cutpurse | MobKind::Harrier | MobKind::Rat | MobKind::Husk | MobKind::Louse | MobKind::Stoat | MobKind::Olm | MobKind::Chiton | MobKind::Crown) }
+pub fn parts(kind: MobKind) -> bool { anatomy(figure(kind)).apart }
 /// Whether loose grains climb onto it. What the Crown loses it has lost.
-fn knits(kind: MobKind) -> bool { parts(kind) && !crate::folk::is(kind) && kind != MobKind::Crown }
+fn knits(kind: MobKind) -> bool { let a = anatomy(figure(kind)); a.apart && !a.sheds }
 /// What is left of its heat when it is fixed to a body: what burns goes out, and only what holds warmth keeps any.
 fn kept(s: Stuff, heat: u8) -> u8 { if heat > ALIGHT || s.row().warmth.takes <= 0. { 0 } else { heat } }
 /// Whether it can take fire. The Wardens are iron, and what fire there is in them is their own.
-pub fn burnable(kind: MobKind) -> bool { parts(kind) && !matches!(kind, MobKind::Warden | MobKind::Crown) && !anatomy(figure(kind)).hard && !crate::changes::fireproof(kind) }
+pub fn burnable(kind: MobKind) -> bool { let a = anatomy(figure(kind)); a.apart && !a.fired && !a.hard && !crate::changes::fireproof(kind) }
 /// Ether in a whole creature. The Warden's keeps little, or it would be a well.
-pub(crate) fn worth(f: Figure) -> f32 { match f { Figure::Warden => 5., Figure::Rat | Figure::Louse => 2., Figure::Stoat => 4., Figure::Harrier => 16., Figure::Bonehand | Figure::Ironhand | Figure::Cutpurse => 12.,
+pub(crate) fn worth(f: Figure) -> f32 { match f { Figure::Warden => 5., Figure::Rat | Figure::Louse | Figure::Toad => 2., Figure::Stoat => 4., Figure::Harrier => 16., Figure::Bonehand | Figure::Ironhand | Figure::Cutpurse => 12.,
     Figure::Golem => 20., Figure::Clockwork => 8., Figure::Slime => 12., Figure::Gob => 5.,
     Figure::Olm => 8., Figure::Chiton => 4.,
     Figure::Cinder => 14., Figure::Prism => 12., Figure::Briar => 10., Figure::Mimic => 12., f => crate::kept::worth(f) } }
@@ -563,6 +563,8 @@ pub(crate) fn whim(i: usize) -> f32 { ((i as u32).wrapping_mul(0x9e37_79b1) >> 1
 impl Mob {
     /// Its blueprint.
     pub fn figure(&self) -> Figure { dressed(self.kind, self.clad) }
+    /// A toad that has gone under: two eyes in the water, and nothing to strike.
+    pub(crate) fn ducks(&self) -> bool { self.kind == MobKind::Toad && self.v > 0.5 }
     /// What it is doing, and how far through, for the blueprint.
     pub fn act(&self) -> (Act, f32) {
         use Mode::*;
@@ -581,7 +583,7 @@ impl Mob {
             // The blow lands when the rules say so, whatever the figure's own time.
             Windup => return (Act::Attack, (self.t / self.tell()).smaller(1.) * strike(f) * 0.96),
             Attack => return (Act::Attack, strike(f) + (1. - strike(f)) * (self.t / 0.45).smaller(1.)),
-            _ if self.kind == MobKind::Toad && self.v > 0.5 => Act::Under,
+            _ if self.ducks() => Act::Under,
             _ if self.kind == MobKind::Bats => if self.v >= 1. { Act::Fly } else if self.v > 0. { Act::Stir } else { Act::Idle },
             _ if flies => Act::Fly, _ if self.moving => Act::Walk, _ => Act::Idle,
         };

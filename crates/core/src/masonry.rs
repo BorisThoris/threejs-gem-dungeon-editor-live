@@ -1306,13 +1306,14 @@ impl World {
         let i = (y * self.floor.w + x) as usize;
         let ground = self.floor.ground[i];
         let all: Vec<(usize, usize, Into)> = self.wall_into(n).into_iter().filter(|b| b.2.deep(x, y) > TOOTH && in_the_way(b.2.span(), ground)).collect();
-        let mut spoil = [0; Stuff::ALL.len()];
+        let (mut stood, mut spoil) = ([0; Stuff::ALL.len()], [0; Stuff::ALL.len()]);
         let mut seats = std::collections::BTreeSet::new();
         for (n, k, b) in &all {
             let block = &mut self.floor.walls.of[*n].blocks[*k];
             let into = crate::crumbs::settles_as(block.of).filter(|_| block.crushes(at, force));
             (block.sound, block.shove) = (0., (on.0 as f32 * 2.5, on.1 as f32 * 2.5));
             let count = block.volume() as usize;
+            stood[block.of as usize] += count as u32;
             self.floor.walls.moves(*n);
             // The chips already struck out are on the ground.
             if let Some(of) = into {
@@ -1326,6 +1327,11 @@ impl World {
         self.floor.walls.loose = true;
         for (x, y) in seats { self.beams_unseated((y * self.floor.w + x) as usize); }
         self.wall_roofs(n);
+        // What goes up as dust comes out of what was crushed, as far as there is any, and else off the faces that went over each other.
+        for (of, count) in Stuff::ALL.into_iter().zip(stood).filter(|(_, count)| *count > 0) {
+            let up = self.wall_dusts(of, count, (x as f32 + 0.5, y as f32 + 0.5, at.2 - ground), (on.1 as f32).arctangent2(on.0 as f32), crate::tuning::building::DUST_FALLS) as usize;
+            if let Some(into) = crate::crumbs::settles_as(of) { spoil[into as usize] = spoil[into as usize].saturating_sub(up); }
+        }
         for (of, count) in Stuff::ALL.into_iter().zip(spoil).filter(|(_, count)| *count > 0) {
             self.pour(of, x as f32 + 0.5, y as f32 + 0.5, count as f32 * crate::crumbs::BIT);
         }
@@ -2424,7 +2430,9 @@ fn a_wall_crumbles_where_the_blow_lands_and_keeps_its_spoil() {
     }
     assert!(missing > 0, "the crumbling stone has a chip already");
     let expect = crate::sands::whole((all - missing as f32) * crate::crumbs::BIT);
-    let got = w.pools.all_of(spoil) - was;
+    // Some of it is in the air yet.
+    let hangs = w.smoke.billows.iter().filter(|b| b.stuff() == Stuff::Stone).map(|b| b.holds).sum::<f32>() * crate::tuning::gas::DUST_GRAINS * crate::crumbs::BIT;
+    let got = w.pools.all_of(spoil) - was + hangs;
     assert!((got - expect).abs() < 0.01, "the remaining courses make {expect} cells of spoil, got {got}");
     let back = World::save_unpack(&w.save_pack()).0.expect("the spoil survives reload");
     assert_eq!(back.pools.all_of(spoil), w.pools.all_of(spoil));

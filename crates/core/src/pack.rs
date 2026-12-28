@@ -72,10 +72,11 @@ impl Out {
 /// What is still to be read; how many bytes of memory it may yet ask for; and whether it is of a blueprint this build does
 /// not have.
 pub(crate) struct In<'a> { pub left: &'a [u8], room: usize, pub other: bool, pub before_item_use: bool, pub before_traversal: bool, pub before_ranged_arms: bool, pub before_linked_shafts: bool, pub before_mob_drive: bool, /// Two that meet were known by their place in the table.
-    pub before_pairs: bool, pub before_mob_rejoin: bool }
+    pub before_pairs: bool, pub before_mob_rejoin: bool, /// Nothing that breaks small hung in the air.
+    pub before_dust: bool }
 impl<'a> In<'a> {
     /// A world takes a few of these sixty-four million bytes. What asks for more is not one.
-    pub fn new(left: &'a [u8]) -> In<'a> { In { left, room: 64 << 20, other: false, before_item_use: false, before_traversal: false, before_ranged_arms: false, before_linked_shafts: false, before_mob_drive: false, before_pairs: false, before_mob_rejoin: false } }
+    pub fn new(left: &'a [u8]) -> In<'a> { In { left, room: 64 << 20, other: false, before_item_use: false, before_traversal: false, before_ranged_arms: false, before_linked_shafts: false, before_mob_drive: false, before_pairs: false, before_mob_rejoin: false, before_dust: false } }
     fn spend(&mut self, n: usize) -> Option<()> { self.room = self.room.checked_sub(n)?; Some(()) }
 }
 impl In<'_> {
@@ -116,7 +117,7 @@ pub(crate) fn columns<T: Pack>(n: usize, i: &mut In) -> Option<Vec<T>> {
         if bool::get(i)? { let b = i.byte()?; t.iter_mut().skip(k).step_by(wide).for_each(|a| *a = b); }
         else { let (a, rest) = i.left.split_at_checked(n)?; i.left = rest; t.iter_mut().skip(k).step_by(wide).zip(a).for_each(|(t, a)| *t = *a); }
     }
-    let mut each = In { left: &t, room: i.room, other: false, before_item_use: i.before_item_use, before_traversal: i.before_traversal, before_ranged_arms: i.before_ranged_arms, before_linked_shafts: i.before_linked_shafts, before_mob_drive: i.before_mob_drive, before_pairs: i.before_pairs, before_mob_rejoin: i.before_mob_rejoin };
+    let mut each = In { left: &t, room: i.room, other: false, before_item_use: i.before_item_use, before_traversal: i.before_traversal, before_ranged_arms: i.before_ranged_arms, before_linked_shafts: i.before_linked_shafts, before_mob_drive: i.before_mob_drive, before_pairs: i.before_pairs, before_mob_rejoin: i.before_mob_rejoin, before_dust: i.before_dust };
     let all = (0..n).map(|_| T::get(&mut each)).collect::<Option<Vec<T>>>()?;
     i.room = each.room;
     each.left.is_empty().then_some(all)
@@ -126,26 +127,28 @@ pub(crate) fn columns<T: Pack>(n: usize, i: &mut In) -> Option<Vec<T>> {
 const UNWROUGHT: usize = Figure::Creel as usize + 1;
 
 /// The names of everything that has been written, in the order it is.
-pub(crate) struct Shape { hash: u64, seen: Vec<&'static str>, before_item_use: bool, before_traversal: bool, before_ranged_arms: bool, figures: usize, linked_shafts: bool, before_mob_drive: bool, before_pairs: bool, before_mob_rejoin: bool }
+pub(crate) struct Shape { hash: u64, seen: Vec<&'static str>, before_item_use: bool, before_traversal: bool, before_ranged_arms: bool, figures: usize, linked_shafts: bool, before_mob_drive: bool, before_pairs: bool, before_mob_rejoin: bool, before_dust: bool }
 impl Shape {
-    pub fn of<T: Pack>() -> u64 { Self::layout::<T>(false, false, false, Figure::ALL.len(), true, false, false, false) }
+    pub fn of<T: Pack>() -> u64 { Self::layout::<T>(false, false, false, Figure::ALL.len(), true, false, false, false, false) }
+    /// The shape before dust hung in the air, with everything else as it is.
+    pub fn dustless<T: Pack>() -> u64 { Self::layout::<T>(false, false, false, Figure::ALL.len(), true, false, false, false, true) }
     /// The shape before a piece of a creature knew which other it makes for, a door opened either way and a held blow had a side, with everything else as it is.
-    pub fn unjoined<T: Pack>() -> u64 { Self::layout::<T>(false, false, false, Figure::ALL.len(), true, false, false, true) }
+    pub fn unjoined<T: Pack>() -> u64 { Self::layout::<T>(false, false, false, Figure::ALL.len(), true, false, false, true, true) }
     /// The shape before weapons could be put together. What is written has not changed for that: there is a figure more.
-    pub fn unwrought<T: Pack>() -> u64 { Self::layout::<T>(false, false, false, UNWROUGHT, true, false, false, true) }
+    pub fn unwrought<T: Pack>() -> u64 { Self::layout::<T>(false, false, false, UNWROUGHT, true, false, false, true, true) }
     /// The shape while two that meet were known by their place in the table, with everything else as it is.
-    pub fn placed<T: Pack>() -> u64 { Self::layout::<T>(false, false, false, UNWROUGHT, true, false, true, true) }
+    pub fn placed<T: Pack>() -> u64 { Self::layout::<T>(false, false, false, UNWROUGHT, true, false, true, true, true) }
     /// The shape before what drives a creature was written, with everything else as it is.
-    pub fn undriven<T: Pack>() -> u64 { Self::layout::<T>(false, false, false, UNWROUGHT, true, true, true, true) }
+    pub fn undriven<T: Pack>() -> u64 { Self::layout::<T>(false, false, false, UNWROUGHT, true, true, true, true, true) }
     pub fn version<T: Pack>(before_item_use: bool, before_traversal: bool, before_ranged_arms: bool) -> u64 {
         Self::version_with_figures::<T>(before_item_use, before_traversal, before_ranged_arms, UNWROUGHT)
     }
     /// An appended figure changes the shape, with the old addresses and payload still readable.
     pub fn version_with_figures<T: Pack>(before_item_use: bool, before_traversal: bool, before_ranged_arms: bool, figures: usize) -> u64 {
-        Self::layout::<T>(before_item_use, before_traversal, before_ranged_arms, figures, false, true, true, true)
+        Self::layout::<T>(before_item_use, before_traversal, before_ranged_arms, figures, false, true, true, true, true)
     }
-    fn layout<T: Pack>(before_item_use: bool, before_traversal: bool, before_ranged_arms: bool, figures: usize, linked_shafts: bool, before_mob_drive: bool, before_pairs: bool, before_mob_rejoin: bool) -> u64 {
-        let mut s = Shape { hash: 0xcbf2_9ce4_8422_2325, seen: vec![], before_item_use, before_traversal, before_ranged_arms, figures, linked_shafts, before_mob_drive, before_pairs, before_mob_rejoin };
+    fn layout<T: Pack>(before_item_use: bool, before_traversal: bool, before_ranged_arms: bool, figures: usize, linked_shafts: bool, before_mob_drive: bool, before_pairs: bool, before_mob_rejoin: bool, before_dust: bool) -> u64 {
+        let mut s = Shape { hash: 0xcbf2_9ce4_8422_2325, seen: vec![], before_item_use, before_traversal, before_ranged_arms, figures, linked_shafts, before_mob_drive, before_pairs, before_mob_rejoin, before_dust };
         T::shape(&mut s);
         s.hash
     }
@@ -156,6 +159,7 @@ impl Shape {
     pub fn has_mob_drive(&self) -> bool { !self.before_mob_drive }
     pub fn has_pairs(&self) -> bool { !self.before_pairs }
     pub fn has_mob_rejoin(&self) -> bool { !self.before_mob_rejoin }
+    pub fn has_dust(&self) -> bool { !self.before_dust }
     pub fn say(&mut self, text: &str) { for b in text.bytes().chain([0]) { self.hash = (self.hash ^ b as u64).wrapping_mul(0x100_0000_01b3); } }
     /// A type with a name. Its insides are only gone through once.
     pub fn named(&mut self, name: &'static str, inside: impl FnOnce(&mut Shape)) { self.say(name); if !self.seen.contains(&name) { self.seen.push(name); inside(self); } }

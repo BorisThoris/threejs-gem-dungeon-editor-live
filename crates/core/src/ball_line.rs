@@ -91,7 +91,7 @@ impl World {
                 }
                 continue;
             }
-            let r = match m.kind { MobKind::Warden | MobKind::Keeper => 0.6, MobKind::Rat | MobKind::Louse | MobKind::Stoat | MobKind::Chiton => 0.3, MobKind::Crown => 1., _ => 0.42 };
+            let r = match m.kind { MobKind::Warden | MobKind::Keeper => 0.6, MobKind::Rat | MobKind::Louse | MobKind::Stoat | MobKind::Chiton | MobKind::Toad => 0.3, MobKind::Crown => 1., _ => 0.42 };
             if let Some(d) = meet(m.x, m.y, r).filter(|d| lined(m.z + if tall { m.h } else { 0. }, *d, far, mob.is_none(), 0.) && !behind(if r < 0.4 { LOW_MIDDLE } else { nav::WAIST }, *d)) { (far, mob, mob_cut) = (d, Some(i), None); }
         }
         for (i, t) in self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && (takes_blows(t.kind) || is_alight(t))) {

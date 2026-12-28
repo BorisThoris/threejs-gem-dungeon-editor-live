@@ -52,8 +52,8 @@ pub const APPETITES: [Appetite; 15] = {
 /// Whether one of these is food to the other.
 pub fn hunts(who: MobKind, whom: MobKind) -> bool { APPETITES.iter().any(|a| a.who == who && a.food == Food::Beast(whom)) }
 
-/// Whether it is one of those with an appetite, and so too light and too wary to set anything off.
-pub fn small(who: MobKind) -> bool { APPETITES.iter().any(|a| a.who == who) }
+/// Whether it is one of those with an appetite, and so too light and too wary to set anything off. A toad only wants its pool.
+pub fn small(who: MobKind) -> bool { who == MobKind::Toad || APPETITES.iter().any(|a| a.who == who) }
 
 /// What one of them has set its mind on: a row, where, and who, if it is somebody.
 #[derive(Clone, Copy, Debug)]

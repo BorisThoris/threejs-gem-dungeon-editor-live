@@ -583,6 +583,25 @@ fn a_maul_takes_more_out_of_a_wall_than_a_knife() {
 }
 
 #[test]
+fn a_maul_beats_dust_out_of_stone_and_a_knife_does_not() {
+    let raised = |arm: Weapon| {
+        let mut w = World::lab_walls(5, Biome::Stone, 1);
+        w.player.weapons.push(arm);
+        assert!(w.equip(arm).is_empty());
+        w.lab_stand(6.3, 8.5);
+        for n in 0..6 {
+            let i = Input { aim: Some(0.), pitch: -0.08 * n as f32, ..Default::default() };
+            w.step(&Input { attack: true, ..i });
+            go(&mut w, &i, 2.);
+        }
+        w.smoke.came[gem_core::smoke::kind_of(gem_matter::Stuff::Stone).unwrap()]
+    };
+    let (maul, knife) = (raised(Weapon::Maul), raised(Weapon::Knife));
+    println!("{maul} tilefuls of dust by a maul and {knife} by a knife");
+    assert!(maul > 0.1 && maul > knife * 4., "{maul} and {knife}");
+}
+
+#[test]
 fn a_door_with_a_hole_in_it_is_still_a_door() {
     let mut w = World::lab_door(3, Biome::Timber);
     w.player.weapons.push(Weapon::Maul);

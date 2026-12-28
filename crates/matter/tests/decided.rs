@@ -38,7 +38,7 @@ fn nothing(s: Stuff) -> &'static str {
         Stuff::Flesh => "heat charge load edge pouring breath light",
         Stuff::Cloth => "heat charge load edge eating growth pouring breath light",
         Stuff::Wood => "heat charge eating pouring breath light",
-        Stuff::Stone => "fire charge eating growth pouring breath light",
+        Stuff::Stone => "fire charge eating growth pouring light",
         Stuff::Gold => "fire cold water edge growth pouring breath",
         Stuff::Gem => "fire water charge eating growth pouring breath",
         Stuff::Ember => "cold charge load blow edge eating growth pouring breath",

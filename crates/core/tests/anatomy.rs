@@ -2,6 +2,7 @@
 
 use gem_core::ether;
 use gem_core::lab;
+use gem_core::map::MobKind;
 use gem_core::*;
 use gem_matter::{Can, Stuff, V, Zone};
 
@@ -214,4 +215,53 @@ fn any_seed_will_do() {
     w.phase = Phase::Crossroads;
     let t = w.checkpoint().replace("depth=1", "depth=2");
     assert!(World::resume(&t).is_some());
+}
+
+/// Who comes apart, who takes fire and whom loose grains climb onto is said in the anatomy, and nowhere by name.
+#[test]
+fn whoever_came_apart_still_does() {
+    use MobKind::*;
+    let whole = [Moth, Bats, Sentry, Keeper, Reaper, Wisp];
+    for k in tries::MOBS {
+        let (a, apart) = (gem_matter::anatomy(ether::figure(k)), !whole.contains(&k));
+        assert_eq!(ether::parts(k), apart, "{k:?} comes apart");
+        assert_eq!(ether::burnable(k), apart && ![Warden, Crown, Golem, Cinder, Prism].contains(&k), "{k:?} takes fire");
+        assert_eq!(a.sheds, k == Crown || folk::is(k), "{k:?} gets nothing back");
+    }
+}
+
+#[test]
+fn a_toad_loses_what_is_cut_off_it_and_dies_of_enough() {
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    for t in &mut w.floor.things { t.gone = true; }
+    w.lab_beast(MobKind::Toad, 9.5, 6.);
+    (w.mobs[0].hp, w.mobs[0].max_hp) = (9, 9);
+    w.lab_stand(10.8, 6.);
+    let a = std::f32::consts::PI;
+    (w.player.face, w.player.weapon) = (a, Weapon::Sword);
+    // One blow, at one that has come up again and has all its health.
+    let swing = |w: &mut World| for k in 0..60 { w.player.lives = 9; w.step(&Input { aim: Some(a), attack: k == 0, ..Default::default() }); };
+    let (had, places) = (all(&w), gem_matter::plan(gem_matter::Figure::Toad).slots.len() as u32);
+    swing(&mut w);
+    w.audit().unwrap();
+    let left = w.mobs[0].body.left;
+    assert!(w.mobs[0].mode != Mode::Dead && w.mobs[0].hp < 9 && left > 0 && left < places, "{left} of {places} grains, {} of 9 health", w.mobs[0].hp);
+    assert!((all(&w) - had).abs() < 0.5, "{had} before, {} now", all(&w));
+    // Under water there is nothing of it to strike.
+    let hp = w.mobs[0].hp;
+    w.grains.clear();
+    let back = |m: &mut Mob, v: f32| { (m.x, m.y, m.px, m.py, m.v, m.timer) = (9.5, 6., 9.5, 6., v, 9.); };
+    back(&mut w.mobs[0], 1.);
+    swing(&mut w);
+    assert_eq!(w.mobs[0].hp, hp, "struck under water");
+    for n in 0..40 {
+        // What lies about does not climb back, and health is never what it dies of.
+        w.grains.clear();
+        let Some(m) = w.mobs.iter_mut().find(|m| m.kind == MobKind::Toad && m.mode != Mode::Dead) else { println!("{n} blows"); return };
+        m.hp = 9;
+        back(m, 0.);
+        swing(&mut w);
+    }
+    panic!("it lives on with {} of {places} grains", w.mobs[0].body.left);
 }

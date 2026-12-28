@@ -126,6 +126,16 @@ fn place_before_mob_rejoin() -> u64 {
     *SHAPE.get_or_init(before_mob_rejoin::<Lifted>)
 }
 
+fn before_dust<T: Pack>() -> u64 { shape_now(Shape::dustless::<T>()) }
+fn world_before_dust() -> u64 {
+    static SHAPE: OnceLock<u64> = OnceLock::new();
+    *SHAPE.get_or_init(before_dust::<World>)
+}
+fn place_before_dust() -> u64 {
+    static SHAPE: OnceLock<u64> = OnceLock::new();
+    *SHAPE.get_or_init(before_dust::<Lifted>)
+}
+
 /// The line of `save_sane` that said no last, for `save_why_not`.
 static NO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 #[track_caller]
@@ -172,7 +182,8 @@ impl World {
         let no_drive = unlinked || of == format!("{:016x}", place_before_mob_drive());
         let placed = no_drive || of == format!("{:016x}", place_before_pairs());
         let no_rejoin = placed || figure_shape_matches(of, &[place_before_wrought(), place_before_mob_rejoin()]);
-        if !no_rejoin && of != format!("{:016x}", shape_asleep()) { return None; }
+        let dustless = no_rejoin || of == format!("{:016x}", place_before_dust());
+        if !dustless && of != format!("{:016x}", shape_asleep()) { return None; }
         let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
         let mut i = In::new(&packed);
         i.before_ranged_arms = legacy;
@@ -180,6 +191,7 @@ impl World {
         i.before_mob_drive = no_drive;
         i.before_pairs = placed;
         i.before_mob_rejoin = no_rejoin;
+        i.before_dust = dustless;
         let mut l = Lifted::get(&mut i).filter(|_| i.left.is_empty() && !i.other)?;
         if placed { crate::scrawl::reads_places(&mut l.floor); }
         self.place_sane(l).filter(|l| l.floor.place == id)
@@ -233,9 +245,10 @@ impl World {
         let no_drive = unlinked || of == format!("{:016x}", world_before_mob_drive());
         let placed = no_drive || of == format!("{:016x}", world_before_pairs());
         let no_rejoin = placed || figure_shape_matches(of, &[world_before_wrought(), world_before_mob_rejoin()]);
-        if !no_rejoin && of != format!("{:016x}", shape()) { return World::resume_floor(start, above); }
+        let dustless = no_rejoin || of == format!("{:016x}", world_before_dust());
+        if !dustless && of != format!("{:016x}", shape()) { return World::resume_floor(start, above); }
         let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
-        let (w, other) = World::save_unpack_version(&packed, old, no_motion, legacy, unlinked, no_drive, placed, no_rejoin);
+        let (w, other) = World::save_unpack_version(&packed, old, no_motion, legacy, unlinked, no_drive, placed, no_rejoin, dustless);
         // The world has the shape of ours, but somebody's figure is drawn otherwise since.
         if other { return World::resume_floor(start, above); }
         let mut w = w?;
@@ -257,8 +270,8 @@ impl World {
         Some(w)
     }
     /// The world out of `save_pack`, and whether it holds a body of a blueprint that this build does not have.
-    pub fn save_unpack(packed: &[u8]) -> (Option<World>, bool) { Self::save_unpack_version(packed, false, false, false, false, false, false, false) }
-    fn save_unpack_version(packed: &[u8], old: bool, no_motion: bool, legacy: bool, unlinked: bool, no_drive: bool, placed: bool, no_rejoin: bool) -> (Option<World>, bool) {
+    pub fn save_unpack(packed: &[u8]) -> (Option<World>, bool) { Self::save_unpack_version(packed, false, false, false, false, false, false, false, false) }
+    fn save_unpack_version(packed: &[u8], old: bool, no_motion: bool, legacy: bool, unlinked: bool, no_drive: bool, placed: bool, no_rejoin: bool, dustless: bool) -> (Option<World>, bool) {
         let mut i = In::new(packed);
         i.before_item_use = old;
         i.before_traversal = no_motion;
@@ -267,6 +280,7 @@ impl World {
         i.before_mob_drive = no_drive;
         i.before_pairs = placed;
         i.before_mob_rejoin = no_rejoin;
+        i.before_dust = dustless;
         let w = World::get(&mut i).and_then(|mut w| {
             if legacy {
                 let old = crate::data::Item::Bomb as usize + 1;
@@ -662,6 +676,56 @@ mod version_tests {
             for (at, _) in &mut marks[k + 1..] { *at -= gone.len(); }
             out.0.drain(gone);
         }
+        without_dust(out);
+    }
+    /// The air as the old writer had it, a kind less.
+    fn without_dust(out: &mut Out) {
+        use crate::smoke::{DUSTLESS, KINDS};
+        let marks = out.1.as_mut().unwrap();
+        for field in ["Smoke.thick", "Smoke.came", "Smoke.lost"] {
+            let k = marks.iter().position(|m| m.1 == field).unwrap();
+            let range = marks[k].0..marks[k + 1].0;
+            let mut old = Out::default();
+            if field == "Smoke.thick" {
+                let mut thick: Vec<f32> = Pack::get(&mut In::new(&out.0[range.clone()])).unwrap();
+                let dust = thick.split_off(thick.len() / KINDS * DUSTLESS);
+                assert!(dust.iter().all(|t| *t == 0.), "there was none of it in a save of that age");
+                thick.put(&mut old);
+            } else { old.0.extend(&out.0[range.start..range.start + DUSTLESS * size_of::<f64>()]); }
+            for (at, _) in &mut marks[k + 1..] { *at = *at - range.len() + old.0.len(); }
+            out.0.splice(range, old.0);
+        }
+    }
+
+    #[test]
+    fn a_save_from_before_dust_hung_in_the_air_keeps_the_air_it_had() {
+        use gem_matter::Stuff;
+        let mut w = World::above(7, Delver::Vagrant);
+        w.set_stays(true);
+        let fouls = |w: &mut World| { let (x, y) = w.floor.start; for s in [Stuff::Ash, Stuff::Damp] { assert!(w.air_add(s, x, y, 3.) > 1., "{s:?}"); } };
+        fouls(&mut w);
+        w.go_under(0);
+        fouls(&mut w);
+        for _ in 0..12 { w.step(&Input::default()); }
+        w.finish_ahead();
+        w.player.lives -= 1;
+        let sleeping = &w.asleep.0[0];
+        assert!([&w.smoke, &sleeping.smoke].iter().all(|s| s.any && s.others));
+        let written = |put: &dyn Fn(&mut Out)| {
+            let mut out = Out(vec![], Some(vec![]));
+            put(&mut out);
+            without_dust(&mut out);
+            crate::writing::letters(&miniz_oxide::deflate::compress_to_vec(&out.0, 3))
+        };
+        let asleep = format!("{}:{:016x}:{}", sleeping.floor.place.0, place_before_dust(), written(&|o| sleeping.put(o)));
+        let (of, packed, start) = (format!("{:016x}", world_before_dust()), written(&|o| w.put(o)), w.checkpoint_now());
+        assert_ne!(of, format!("{:016x}", shape()));
+        let seal = sum(&[&of, &packed, &asleep, &start]);
+        let back = World::resume(&format!("gem3 {of} {seal:016x} {packed} {asleep} {start}")).expect("the older exact save");
+        assert_eq!(w.save_differs(&back), None);
+        let air = |w: &World| [&w.smoke, &w.asleep.0[0].smoke].map(|s| (s.thick.clone(), s.came, s.lost));
+        assert!(air(&back) == air(&w), "the same air, awake and asleep");
+        assert_eq!(World::resume(&back.save_exact()).map(|r| w.save_differs(&r)), Some(None), "and as it is saved now");
     }
 
     #[test]

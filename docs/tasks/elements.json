@@ -731,7 +731,10 @@
    "scripts/ether-build exec cargo run -p gem_core --release --example sweep -- --runs 200 --styles plain"
   ],
   "risk": "Balance: a toad now pays ether for its grains and may die in fewer blows. No new save field, but a toad's body is now written to the save. Tapes with toads change. Needs elem-11 only because both change ether.rs.",
-  "value": 3
+  "value": 3,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "elem-21",
@@ -802,6 +805,9 @@
    "npm run test:case -- save a_save_is_small_and_quick"
   ],
   "risk": "CHANGES THE SAVE SHAPE and size: the field is tiles x KINDS, and came/lost are [f64; KINDS]. Each step costs a fifth more where air hangs. Sight lines (lightway.rs:54) also hide the player from creatures, which helps those who blow walls up. Needs elem-21 only because both change building.rs. Must not put out or feed fires: fuel 0.",
-  "value": 3
+  "value": 3,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  }
 ]

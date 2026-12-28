@@ -325,7 +325,8 @@ heart, and nothing to whoever is whole. You are warned before poison costs a hea
 sleepers, sealed jars, a leak and a flame.
 
 **What hangs in the air** is one field by tile (`smoke.rs`), and what each kind is stands in the bank (`Row::airs`): smoke is ash, steam water, spores
-fungus, fumes poison, and foul air a stuff of its own. How far each rises, spreads, hides, chokes, scalds or burns, and how long it lasts, is a number
+fungus, fumes poison, foul air a stuff of its own, and dust is stone: what breaks small comes down again as its own crumbs.
+How far each rises, spreads, hides, chokes, scalds or burns, and how long it lasts, is a number
 in its row; a new gas is a row and a place at the end of `HANGS`, and no rule names one. It goes where there is less of it, down steps if it does not
 rise, round corners, through open doors and out by the cracks. Whoever puts some in or takes some out does it through `air_add`, `air_take`, `air_of`,
 `air_of_at` and `air_spent`. Poison is never made here either: what goes up as fumes is gone from the floor, and what is breathed in from the air. Lungs
