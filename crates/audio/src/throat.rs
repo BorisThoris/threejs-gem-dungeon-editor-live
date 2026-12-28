@@ -41,8 +41,8 @@ impl Default for Throat { fn default() -> Self { Self::MAN } }
 pub struct Feels { pub afraid: f32, pub tired: f32, pub hurt: f32, /// Above 0 it speaks up, below 0 it speaks low: -1 to 1.
     pub raised: f32 }
 
-/// The height of a grown man in tiles, how many grains such a one shows of head and chest, and what one of them weighs.
-const MAN: (f32, f32, f32) = (1.5, 4200., 0.42);
+/// A grown man: how wide he is times how high, what his grains weigh, and one of them.
+const MAN: (f32, f32, f32) = (2.1, 1770., 0.42);
 /// Semitones that one of a kind may lie over or under the middle of it, and how much of that is in the length of the throat.
 const UNLIKE: f32 = 5.6;
 const LONGER: f32 = 0.3;
@@ -89,9 +89,9 @@ impl Throat {
         let r = of.ring();
         let runs = share(&chest, &|s| s.row().flow.is_some());
         let solid = share(&chest, &hard).max(share(&head, &hard));
-        // Big ones are low. Of two as big the heavier is lower.
+        // Big ones are low, and of two as big the heavier is lower. Wings are wide and say nothing of the chest between them.
         let weight = heavy / are.iter().sum::<f32>().max(1.);
-        let size = (p.size.1.max(p.size.0 * 0.4) / MAN.0).max(0.05).powf(0.7) * (own / MAN.1).max(1e-4).powf(0.15);
+        let size = (p.size.0.min(p.size.1 * 1.5) * p.size.1.max(p.size.0 * 0.3) / MAN.0).max(1e-3).powf(0.4) * (weight * own / MAN.1).max(1e-4).powf(0.12);
         let lie = lies(seed) * UNLIKE;
         let left = |i: usize| if were[i] > 0. { are[i] / were[i] } else { 1. };
         // A helm is before the mouth; whoever is all iron has no other face.
@@ -102,7 +102,7 @@ impl Throat {
         // What has no life of its own and walks is moved by nothing else.
         let bright = Stuff::ALL.iter().map(|s| n[*s as usize] * sings(*s).min(1.)).sum::<f32>() / n.iter().sum::<f32>().max(1.);
         Throat {
-            pitch: 134. * size.powf(-1.3) * (weight / MAN.2).clamp(0.3, 6.).powf(-0.18) * (lie / 12.).exp2(),
+            pitch: 134. * size.powf(-1.3) * (weight / MAN.2).clamp(0.3, 6.).powf(-0.18) * (1. - 0.5 * (r.grit - 0.3).max(0.) * r.hard) * (lie / 12.).exp2(),
             mouth: (lie * LONGER / 12.).exp2() / size,
             pace: (1.06 - 0.06 * size).clamp(0.8, 1.1), lively: if lives { 1.25 } else { 1.1 }, push: 0.5,
             breath: if lives { 0.12 } else { (0.75 - 1.5 * solid - runs).clamp(0., 0.75) },

@@ -80,8 +80,34 @@ pub fn beats(words: &Words) -> ([Beat; BEATS], usize) {
         out[kept] = b;
         kept += 1;
     }
+    // Nobody mumbles for long: what is leant on least is swallowed first.
+    let most = (time(text.len()) * RATE) as usize;
+    while kept > most.max(1) {
+        let i = (0..kept).filter(|&i| out[i].stop == 0).min_by(|a, b| out[*a].leans.total_cmp(&out[*b].leans)).unwrap_or(kept - 1);
+        out.copy_within(i + 1..kept, i);
+        kept -= 1;
+    }
     (out, kept)
 }
+/// Seconds of noise for so many letters. Reading goes on after it.
+fn time(letters: usize) -> f32 { (letters as f32 / 20.).clamp(0.35, 3.) }
+/// Syllables in a second: the jaw's own pace, in whatever tongue.
+const RATE: f32 = 4.6;
+
+/// How a tune runs through a phrase, in semitones, by how whoever speaks feels. They are written by hand, as somebody would
+/// say it; the dice only pick one and bend it.
+type Tune = [f32; 5];
+const CALM: [Tune; 5] = [[1., 3., 0.5, 1.5, -1.5], [0., 1.5, 3.5, 0.5, -2.], [3., 0.5, 1.5, -0.5, -2.], [0.5, -0.5, 2.5, 2., -1.], [2., 2.5, 0., -1., -1.5]];
+const LOW: [Tune; 3] = [[0.5, 1., 0., 0.5, -1.], [0., -0.5, 1., 0., -1.], [1.2, 0.4, 0.2, -0.6, -1.2]];
+const SHOUT: [Tune; 3] = [[2., 6., 7., 4., 0.], [5., 7., 3., 5., 1.], [0., 3., 7., 7., 2.]];
+const AFRAID: [Tune; 3] = [[2., 5., 3., 6., 4.], [4., 2., 5., 3., 5.], [1., 4., 6., 4., 3.]];
+fn tune(t: &Throat, stop: u8, d: &mut Dice) -> Tune {
+    let of: &[Tune] = if stop == b'!' || t.push > 0.72 { &SHOUT } else if t.shakes > 0.35 { &AFRAID } else if t.push < 0.4 { &LOW } else { &CALM };
+    let mut one = of[d.below(of.len())];
+    for x in &mut one { *x = *x * d.jit(0.25) + 0.4 * d.bi(); }
+    one
+}
+fn along(t: &Tune, k: f32) -> f32 { let x = k.clamp(0., 1.) * 4.; let i = (x as usize).min(3); t[i] + (t[i + 1] - t[i]) * (x - i as f32) }
 
 /// Writes down what the mouth of `t` does for these words. `within` is how many seconds there are for it, if somebody waits.
 pub fn speak(track: &mut Track, words: &Words, t: &Throat, within: f32) {
@@ -98,20 +124,23 @@ pub fn speak(track: &mut Track, words: &Words, t: &Throat, within: f32) {
         let opens = ["wh", "how"].iter().any(|w| head.get(..w.len()).is_some_and(|h| h.eq_ignore_ascii_case(w)));
         let (count, up) = ((to - from) as f32, lively * if stop == b'!' { 1.4 } else { 1. });
         let high = dice.bi() * 0.6 + if stop == b'!' { 2. } else { 0. };
+        let runs = tune(t, stop, &mut dice);
         let main = (from..to).rev().find(|&i| all[i].leans >= 1.).unwrap_or(to - 1);
         track.key(at, Pose { note: high, tongue: all[from].tongue, ..REST });
+        let mut ends = high;
         for (k, b) in all[from..to].iter().enumerate() {
             let (i, last) = (from + k, from + k + 1 == to);
-            let along = k as f32 / count.max(2.);
+            let gone = k as f32 / (count - 1.).max(1.);
             let leans = b.leans.min(1.3);
-            let mut long = (0.105 + 0.075 * leans) * dice.jit(0.14) / pace;
+            let mut long = (0.095 + 0.095 * leans) * dice.jit(0.14) / pace;
             if last { long *= if stop == b'!' { 1.35 } else { 1.7 }; }
             let shuts = match b.starts { Starts::Open => 0.012, Starts::Breath | Starts::Rolls => 0.045, Starts::Hum => 0.06, _ => 0.05 } / pace;
             // It sinks along a phrase, and rises where one leans.
-            let base = high + 1.4 * up - (1.5 + 0.35 * count.min(9.)) * along;
-            let peak = base + up * (if i == main { 3.4 } else { 2.4 * leans }) + dice.bi() * 0.7;
-            let end = if !last { base + 0.3 * up } else { match stop { b'?' if !opens => peak + 6.5 * up, b'?' => base - 1. * up, b',' | b';' | b':' => base + 2.2 * up, b'!' => base - 2.5 * up, b'-' => peak, _ => base - 4.2 * up } };
-            let loud = (0.62 + 0.30 * leans) * (1. - 0.22 * along) * dice.jit(0.08);
+            let base = high + up * along(&runs, gone);
+            let peak = base + up * (if i == main { 2.6 } else { 1.5 * leans }) + dice.bi() * 0.5;
+            let end = if !last { base + 0.3 * up } else { match stop { b'?' if !opens => peak + 5. * up, b'?' => base - 1. * up, b',' | b';' | b':' => base + 2.2 * up, b'!' => base - 2.5 * up, b'-' => peak, _ => base - 3.8 * up } };
+            ends = end;
+            let loud = (0.62 + 0.30 * leans) * (1. - 0.22 * gone) * dice.jit(0.08);
             let tense = 0.56 + 0.12 * leans - if last && stop == b'.' { 0.10 } else { 0. };
             let open = Pose { note: peak, loud, tense, air: 0., rough: 0., tongue: b.tongue, lips: b.lips * (0.85 + 0.2 * leans.min(1.)), shut: (0.8, 1.6), nose: if b.nasal { 0.35 } else { 0.03 } };
             let begins = Pose { note: base - 0.8 * up, ..open };
@@ -127,9 +156,9 @@ pub fn speak(track: &mut Track, words: &Words, t: &Throat, within: f32) {
             track.key(at + shuts + long * 0.34, open);
             track.key(at + shuts + long * 0.72, Pose { note: if last { (peak + end) * 0.5 } else { (peak + base) * 0.5 }, loud: loud * if last { 0.8 } else { 0.92 }, ..open });
             at += shuts + long;
-            track.key(at, Pose { note: end, loud: if last { if stop == b'-' { loud * 0.6 } else { loud * 0.12 } } else { loud * 0.6 }, tense: tense - if last { 0.15 } else { 0. }, ..open });
+            track.key(at, Pose { note: end, loud: loud * if !last { 0.6 } else { match stop { b'-' => 0.6, b'?' => 0.75, _ => 0.2 } }, tense: tense - if last { 0.15 } else { 0. }, ..open });
         }
-        track.key(at + 0.05, Pose { loud: 0., note: high, tongue: all[to - 1].tongue, ..REST });
+        track.key(at + 0.06, Pose { loud: 0., note: ends, tongue: all[to - 1].tongue, ..REST });
         if to < n {
             let rest = match stop { b',' | b';' | b':' | b'-' => 0.17, _ => 0.32 } / pace;
             // Whoever has lungs fills them.

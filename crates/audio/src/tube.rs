@@ -3,7 +3,8 @@
 //! what leaks out of it is the body's (`Throat`); how it moves is a `Track`. There is no recording in it and no word.
 //!
 //! The swing is the pulse of Fant and Liljencrants, and the tube is that of Kelly and Lochbaum, with the tongue as Neil Thapen
-//! lays it in Pink Trombone (MIT). Nothing here allocates.
+//! lays it in Pink Trombone (MIT). But flesh alone has folds that swing. Bone is blown and clicks, and stone is dragged over stone:
+//! it sticks and slips. Nothing here allocates.
 
 use crate::dsp::*;
 use crate::throat::Throat;
@@ -113,7 +114,7 @@ pub struct Tube {
     joint: [f32; 3], joint_to: [f32; 3],
     /// Where it is narrow enough to hiss, and how much.
     narrow: (usize, f32), was_shut: bool, puff: f32, tap: f32,
-    phase: f32, hz: f32, swing: Swing, second: f32, amp: f32, odd: bool, drift: [f32; 3], aims: [f32; 3], wobble: f32, gargle: f32,
+    phase: f32, hz: f32, swing: Swing, second: f32, amp: f32, odd: bool, drift: [f32; 3], aims: [f32; 3], wobble: f32, gargle: f32, flutter: [f32; 3], keeps: f32, scrape: f32, grind: f32, bubble: (f32, f32, f32),
     hiss: [Svf; 2], out: [Svf; 3], modes: [Svf; MODES], level: f32,
 }
 
@@ -121,7 +122,7 @@ impl Tube {
     pub fn new(sr: f32) -> Tube {
         Tube { sr, dice: Dice::new(1), at: 0., key: 0, held: [REST; 2], since: 0, n: 44, steps: 2, nose: 28, r: [0.; CELLS], l: [0.; CELLS], d: [1.5; CELLS], a: [2.25; CELLS], turns: [0.; CELLS], to: [0.; CELLS],
             nr: [0.; NOSE], nl: [0.; NOSE], nd: [1.; NOSE], nturns: [0.; NOSE], joint: [0.; 3], joint_to: [0.; 3], narrow: (0, 0.), was_shut: false, puff: 0., tap: 0., phase: 0., hz: 100., swing: Swing::of(0.6), second: 0., amp: 1., odd: false,
-            drift: [0.; 3], aims: [0.; 3], wobble: 0., gargle: 0., hiss: Default::default(), out: Default::default(), modes: Default::default(), level: 0.05 }
+            drift: [0.; 3], aims: [0.; 3], wobble: 0., gargle: 0., flutter: [0., 0.3, 0.7], keeps: 0.998, scrape: 0., grind: 0., bubble: (0., 0., 0.), hiss: Default::default(), out: Default::default(), modes: Default::default(), level: 0.05 }
     }
     /// Another throat, or the same with something new to say. `at` is how far into it one comes in: below 0 it has yet to arrive.
     pub fn begin(&mut self, at: f32, t: &Throat, seed: u32) {
@@ -141,6 +142,9 @@ impl Tube {
         let low = r.pitch / t.size.clamp(0.2, 4.);
         for (m, k) in self.modes.iter_mut().zip(ladder(r.timbre)) { m.set((low * k).min(self.sr * 0.4), (2. + 30. * r.decay * r.hard + 6. * r.hard).min(24.), self.sr); }
         self.hz = t.pitch;
+        // How wide a tone of the tube is by what its walls take, in Hz: flesh gives way, bone does not, and stone still less.
+        let wide = 46. * t.damps * t.damps * (1. - 0.72 * t.knock.min(1.)) + 80. * t.wet;
+        self.keeps = exp2(-PI * wide / (self.steps as f32 * self.sr) * std::f32::consts::LOG2_E);
     }
     pub fn done(&self, track: &Track) -> bool { self.at > track.long + 0.25 }
 
@@ -220,20 +224,30 @@ impl Tube {
         if self.at < 0. { self.at += BLOCK as f32 / self.sr; return; }
         if self.since.is_multiple_of(LOOK) { self.look(track, t); self.since = 0; }
         let p = self.held[1];
-        let bends = self.drift[0] * 0.22 + self.drift[1] * 0.1 + sine(self.wobble) * (0.05 + 0.75 * t.shakes);
+        // Three slow waves that never meet keep a held note alive; chance alone would only make it hoarse.
+        let dt = BLOCK as f32 / self.sr;
+        let mut flutters = 0.;
+        for (w, hz) in self.flutter.iter_mut().zip([12.7, 7.1, 4.7]) { *w = wrap(*w + hz * dt); flutters += sine(*w); }
+        let bends = flutters * (0.085 + 0.10 * t.shakes) + self.drift[0] * 0.35 + sine(self.wobble) * 0.75 * t.shakes;
         let hz = (t.pitch * exp2((p.note + bends) / 12.)).clamp(16., 0.12 * self.sr);
         let rough = (p.rough + t.rough).min(1.);
-        let tense = (p.tense + 0.45 * (t.push - 0.5) + 0.25 * t.knock).clamp(0.05, 0.97);
+        let tense = (p.tense + 0.45 * (t.push - 0.5) + 0.22 * t.knock).clamp(0.05, 0.97);
         let loud = p.loud * (1. + 0.35 * t.shakes * sine(wrap(self.wobble + 0.3))).max(0.) * tense.powf(0.25);
-        let air = (p.air + p.loud * (0.10 + 0.55 * t.breath) * (1. - tense.sqrt()) + 0.18 * t.holes * p.loud).min(1.5);
+        let air = (p.air + p.loud * (0.10 + 0.55 * t.breath) * (1. - tense.sqrt()) + 0.18 * t.holes * p.loud + 0.22 * t.knock * (1. - t.of.ring().grit) * p.loud).min(1.5);
         let (n, j, m) = (self.n, self.joins(), self.nose);
         // What a wall does not give back: flesh takes some, cloth takes much, bone and iron next to nothing.
-        let keeps = 1. - 0.0022 * t.damps * t.damps * 44. / n as f32 - 0.004 * t.holes;
-        let leaks = 1. - 0.10 * t.holes;
-        let bottom = 0.75 + 0.12 * t.knock;
-        let lips = -(0.88 - 0.10 * (p.lips / 1.5).min(1.));
+        let keeps = self.keeps;
+        let leaks = 1. - 0.16 * t.holes;
+        let bottom = 0.92 + 0.05 * t.knock.min(1.);
+        let lips = -(0.97 - 0.05 * (p.lips / 1.5).min(1.));
+        // How much of the voice is folds, and how much is something hard that is blown over or dragged.
+        let folds = 1. - 0.72 * t.knock.min(1.);
+        let drags = t.knock.min(1.) * loud;
+        // Big stone grinds low, bone clatters, and glass is as sharp as it can be.
+        let dull = 1. - exp2(-2. * PI * (t.of.ring().pitch * 4. / t.size.max(0.2)).min(12000.) / self.sr * std::f32::consts::LOG2_E);
+        let slips = exp2(-1. / ((0.0016 + 0.0022 * t.of.ring().grit) * self.sr) * 1.4427);
         let fades = exp2(-1. / (0.0045 * self.sr));
-        self.hiss[0].set(700. * t.mouth.sqrt(), 0.5, self.sr);
+        self.hiss[0].set((1100. * t.mouth.sqrt()).min(self.sr * 0.3), 0.4, self.sr);
         self.hiss[1].set((2400. * t.mouth).min(self.sr * 0.3), 0.6, self.sr);
         for (i, y) in b.iter_mut().enumerate() {
             self.phase += self.hz / self.sr;
@@ -241,14 +255,24 @@ impl Tube {
                 self.phase -= 1.;
                 self.odd = !self.odd;
                 let fails = if self.odd { rough } else { 0. };
-                self.hz = hz * (1. + self.dice.bi() * (0.006 + 0.07 * rough + 0.02 * t.knock)) / (1. + 0.12 * fails);
+                self.hz = hz * (1. + self.dice.bi() * (0.003 + 0.07 * rough + 0.15 * t.knock * t.of.ring().grit.max(0.2))) / (1. + 0.12 * fails);
                 self.amp = (1. - 0.6 * fails) * (1. + self.dice.bi() * (0.05 + 0.25 * rough + 0.35 * t.knock));
                 self.swing = Swing::of(tense);
+                self.scrape = self.amp;
             }
             let noise = self.dice.bi();
             // Breath comes in time with the swing.
             let open = 0.35 + 0.65 * sine(wrap(self.phase * 0.5)).max(0.);
-            let mut voice = self.swing.at(self.phase) * loud * self.amp;
+            let mut voice = self.swing.at(self.phase) * loud * self.amp * folds;
+            self.grind += (noise - self.grind) * dull;
+            voice += self.grind * self.scrape * drags * 0.85 / dull.sqrt();
+            self.scrape *= slips;
+            // Now and then something rises through what is wet, and is higher the nearer it comes.
+            if t.wet > 0.05 {
+                let (phase, hz, left) = &mut self.bubble;
+                if *left <= 0. && self.dice.unit() < 11. * t.wet / self.sr { (*hz, *left) = (300. + 700. * self.dice.unit(), 1.); }
+                if *left > 0. { *hz *= 1. + 28. / self.sr; *left -= 38. / self.sr; *phase = wrap(*phase + *hz / self.sr); voice += sine(*phase) * *left * (1. - *left) * 4. * 0.5 * t.wet * loud; }
+            }
             // Ether has a second voice in the same throat, a fifth over the first and never quite in tune.
             if t.ether > 0.05 {
                 self.second = wrap(self.second + self.hz * (1.5 + 0.006 * self.drift[2]) / self.sr);
@@ -269,7 +293,7 @@ impl Tube {
             *y = out + jaw * 0.25 * t.knock;
         }
         self.since += BLOCK;
-        self.body(t, b);
+        self.body(t, b, p.loud);
         self.at += BLOCK as f32 / self.sr;
     }
 
@@ -306,7 +330,7 @@ impl Tube {
     }
 
     /// What is around the tube: a chest that rings along, a helm before the mouth, and lungs or none.
-    fn body(&mut self, t: &Throat, b: &mut Buf) {
+    fn body(&mut self, t: &Throat, b: &mut Buf, loud: f32) {
         let sr = self.sr;
         let dry = 1. - 0.45 * t.rings;
         self.out[0].set(t.floor * 0.8, 0.7, sr);
@@ -324,9 +348,10 @@ impl Tube {
         self.out[1].run(Pass::Low, b);
         // A mouth that opens is louder, but not ten times: whoever speaks minds how loud he is. Nobody can at once.
         let now = (sum / BLOCK as f32).sqrt();
-        let k = if now > self.level { 0.03 } else { 0.0025 };
+        // While nothing is said he does not come nearer, or a breath would be as loud as a word.
+        let k = if now > self.level { 0.03 } else if loud > 0.3 { 0.0025 } else { 0. };
         self.level += (now - self.level) * k;
-        let g = 0.17 / (self.level + 0.035).powf(0.75);
+        let g = 0.17 / (self.level + 0.035).powf(0.65) * (0.45 + 1.1 * t.push);
         for x in b { *x = soft(*x * g * 0.9) * 1.1; }
     }
 }
