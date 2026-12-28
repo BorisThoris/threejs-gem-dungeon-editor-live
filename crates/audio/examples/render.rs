@@ -134,8 +134,9 @@ fn voices(dir: &Path) {
     }
     println!("{said:.0} s of speech; one voice costs {:.2} % of a core", spent as f32 / said * 100.);
     std::fs::write(dir.join("list.tsv"), list).unwrap();
-    // The same words out of every body that has a head, whether it has words or not.
-    for &f in Figure::ALL.iter().filter(|f| plan(**f).slots.iter().any(|s| s.zone == Zone::Head)) {
+    // The same cries out of every body that has a head, and of whatever cries without one.
+    let cries = |f: Figure| patches::every().any(|e| (0..5).any(|n| gem_audio::cry::of(e, n as f32).is_some_and(|c| c.2 == f)));
+    for &f in Figure::ALL.iter().filter(|f| plan(**f).slots.iter().any(|s| s.zone == Zone::Head) || cries(**f)) {
         let t = Throat::of(f, None, 1);
         let mut out = vec![];
         for c in Sung::ALL { out.extend(alone(c, &t, SR, 3)); }
