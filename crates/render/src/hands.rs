@@ -171,11 +171,22 @@ impl Fit {
         let scale = (x * y).sqrt();
         Fit { scale, by: (middle(f) * (x - scale), scale * VIEW.1 / LENS - tan.1), tan }
     }
+    /// The nearer `live` is to 1, the more it lies where the rules have it, which is the same in every window.
+    fn in_blow(self, live: f32) -> Fit {
+        Fit { scale: self.scale + (contact::SEEN - self.scale) * live, by: (self.by.0 * (1. - live), self.by.1 * (1. - live)), ..self }
+    }
     /// From where it was framed to the eye's own space: ahead, to the right and up.
     pub(crate) fn put(&self, v: V) -> V { V(v.0, v.1 * self.scale + v.0 * self.by.0, v.2 * self.scale + v.0 * self.by.1) }
     fn unput(&self, v: V) -> V { V(v.0, (v.1 - v.0 * self.by.0) / self.scale, (v.2 - v.0 * self.by.1) / self.scale) }
     /// Where that is on the screen, -1 to 1 to the right and up.
     pub(crate) fn seen(&self, v: V) -> (f32, f32) { let p = self.put(v); (p.1 / p.0 / self.tan.0, p.2 / p.0 / self.tan.1) }
+}
+/// How much of a stroke's fit is the rules' own: all of it as long as the edge can touch somebody, and nothing at rest.
+fn live_share(act: Do, u: f32) -> f32 {
+    if !matches!(act, Do::Attack | Do::Open | Do::Charge | Do::Stir | Do::Dive) { return 0.; }
+    let (from, to) = gem_matter::hands::live_span(act);
+    let home = (to + 1. / 7.).min(1.);
+    smooth(u / from * 2. - 1.) * (1. - smooth((u - to) / (home - to)))
 }
 /// Bring the point onto the blow's line at extension, then ease the grip back
 /// through the authored recovery. The advance and the weapon's proportions stay in the pose.
@@ -635,6 +646,7 @@ impl Hands {
         // The arm goes out of its way to what the blow is meant for, as the rules have it, and comes back; what stops it throws it back.
         let drawing_heavy = p.act == Act::Charge && !away && weapon == p.weapon
             && matches!(weapon, Weapon::Greatsword | Weapon::Maul);
+        let view = cam;
         let goes = if gun || crossbow || drawing_heavy { 0. } else { returning::reach(t, wind, recover) };
         let settle_age = if drawing_heavy { u / BLOW_LANDS * wind } else { t };
         let mut settled = 1. - returning::away_from_ready(settle_age, wind, recover);
@@ -644,25 +656,28 @@ impl Hands {
             // The grip comes back to the shoulder as soon as the edge recoils.
             settled = 1. - returning::away_from_ready(p.swing.met, wind, recover) * left.powi(2);
         }
+        let u = if matches!(act, Do::Attack | Do::Open | Do::Stir | Do::Dive | Do::Charge) && !gun && !crossbow && !drawing_heavy {
+            p.swing.rebound(t, wind, recover, BLOW_LANDS).unwrap_or(u)
+        } else { u };
+        // While the edge can touch somebody the hand neither sways nor keeps anything of its place at rest.
+        let live = if gun || crossbow || kicking { 0. } else { live_share(act, u) };
+        let fit = Fit::of(f, view.tan).in_blow(live);
+        settled *= 1. - live;
         let (jolt, side) = counter.map_or((jolt, side), |(_, knock)| knock);
         let turn = draw_turn + settled * ready_turn - side * jolt * 0.14;
         // Long barrels settle toward the firing side when the other hand brings up a light.
         let (rest_low, rest_side, rest_tilt) = if gun && long_grip { (0.18, 0.19, 0.10) }
             else if long_grip { (0.66, 0.12, 0.30) } else { (0.86, 0.12, 0.30) };
         let tilt = draw_tilt + settled * ready_tilt - rest * rest_tilt - 0.11 * jolt;
-        let view = cam;
-        let u = if matches!(act, Do::Attack | Do::Open | Do::Stir | Do::Dive | Do::Charge) && !gun && !crossbow && !drawing_heavy {
-            p.swing.rebound(t, wind, recover, BLOW_LANDS).unwrap_or(u)
-        } else { u };
         let low = kicked * 0.10 + rest * rest_low;
         let lit = p.blade_lit_until > time && !gun;
         let (closer, lift) = ready_weapon_offset(weapon, f);
-        let shift = drift + V(-closer * settled - 0.15 * jolt, rest * rest_side, settled * lift - low) + draw_shift + pull(main_tight);
+        let shift = drift * (1. - live) + V(-closer * settled - 0.15 * jolt, rest * rest_side, settled * lift - low) + draw_shift + pull(main_tight);
         let thrust = (weapon == p.weapon && matches!(act, Do::Attack | Do::Open | Do::Charge) && t < whole && !drawing_heavy)
             .then(|| p.thrust_shape()).flatten();
         let aligned = thrust.filter(|_| counter.is_none()).and_then(|thrust| {
             let tip = thrust.tip(u);
-            let by = follow_point(Fit::of(f, view.tan), tip + shift, left, p.swing.lean, u);
+            let by = follow_point(fit, tip + shift, left, p.swing.lean, u);
             pointed_grip(gem_matter::hands::grip(f, act, u), tip, by)
         });
         let grip = aligned.or_else(|| counter.map(|(guard, _)| gem_matter::hands::melee_grip(f, act, u, Some(guard))));
@@ -696,13 +711,15 @@ impl Hands {
         let shaped = made.is_some() || matches!(weapon, Weapon::Greatsword | Weapon::Maul);
         let mut string = None;
         let mut carried = None;
+        out.fit = Some(fit);
         if present && !planted && !stowed {
             if guard > 0. && events.iter().any(|e| e.parry() == Some((w.seated(), draw_hand, weapon))) {
                 self.parry_contact = parry::contact(f, weapon, u, shift, cam, left, side, made);
             }
             let drawn = floor::HandPose { f, act, u, shift, left };
-            self.last_held[draw_hand.index()] = Some(if let Some((at, turn)) = grip {
-                let part = Grains::held_part(f, gem_matter::Part { at, turn }, shift, cam, left);
+            let fitted = grip.or_else(|| (live > 0.).then(|| gem_matter::hands::grip(f, act, u)));
+            self.last_held[draw_hand.index()] = Some(if let Some((at, turn)) = fitted {
+                let part = Grains::fitted_part(fit, gem_matter::Part { at, turn }, shift, cam, left);
                 place::Seen::at(w.seated(), weapon, drawn, part, made)
             } else { place::Seen::new(w.seated(), weapon, drawn, cam, made) });
             let support_stowing = putting[draw_hand.other().index()];
@@ -779,6 +796,7 @@ impl Hands {
             }
             out.spare[0] = parts;
         }
+        out.fit = None;
         if p.unarmed() && p.act != Act::Dead && !reaching {
             let age = p.swing_view_age(time - w.time);
             for side in Hand::ALL {
@@ -801,21 +819,26 @@ impl Hands {
             let returning = self.returning[off_hand.index()].filter(|stroke| stroke.weapon == other && slide == V::default())
                 .and_then(|stroke| stroke.frame(time));
             let returning::Frame { motion, u, settled, lean, point } = returning.unwrap_or_default();
+            let live = live_share(motion, u);
+            let fit = Fit::of(f, view.tan).in_blow(live);
+            let settled = settled * (1. - live);
             let heading = returning.map_or(0., |_| view.swing_heading);
             let cam = &view.turned(turn + ready_turn * settled + lean.0 - heading, tilt + ready_tilt * settled + lean.1);
-            let shift = drift + V(-closer * settled, 0., lift * settled - 1.15 * busy - kicked * 0.10) + slide + pull(self.tight[off_hand.index()]);
+            let shift = drift * (1. - live) + V(-closer * settled, 0., lift * settled - 1.15 * busy - kicked * 0.10) + slide + pull(self.tight[off_hand.index()]);
             let aligned = point.and_then(|(tip, aim)| {
-                let by = follow_point(Fit::of(f, view.tan), tip + shift, off_left, aim, u);
+                let by = follow_point(fit, tip + shift, off_left, aim, u);
                 pointed_grip(gem_matter::hands::grip(f, motion, u), tip, by)
             });
             let drawn = floor::HandPose { f, act: motion, u, shift, left: off_left };
             let made = p.loot.get(other);
             if stow.is_none() {
-                self.last_held[off_hand.index()] = Some(if let Some((at, turn)) = aligned {
-                    let part = Grains::held_part(f, gem_matter::Part { at, turn }, shift, cam, off_left);
+                let fitted = aligned.or_else(|| (live > 0.).then(|| gem_matter::hands::grip(f, motion, u)));
+                self.last_held[off_hand.index()] = Some(if let Some((at, turn)) = fitted {
+                    let part = Grains::fitted_part(fit, gem_matter::Part { at, turn }, shift, cam, off_left);
                     place::Seen::at(w.seated(), other, drawn, part, made)
                 } else { place::Seen::new(w.seated(), other, drawn, cam, made) });
             }
+            out.fit = Some(fit);
             let b = self.arm(f, Some(other), p, bled);
             if made.is_some() || aligned.is_some() {
                 let mut parts = std::mem::take(&mut out.spare[0]);
@@ -840,6 +863,7 @@ impl Hands {
                 out.held_as_on(f, head, self.arm(head, None, p, 0), &parts, shift, cam, 0., 0., off_left);
             }
             out.spare[0] = parts;
+            out.fit = None;
         }
         // A support item follows its own hand and stays clear of the lead weapon's swing.
         let cam = view;
@@ -1041,6 +1065,82 @@ mod tests {
         // And it goes on from there.
         (p.swing.hold, p.swing.met, p.act_t) = (0., 0.13, 0.14);
         assert_eq!(p.swing_view_age(0.), 0.13);
+    }
+    /// A sword's cut from one hand, frame by frame, with nobody there. Each frame has how far through the blow it is.
+    fn cut(hand: Hand, tan: (f32, f32), stirred: bool, mut look: impl FnMut(f32, &World, &Camera, &Hands, &Grains)) {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        w.player.weapons = vec![Weapon::Sword, Weapon::Knife];
+        w.player.weapon = Weapon::Sword;
+        if hand == Hand::Left { assert!(w.equip_in(hand, Weapon::Sword).is_empty()); }
+        assert!(w.equip_in(hand.other(), Weapon::Knife).is_empty());
+        let (mut hands, mut out, mut camera) = (Hands::default(), Grains::default(), Camera::default());
+        let mut frame = |w: &World| {
+            out.begin(DT, gem_core::inspect::Lens::Off);
+            camera.follow(w, 0., gem_core::View::default(), 0., DT, false);
+            camera.tan = tan;
+            if stirred { (camera.swing, camera.gait, camera.stride) = ((6., -4.), 1., 0.25); }
+            hands.hold(w, &w.events, &camera, &mut out, (640., 360.), w.time, DT, stirred, false, None);
+            if w.player.act == Act::Attack {
+                assert_eq!((w.player.weapon, w.player.weapon_hand()), (Weapon::Sword, hand));
+                let (wind, recover) = w.player.swing_times();
+                let age = w.player.swing_view_age(0.);
+                let u = w.player.swing.rebound(age, wind, recover, BLOW_LANDS).unwrap_or_else(|| stroke_phase(age, wind, recover));
+                look(u, w, &camera, &hands, &out);
+            }
+        };
+        for _ in 0..65 { w.step(&gem_core::Input::default()); frame(&w); }
+        w.step(&gem_core::Input { attack: hand == Hand::Right, offhand: hand == Hand::Left, ..Default::default() });
+        for _ in 0..65 { frame(&w); w.step(&gem_core::Input::default()); }
+    }
+    /// The rules know nothing of the window. As long as the edge can touch somebody it is seen where they have it, whatever the window.
+    #[test]
+    fn a_blade_is_drawn_where_it_meets_somebody_at_every_field_of_view() {
+        for hand in Hand::ALL { for degrees in [70f32, 90., 110.] { for wide in [1., 21. / 16.] {
+            let half = (degrees / 2.).to_radians().tan();
+            let mut met = 0;
+            cut(hand, (half * wide, half * 9. / 16.), false, |u, w, camera, hands, out| {
+                let act = w.player.blow_motion(Weapon::Sword);
+                let (from, to) = gem_matter::hands::live_span(act);
+                if !(from..=to).contains(&u) { return; }
+                assert_eq!((hands.tight, w.player.swing.lean), ([0.; 2], (0., 0.)), "nothing is in the way and nobody is aimed at");
+                let [eye, right, up, ahead] = [camera.eye, camera.right, camera.up, camera.fwd].map(|v| V(v[0], v[1], v[2]));
+                let side = if hand == Hand::Left { -contact::SEEN } else { contact::SEEN };
+                let (at, turn) = gem_matter::hands::grip(Figure::ArmSword, act, u);
+                let ruled = |V(x, y, z): V| eye + ahead * x + right * (y * side) + up * (z * contact::SEEN);
+                let held = hands.last_held[hand.index()].unwrap().grip().at;
+                assert!((held - ruled(at)).len() < 0.001, "{hand:?} at {degrees} degrees, {wide:.2} wide: the hand is {:.3} off at {u:.2}", (held - ruled(at)).len());
+                // The point of the steel is so far from the hand.
+                let point = ruled(at + turn.2 * 1.174);
+                let off = out.weapon_mesh.iter().map(|v| (V(v.at[0], v.at[1], v.at[2]) - point).len()).fold(f32::MAX, f32::min);
+                assert!(off < 0.03, "{hand:?} at {degrees} degrees, {wide:.2} wide: the point is {off:.3} off at {u:.2}");
+                met += 1;
+            });
+            assert!(met > 2, "only {met} frames of the blow were looked at");
+        } } }
+    }
+    /// Feet, breath and a turning head move what is held, but not while it can touch somebody.
+    #[test]
+    fn a_hand_does_not_sway_while_its_blow_lands() {
+        for hand in Hand::ALL {
+            let places = |stirred| {
+                let mut places = vec![];
+                cut(hand, (1., 9. / 16.), stirred, |u, _, camera, hands, _| {
+                    let at = hands.last_held[hand.index()].unwrap().grip().at;
+                    places.push((u, at - V(camera.eye[0], camera.eye[1], camera.eye[2])));
+                });
+                places
+            };
+            let (from, to) = gem_matter::hands::live_span(Do::Attack);
+            let (mut still, mut moved) = (0, 0f32);
+            for ((u, a), (v, b)) in places(false).into_iter().zip(places(true)) {
+                assert_eq!(u, v);
+                let gap = (a - b).len();
+                if (from..=to).contains(&u) { still += 1; assert!(gap < 0.001, "{hand:?} swayed by {gap:.3} at {u:.2}"); }
+                else { moved = moved.max(gap); }
+            }
+            assert!(still > 2 && moved > 0.01, "{hand:?}: {still} frames of the blow, and a sway of {moved:.3} beside it");
+        }
     }
     /// The card is only sent what is newer than what it has.
     #[test]

@@ -105,6 +105,7 @@ fn leafy(k: f32) -> u32 { let age = leaf_step(k); if age == 127 { 0 } else { (1 
 struct Card { slots: Texture, rows: u32, bones: Texture, heads: Texture, skins: Texture, group: BindGroup }
 
 use crate::weapon_mesh::grip;
+use crate::hands::Fit;
 
 struct Eyes {
     shows: gem_core::seen::Shows,
@@ -116,8 +117,7 @@ struct Eyes {
 }
 
 /// The eye's own space, mirrored before applying the same fit to a grip and the arm holding it.
-fn held_frame(arm: Figure, cam: &crate::camera::Camera, left: bool) -> (V, impl Fn(V) -> V + use<>) {
-    let fit = crate::hands::Fit::of(arm, cam.tan);
+fn held_frame(fit: Fit, cam: &crate::camera::Camera, left: bool) -> (V, impl Fn(V) -> V + use<>) {
     let [e, r, u, w] = [cam.eye, cam.right, cam.up, cam.fwd].map(|v| V(v[0], v[1], v[2]));
     let side = if left { -1. } else { 1. };
     (e, move |v| { let v = fit.put(v); w * v.0 + r * (v.1 * side) + u * v.2 })
@@ -127,6 +127,8 @@ fn held_frame(arm: Figure, cam: &crate::camera::Camera, left: bool) -> (V, impl 
 pub struct Grains {
     lens: Lens, pub live: Vec<Dot>,
     pub(crate) weapon_mesh: Vec<crate::weapon_mesh::Vertex>,
+    /// How what is held next is fitted into the view, while a blow asks for another fit than its arm has at rest.
+    pub(crate) fit: Option<Fit>,
     eyes: Option<Eyes>,
     one: Vec<Part>, rest: Rest, pub spare: [Vec<Part>; 2], blows: Vec<(V, f32)>,
     figs: Vec<Option<Fig>>, slots: Vec<[u32; 4]>, sent: usize,
@@ -436,7 +438,7 @@ impl Grains {
                 let grip = if self.lens == Lens::Off { fitted.or_else(|| grip::hold(f)) } else { None };
                 let width = crate::weapon_mesh::grip_width(f, one);
                 let string = bow_contact.or_else(|| (f == Figure::ArmBow).then(|| crate::weapon_mesh::bow_nock(one)).flatten());
-                let (eye, go) = held_frame(f, cam, left);
+                let (eye, go) = held_frame(self.fitted(f, cam), cam, left);
                 for (side, points) in gem_matter::hands::limb_anchors(f).into_iter().enumerate() {
                     let Some((palm, cuff)) = points else { continue };
                     let (Some(palm), Some(cuff)) = (one.get(palm), one.get(cuff)) else { continue };
@@ -457,9 +459,9 @@ impl Grains {
     }
 
     fn held_mesh(&mut self, arm: Figure, f: Figure, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32, left: bool, skin_key: u32) -> Option<(f32, f32)> {
-        let fit = crate::hands::Fit::of(arm, cam.tan);
+        let fit = self.fitted(arm, cam);
         let side = if left { -1. } else { 1. };
-        let (e, go) = held_frame(arm, cam, left);
+        let (e, go) = held_frame(fit, cam, left);
         let from = self.parts.len() as u32;
         self.parts.extend(one.iter().map(|p| Part { at: e + go(p.at + shift), turn: gem_matter::R(go(p.turn.0), go(p.turn.1), go(p.turn.2)) }));
         let fire = plan(f).flame.and_then(|(k, v)| one.get(k as usize).map(|p| p.put(v) + shift)).filter(|v| v.0 > 0.05).map(|v| { let at = fit.seen(v); (at.0 * side, at.1) });
@@ -473,8 +475,14 @@ impl Grains {
         fire
     }
 
+    fn fitted(&self, arm: Figure, cam: &crate::camera::Camera) -> Fit { self.fit.unwrap_or_else(|| Fit::of(arm, cam.tan)) }
+
     pub(crate) fn held_part(arm: Figure, part: Part, shift: V, cam: &crate::camera::Camera, left: bool) -> Part {
-        let (eye, go) = held_frame(arm, cam, left);
+        Self::fitted_part(Fit::of(arm, cam.tan), part, shift, cam, left)
+    }
+
+    pub(crate) fn fitted_part(fit: Fit, part: Part, shift: V, cam: &crate::camera::Camera, left: bool) -> Part {
+        let (eye, go) = held_frame(fit, cam, left);
         Part { at: eye + go(part.at + shift), turn: gem_matter::R(go(part.turn.0), go(part.turn.1), go(part.turn.2)) }
     }
 

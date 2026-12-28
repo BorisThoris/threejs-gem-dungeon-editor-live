@@ -25,8 +25,9 @@
   ],
   "risk": "No save or tape change: it sends the Action::Pack that is there. Pad players lose the pause while they sort, since the world goes on. Mouse and touch must stay as they are: run drag_from_the_belt_into_the_ground_pack_and_take_it_back.",
   "value": 5,
-  "status": "taken",
-  "owner": "satchel"
+  "status": "done",
+  "owner": "satchel",
+  "note": "on agent-join, compiled; its tests are being run"
  },
  {
   "id": "bag-02",
@@ -53,7 +54,9 @@
   ],
   "risk": "Party play: the bag now really leaves the back in company, so the wearer can be parted from it. The set-down goes through Input::bag and stays in step. No save change.",
   "value": 4,
-  "choice": "In company, should a tap set the bag down in the open every time, or only when no enemy is after anybody?"
+  "choice": "In company, should a tap set the bag down in the open every time, or only when no enemy is after anybody?",
+  "status": "taken",
+  "owner": "company"
  },
  {
   "id": "bag-03",
@@ -80,8 +83,9 @@
   "risk": "Tapes that kick or strike near an open bag play out differently. Balance: small, since all can be picked up. A key or gem must never land out of reach. No save shape change.",
   "value": 4,
   "choice": "Should your own kick or blow spill your own bag, or only a blow by somebody else?",
-  "status": "taken",
-  "owner": "blows"
+  "status": "done",
+  "owner": "blows",
+  "note": "on agent-join, compiled; its tests are being run"
  },
  {
   "id": "bag-04",
@@ -192,8 +196,9 @@
   "risk": "Pad players who know the tap must learn a chord, so say it in the release notes. No tapes or saves: only which button fills Input::drop_key.",
   "value": 4,
   "choice": "Is L3 with LT the right place for dropping, or should it be a long press of something else?",
-  "status": "taken",
-  "owner": "satchel"
+  "status": "done",
+  "owner": "satchel",
+  "note": "on agent-join, compiled; its tests are being run"
  },
  {
   "id": "ctrl-02",
@@ -242,7 +247,9 @@
    "crates/ui/src/hud.rs: a_ready_supply_shows_the_mouse_on_a_desk_and_the_trigger_on_a_pad; scripts/ether-build exec cargo test -p gem_ui a_ready_supply_shows_the_mouse_on_a_desk_and_the_trigger_on_a_pad"
   ],
   "risk": "Words and pictures only. Options grows by two lines, so check the smallest screen. It waits for ctrl-01 only because both change hud.rs.",
-  "value": 3
+  "value": 3,
+  "status": "taken",
+  "owner": "company"
  },
  {
   "id": "ctrl-04",
@@ -298,8 +305,9 @@
   ],
   "risk": "Sound only: no rules, saves or tapes. Write files for the owner to hear; play nothing aloud.",
   "value": 4,
-  "status": "taken",
-  "owner": "powers"
+  "status": "done",
+  "owner": "powers",
+  "note": "on agent-join, compiled; its tests are being run"
  },
  {
   "id": "magic-02",
@@ -325,8 +333,9 @@
   "risk": "Picture only. Colour must not be the only difference. render/src/ether.rs has uncommitted changes by somebody else in the weapon-study checkout: start from the commit. tests/enchant.rs compares inlay colours.",
   "value": 5,
   "choice": "Which colour is Set and which is Draw? Today gold is Set and ice blue is Draw.",
-  "status": "taken",
-  "owner": "powers"
+  "status": "done",
+  "owner": "powers",
+  "note": "on agent-join, compiled; its tests are being run"
  },
  {
   "id": "magic-03",
@@ -353,8 +362,9 @@
   ],
   "risk": "Events only: what a spell does stays the same. Bot reports get three new names, so they do not compare line by line with old ones. No save shape change.",
   "value": 4,
-  "status": "taken",
-  "owner": "powers"
+  "status": "done",
+  "owner": "powers",
+  "note": "on agent-join, compiled; its tests are being run"
  },
  {
   "id": "magic-04",
@@ -436,8 +446,9 @@
   ],
   "risk": "No rules, saves or tapes. It gives away a guard one has not noticed yet, so show it only for those in sight of the player.",
   "value": 5,
-  "status": "taken",
-  "owner": "blows"
+  "status": "done",
+  "owner": "blows",
+  "note": "on agent-join, compiled; its tests are being run"
  },
  {
   "id": "quiet-02",

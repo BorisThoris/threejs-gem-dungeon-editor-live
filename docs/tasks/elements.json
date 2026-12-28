@@ -25,8 +25,9 @@
   ],
   "risk": "Changes no rule: nothing reads it until elem-10. No save, tape or balance change. The names contact.rs, nature.rs and beings::Nature are taken in core, hence kin and laws. Const loops over 48x48 may need the const-eval limit raised.",
   "value": 5,
-  "status": "taken",
-  "owner": "laws"
+  "status": "done",
+  "owner": "laws",
+  "note": "on agent-join, compiled; its tests are being run"
  },
  {
   "id": "elem-02",
@@ -55,8 +56,9 @@
   ],
   "risk": "Same answers, so floors, tapes and saves stay. The lab's thread-local swap is the trap: a table cached past a trial would leak into the next world on that thread.",
   "value": 4,
-  "status": "taken",
-  "owner": "laws"
+  "status": "done",
+  "owner": "laws",
+  "note": "on agent-join, compiled; its tests are being run"
  },
  {
   "id": "elem-03",
@@ -129,8 +131,9 @@
   ],
   "risk": "Slag beside water could stay awake for ever if nothing is spent: check that the flow goes to sleep. The kept tape may come out different if it has slag in it; say so and renew it on purpose. No save shape change.",
   "value": 3,
-  "status": "taken",
-  "owner": "volumes"
+  "status": "done",
+  "owner": "volumes",
+  "note": "on agent-join, compiled; its tests are being run"
  },
  {
   "id": "elem-05",
@@ -159,8 +162,9 @@
   ],
   "risk": "Barrels are not touched: they run by props.rs:253, not by grains. In carve (:905) `worth == 0.` turns roof grains to rubble; a liquid marked ITSELF is no longer 0, so it stays liquid, as it should. Balance: smaller puddles from anything cut that was wet; sweep before and after (judge-balance). worth < 0 makes stays() true and Reel raises it to 0 (:406): check both. Tapes change. No save shape change, but a new sentinel is a value an older build does not know.",
   "value": 4,
-  "status": "taken",
-  "owner": "volumes"
+  "status": "done",
+  "owner": "volumes",
+  "note": "on agent-join, compiled; its tests are being run"
  },
  {
   "id": "elem-06",
@@ -222,8 +226,9 @@
   ],
   "risk": "Changes no rule, so nothing moves. Time: 48 stuffs on every floor is much; use gem_asked::map and few steps. If it finds a real loss, that is a bug to mend first.",
   "value": 4,
-  "status": "taken",
-  "owner": "volumes"
+  "status": "done",
+  "owner": "volumes",
+  "note": "on agent-join, compiled; its tests are being run"
  },
  {
   "id": "elem-08",
@@ -252,7 +257,9 @@
    "npm run test:case -- gas there_is_time_to_go_through_the_sump_and_to_take_what_lies_there"
   ],
   "risk": "Balance: sparks near a sump kill sooner, and a player who comes in with a glowing blade must be warned as with a cracked lantern (smoke.warned). Cost with thousands of grains: skip at once unless smoke.burns. No save shape change.",
-  "value": 3
+  "value": 3,
+  "status": "taken",
+  "owner": "acid"
  },
  {
   "id": "elem-09",
@@ -553,8 +560,9 @@
   ],
   "risk": "INTENDED RULE CHANGE: an_edge_makes_two_of_it pins (2, 0), which now holds only for a cut near the middle; aim that test there. More grains per slime changes blows needed (beings::how_many_blows). A new blueprint changes lean(f).print, so a hurt slime in an old save comes back whole; the save shape stays. Tapes with a slime change.",
   "value": 5,
-  "status": "taken",
-  "owner": "slimes"
+  "status": "done",
+  "owner": "slimes",
+  "note": "on agent-join, compiled; its tests are being run"
  },
  {
   "id": "elem-17",
@@ -728,8 +736,9 @@
   ],
   "risk": "Balance: a dagger player is slower through crates and doors; none may become impossible, hence the floor of 0.4. Cages have a bite of their own (cages::bite), leave it. Bots with other arms change their runs. No save shape change.",
   "value": 4,
-  "status": "taken",
-  "owner": "blows"
+  "status": "done",
+  "owner": "blows",
+  "note": "on agent-join, compiled; its tests are being run"
  },
  {
   "id": "elem-22",

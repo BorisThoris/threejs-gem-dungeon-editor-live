@@ -5,7 +5,7 @@
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
-use crate::ether::{Body, Cut, Skin};
+use crate::ether::{Body, Cut, Flood, Skin, lean};
 use crate::map::*;
 use crate::nav::{self, clear};
 use crate::rng::Rng;
@@ -13,7 +13,7 @@ use crate::state::*;
 use crate::tuning::DT;
 use crate::tuning::beings::*;
 use gem_matter::bank::{carries, sears};
-use gem_matter::{Can, Figure, Meet, Plan, Stuff, Zone, anatomy, chills, has, meet, plan};
+use gem_matter::{Can, Figure, Meet, Plan, Stuff, V, Zone, anatomy, chills, has, meet, plan};
 
 pub struct Nature {
     pub hp: i32, /// Tiles in a second, on whole legs and full of whatever it runs on.
@@ -23,7 +23,7 @@ pub struct Nature {
     pub stride: f32, /// What it does to whoever it kills is put down to this.
     pub who: &'static str, /// Its one voice. n: 0 wakes, 1 strikes, 2 falls, 3 something of its own, 4 a footfall.
     pub voice: Ev, /// Lies about until it hears something. Others stand and look.
-    pub sleeps: bool, /// An edge makes two of these of it.
+    pub sleeps: bool, /// An edge makes two of it, and a side with too little for what it was is one of these.
     pub splits: Option<MobKind>,
     /// Where it is at home, from which floor down, and how many there may be on the first, second and third.
     pub homes: &'static [Biome], pub most: [usize; 3],
@@ -40,7 +40,7 @@ pub fn nature(kind: MobKind) -> Option<&'static Nature> {
         MobKind::Golem => const { &Nature { hp: 8, speed: 2.3, slow: 1.5, reach: 1.3, flinch: 0.6, stride: 0.75, who: "a stone golem", voice: Ev::Grind, sleeps: true, splits: None, homes: &[Stone, Ember], most: [0, 1, 1] } },
         MobKind::Clockwork => const { &Nature { hp: 6, speed: 3.9, slow: 0.9, reach: 1.35, flinch: 0.6, stride: 0.55, who: "a clockwork guard", voice: Ev::Ratchet, sleeps: false, splits: None, homes: &[Timber, Ember, Stone, Cistern], most: [0, 1, 2] } },
         MobKind::Slime => const { &Nature { hp: 5, speed: 2.5, slow: 1.1, reach: 1., flinch: 0.8, stride: 0.8, who: "a slime", voice: Ev::Slosh, sleeps: false, splits: Some(MobKind::Gob), homes: &[Moss, Cistern, Bone, Timber], most: [1, 1, 2] } },
-        MobKind::Gob => const { &Nature { hp: 2, speed: 3.6, slow: 0.9, reach: 0.9, flinch: 1.2, stride: 0.5, who: "half a slime", voice: Ev::Slosh, sleeps: false, splits: None, homes: &[], most: [0; 3] } },
+        MobKind::Gob => const { &Nature { hp: 2, speed: 3.6, slow: 0.9, reach: 0.9, flinch: 1.2, stride: 0.5, who: "half a slime", voice: Ev::Slosh, sleeps: false, splits: Some(MobKind::Gob), homes: &[], most: [0; 3] } },
         MobKind::Cinder => const { &Nature { hp: 9, speed: 2.4, slow: 1.3, reach: 1., flinch: 0.7, stride: 0.6, who: "a cinder", voice: Ev::Seethe, sleeps: false, splits: None, homes: &[Ember, Stone], most: [0, 1, 1] } },
         MobKind::Prism => const { &Nature { hp: 6, speed: 3.9, slow: 1., reach: 1.1, flinch: 0.8, stride: 0.55, who: "a prism", voice: Ev::Shiver, sleeps: false, splits: None, homes: &[Cistern, Stone, Bone], most: [0, 1, 1] } },
         MobKind::Briar => const { &Nature { hp: 12, speed: 0., slow: 1.4, reach: 1.6, flinch: 0.4, stride: 0.6, who: "a briar", voice: Ev::Rustle, sleeps: false, splits: None, homes: &[Moss, Timber, Cistern], most: [1, 1, 1] } },
@@ -98,6 +98,47 @@ fn steep(b: &mut Body, p: &Plan, high: impl Fn(usize) -> f32, n: usize, into: St
 /// Whether a stuff could be what a body is made of, rather than something stuck in it.
 fn runs(s: Stuff) -> bool { s.row().flow.is_some() }
 fn thaws(s: Stuff) -> Option<Stuff> { s.row().warmth.melts.map(|m| m.1) }
+/// How far down the grains of a body reach.
+fn lowest(b: &Body, spots: &[V]) -> f32 { spots.iter().zip(&b.skin).filter(|(_, k)| k.held).map(|(at, _)| at.2).fold(f32::MAX, Alike::smaller) }
+/// Whether what a cut left of one can go on just as it is: it reaches down to `floor`, and enough of it is there. What hangs on nothing any
+/// more comes off it, into `off`, by its place.
+fn goes_on(m: &mut Mob, spots: &[V], floor: f32, off: &mut Vec<(usize, Skin)>) -> bool {
+    if lowest(&m.body, spots) > floor || !m.enough() { return false; }
+    let (f, mut fell) = (m.figure(), vec![]);
+    m.body.loose(lean(f), &mut Flood::default(), &mut fell);
+    for i in fell { let i = i as usize; off.push((i, m.body.drop(&plan(f).slots[i], i))); }
+    m.enough()
+}
+
+/// What one that comes apart knows of the others it was one with. It is kept in `Mob::wounds`, which nothing else uses, so a save has the shape
+/// it had. A number from before is 0, and that is one nobody has cut.
+#[derive(Clone, Copy)]
+struct Kin {
+    /// The id of the whole, or 0 for one that is whole still.
+    of: u32, /// How many pieces this one may end as, itself among them.
+    may: i32, /// How many pieces there were on the floor when they were last counted. 0 for one that has come since.
+    about: i32, /// It was put down, and nobody has asked yet whether it was the last.
+    owed: bool,
+}
+impl Kin {
+    /// Ids from here on have no room beside the rest.
+    const IDS: u32 = 1 << 23;
+    fn of(m: &Mob) -> Kin {
+        let w = m.wounds;
+        let of = (w >> 8) as u32;
+        Kin { of, may: if of == 0 { PIECES } else { w >> 5 & 7 }, about: w >> 1 & 15, owed: w & 1 == 1 }
+    }
+    fn tell(self, m: &mut Mob) { m.wounds = (self.of as i32) << 8 | self.may << 5 | self.about << 1 | self.owed as i32; }
+}
+impl Mob {
+    /// A piece that is put down is not a whole one. Whoever counts hears of it when the last of them is: see `being_kin`.
+    pub(crate) fn owes_kin(&mut self) -> bool {
+        let kin = Kin::of(self);
+        if kin.of == 0 || nature(self.kind).is_none_or(|n| n.splits.is_none()) { return false; }
+        Kin { owed: true, ..kin }.tell(self);
+        true
+    }
+}
 
 impl World {
     pub(crate) fn being_says(&mut self, m: &Mob, what: f32) { if let Some(n) = nature(m.kind) { self.events.push(Event { kind: n.voice, x: m.x, y: m.y, h: m.h + 0.5, n: what, cells: 0, mob: Some(m.kind) }); } }
@@ -195,45 +236,149 @@ impl World {
         }
         false
     }
-    /// After one that it lived through. An edge makes two of what has no bones to stop it; everything that was in the one is in
-    /// the two of them, or on the floor.
-    pub(crate) fn being_splits(&mut self, m: &mut Mob, damage: i32, cut: &Cut, way: (f32, f32)) -> bool {
-        let (Some(into), Cut::Blade { .. }) = (nature(m.kind).and_then(|n| n.splits), cut) else { return false };
-        if damage <= 0 || m.body.skin.is_empty() { return false; }
-        let (was, burning) = (plan(m.figure()), m.burning());
-        let (mut jelly, mut stuck) = (vec![], vec![]);
-        for (i, s) in was.slots.iter().enumerate() { if m.body.skin[i].held { let s = m.body.drop(s, i); if runs(s.stuff) { jelly.push(s); } else { stuck.push(s); } } }
-        let (sap, half) = (m.wits.sap, jelly.len().div_ceil(2));
-        let mut halves = [jelly.split_off(half), jelly];
-        for (k, jelly) in halves.iter_mut().enumerate() {
-            let side = if k == 0 { 1. } else { -1. };
-            let (x, y, _) = nav::slide(&self.floor, m.x, m.y, (-way.1 * side + way.0 * 0.4) * SPLITS_APART, (way.0 * side + way.1 * 0.4) * SPLITS_APART, 0.3, &self.sim.walk);
-            let face = m.face;
-            let g = self.spawn(into, x, y);
-            let f = g.figure();
-            let p = plan(f);
-            let mut b = Body::of(f, false, 0);
-            for (i, s) in p.slots.iter().enumerate() {
-                let from = if runs(s.stuff) { &mut *jelly } else { &mut stuck };
-                // It closes over what is missing.
-                let into = sap.unwrap_or(s.stuff);
-                let new = Skin { rgb: if runs(s.stuff) { dyed(s, into) } else { s.rgb }, stuff: if runs(s.stuff) { into } else { s.stuff }, held: true, heat: 0, glow: s.glow, frail: 0, worth: 0. };
-                b.put(p, i, Skin { worth: from.pop().map_or(0., |s| s.worth), ..new });
-            }
-            g.body = b;
-            (g.wits.sap, g.face) = (sap, face);
+    /// Whether there may be one piece more: of this one, and on this floor. Those cut off since the last count are in `self.mobs`, and each is
+    /// taken for two, for the one it was cut from may have been whole until then.
+    fn being_parts(&self, m: &Mob) -> bool {
+        let kin = Kin::of(m);
+        let since = self.mobs.iter().map(Kin::of).filter(|k| k.of != 0 && k.about == 0).count() as i32 * 2;
+        kin.may > 1 && (kin.of != 0 || m.id < Kin::IDS) && kin.about + since + if kin.of == 0 { 2 } else { 1 } <= PIECES_ABOUT
+    }
+    /// Counts the pieces there are, for the next cut. When the last piece of one is put down the whole of it counts, once, and leaves what it had.
+    fn being_kin(&mut self) {
+        let comes_apart = |m: &Mob| nature(m.kind).is_some_and(|n| n.splits.is_some());
+        let about = self.mobs.iter().filter(|m| comes_apart(m) && m.mode != Mode::Dead && Kin::of(m).of != 0).count() as i32;
+        for k in 0..self.mobs.len() {
+            if !comes_apart(&self.mobs[k]) { continue; }
+            let kin = Kin::of(&self.mobs[k]);
+            Kin { about: about.smaller(15), owed: false, ..kin }.tell(&mut self.mobs[k]);
+            if !kin.owed || self.mobs.iter().any(|o| comes_apart(o) && { let q = Kin::of(o); q.of == kin.of && (q.owed || o.mode != Mode::Dead) }) { continue; }
+            self.stats.kills += 1;
+            // Whichever was the last, it is the loot of the whole.
+            let mut whole = self.mobs[k].clone();
+            whole.id = kin.of;
+            self.spoils(&whole);
+        }
+    }
+    /// After one that it lived through. An edge makes two of what has no bones to stop it, and the blade says where: each side keeps the
+    /// grains it had, and what was stuck in them. Everything that was in the one is in the two of them, or on the floor.
+    /// `ends`: the blow would put it down. Then it only comes apart if both sides can live, each with as little as there is.
+    pub(crate) fn being_splits(&mut self, m: &mut Mob, damage: i32, cut: &Cut, way: (f32, f32), ends: bool) -> bool {
+        let (Some(into), Cut::Blade { eye, normal }) = (nature(m.kind).and_then(|n| n.splits), *cut) else { return false };
+        if damage <= 0 || !self.being_parts(m) { return false; }
+        if m.body.skin.is_empty() { m.body = Body::of(m.figure(), true, m.body.rev); }
+        let (p, had, footing, burning) = (plan(m.figure()), m.body.clone(), m.leg_support(), m.burning());
+        let mut pose = std::mem::take(&mut self.sim.pose);
+        m.stand_with(&self.floor, &self.props, &self.building.leaves, self.time, 1., &mut pose, &mut self.sim.spare);
+        let spots: Vec<V> = p.slots.iter().map(|s| pose[s.part as usize].put(s.at)).collect();
+        self.sim.pose = pose;
+        let over: Vec<bool> = spots.iter().map(|at| (*at - eye).dot(normal) >= 0.).collect();
+        let held: Vec<usize> = (0..spots.len()).filter(|i| had.skin[*i].held).collect();
+        // The larger side is still the one it was, and the other is somebody new.
+        let most = held.iter().filter(|i| over[**i]).count() * 2 >= held.len();
+        let side = if most { 1. } else { -1. };
+        let id = self.sim.next_id;
+        let mut other = self.mob_at(id, m.kind, m.x, m.y, m.face);
+        other.body = Body::of(m.figure(), false, 0);
+        (other.h, other.z, other.pz, other.vz) = (m.h, m.z, m.pz, m.vz);
+        (other.wits.sap, other.wits.icy, other.wits.mixed) = (m.wits.sap, m.wits.icy, m.wits.mixed);
+        for i in held.into_iter().filter(|i| over[*i] != most) { let s = m.body.drop(&p.slots[i], i); other.body.put(p, i, s); other.body.inherits(&m.body, i); }
+        // A side that has nothing under it any more does not hang in the air: it comes down in a lump.
+        let floor = lowest(&had, &spots) + p.grain;
+        let (mut off, mut born) = (vec![], vec![]);
+        let mut stays = goes_on(m, &spots, floor, &mut off);
+        if !stays && let Some(g) = self.being_closes(m, id + 1, into, &spots, &mut off) {
+            if g.kind == m.kind { (m.body, stays) = (g.body, true); } else { born.push((g, side)); }
+        }
+        if goes_on(&mut other, &spots, floor, &mut off) { born.push((other, -side)); }
+        else if let Some(g) = self.being_closes(&mut other, id, into, &spots, &mut off) { born.push((g, -side)); }
+        let both = born.len() + stays as usize == 2;
+        if !both && (ends || born.is_empty() && !stays) { m.body = had; return false; }
+        // What neither has room for comes away where it was.
+        let to = self.within(m.x, m.y);
+        for (k, (i, s)) in off.into_iter().enumerate() {
+            let (a, at) = (k as f32 * 2.4, spots[i]);
+            let (x, y) = self.home(at.0, at.1, at.2, to);
+            self.free(s.loose(x, y, at.2.larger(0.), (a.cosine() * 0.9 + way.0, a.sine() * 0.9 + way.1, 1.2), false));
+        }
+        if stays { m.refit_limp(&self.sim.pose, footing); }
+        if born.is_empty() { return false; }
+        self.sim.next_id += 2;
+        // They part across the blade. Of a level cut the upper side goes the way the blade went, and the lower side the other way.
+        let drawn = self.sim.touch.map_or(way, |t| (t.way.0, t.way.1));
+        let k = if (drawn.0 * normal.0 + drawn.1 * normal.1) * normal.2 < 0. { -normal.2 } else { normal.2 };
+        let apart = (normal.1 + drawn.1 * k).arctangent2(normal.0 + drawn.0 * k);
+        // It lives by its size: of the life there was in it, and of the most it could have, each has the share its grains are.
+        let share = |of: i32, n: u32| (of as f32 * n as f32 / had.left as f32) as i32;
+        let (whole, most) = (if ends { 0 } else { m.hp }, m.max_hp);
+        let mut life = whole;
+        // The larger side may be cut again the more often. One that is alone keeps all of that.
+        let kin = Kin::of(m);
+        let kin = Kin { of: if kin.of == 0 { m.id } else { kin.of }, about: 0, ..kin };
+        let less = if both { kin.may / 2 } else { 0 };
+        let last = born.len() - 1;
+        for (n, (mut g, side)) in born.into_iter().enumerate() {
+            g.max_hp = share(most, g.body.left).max(1);
+            g.hp = share(whole, g.body.left).clamp(1, g.max_hp);
+            life -= g.hp;
+            Kin { may: if both && n == last { less } else { kin.may - less }, ..kin }.tell(&mut g);
+            g.hurt_until = self.time + CUT_AGAIN;
             g.reel(0.5);
-            let mut g = self.mobs.pop().expect("just made");
+            g.steps_back(apart, SPLITS_APART * side);
             if burning { self.kindle(&mut g, 0.1); }
             self.mobs.push(g);
         }
-        // What neither had room for.
-        let at = self.within(m.x, m.y);
-        for (k, s) in halves.iter().flatten().chain(&stuck).enumerate() { let a = k as f32 * 2.4; self.free(s.loose(at.0, at.1, 0.4, (a.cosine() * 0.9 + way.0, a.sine() * 0.9 + way.1, 1.2), false)); }
         self.being_says(m, OWN);
+        if stays {
+            m.max_hp = share(most, m.body.left).max(1);
+            m.hp = life.clamp(1, m.max_hp);
+            Kin { may: kin.may - less, ..kin }.tell(m);
+            m.hurt_until = self.time + CUT_AGAIN;
+            m.reel(0.5);
+            m.steps_back(apart, SPLITS_APART * side);
+            if burning && !m.burning() { self.kindle(m, 0.1); }
+            return true;
+        }
+        self.appetite_drops(m);
         (m.gone, m.hp, m.body.leak) = (true, 0, 0.);
         m.set(Mode::Dead);
         true
+    }
+    /// What a cut has left without its middle, or without a foot on the floor, draws together in the middle of where it was, into the
+    /// largest thing it is enough for: what it was, or else `into`. It fills that from the heart outwards and no further than its grains go, so it
+    /// does not grow by being cut. What finds no place goes into `off`, and so does all of it if it is too little for either.
+    fn being_closes(&self, m: &mut Mob, id: u32, into: MobKind, spots: &[V], off: &mut Vec<(usize, Skin)>) -> Option<Mob> {
+        let p = plan(m.figure());
+        let mut all: Vec<(usize, Skin)> = vec![];
+        for (i, s) in p.slots.iter().enumerate() { if m.body.skin[i].held { all.push((i, m.body.drop(s, i))); } }
+        let mid = all.iter().fold(V::default(), |a, s| a + spots[s.0]) * (1. / all.len().max(1) as f32);
+        for kind in [m.kind, into] {
+            let mut g = self.mob_at(id, kind, m.x, m.y, m.face);
+            let f = g.figure();
+            let (q, mut pose) = (plan(f), vec![]);
+            gem_matter::pose(f, gem_matter::Act::Idle, 0., &mut pose);
+            let at: Vec<V> = q.slots.iter().map(|s| pose[s.part as usize].put(s.at)).collect();
+            let (sum, n) = q.slots.iter().zip(&at).filter(|(s, _)| s.zone == Zone::Heart).fold((V::default(), 0f32), |a, (_, at)| (a.0 + *at, a.1 + 1.));
+            let heart = sum * (1. / Alike::larger(n, 1.));
+            let mut places: Vec<(f32, usize)> = at.iter().enumerate().map(|(i, at)| ((*at - heart).len(), i)).collect();
+            places.sort_by(|a, b| a.0.against(&b.0).then(a.1.cmp(&b.1)));
+            let (mut jelly, mut stuck): (Vec<_>, Vec<_>) = all.iter().copied().partition(|s| runs(s.1.stuff));
+            g.body = Body::of(f, false, m.body.rev);
+            for (_, i) in places {
+                let s = &q.slots[i];
+                // What was stuck in it goes where the like of it belongs. Jelly goes anywhere.
+                let own = if runs(s.stuff) { None } else { stuck.iter().rposition(|k| k.1.stuff == s.stuff) };
+                let Some((_, k)) = own.map(|k| stuck.remove(k)).or_else(|| jelly.pop()) else { continue };
+                g.body.put(q, i, Skin { rgb: dyed(s, k.stuff), glow: s.glow, ..k });
+            }
+            if !g.enough() { continue; }
+            off.extend(jelly.into_iter().chain(stuck));
+            (g.h, g.z, g.pz, g.vz) = (m.h, m.z, m.pz, m.vz);
+            (g.wits.sap, g.wits.icy, g.wits.mixed) = (m.wits.sap, m.wits.icy, m.wits.mixed);
+            self.slide_mob_body(&mut g, mid.0 - m.x, mid.1 - m.y, 0.3, true);
+            return Some(g);
+        }
+        off.extend(all);
+        None
     }
     /// A blow has gone in. What it runs on finds the hole.
     pub(crate) fn being_holed(&self, m: &mut Mob) { if anatomy(m.figure()).runs_on > 0. { m.body.leak += HOLED; } }
@@ -274,6 +419,7 @@ impl World {
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
+        self.being_kin();
     }
     /// One that goes by what is in it: that burns off, is topped up out of a pool of the same, and is too thick when it is cold.
     fn being_runs(&mut self, m: &mut Mob, cold: bool) {

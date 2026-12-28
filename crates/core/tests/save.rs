@@ -353,14 +353,14 @@ fn nothing_is_forgotten() {
         on(&format!("{power:?} at work"), w, &|w| w.player.craft.store.all().count() > 1 && w.player.gear.bound.edges.iter().any(|e| e.is_some()) && w.player.gear.bound.coats.iter().any(|e| e.is_some()));
     }
     // Those that are made of something else than flesh, with some of it gone.
-    // A slime is never that: it comes apart into two.
+    // A slime comes apart, and each piece of it is a smaller one that can be cut again.
     for k in [MobKind::Golem, MobKind::Clockwork, MobKind::Slime] {
         let mut w = World::lab(5);
         w.mobs.clear();
         let id = w.lab_beast(k, 9.5, 5.5);
         w.step(&Input::default());
         for n in 0..12 { let Some((x, y)) = w.mobs.iter().find(|m| m.id == id && !m.gone).map(|m| (m.x, m.y)) else { break }; let a = aim(&w, x, y, 0.3 + (n % 4) as f32 * 0.3); let _ = w.lab_harm(if n % 2 == 0 { Harm::Cut } else { Harm::Blunt }, 1, 0.6, None, &a); for _ in 0..6 { w.player.lives = 90; w.step(&Input::default()); } if w.mobs.iter().any(|m| m.id == id && m.hp * 2 < m.max_hp) { break; } }
-        on(&format!("a wounded {k:?}"), w, &|w| w.mobs.iter().any(|m| m.kind == k && m.mode != Mode::Dead && !m.body.skin.is_empty()) || k == MobKind::Slime && w.mobs.iter().filter(|m| m.kind == MobKind::Gob && !m.gone).count() == 2);
+        on(&format!("a wounded {k:?}"), w, &|w| w.mobs.iter().any(|m| m.kind == k && m.mode != Mode::Dead && !m.body.skin.is_empty()) || k == MobKind::Slime && w.mobs.iter().any(|m| m.kind == MobKind::Gob && m.mode != Mode::Dead && !m.body.skin.is_empty()));
     }
     let mut w = World::lab_crown(3, 0);
     for k in 0..120 { w.player.lives = 90; w.step(&about(k)); }

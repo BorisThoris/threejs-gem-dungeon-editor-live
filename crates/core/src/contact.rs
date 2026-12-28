@@ -49,14 +49,12 @@ pub(crate) enum EdgeStrike { Legacy, Clear, Body(u32, Touch), Prop(usize, Touch)
 #[derive(Clone, Copy)]
 struct Line { hand: (f32, f32), tip: (f32, f32) }
 /// From where it is drawn back to until it is through.
-const FROM: f32 = 2. / 7.;
-const TO: f32 = 4. / 7.;
+const FROM: f32 = gem_matter::hands::LIVE_SPAN.0;
+const TO: f32 = gem_matter::hands::LIVE_SPAN.1;
 /// Where the picture has the blow land.
 pub(crate) const LANDS: f32 = gem_matter::hands::BLOW_LANDS;
 
-fn stroke_span(act: Act) -> (f32, f32) {
-    if act == Act::Dive { gem_matter::hands::TURN_SPAN } else { (FROM, TO) }
-}
+fn stroke_span(act: Act) -> (f32, f32) { gem_matter::hands::live_span(act) }
 
 struct Path { lines: [Line; STEPS + 1], grips: [(V, R); STEPS + 1], end: V }
 fn seen(v: V) -> (f32, f32) { (v.1 / v.0.larger(0.1) * SEEN, v.2 / v.0.larger(0.1) * SEEN) }

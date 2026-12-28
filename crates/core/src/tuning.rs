@@ -1857,6 +1857,11 @@ pub mod beings {
     /// How much of a blade all that eats iron has, where plain iron has 1; and how far apart two halves go.
     pub const EATS_EDGE: f32 = 2.5;
     pub const SPLITS_APART: f32 = 0.45;
+    /// How many pieces one may be cut into, and how many there may be on a floor; and the seconds before a blade parts the same piece again. Past
+    /// that a cut only takes grains off.
+    pub const PIECES: i32 = 4;
+    pub const PIECES_ABOUT: i32 = 12;
+    pub const CUT_AGAIN: f32 = 0.2;
 }
 
 /// Relics that do something to matter, what delvers bring of it, and what the shopkeeper is short of.

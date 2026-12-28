@@ -2,9 +2,10 @@
 
 use gem_core::beings::nature;
 use gem_core::map::{Floor, MobKind, Options, RoomKind, SOLID, ThingKind};
+use gem_core::tries::{Aim, Harm};
 use gem_core::*;
 use gem_matter::bank::ALIGHT;
-use gem_matter::{Stuff, Zone, anatomy};
+use gem_matter::{Stuff, V, Zone, anatomy, plan};
 
 const UP: f32 = -std::f32::consts::FRAC_PI_2;
 const AT: (f32, f32) = (9.5, 6.);
@@ -35,6 +36,23 @@ fn blow(w: &mut World, d: f32, pitch: f32) -> i32 {
     for k in 0..60 { for m in w.mobs.iter_mut().filter(|m| m.mode != Mode::Dead).take(1) { (m.x, m.y) = AT; m.set(Mode::Stagger); m.timer = 9.; } step(w, Input { attack: k == 0, pitch, ..Default::default() }); }
     had - w.mobs.first().map_or(0, |m| m.hp)
 }
+/// The middle of what one of them still has.
+fn middle(w: &World, id: u32) -> V {
+    let m = w.mobs.iter().find(|m| m.id == id).unwrap();
+    let mut at = vec![];
+    m.stand(1., &mut at, &mut Default::default());
+    let (sum, n) = plan(m.figure()).slots.iter().enumerate().filter(|(i, _)| m.body.skin.get(*i).is_none_or(|k| k.held)).fold((V::default(), 0f32), |a, (_, s)| (a.0 + at[s.part as usize].put(s.at), a.1 + 1.));
+    sum * (1. / n)
+}
+/// An upright edge through one of them, by somebody who looks from the side `from`, and `aside` tiles from its middle.
+fn sliced(w: &mut World, id: u32, from: f32, aside: f32) {
+    let (s, c) = from.sin_cos();
+    let mid = middle(w, id) + V(-s * aside, c * aside, 0.);
+    let eye = V(mid.0 + c * 1.5, mid.1 + s * 1.5, tuning::EYE_H);
+    w.lab_harm(Harm::Cut, 1, std::f32::consts::FRAC_PI_2, None, &Aim { eye, dir: (mid - eye).norm(), spot: (mid.0, mid.1), room: None }).unwrap();
+    w.audit().unwrap();
+}
+fn living(w: &World) -> Vec<&Mob> { w.mobs.iter().filter(|m| m.mode != Mode::Dead && !m.gone).collect() }
 /// Blows until it lies down, 60 at most.
 fn blows(kind: MobKind, a: Weapon, d: f32, ready: impl Fn(&mut World)) -> u32 {
     let mut w = with(kind);
@@ -265,7 +283,7 @@ fn full_of_bile_it_eats_the_blade_that_cuts_it() {
 
 #[test]
 fn an_edge_makes_two_of_it_and_a_ball_does_not() {
-    let cut = |a: Weapon, d: f32| {
+    let cut = |a: Weapon, d: f32, pitch: f32| {
         let mut w = with(MobKind::Slime);
         pin(&mut w, 0.1);
         wield(&mut w, a);
@@ -273,13 +291,104 @@ fn an_edge_makes_two_of_it_and_a_ball_does_not() {
         let had = all(&w);
         (w.player.x, w.player.y, w.player.ready_at) = (AT.0, AT.1 + d, 0.);
         let mut n = 0;
-        for k in 0..40 { if n == 0 { pin(&mut w, 0.); } step(&mut w, Input { attack: k == 0, pitch: -0.3, ..Default::default() }); n = w.mobs.iter().filter(|m| m.kind == MobKind::Gob && !m.gone).count(); if n > 0 { break; } }
+        for k in 0..40 { step(&mut w, Input { attack: k == 0, pitch, ..Default::default() }); n = living(&w).len(); if n > 1 { break; } }
         assert!((all(&w) - had).abs() < 0.5, "{had} {}", all(&w));
-        (n, w.mobs.iter().filter(|m| m.kind == MobKind::Slime && !m.gone).count())
+        n
     };
-    assert_eq!(cut(Weapon::Sword, 1.2), (2, 0));
-    assert_eq!(cut(Weapon::Pistol, 3.), (0, 1));
-    assert!(nature(MobKind::Gob).unwrap().splits.is_none(), "and that is the end of it");
+    // An edge that goes in near the middle leaves enough on both sides of it.
+    assert_eq!(cut(Weapon::Sword, 1.2, -0.7), 2);
+    assert_eq!(cut(Weapon::Pistol, 3., -0.3), 1);
+    assert_eq!(nature(MobKind::Gob).unwrap().splits, Some(MobKind::Gob), "and a piece of it can be cut again");
+}
+
+/// The blade says where it comes apart, and there is jelly behind the cut and no hollow.
+#[test]
+fn a_blade_near_its_edge_takes_a_small_piece_and_through_the_middle_two_alike() {
+    let cut = |aside: f32| {
+        let mut w = with(MobKind::Slime);
+        pin(&mut w, 0.1);
+        (w.mobs[0].hp, w.mobs[0].max_hp) = (20, 20);
+        let id = w.mobs[0].id;
+        sliced(&mut w, id, 0., aside);
+        for m in living(&w) { assert!(plan(m.figure()).slots.iter().zip(&m.body.skin).any(|(s, k)| s.core && k.held), "a {:?} is hollow", m.kind); }
+        let mut n: Vec<u32> = living(&w).iter().map(|m| m.body.left).collect();
+        n.sort();
+        assert_eq!(n.len(), 2, "{aside} from the middle: {n:?}");
+        (n[0], n[1])
+    };
+    let (middle, edge) = (cut(0.), cut(0.35));
+    assert!(middle.0 * 3 > middle.1 * 2, "through the middle: {middle:?}");
+    assert!(edge.0 * 2 < edge.1 && edge.0 < middle.0, "near the edge: {edge:?}, through the middle: {middle:?}");
+}
+
+#[test]
+fn the_pieces_of_it_are_no_more_than_it_was() {
+    for aside in [0., 0.2, 0.35] {
+        let mut w = with(MobKind::Slime);
+        pin(&mut w, 0.1);
+        (w.mobs[0].hp, w.mobs[0].max_hp) = (20, 20);
+        let (grains, worth) = (plan(w.mobs[0].figure()).slots.len() as u32, all(&w));
+        let id = w.mobs[0].id;
+        sliced(&mut w, id, 0., aside);
+        let (n, left, life) = living(&w).iter().fold((0, 0, 0), |a, m| (a.0 + 1, a.1 + m.body.left, a.2 + m.hp));
+        assert!(n == 2 && left <= grains && life < 20, "{n} pieces of {left} grains and {life} lives, out of {grains} and 20");
+        assert!((all(&w) - worth).abs() < 0.5, "{worth} {}", all(&w));
+    }
+}
+
+/// The largest piece is cut again and again, from the front and from the side in turn, and the rest are taken away.
+#[test]
+fn a_piece_of_a_piece_is_smaller_and_weaker_and_the_last_is_a_puddle() {
+    let mut w = with(MobKind::Slime);
+    let mut was = (plan(w.mobs[0].figure()).slots.len() as u32, w.mobs[0].max_hp);
+    let (mut cuts, mut parted) = (0, 0);
+    while !living(&w).is_empty() {
+        assert!(cuts < 20, "there is no end to it: {was:?}");
+        pin(&mut w, 0.3);
+        let id = living(&w)[0].id;
+        sliced(&mut w, id, if cuts % 2 == 0 { 0. } else { std::f32::consts::FRAC_PI_2 }, 0.);
+        cuts += 1;
+        let n = living(&w).len();
+        let Some((id, left, most)) = living(&w).iter().map(|m| (m.id, m.body.left, m.max_hp)).max_by_key(|m| m.1) else { break };
+        assert!(left < was.0 && most <= was.1, "cut {cuts}: {left} grains and {most} lives, out of {was:?}");
+        if n == 2 { parted += 1; assert!(most < was.1 || was.1 == 1, "cut {cuts}: as tough as it was"); }
+        w.mobs.retain(|m| m.id == id);
+        was = (left, most);
+    }
+    assert!(parted > 1, "a piece of it comes apart as well: {parted} of {cuts} cuts");
+    assert!(w.loose().0 > 0, "and what is left lies on the floor");
+}
+
+#[test]
+fn one_slime_in_four_pieces_pays_as_one() {
+    let mut w = with(MobKind::Slime);
+    (w.mobs[0].hp, w.mobs[0].max_hp) = (20, 20);
+    // Each piece in its turn, and the others out of the way of the blade.
+    for from in [0., std::f32::consts::FRAC_PI_2] {
+        let ids: Vec<u32> = living(&w).iter().map(|m| m.id).collect();
+        for id in ids {
+            for _ in 0..18 {
+                for (k, m) in w.mobs.iter_mut().filter(|m| m.mode != Mode::Dead).enumerate() { (m.x, m.y) = if m.id == id { AT } else { (8.5 + 2. * (k % 2) as f32, 8.5 + 1.8 * (k / 2) as f32) }; m.set(Mode::Stagger); m.timer = 9.; }
+                step(&mut w, Input::default());
+            }
+            sliced(&mut w, id, from, 0.);
+        }
+    }
+    assert_eq!(living(&w).len(), 4);
+    wait(&mut w, 0.3);
+    let id = living(&w)[0].id;
+    sliced(&mut w, id, 0., 0.);
+    assert!(living(&w).len() <= 4, "so many and no more");
+    while !living(&w).is_empty() {
+        let id = living(&w)[0].id;
+        assert_eq!(w.stats.kills, 0, "there is some of it yet");
+        let mid = middle(&w, id);
+        // From straight above, and hard enough for any of them.
+        let _ = w.lab_harm(Harm::Blunt, 99, 0., None, &Aim { eye: V(mid.0, mid.1, tuning::EYE_H), dir: V(0.01, 0., -1.).norm(), spot: (mid.0, mid.1), room: None });
+        step(&mut w, Input::default());
+        assert!(w.time < 60., "it cannot be put down");
+    }
+    assert_eq!(w.stats.kills, 1);
 }
 
 #[test]

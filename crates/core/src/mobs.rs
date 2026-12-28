@@ -959,6 +959,7 @@ impl World {
         if shielded { self.events[hit].hit_shield(); }
         if let Some(seat) = attacker && (through.is_some() || shielded) { self.events[hit].impact_by(seat); }
         let Some((damage, cut)) = through else { return };
+        let settled = self.time >= m.hurt_until;
         m.hurt_until = self.time + 0.14;
         let push = if m.kind == MobKind::Crown { 0. } else { push };
         self.ground_tips(m, angle, push);
@@ -973,6 +974,8 @@ impl World {
         self.sim.felt = 0.;
         let frozen = self.being_struck(m, damage, &cut);
         let dealt = damage > 0 && !matches!(cut, Cut::None);
+        // An edge that would be the end of it may still leave two that live. One that was struck this moment only loses grains.
+        if settled && !frozen && damage >= m.hp && self.being_splits(m, damage, &cut, throw, true) { return m.steps_back(angle, push); }
         let done = self.cleave(m, damage as f32 / had as f32 * CUT_SHARE, damage, cut, throw, m.kind == MobKind::Cutpurse || frozen);
         if bonus > 0 && m.hp < had { self.say("Sneak strike."); }
         let folk = crate::folk::is(m.kind);
@@ -986,7 +989,7 @@ impl World {
         if done || !m.stands_up() { self.why_ends(m, done); self.die_from(m, attacker); return self.fells(m, angle, push, (!fitted).then_some(cut)); }
         self.living_injuries_from(m, attacker);
         if m.mode == Mode::Dead || m.laid_low() { return; }
-        if self.being_splits(m, damage, &cut, throw) { return m.steps_back(angle, push); }
+        if settled && self.being_splits(m, damage, &cut, throw, false) { return m.steps_back(angle, push); }
         match m.kind {
             MobKind::Warden => {
                 self.sim.warden.away_until = 0.;
@@ -1047,8 +1050,7 @@ impl World {
         m.hp = 0;
         if let Some(p) = crate::folk::person(m.kind) { self.folk_died(m, p); }
         else if !self.sim.wild {
-            self.stats.kills += 1;
-            self.spoils(m);
+            if !m.owes_kin() { self.stats.kills += 1; self.spoils(m); }
             let mut kill = Event { kind: Ev::Kill, x: m.x, y: m.y, ..Default::default() };
             if let Some(seat) = attacker { kill.impact_by(seat); }
             self.events.push(kill);

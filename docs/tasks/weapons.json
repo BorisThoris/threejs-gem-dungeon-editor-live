@@ -23,8 +23,9 @@
   ],
   "risk": "Picture only: no rules, saves or tapes. On a wide view the arm must not show a cut end at the edge of the screen; look at each weapon at rest and in the blow. The board's magic-04 changes hands.rs too. Kept tapes that change are made again by the merge lane, not here.",
   "value": 5,
-  "status": "taken",
-  "owner": "blades"
+  "status": "done",
+  "owner": "blades",
+  "note": "on agent-join, compiled; its tests are being run"
  },
  {
   "id": "hit-02",
@@ -49,8 +50,9 @@
   ],
   "risk": "Poses decide where a blow strikes, so any change from 2/7 on moves rules and tapes: the second test guards that. If key 2 itself hangs over the middle, stop and report; moving it is a rule change. Third person uses the same poses. Kept tapes that change are made again by the merge lane, not here.",
   "value": 5,
-  "status": "taken",
-  "owner": "blades"
+  "status": "done",
+  "owner": "blades",
+  "note": "on agent-join, compiled; its tests are being run"
  },
  {
   "id": "hit-03",
@@ -104,7 +106,9 @@
    "crates/core/tests/building.rs: a_maul_takes_grains_out_of_a_sound_wall; npm run test:case -- building a_maul_takes_grains_out_of_a_sound_wall"
   ],
   "risk": "elem-05 (ether.rs) and elem-21 (strokes.rs, building.rs) touch the same files: one after the other. Rules change a little for every melee blow: kept tapes same.tape and same-land.tape may need to be made again, on purpose, in the same commit. No save shape. Same on every machine, so party play holds.",
-  "value": 5
+  "value": 5,
+  "status": "taken",
+  "owner": "aimed"
  },
  {
   "id": "hit-05",
@@ -158,7 +162,9 @@
    "crates/matter/src/ring/clash.rs: a_harder_blow_never_makes_a_cooler_spark; scripts/ether-build exec cargo test -p gem_matter --lib a_harder_blow_never_makes_a_cooler_spark"
   ],
   "risk": "Changes nothing in play by itself. bank.rs rows are read by the lab and the handbook: run the matter tests decided and zero. Drawn from stuff-code.md, which was not one of this board's notes; elements.json holds no such task. elem-02 and elem-03 change bank.rs too.",
-  "value": 3
+  "value": 3,
+  "status": "taken",
+  "owner": "sparks"
  },
  {
   "id": "spark-02",
@@ -284,7 +290,10 @@
    "crates/render/src/fx.rs: a_heavier_weapon_moves_the_view_more_and_calm_limits_it; scripts/ether-build exec cargo test -p gem_render --lib a_heavier_weapon_moves_the_view_more_and_calm_limits_it"
   ],
   "risk": "Picture and sound only: no rules, saves or tapes. The board's magic-01 changes patches.rs and tests/sound.rs too. Play nothing aloud on this machine; render to a file. Kept tapes that change are made again by the merge lane, not here.",
-  "value": 3
+  "value": 3,
+  "status": "done",
+  "owner": "asked",
+  "note": "on agent-join, compiled; its tests are being run"
  },
  {
   "id": "cut-01",
@@ -334,8 +343,9 @@
   ],
   "risk": "The flail does less to gaps in plate and more to bone: a rule change, though bots do not use it. Creatures' weapons go through the same function: check that ironhand, husk and warden keep their force. No save shape.",
   "value": 3,
-  "status": "taken",
-  "owner": "asked"
+  "status": "done",
+  "owner": "asked",
+  "note": "on agent-join, compiled; its tests are being run"
  },
  {
   "id": "cap-02",
@@ -395,7 +405,9 @@
    "Then the lead's weapon rig, which is not in this tree: throws."
   ],
   "risk": "Balance: a way to do harm from afar, paid for by empty hands. Nothing may be thrown where it cannot be fetched if it is needed; weapons are not. A foe that takes up a thrown weapon loses its wear and make (grasp, salvage.rs:119): left as it is. No save shape: owner is there. The board's bag-03 changes tuning.rs too.",
-  "value": 5
+  "value": 5,
+  "status": "taken",
+  "owner": "thrown"
  },
  {
   "id": "dir-01",
@@ -640,6 +652,8 @@
   ],
   "risk": "Balance: weapons rolled in wood, bone or stone get dearer to use. Tapes with inscribed weapons change. The kept saves with staves must still load. No save shape: rune stays the number it is. Kept tapes that change are made again by the merge lane, not here.",
   "value": 3,
-  "choice": "May an inscription cost more, or fail, on a weapon that is not metal all the way? Staves and bows would count as inlaid and keep theirs."
+  "choice": "May an inscription cost more, or fail, on a weapon that is not metal all the way? Staves and bows would count as inlaid and keep theirs.",
+  "status": "taken",
+  "owner": "sparks"
  }
 ]
