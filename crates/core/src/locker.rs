@@ -2,7 +2,7 @@
 //! records what is behind each seal, including the actual grains of looted armour.
 use gem_matter::same::{Alike, Same};
 use crate::{Act, Item, Phase, Weapon, World};
-use crate::arsenal::outfit::{QUIET_NAME, QUIET_WATCH, REED, REED_NAME, WATCH, WATCH_NAME};
+use crate::arsenal::outfit::{QUIET_NAME, QUIET_WATCH, REED, REED_NAME, ROOT, ROOT_NAME, WATCH, WATCH_NAME};
 use crate::ether::Body;
 use crate::gear::ironwork::Fitting;
 use crate::make::Make;
@@ -21,7 +21,7 @@ const MAX_ENTRY: usize = 192 * 1024;
 const MAX_STOCK_ENTRY: usize = 24;
 
 fn coat_label(cut: u8) -> Option<&'static str> {
-    match cut { QUIET_WATCH => Some(QUIET_NAME), REED => Some(REED_NAME), WATCH => Some(WATCH_NAME), _ => None }
+    match cut { QUIET_WATCH => Some(QUIET_NAME), REED => Some(REED_NAME), WATCH => Some(WATCH_NAME), ROOT => Some(ROOT_NAME), _ => None }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -1,14 +1,15 @@
 //! Two smiths can start with the same pattern. The stock, the cut and how it sits in the hand all tell in the blow.
 //! The seed stays with it. The smith can hone it or write a different stroke on it.
 use gem_matter::same::Same;
-use crate::{Player, Weapon, powers::Verb, rng::Rng, tuning::{ether::ETHER_SHOT, make::*}};
+use crate::{Player, Weapon, powers::Verb, rng::Rng, tuning::{ether::ETHER_SHOT, make::*, uniques::{LEECH_HARM, LEECH_HOLDS, LEECH_SPAN}}};
 use gem_matter::Stuff;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Make {
-    seed: u32, depth: u8, kind: Weapon, tier: u8, quality: u8, stuff: Stuff, cut: u8, grip: u8, sign: u8, rune: u8, stock: u8, passes: u8,
+    seed: u32, depth: u8, kind: Weapon, tier: u8, quality: u8, stuff: Stuff, cut: u8, grip: u8, sign: u8, rune: u8, stock: u8, passes: u8, /// One more than the drops a blade that runs is seen with. Nothing for any make that is kept: see `Player::shown`.
+    drops: u8,
 }
-crate::pack::pack!(Make { seed, depth, kind, tier, quality, stuff, cut, grip, sign, rune, stock, passes });
+crate::pack::pack!(Make { seed, depth, kind, tier, quality, stuff, cut, grip, sign, rune, stock, passes } anew { drops: 0 });
 
 /// Shares of the plain weapon. Damage alone is in whole blows.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -28,7 +29,7 @@ pub fn proportions(w: Weapon, made: Option<Make>) -> (f32, f32) {
     let (length, width) = made.map_or((1., 1.), |m| {
         let stats = m.stats(w);
         let length = (if shoots(w) { stats.speed } else { stats.reach }).clamp(0.84, 1.18);
-        (length, (stats.mass / length).sqrt().clamp(0.83, 1.19))
+        (length * m.grown(), (stats.mass / length).sqrt().clamp(0.83, 1.19))
     });
     match w {
         Weapon::Greatsword => (length * 1.24, width * 1.34),
@@ -37,9 +38,21 @@ pub fn proportions(w: Weapon, made: Option<Make>) -> (f32, f32) {
     }
 }
 pub const STOCK: [Stuff; 7] = [Stuff::Iron, Stuff::Wood, Stuff::Stone, Stuff::Bone, Stuff::Brick, Stuff::Gem, Stuff::Lightstone];
+/// Stock no smith has. Its numbers go on from his, and what is made of it has a name of its own.
+const RARE: [(Stuff, Weapon, &str, &str); 2] = [
+    (Stuff::Blood, Weapon::Sword, "Leech Blade", "It is blood. Every cut that bleeds makes it longer. It dries and shrinks, and water washes it away."),
+    (Stuff::Gold, Weapon::Spear, "Lightning Rod", "Any charge in the room goes to its point, in your hand or on the floor. In your hand it burns you too."),
+];
 impl Make {
+    pub(crate) fn rare(seed: u32, which: usize) -> Self { Self::roll(seed, 1, RARE[which].1).from_stock((STOCK.len() + 1 + which) as u8) }
+    fn is_rare(self) -> Option<&'static (Stuff, Weapon, &'static str, &'static str)> { RARE.get((self.stock as usize).wrapping_sub(STOCK.len() + 1)) }
+    /// The same as it is seen and swung with only so much of it there, 0 to 1.
+    pub(crate) fn filled(self, k: f32) -> Self { Self { drops: 1 + (k * LEECH_HOLDS as f32) as u8, ..self } }
+    fn fullness(self) -> Option<f32> { (self.drops > 0).then(|| (self.drops - 1) as f32 / LEECH_HOLDS as f32) }
+    fn grown(self) -> f32 { self.fullness().map_or(1., |k| LEECH_SPAN.0 + (LEECH_SPAN.1 - LEECH_SPAN.0) * k) }
     pub(crate) fn from_stock(mut self, stock: u8) -> Self {
         if let Some(&s) = STOCK.get(stock.wrapping_sub(1) as usize) { self.stuff = s; self.stock = stock; }
+        if let Some(&(s, w, ..)) = RARE.get((stock as usize).wrapping_sub(STOCK.len() + 1)) && w == self.kind { self.stuff = s; self.stock = stock; }
         self
     }
     pub fn finer(mut self) -> Option<Self> {
@@ -63,7 +76,7 @@ impl Make {
         let grip = r.int(0, GRIP.len() as i32 - 1) as u8;
         let sign = if r.chance(SIGNED[i]) { r.int(1, 4) as u8 } else { 0 };
         let rune = if r.chance(INSCRIBED[i]) { r.int(1, Verb::ALL.len() as i32) as u8 } else { 0 };
-        Self { seed, depth, kind: w, tier: i as u8 + 1, quality, stuff, cut, grip, sign, rune, stock: 0, passes: 0 }
+        Self { seed, depth, kind: w, tier: i as u8 + 1, quality, stuff, cut, grip, sign, rune, stock: 0, passes: 0, drops: 0 }
     }
     pub fn weapon(self) -> Weapon { self.kind }
     pub fn seed(self) -> u32 { self.seed }
@@ -84,12 +97,13 @@ impl Make {
         if text.len() != 14 || !text.bytes().all(|b| b.is_ascii_hexdigit()) { return None; }
         let mark = u64::from_str_radix(text, 16).ok()?;
         let (bits, stock, passes) = (mark >> 8, (mark >> 4 & 15) as u8, (mark & 15) as u8);
-        if stock as usize > STOCK.len() || passes > PASSES { return None; }
+        if stock as usize > STOCK.len() + RARE.len() || passes > PASSES { return None; }
         let kind = Weapon::from_index((bits >> 8 & 255) as usize)?;
         let depth = (bits >> 4 & 15) as usize;
         let rune = (bits & 15) as u8;
         if !(1..=ODDS.len()).contains(&depth) || rune as usize > Verb::ALL.len() { return None; }
         let mut made = Self::roll((bits >> 16) as u32, depth, kind).from_stock(stock);
+        if made.stock != stock { return None; }
         for _ in 0..passes { made = made.finer()?; }
         made.set_enchant(rune);
         Some(made)
@@ -147,6 +161,10 @@ impl Make {
     }
     pub fn in_hand(self, w: Weapon, p: &Player) -> Stats {
         let mut a = self.stats(w);
+        if let Some(k) = self.fullness() {
+            a.reach *= self.grown();
+            a.damage += (LEECH_HARM.0 + (LEECH_HARM.1 - LEECH_HARM.0) * k).floor() as i32;
+        }
         if self.awake(p) {
             match self.sign {
                 1 => { a.noise *= HUSH; a.recovery *= HASTE; }
@@ -187,6 +205,7 @@ impl Make {
         format!("{} {}, {grip}", self.stuff.row().name, self.pattern(w))
     }
     pub fn name(self, w: Weapon) -> String {
+        if let Some(r) = self.is_rare() { return r.2.into(); }
         use Weapon::*;
         let tool = match w {
             Sword => "sword", Spear => "spear", Axe => "axe", Pistol => "flintlock", Blunderbuss => "blunderbuss", Found => "shard",
@@ -225,6 +244,7 @@ impl Make {
             line.push_str(&format!(" {words}."));
         }
         if let Some(verb) = Verb::ALL.get(self.rune.wrapping_sub(1) as usize) { line.push_str(&format!(" {verb:?} on impact.")); }
+        if let Some(r) = self.is_rare() { line.push(' '); line.push_str(r.3); }
         if self.sign != 0 { line.push(' '); line.push_str(self.perk()); }
         line
     }
@@ -253,7 +273,7 @@ mod tests {
                 assert!(!m.sane(w));
             }
         }
-        for bad in ["", "busted", "00000000ff1100", "00000000000100", "00000000004f00", "00000000001700", "00000000001004", "00000000001080", "0000000000██"] {
+        for bad in ["", "busted", "00000000ff1100", "00000000000100", "00000000004f00", "00000000001700", "00000000001004", "000000000010a0", "00000000001090", "0000000000██"] {
             assert_eq!(Make::read(bad), None, "{bad}");
         }
     }

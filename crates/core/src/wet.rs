@@ -361,6 +361,7 @@ impl World {
     }
     /// A charge comes down here, and goes through whoever is where it runs, whoever that is.
     pub(crate) fn arc(&mut self, x: f32, y: f32) {
+        let (x, y) = self.called_away(x, y);
         let Some((first, lit)) = self.charged(x, y) else { return };
         self.codex_ran(&lit);
         self.cellar_charged(&lit);

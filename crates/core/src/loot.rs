@@ -89,7 +89,7 @@ impl Loot {
     }
 }
 impl Player {
-    pub fn handling(&self) -> Stats { self.loot.get(self.weapon).map_or_else(Stats::default, |m| m.in_hand(self.weapon, self)) }
+    pub fn handling(&self) -> Stats { self.shown(self.weapon).map_or_else(Stats::default, |m| m.in_hand(self.weapon, self)) }
     pub fn working_arm(&self) -> WeaponInfo {
         let mut i = *self.holds();
         let swing = crate::tuning::arms::follow(self.weapon, self.arms.beat);

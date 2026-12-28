@@ -1,4 +1,8 @@
 {
+  "uniques": {
+    "paths": ["crates/core/src/uniques.rs", "crates/core/src/make.rs", "crates/core/src/wares.rs"],
+    "checks": ["wares/water_freezes_under_the_boot_and_whoever_wears_it_slides"]
+  },
   "road-shutter": {
     "paths": ["crates/core/src/lamp_shutter.rs", "crates/matter/src/holds.rs"],
     "checks": ["land/the_road_shutter_turns_the_light_and_bram_can_still_tend_it", "land/a_lantern_stands_by_the_road_and_burns_at_night", "folk/the_road_is_dark_when_the_lamplighter_is_hurt"]

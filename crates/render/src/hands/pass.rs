@@ -60,7 +60,7 @@ impl Hands {
     pub(super) fn pass_long_weapon(&mut self, draw: WeaponDraw, u: f32, p: &Player, cam: &Camera, out: &mut Grains) {
         let weapon = draw.weapon;
         let f = p.gear.like(weapon).arm();
-        let made = p.loot.get(weapon);
+        let made = p.shown(weapon);
         let (act, phase) = if weapon == Weapon::Crossbow { super::crossbow::phase(p, true, 99.) }
             else if weapon == Weapon::Bow { (Do::Cast, 0.) } else { (Do::Idle, 0.) };
         let (closer, lift) = super::ready_weapon_offset(weapon, f);
@@ -126,7 +126,7 @@ impl Hands {
                 let raised = endpoint(weapon, if u < 0.5 { lead.other() } else { lead }, hand);
                 let grip = grip_for(weapon, from);
                 let edge = 1. - smooth(u.min(1. - u) * 8.);
-                let made = p.loot.get(weapon);
+                let made = p.shown(weapon);
                 let carry = raised.at_grip(grip, cam, edge, 0., Some((weapon, made)), &mut parts);
                 let f = raised.f;
                 let (at, turn) = gem_matter::hands::grip(f, Do::Idle, 0.);

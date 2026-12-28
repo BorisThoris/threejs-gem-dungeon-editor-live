@@ -33,6 +33,12 @@ pub(crate) const KILN: u8 = 4;
 pub(crate) const MIRROR: u8 = 5;
 pub(crate) const QUIET_WATCH: u8 = SUITS.len() as u8 + 1;
 pub(crate) const QUIET_NAME: &str = "Quiet Watch coat";
+/// Nobody sells it, so it is in no list of the counter's.
+pub(crate) const ROOT: u8 = QUIET_WATCH + 1;
+pub(crate) const ROOT_NAME: &str = "Root Coat";
+pub(crate) const ROOT_STUFF: Stuff = Stuff::Bark;
+/// The name and the stuff of a cut that is all of one stuff.
+pub(crate) fn uniform(cut: u8) -> Option<(&'static str, Stuff)> { if cut == ROOT { Some((ROOT_NAME, ROOT_STUFF)) } else { SUITS.get(cut.wrapping_sub(1) as usize).copied() } }
 pub(crate) const SUITS: [(&str, Stuff); 5] = [("Quilted jack", Stuff::Cloth), (WATCH_NAME, Stuff::Iron), (REED_NAME, Stuff::Leaf), ("Kiln apron", Stuff::Stone), ("Mirror harness", Stuff::Lightstone)];
 impl Player {
     fn supplies_for(&mut self, w: Weapon) {
@@ -86,7 +92,7 @@ impl Player {
             if let Some((f, body)) = &mut self.gear.plates { crate::gear::quiet_cut(*f, body); }
             return;
         }
-        let Some(&(_, s)) = SUITS.get(self.arms.lining.wrapping_sub(1) as usize) else { return };
+        let Some((_, s)) = uniform(self.arms.lining) else { return };
         if let Some((_, b)) = &mut self.gear.plates {
             crate::gear::clothe(b, s);
         }

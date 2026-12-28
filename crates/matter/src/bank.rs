@@ -412,6 +412,8 @@ pub fn carries(s: Stuff) -> bool { matches!(s, Stuff::Water | Stuff::Quicksilver
     | Stuff::Venom | Stuff::Balm) }
 /// Whether a charge out of the air goes to it before anything else: lightning, and what hangs in the north by night.
 pub fn draws(s: Stuff) -> bool { matches!(s, Stuff::Iron) }
+/// Whether a charge leaves what it runs through and goes to it across the air. It never tarnishes, so nothing on it stands in the way.
+pub fn calls(s: Stuff) -> bool { matches!(s, Stuff::Gold) }
 /// How much of its footing a foot has on it, whoever's foot it is: how soon it is as fast as it would be, and how soon it stands. 1 is dry stone.
 pub const fn grip(s: Stuff) -> f32 {
     match s {

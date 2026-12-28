@@ -175,7 +175,7 @@ impl crate::Player {
             _ => return None,
         }
         let figure = self.gear.like(weapon).arm();
-        let (length, width) = crate::make::proportions(weapon, self.loot.get(weapon));
+        let (length, width) = crate::make::proportions(weapon, self.shown(weapon));
         Some(Thrust { figure, act, end: path(figure, act).end, length, width })
     }
 
@@ -362,7 +362,7 @@ impl World {
         let (figure, motion) = self.sweeps()?;
         let path = path(figure, motion);
         let w = self.player.weapon;
-        let (length, width) = crate::make::proportions(w, self.player.loot.get(w));
+        let (length, width) = crate::make::proportions(w, self.player.shown(w));
         if self.player.weapon_hand() == crate::wield::Hand::Left { e.right = e.right * -1.; }
         if motion == Act::Dive { return turned_spots(spots, e, (reach, length, width), (from, to), path); }
         let shaped;

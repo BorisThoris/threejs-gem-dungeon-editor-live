@@ -720,6 +720,8 @@ impl World {
         self.party_lights();
         self.each(|w| { if w.lies_down() { return; } if w.phase == Phase::Play { let now = w.target().map(|t| t.1); let was = std::mem::replace(&mut w.prompt, now); w.satchel_warns(was.as_ref()); } });
         self.each(|w| { w.fate_step(); });
+        self.each(World::uniques_step);
+        self.lying_blades_dry();
         self.flakes_step(said);
         self.crumbs_covered(false);
         self.why_mark("the rest");
@@ -727,6 +729,8 @@ impl World {
     }
 
     fn move_player(&mut self, input: &Input) {
+        let stays = Input { mx: 0., my: 0., jump: false, sprint: false, ..*input };
+        let input = if self.roots_hold(input) { &stays } else { input };
         let (time, band) = (self.time, self.band());
         let held = self.root_drags(self.player.x, self.player.y);
         let holds = self.grips(self.player.x, self.player.y);
@@ -1665,6 +1669,7 @@ impl World {
                 let mut names = names.join(", ");
                 let preferred = rng.chance(arms::CACHE).then(|| *rng.pick(&Weapon::ALL[Weapon::Maul as usize..=Weapon::Caster as usize]));
                 if let Some(name) = self.chest_arm(i, preferred) { names.push_str(", "); names.push_str(&name); }
+                if let Some(name) = self.unique_out_of(i) { names.push_str(", "); names.push_str(&name); }
                 self.say(match least { Some(s) => format!("Inside: {names}, some powder, and {s} enough for an edge."), None => format!("Inside: {names}, and some powder.") });
             }
             Brazier if t.on && self.forge().is_some() => { let (_, n) = self.forge().expect("just asked"); self.mend_at(n); }
