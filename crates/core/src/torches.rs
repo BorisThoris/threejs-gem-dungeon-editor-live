@@ -124,9 +124,10 @@ impl World {
     pub(crate) fn torches_step(&mut self) {
         let mut spent = false;
         for side in Hand::ALL {
-            let held = self.player.torch_held(side).is_some();
+            // Borrowing the torch hand for a blow does not put the torch away.
+            let carried = self.player.act != Act::Dead && self.player.torch_selected(side);
             let Some(t) = &mut self.player.gear.torches[side.index()] else { continue };
-            if !held { t.lit = false; }
+            if !carried { t.lit = false; }
             if !t.lit { continue; }
             t.left = (t.left - DT).larger(0.);
             if t.left == 0. { t.lit = false; spent = true; }

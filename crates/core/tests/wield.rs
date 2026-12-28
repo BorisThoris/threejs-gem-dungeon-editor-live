@@ -367,6 +367,58 @@ fn a_passed_shield_must_rise_again_in_its_new_hand() {
 }
 
 #[test]
+fn a_torch_returns_alight_after_a_two_handed_attack_or_parry() {
+    use gem_core::wield::Support;
+    for weapon in [Weapon::Greatsword, Weapon::Maul] {
+        for hand in Hand::ALL {
+            let mut w = bare();
+            let torch = hand.other();
+            w.player.weapons.push(weapon);
+            let (x, y) = (w.player.x, w.player.y);
+            let room = w.floor.room_of(x, y).max(0) as usize;
+            w.floor.add_thing(gem_core::map::ThingKind::Torch, x, y - 0.6, room);
+            step(&mut w, Input::default());
+            step(&mut w, Input { use_: true, ..Default::default() });
+            assert!(w.ready_support(torch, Support::Torch).is_empty());
+            if hand == Hand::Left { assert!(w.equip_in(hand, Weapon::Sword).is_empty()); }
+            assert!(w.equip_in(hand, weapon).is_empty());
+            assert_eq!(w.player.weapon_hand(), hand);
+            while w.time < w.player.ready_at { step(&mut w, Input::default()); }
+            let rev = w.player.torch_held(torch).unwrap().piece.body.rev;
+            assert!(w.player.torch_light(torch).is_some());
+
+            let charge = if hand == Hand::Left { Input { offhand: true, offhand_draw: true, ..Default::default() } }
+                else { Input { attack: true, combat: true, ..Default::default() } };
+            for _ in 0..6 { step(&mut w, charge); }
+            assert_eq!(w.player.act, Act::Charge, "{weapon:?} in {hand:?}");
+            assert!(w.player.torch_held(torch).is_none());
+            assert!(w.player.torch_light(torch).is_none());
+            step(&mut w, Input::default());
+            assert_eq!(w.player.act, Act::Attack);
+            for _ in 0..180 {
+                if w.player.act != Act::Attack && w.time >= w.player.ready_at { break; }
+                step(&mut w, Input::default());
+            }
+            assert_eq!(w.player.torch_held(torch).unwrap().piece.body.rev, rev);
+            assert!(w.player.torch_light(torch).is_some(), "{weapon:?} in {hand:?} put out the torch during the attack");
+
+            step(&mut w, Input { combat: true, ..Default::default() });
+            assert_eq!(w.player.act, Act::Parry);
+            assert!(w.player.torch_light(torch).is_none());
+            for _ in 0..90 {
+                if w.player.act != Act::Parry { break; }
+                step(&mut w, Input::default());
+            }
+            assert!(w.player.torch_light(torch).is_some(), "{weapon:?} in {hand:?} put out the torch during the parry");
+
+            assert!(w.ready_support(torch, Support::Lantern).is_empty());
+            step(&mut w, Input::default());
+            assert!(!w.player.gear.torch_in(torch).unwrap().lit, "putting the torch away still snuffs it");
+        }
+    }
+}
+
+#[test]
 fn two_torches_can_be_lit_and_tended_separately() {
     use gem_core::map::ThingKind::Torch;
     let mut w = bare();
