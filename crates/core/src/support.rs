@@ -214,7 +214,7 @@ impl World {
         self.mobs = mobs;
     }
     /// Somewhere something is about to come down on.
-    pub(crate) fn overhung(&self, x: f32, y: f32) -> bool { self.building.falls.iter().any(|f| (f.x - x).hypotenuse(f.y - y) < match f.load { Load::Bay(_) => 1., _ => LAMP_R }) }
+    pub(crate) fn overhung(&self, x: f32, y: f32) -> bool { self.building.falls.iter().any(|f| (f.x - x).hypotenuse(f.y - y) < match f.load { Load::Bay(_) => 1., _ => LAMP_R }) || self.coming_down(x, y) }
 }
 impl Floor {
     /// The ground on a tile gives way by so much. Whoever has a picture of the floor is told as they are of a wall that falls.

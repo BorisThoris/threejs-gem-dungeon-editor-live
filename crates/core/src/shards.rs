@@ -1476,6 +1476,10 @@ impl World {
         self.mobs = mobs;
         first.is_some()
     }
+    /// Whether something heavy enough to hurt is on its way down on this place. What has let go of the roof is that until it is low.
+    pub(crate) fn coming_down(&self, x: f32, y: f32) -> bool {
+        self.lost.iter().any(|l| !l.rests && l.v.2 <= 0. && l.at.2 > FEARED.0 && l.shard.as_ref().is_some_and(|s| !s.struck && s.mass >= HURTS && (l.at.0 - x).hypotenuse(l.at.1 - y) < s.reach + FEARED.1))
+    }
     /// Whoever is under it as it comes down.
     fn shard_strikes(&mut self, l: &mut Lost) {
         let Some(s) = &l.shard else { return };

@@ -436,3 +436,28 @@ fn wet_clay_in_a_fire_bursts() {
     assert!(w.pools.all_of(Stuff::Brick) < 0.5, "{}", w.pools.all_of(Stuff::Brick));
     balanced(&w, Stuff::Clay);
 }
+
+/// Bile that is poured over a heap of limestone runs down to its foot and eats into it from there, and each pays for the other.
+#[test]
+fn bile_eats_a_heap_of_limestone_and_both_are_less() {
+    use gem_core::{bond::TILE, flow::Why, reacts::A_GRAIN};
+    let used = |on: Stuff| {
+        let mut w = bare();
+        w.lab_pour(Stuff::Limestone, 9.5, 6.5);
+        wait(&mut w, 6.);
+        let had = w.pools.all_of(Stuff::Limestone);
+        w.lab_pour(on, 9.5, 6.5);
+        wait(&mut w, 8.);
+        for s in [Stuff::Limestone, on] { balanced(&w, s); }
+        let (heap, wet) = (w.pools.gone(Stuff::Limestone, Why::Used), w.pools.gone(on, Why::Used));
+        println!("{on:?}: {heap} of {had} is eaten, for {wet} of it");
+        assert!((had - heap - w.pools.all_of(Stuff::Limestone)).abs() < 0.001, "{on:?}: nothing else becomes of the heap");
+        (heap, wet)
+    };
+    assert_eq!(used(Stuff::Water).0, 0., "water leaves it as it is");
+    let (heap, wet) = used(Stuff::Bile);
+    // So many grains there are in a full cell of it.
+    let grains = heap * TILE.pow(3) as f32 / (CELLS * CELLS) as f32 * HIGH;
+    assert!(heap > 0.1, "only {heap} is eaten");
+    assert!((grains * A_GRAIN * 0.99..grains * A_GRAIN * 1.1).contains(&wet), "{grains} grains for {wet}");
+}

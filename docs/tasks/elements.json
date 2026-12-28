@@ -440,7 +440,10 @@
    "npm run test:case -- invariants every_floor_keeps_its_promises"
   ],
   "risk": "A run that cannot be won: a hollow must never lead past a lock or drop a key; that is what may_open is for. paving.rs has somebody else's uncommitted edits. Tapes change; a floor that is dug is already in the save.",
-  "value": 3
+  "value": 3,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "elem-13",

@@ -733,6 +733,8 @@ pub mod shards {
     pub const LETS_GO: f32 = 0.9;
     /// Nothing falls faster than this in here.
     pub const FASTEST: f32 = 9.;
+    /// What comes down is kept away from while its middle is higher than this over the ground, and so far beyond its own reach, in tiles.
+    pub const FEARED: (f32, f32) = (0.5, 0.3);
     /// How it bounces, from how fast, and how it grates along.
     pub const BOUNCES: f32 = 0.6;
     pub const RUBS: f32 = 0.55;
@@ -2527,6 +2529,10 @@ pub mod masonry {
     pub const DISSOLVES: f32 = 0.06;
     pub const LAPS: f32 = 0.4;
     pub const BITES: f32 = 0.12;
+    /// Bare rock under what eats it goes a layer of grains at a time, on every third of the beats on which a wall is eaten, which is as
+    /// fast. So many layers in all: a hollow one can step out of, and no shaft.
+    pub const LAYER_EVERY: u32 = 3;
+    pub const LAYERS: usize = 6;
     /// So many seconds after a blow, and so near to it, what comes down is still the work of whoever struck.
     pub const AT_IT: f32 = 4.;
     pub const AT_IT_R: f32 = 2.;
@@ -4385,6 +4391,8 @@ pub mod guard {
 pub mod contact {
     /// Moments the swing is looked at in, and how much of a weapon's length its end is.
     pub const STEPS: usize = 24; pub const END: f32 = 0.16;
+    /// In how many steps a thrust is followed through somebody it does not land on.
+    pub const PASSES: usize = 12;
     /// How much larger a thing off the floor is in the fist, where the five are drawn as large.
     pub const NEARER: f32 = 1.3;
     /// How much larger than it is made an arm is seen, at 90 degrees across: `Fit` in the renderer. The rules ask no window, or two players would

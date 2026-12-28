@@ -189,12 +189,15 @@ fn a_wall_keeps_its_marks() {
     let deep = |w: &World| w.building.marked.iter().flat_map(|m| &m.chips).map(|c| c.r.powi(3)).sum::<f32>();
     let (rev, one) = (w.building.rev, deep(&w));
     assert!(one > m.chips[0].r.powi(3));
+    let open = |w: &World| w.floor.tiles.iter().map(|t| t.open()).collect::<Vec<_>>();
+    let was = open(&w);
     let bomb = w.floor.add_thing(ThingKind::Bomb, 2.6, 5.5, 0);
     (bomb.on, bomb.t) = (true, 0.05);
     go(&mut w, &Input::default(), 30.);
     assert!(w.building.rev > rev && deep(&w) > one * 5., "a bomb takes more than a blade");
     assert!(w.building.marked.iter().any(|m| (m.x, m.y) == (1, 8)), "and half a minute later it is all still there");
-    assert!(w.floor.opened.is_empty(), "but a sound wall stands");
+    // The floor under the blast is dug out, and that is a change to the map as well. No wall gives way, and no roof.
+    assert!(open(&w) == was && w.building.fallen.is_empty(), "but a sound wall stands");
 }
 
 #[test]

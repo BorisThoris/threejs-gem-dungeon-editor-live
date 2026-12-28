@@ -101,8 +101,9 @@ fn there_are_never_too_many() {
     let roof = w.floor.ceil_at(8.5, 7.5);
     let (mut most, mut high) = (0, 0f32);
     for _ in 0..900 { w.player.lives = 9; w.step(&Input::default()); most = most.max(shards(&w).count()); high = shards(&w).map(|l| l.at.2).fold(high, f32::max); }
-    // The roof itself comes down too, and that starts out as high as it was; nothing is thrown over that.
-    assert!(high < roof + 0.05, "one flew {high} up");
+    // The roof itself comes down too, and that starts out as high as it was: four grains thick, with its middle two over its underside.
+    // Nothing is thrown over that.
+    assert!(high < roof + 2. * gem_matter::GRAIN + 0.05, "one flew {high} up");
     println!("{most} at most, {} after, {} moving", shards(&w).count(), shards(&w).filter(|l| !l.rests).count());
     assert!(most <= MOST && shards(&w).all(|l| l.rests));
     sound(&w);
@@ -110,13 +111,15 @@ fn there_are_never_too_many() {
 
 #[test]
 fn furniture_goes_to_pieces_and_gives_up_what_is_in_it() {
+    // At the middle of what is low, 0.9 under the eye and 1.1 away: higher blows go over what is left of a crate.
+    let pitch = -0.9f32.atan2(1.1);
     for kind in [ThingKind::Table, ThingKind::Crate, ThingKind::Barrel, ThingKind::Statue, ThingKind::Urn] {
         let mut w = lab();
         let t = w.floor.add_thing(kind, 8.5, 7.5, 0);
         t.n = 3;
         let i = w.floor.things.len() - 1;
         (w.player.x, w.player.y) = (7.4, 7.5);
-        let n = strikes(&mut w, 0., -0.3, 30, |w| w.floor.things[i].gone);
+        let n = strikes(&mut w, 0., pitch, 30, |w| w.floor.things[i].gone);
         settles(&mut w, 10.);
         println!("{kind:?}: {n} blows, {:?}", shards(&w).map(|l| l.body.left).collect::<Vec<_>>());
         assert!(n <= 30, "{kind:?}");

@@ -14,6 +14,8 @@ use std::f32::consts::{FRAC_PI_2, PI};
 fn at(x: f32, y: f32) -> (f32, f32) { (x + 2., y + 2.) }
 fn hall() -> World { let mut w = World::lab_levels(7); w.player.safe_until = 0.; w }
 fn stand(w: &mut World, p: (f32, f32)) { w.lab_stand(p.0, p.1); }
+/// Awake and on its feet. Whoever sleeps lies lower than a level kick or a shot at their chest goes.
+fn up(w: &mut World, id: u32) { let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap(); m.set(Mode::Chase); m.timer = 6.; }
 /// Walks one way for so long.
 fn walk(w: &mut World, angle: f32, secs: f32) { let i = Input { mx: angle.cos(), my: angle.sin(), aim: Some(angle), ..Default::default() }; for _ in 0..(secs / DT) as i32 { w.step(&i); } }
 fn wait(w: &mut World, secs: f32) { for _ in 0..(secs / DT) as i32 { w.step(&Input::default()); } }
@@ -85,6 +87,7 @@ fn a_shot_down_from_the_gallery_finds_whom_it_is_aimed_at() {
         stand(&mut w, at(14.5, 2.5));
         let (x, y) = at(14.5, 5.);
         let id = w.lab_guard(x, y, false);
+        up(&mut w, id);
         w.player.weapon = gem_core::data::Weapon::Pistol;
         let hp = w.mobs.iter().find(|m| m.id == id).unwrap().hp;
         w.step(&Input { aim: Some(FRAC_PI_2), pitch, attack: true, ..Default::default() });
@@ -121,6 +124,7 @@ fn creatures_come_round_by_the_stairs_and_are_kicked_off() {
     stand(&mut w, at(10.5, 1.2));
     let (x, y) = at(10.5, 2.6);
     let id = w.lab_guard(x, y, false);
+    up(&mut w, id);
     let mut low = false;
     w.step(&Input { aim: Some(FRAC_PI_2), kick: true, ..Default::default() });
     for _ in 0..110 { w.step(&Input { aim: Some(FRAC_PI_2), ..Default::default() }); let m = w.mobs.iter().find(|m| m.id == id).unwrap(); low |= m.z <= 0. && m.vz == 0. && m.mode == Mode::Stagger; }

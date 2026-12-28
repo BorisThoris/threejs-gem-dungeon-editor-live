@@ -581,3 +581,44 @@ fn all_the_way_down_with_a_pick() {
     assert!(down * 4 >= runs * 3, "only {down} of {runs} got down");
     assert!(blows >= down * 2 * 6, "{blows} blows for {down} times two floors");
 }
+
+/// Bile lowers bare limestone under it by no more than one can step out of, and only where the ground is anybody's.
+#[test]
+fn bile_makes_a_hollow_only_where_the_ground_may_be_opened() {
+    use gem_matter::{GRAIN, Stuff};
+    // A place in a cave that is a little lower than all about it, so that what is poured there stays there.
+    let (f, i) = (1..=FLOORS).flat_map(|depth| (0..60).map(move |seed| (depth, seed))).find_map(|(depth, seed)| {
+        let mut f = Floor::cavern(seed);
+        f.depth = depth;
+        let w = f.w as usize;
+        let i = (0..f.tiles.len()).find(|&i| {
+            let (x, y) = ((i % w) as f32 + 0.5, (i / w) as f32 + 0.5);
+            f.tiles[i] == Tile::Floor && f.soil.get(i) == Some(&land::Soil::Rock)
+                && [i - 1, i + 1, i - w, i + w].iter().all(|&j| f.tiles[j] == Tile::Floor && (0. ..0.13).contains(&(f.ground[j] - f.ground[i])))
+                && (0..8).all(|k| f.rock_at(x, y, f.ground_at(x, y) - 0.05 * k as f32 - 0.01) == Stuff::Limestone)
+                && !f.things.iter().any(|t| (t.x - x).hypot(t.y - y) < 2.)
+        })?;
+        Some((f, i))
+    }).expect("no cave has a hollow in limestone");
+    let sinks = |on: Stuff, kind: RoomKind| {
+        let mut w = World::lab_on(f.clone());
+        w.mobs.clear();
+        w.floor.rooms[0].kind = kind;
+        let wide = w.floor.w as usize;
+        let slabs = |w: &World| w.floor.things.iter().filter(|t| t.kind == ThingKind::Slab).count();
+        let (was, thin) = (w.floor.ground.clone(), slabs(&w));
+        let (x, y) = ((i % wide) as f32 + 0.5, (i / wide) as f32 + 0.5);
+        for k in 0..30 { w.player.lives = 9; if k % 3 == 0 { w.lab_pour(on, x, y); } go(&mut w, &Input::default(), 1.); w.audit().unwrap(); }
+        // What stood there as a wall is eaten as well, and that is another matter.
+        for (j, was) in was.iter().enumerate().filter(|(j, _)| f.tiles[*j].open()) {
+            let sunk = was - w.floor.ground[j];
+            assert!((-0.001..=STEP + 0.001).contains(&sunk), "{on:?} took {sunk} off tile {j}");
+            if sunk > 0.001 { for n in [j - 1, j + 1, j - wide, j + wide] { assert!(!f.tiles[n].open() || w.floor.ground[n] - w.floor.ground[j] <= STEP + 0.002, "nobody steps out of tile {j}"); } }
+        }
+        assert_eq!(slabs(&w), thin, "it is a hollow and no shaft");
+        println!("{on:?} in a room that is {kind:?}: {} lower", was[i] - w.floor.ground[i]);
+        was[i] - w.floor.ground[i]
+    };
+    assert!(sinks(Stuff::Bile, RoomKind::Normal) > GRAIN * 1.5);
+    assert_eq!((sinks(Stuff::Water, RoomKind::Normal), sinks(Stuff::Bile, RoomKind::Vault)), (0., 0.));
+}

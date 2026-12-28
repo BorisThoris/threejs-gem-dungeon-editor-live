@@ -215,6 +215,11 @@ impl Thrust {
     pub fn tip(self, u: f32) -> V {
         tip(gem_matter::hands::grip(self.figure, self.act, u), self.end, self.length, self.width)
     }
+    /// From the hand to its end, as it is drawn: a length ahead, and to the right and up in the slopes of the view.
+    fn shaft(self, u: f32) -> (V, V) {
+        let of = |v: V| V(v.0, v.1 * SEEN, v.2 * SEEN);
+        (of(gem_matter::hands::grip(self.figure, self.act, u).0), of(self.tip(u)))
+    }
 }
 
 impl World {
@@ -312,7 +317,45 @@ impl World {
         let lined = mobs.iter().filter(|m| m.fightable() && Self::met_by_grain(m)).any(|m| {
             self.thrust_body(sight, m, near, 0.).is_some_and(|t| sight.distance(&t) <= near)
         });
-        if lined { sight } else { point }
+        if lined { sight } else { self.passing_thrust(point, reach, mobs).unwrap_or(point) }
+    }
+
+    /// Where a thrust that lands beside everybody went through somebody on its way out or back: the line from the shoulder to the first
+    /// grain that the drawn weapon met, and no further off than it lands. None if it lands on somebody or on something.
+    fn passing_thrust(&mut self, point: Point, reach: f32, mobs: &[Mob]) -> Option<Point> {
+        let shape = self.player.thrust_shape()?;
+        let (x, y) = (self.player.x, self.player.y);
+        let e = self.eye_on(0., (0., 0.));
+        let side = hand_side(self.player.weapon_hand());
+        let there = |v: V| e.at + e.ahead * v.0 + e.right * (v.1 * side) + e.up * v.2;
+        let (from, to) = stroke_span(shape.act);
+        let lines: [Point; PASSES + 1] = std::array::from_fn(|k| {
+            let (hand, tip) = shape.shaft(from + (to - from) * k as f32 / PASSES as f32);
+            Point::segment(there(hand), there(tip))
+        });
+        let mut pose = std::mem::take(&mut self.sim.pose);
+        let stopped = self.floor.things.iter().filter(|t| t.solid && !t.gone && (t.x - x).hypotenuse(t.y - y) <= reach + crate::tuning::arms::WIDE)
+            .any(|t| self.thrust_prop(point, t.id, &mut pose).flatten().is_some());
+        self.sim.pose = pose;
+        if stopped { return None; }
+        let mut spots = std::mem::take(&mut self.sim.spots);
+        let (mut first, mut lands): (Option<(usize, f32, V)>, bool) = (None, false);
+        for m in mobs.iter().filter(|m| m.fightable() && Self::met_by_grain(m) && (m.x - x).hypotenuse(m.y - y) <= reach + m.contact_radius() + END) {
+            // One pose for all the lines.
+            self.bones_of(m, &mut spots);
+            let ground = V(0., 0., if self.floor.tall { m.z } else { 0. });
+            let near = plan(m.figure()).grain * COVER_GRAIN + END * 0.5;
+            let meets = |line: Point| line.on(ground.2).meets(spots.iter().map(|(v, _)| *v), near, |at|
+                (at.0 - x).hypotenuse(at.1 - y) <= reach && (at + ground - point.eye).len() <= point.far);
+            lands = point.on(ground.2).meets(spots.iter().map(|(v, _)| *v), near, |_| true).is_some();
+            if lands { break; }
+            let Some((k, t)) = lines.iter().enumerate().find_map(|(k, line)| Some((k, meets(*line)?))) else { continue };
+            if first.is_none_or(|(when, far, _)| k < when || k == when && t.far < far) { first = Some((k, t.far, t.at + ground)); }
+        }
+        self.sim.spots = spots;
+        let (_, _, at) = first.filter(|_| !lands)?;
+        let line = Point::segment(point.eye, at);
+        Some(Point { far: (line.far + END).smaller(point.far), ..line })
     }
 
     pub(crate) fn thrust_body(&mut self, point: Point, m: &Mob, reach: f32, padding: f32) -> Option<Touch> {

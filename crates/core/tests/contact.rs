@@ -216,6 +216,35 @@ fn a_point_must_be_lowered_to_strike_a_rat() {
     }
 }
 
+/// One light thrust at a guard who stands so far off and so many degrees to the right of the sight: whether it struck.
+fn thrust_strikes(weapon: Weapon, far: f32, right: f32) -> bool {
+    let mut w = before(far, -right.to_radians(), guard(false));
+    w.player.weapons.push(weapon);
+    assert!(w.equip_in(gem_core::wield::Hand::Right, weapon).is_empty());
+    wait_for_grip(&mut w);
+    w.events.clear();
+    let mut hit = false;
+    strikes(&mut w, -0.1, |w| { hit |= w.events.iter().any(|e| e.kind == Ev::Hit); hit });
+    hit
+}
+
+/// The greatsword lands to the left of the sight. Until then it is drawn across whoever stands to the right of it.
+#[test]
+fn a_point_strikes_whoever_it_passes_through_on_its_way_out() {
+    assert!(thrust_strikes(Weapon::Greatsword, 1.7, 0.), "where it lands");
+    assert!(thrust_strikes(Weapon::Greatsword, 1.7, 20.), "and where it went through");
+    assert!(!thrust_strikes(Weapon::Greatsword, 1.7, 60.), "but nobody it was never near");
+}
+
+#[test]
+fn a_point_strikes_nobody_beyond_its_length() {
+    for weapon in [Weapon::Spear, Weapon::Greatsword, Weapon::Knife] {
+        for right in [-20., -10., 0., 10., 20.] {
+            assert!(!thrust_strikes(weapon, weapon.info().reach + 0.8, right), "{weapon:?} at {right} degrees");
+        }
+    }
+}
+
 #[test]
 fn the_point_can_clear_the_crate_and_stops_at_the_first_guard() {
     use gem_core::map::ThingKind;

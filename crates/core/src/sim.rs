@@ -694,6 +694,7 @@ impl World {
         self.walls_step();
         self.walls_burn();
         self.walls_dissolve();
+        self.pools_bite();
         self.beams_burn();
         self.events_step();
         self.ground_step();

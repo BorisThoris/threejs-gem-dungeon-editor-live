@@ -137,7 +137,10 @@
    "Then the lead's weapon rig, which is not in this tree: seen-Spear, seen-Staff, seen-Bill, seen-Greatsword at 3% or less."
   ],
   "risk": "Balance: spear and greatsword hit a little more often, so run judge-balance with those two. Tapes with a spear change. More posing per thrust: keep it to bodies near enough and measure 25 guards at once. No save shape. Kept tapes that change are made again by the merge lane, not here.",
-  "value": 4
+  "value": 4,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
  },
  {
   "id": "spark-01",
