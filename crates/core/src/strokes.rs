@@ -150,7 +150,7 @@ impl World {
         hits.extend(posed.into_iter().filter_map(|m| {
             if !self.in_reach(m, reach, arc.to_degrees()) { return None; }
             let t = self.touch_of(m, reach)??;
-            (!self.behind_cover(m, Some(&t))).then(|| exact(Hit::Body(m.id), t))
+            (!self.behind_cover(m, Some(&t))).then(|| (!self.long_enough(m, reach), exact(Hit::Body(m.id), t)))
         }));
         self.mobs = mobs;
         hits.extend(props.into_iter().map(|(i, t)| (false, exact(Hit::Prop(i), t))));

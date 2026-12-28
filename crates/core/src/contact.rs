@@ -507,7 +507,8 @@ impl World {
     /// Whether the weapon comes down already, before the moment it lands in if there is nobody in its way.
     pub(crate) fn blade_comes(&self) -> bool { self.sweeps().is_some_and(|(_, motion)| self.swung(self.player.act_t) >= stroke_span(motion).0) }
     /// Whether anybody is near enough for the blow at all.
-    fn long_enough(&self, m: &Mob, reach: f32) -> bool { (m.x - self.player.x).hypotenuse(m.y - self.player.y) - m.girth() <= reach }
+    /// Whether the weapon by itself comes as far as that one, without the arm going along.
+    pub(crate) fn long_enough(&self, m: &Mob, reach: f32) -> bool { (m.x - self.player.x).hypotenuse(m.y - self.player.y) - m.girth() <= reach }
     pub(crate) fn in_reach(&self, m: &Mob, reach: f32, arc: f32) -> bool {
         if !m.fightable() { return false; }
         let (dx, dy) = (m.x - self.player.x, m.y - self.player.y);

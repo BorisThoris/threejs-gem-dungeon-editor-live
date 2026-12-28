@@ -22,7 +22,9 @@
    "Pictures by the look-at-game skill at 70 and 110 degrees, before and after."
   ],
   "risk": "Picture only: no rules, saves or tapes. On a wide view the arm must not show a cut end at the edge of the screen; look at each weapon at rest and in the blow. The board's magic-04 changes hands.rs too. Kept tapes that change are made again by the merge lane, not here.",
-  "value": 5
+  "value": 5,
+  "status": "taken",
+  "owner": "blades"
  },
  {
   "id": "hit-02",
@@ -46,7 +48,9 @@
    "Then the lead's weapon rig, which is not in this tree: seen-Maul, seen-Greatsword, seen-Pick, seen-Bill, column `early` in swings.tsv."
   ],
   "risk": "Poses decide where a blow strikes, so any change from 2/7 on moves rules and tapes: the second test guards that. If key 2 itself hangs over the middle, stop and report; moving it is a rule change. Third person uses the same poses. Kept tapes that change are made again by the merge lane, not here.",
-  "value": 5
+  "value": 5,
+  "status": "taken",
+  "owner": "blades"
  },
  {
   "id": "hit-03",
@@ -329,7 +333,9 @@
    "crates/matter/src/arms.rs: shape_says_what_a_weapon_does; scripts/ether-build exec cargo test -p gem_matter --lib shape_says_what_a_weapon_does"
   ],
   "risk": "The flail does less to gaps in plate and more to bone: a rule change, though bots do not use it. Creatures' weapons go through the same function: check that ironhand, husk and warden keep their force. No save shape.",
-  "value": 3
+  "value": 3,
+  "status": "taken",
+  "owner": "asked"
  },
  {
   "id": "cap-02",
