@@ -9,7 +9,7 @@ gem_core     the rules: floors, creatures, grains, fire, noise. 60 steps a secon
 gem_art      the atlas (stone, wood, icons, hands) and the baker that draws it. Pictures only of things that never move.
 gem_render   wgpu 31: surfaces, light and shadow, grains, screen pours. Reads a World, changes nothing.
 gem_ui       the HUD and every screen, as quads on the same virtual pixels. Returns actions.
-gem_audio    a synthesiser for sounds and music, and the mixer for recorded dialogue.
+gem_audio    a synthesiser for sounds and music, and the voices of whoever speaks or cries.
 gem_link     up to four machines in one world: the line between them and who orders what. Knows the rules, not the picture.
 gem_dungeon  the window, input, storage, Steam. The only crate that knows it is a program (crates/game).
 ```

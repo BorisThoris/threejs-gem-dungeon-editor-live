@@ -93,8 +93,7 @@ fn the_rows_hold_together() {
     assert_eq!(numbers.len(), RULES.iter().map(|r| r.row.say.len() + 1).sum::<usize>(), "two of them go by one number in the records");
 }
 
-/// Two recordings are joined only where a speaker would draw breath. Joined inside a sentence, 15 of 72 were not understood; said
-/// whole, all were (`voices.md`). So a slot inside a sentence is recorded once for each thing it can be.
+/// Two pieces are joined only where a speaker would draw breath: a sentence has one tune, and that is made for all of it at once.
 #[test]
 fn a_join_is_a_breath() {
     for w in Who::ALL { for p in pieces::pieces(w) { assert!(p.text.ends_with(['.', '?', '!']), "{} ends inside a sentence", p.text); } }

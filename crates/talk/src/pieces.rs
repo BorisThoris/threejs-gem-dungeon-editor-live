@@ -1,5 +1,5 @@
-//! Everything somebody can ever say, as a list of pieces to record. A piece is fixed text, and its name is made from who says
-//! it and what: a line that is changed is one new recording, and all the others stay.
+//! Everything somebody can ever say, as a list of pieces. A piece is fixed text, and its name is made from who says
+//! it and what. By this list every word is looked up that a voice has to know.
 
 use crate::content::{FILL, Fill, STEPS};
 use crate::facts::*;

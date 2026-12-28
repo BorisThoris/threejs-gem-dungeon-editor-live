@@ -285,12 +285,10 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         }
         Hurt => {
             k.thump(160., 45., 0.32, 0.75);
-            for (n, a) in [(50., 0.3), (51., 0.26), (57., 0.18)] { k.t(Tone { src: Saw(0.15), f: midi(n), to: midi(n - 3.), slide: 0.25, pass: Some(Low), c: 2600., cto: 350., ct: 0.2, a: 0.003, h: 0.05, d: 0.5, amp: a, drive: 0.4, crush: 12000., ..T }); }
             k.hiss(Band, 2400., 700., 0.8, 0.001, 0.12, 0.5);
         }
         Die => {
             k.thump(140., 28., 1.1, 0.8);
-            k.t(Tone { src: Saw(0.3), f: midi(50.), to: midi(26.), slide: 0.9, pass: Some(Low), c: 1500., cto: 120., ct: 1.1, a: 0.01, h: 0.4, d: 1.5, amp: 0.35, drive: 0.3, ..T });
             k.hiss(Low, 3000., 120., 0.7, 0.002, 1.2, 0.35);
             k.hit(Bell, midi(50.), 0.3, 4.5, 0.4, 0.25);
             k.hit(Bell, midi(51.), 0.2, 4., 0.22, 0.31);
@@ -682,7 +680,6 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         // A wet catch in a throat, and a breath let go.
         Sicken => { k.t(Tone { f: 170., to: 70., slide: 0.3, a: 0.02, d: 0.35, amp: 0.35, ..T }); k.grit(26., 520., 0.05, 0.3, 0.3, 0.02); }
         Soothe => { k.hiss(Band, 700., 1500., 0.7, 0.12, 0.5, 0.2); k.hit(Crystal, 880., 0.3, 0.1, 0.12, 0.08); }
-        Cough => { for i in 0..2 { k.t(Tone { src: Noise, pass: Some(Band), c: 900., cto: 420., ct: 0.08, q: 0.8, a: 0.004, d: 0.1, amp: 0.4, at: 0.17 * i as f32, ..T }); } }
         Flash => { let g = 0.5 + 0.5 * (m.n / 30.).clamp(0., 1.); k.thump(90., 32., 0.25, 0.9 * g); k.hiss(Band, 500., 1900., 0.7, 0.03, 0.6, 0.7 * g); }
         Wake => { k.hit(Iron, 540., 0.6, 0.12, 0.35, 0.); k.t(Tone { f: 210., to: 330., slide: 0.25, a: 0.03, d: 0.3, amp: 0.2, ..T }); }
         Devour => { k.t(Tone { f: 95., to: 38., slide: 0.4, a: 0.06, d: 0.4, amp: 0.45, ..T }); k.hiss(Low, 420., 120., 0.7, 0.1, 0.35, 0.3); }
@@ -715,11 +712,10 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         // A plate as big as a door comes off it and rings; stone dragged over stone, and what stops it.
         // It tears, and a moment later what it lost is on the floor.
         CrownLoses => { k.creak(58., 150., 900., 0.4, 1., 0.); k.grit(90., 1300., 0.2, 0.3, 0.6, 0.05); k.hit(Bone, 420., 0.9, 0.12, 0.7, 0.32); k.t(Tone { f: 110., to: 36., slide: 0.05, d: 0.5, amp: 0.8, drive: 0.3, at: 0.5, ..T }); k.hit(Iron, 150., 0.8, 1.8, 0.4, 0.5); }
-        CrownReels => { k.grit(60., 900., 0.6, 0.6, 0.6, 0.); growl(k, 38., 52., 0.5, 0.45); if m.n > 0.5 { k.thump(110., 28., 0.9, 1.); k.hit(Stone, 88., 0.9, 0.5, 0.6, 0.02); k.hit(Iron, 170., 0.6, 1.2, 0.35, 0.03); } }
+        CrownReels => { k.grit(60., 900., 0.6, 0.6, 0.6, 0.); if m.n > 0.5 { k.thump(110., 28., 0.9, 1.); k.hit(Stone, 88., 0.9, 0.5, 0.6, 0.02); k.hit(Iron, 170., 0.6, 1.2, 0.35, 0.03); } }
         BossDead => {
             k.t(Tone { f: 110., to: 26., slide: 0.5, d: 2.2, amp: 0.9, drive: 0.4, ..T });
             iron_rain(k, 6, 0.13, 0.2, 0.1);
-            k.t(Tone { src: Choir(0.9), f: midi(57.), to: midi(38.), slide: 1.2, a: 0.05, h: 0.8, d: 1.8, amp: 0.3, vib: (5., 0.4), ..T });
             for (i, n) in [50., 57., 62., 66.].into_iter().enumerate() { k.hit(Bell, midi(n), 0.4, 5., 0.2, 1.3 + i as f32 * 0.14); }
         }
 
@@ -727,14 +723,13 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         WardenSpots => {
             // The one sound that must never be mistaken for anything else.
             for (n, a) in [(38., 0.4), (45., 0.3), (51., 0.28), (56., 0.2)] { k.t(Tone { src: Saw(0.18), f: midi(n - 1.), to: midi(n), slide: 0.08, pass: Some(Low), c: 500., cto: 3000., ct: 0.12, a: 0.012, h: 0.55, d: 0.9, amp: a, drive: 0.6, vib: (6.5, 0.25), ..T }); }
-            k.t(Tone { src: Choir(1.), f: midi(63.), to: midi(62.), slide: 0.5, a: 0.02, h: 0.4, d: 1., amp: 0.26, vib: (6., 0.5), ..T });
             k.hit(Iron, 147., 0.9, 1.6, 0.5, 0.); k.thump(120., 34., 0.7, 0.9);
             k.hiss(Band, 900., 3000., 0.8, 0.02, 0.5, 0.3);
         }
-        WardenLoses => { growl(k, 45., 33., 0.6, 0.4); k.hiss(Band, 700., 220., 1.2, 0.15, 0.8, 0.5); k.hit(Iron, 900., 0.3, 0.3, 0.1, 0.5); }
-        WardenSwing => { k.whoosh(170., 760., 0.22, 1.3); k.thump(80., 40., 0.3, 0.5); iron_rain(k, 4, 0.06, 0.13, 0.05); growl(k, 41., 38., 0.2, 0.25); }
-        WardenStagger => { iron_rain(k, 6, 0.055, 0.22, 0.); growl(k, 48., 34., 0.45, 0.45); k.thump(100., 40., 0.35, 0.7); }
-        WardenRout => { growl(k, 50., 26., 1.2, 0.5); iron_rain(k, 8, 0.11, 0.2, 0.15); k.thump(100., 30., 0.8, 0.8); k.hit(Bell, midi(57.), 0.3, 3., 0.2, 1.); k.hit(Bell, midi(62.), 0.3, 3.5, 0.22, 1.25); }
+        WardenLoses => { k.hiss(Band, 700., 220., 1.2, 0.15, 0.8, 0.5); k.hit(Iron, 900., 0.3, 0.3, 0.1, 0.5); }
+        WardenSwing => { k.whoosh(170., 760., 0.22, 1.3); k.thump(80., 40., 0.3, 0.5); iron_rain(k, 4, 0.06, 0.13, 0.05); }
+        WardenStagger => { iron_rain(k, 6, 0.055, 0.22, 0.); k.thump(100., 40., 0.35, 0.7); }
+        WardenRout => { iron_rain(k, 8, 0.11, 0.2, 0.15); k.thump(100., 30., 0.8, 0.8); k.hit(Bell, midi(57.), 0.3, 3., 0.2, 1.); k.hit(Bell, midi(62.), 0.3, 3.5, 0.22, 1.25); }
         WardenReturns => {
             for n in [38., 39.] { k.t(Tone { src: Saw(0.1), f: midi(n - 2.), to: midi(n), slide: 0.4, pass: Some(Low), c: 160., cto: 700., ct: 0.9, a: 0.6, h: 0.7, d: 1.6, amp: 0.35, drive: 0.3, ..T }); }
             k.hit(Bell, midi(38.), 0.35, 5., 0.4, 0.1); iron_rain(k, 4, 0.14, 0.1, 0.8);
@@ -794,7 +789,6 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
             _ => { for i in 0..5 { k.hit(Iron, 1000. + 90. * i as f32, 0.45, 0.04, 0.24, 0.09 * i as f32); } k.creak(120., 90., 1000., 0.4, 0.25, 0.); }
         },
         PanMoves => { k.creak(if m.n > 0.5 { 90. } else { 60. }, if m.n > 0.5 { 60. } else { 90. }, 500., 0.3, 0.35, 0.); k.hit(Stone, 240., 0.8, 0.08, 0.45, 0.28); }
-        Cry => { let p = match m.n as i32 { 0 => 1.25, 1 => 1., 2 => 0.8, 3 => 0.9, _ => 1.1 }; squeak(k, 1900. * p, 0.14, 0.); squeak(k, 2300. * p, 0.1, 0.12); }
         Click => { let (n, f) = match m.n as i32 { 0 => (3, 1700.), 1 => (6, 2300.), _ => (2, 700.) }; for i in 0..n { k.hit(Bone, f + 60. * i as f32, 0.4, 0.03, 0.3, 0.055 * i as f32); } }
         Clamp => { k.hit(Stone, if m.n > 0.5 { 380. } else { 560. }, 0.6, 0.07, 0.4, 0.); k.grit(70., 1100., 0.2, 0.18, 0.3, 0.); }
         // --- those that change: each a line of its own ---
@@ -891,40 +885,33 @@ pub fn play(ev: Ev, m: Moment, k: &mut Kit) {
         Nearly => if m.n < 1.5 { let g = 0.12 + 0.3 * m.n.max(0.); k.hiss(High, 3400., 5200., 0.8, 0.01, 0.16 + 0.2 * m.n.max(0.), g); } else { for i in 0..2 { let f = 620. - 170. * i as f32; k.t(Tone { f, to: f * 1.7, slide: 0.03, d: 0.06, amp: 0.2, at: 0.09 * i as f32, loose: 0.1, ..T }); } },
         BoneSwing => { k.whoosh(650., 1900., 0.11, 0.7); for i in 0..2 { k.hit(Bone, 760., 0.6, 0.07, 0.26, i as f32 * 0.05); } }
         BoneDown => { for i in 0..8 { let f = 1100. - 90. * i as f32; k.hit(Bone, f, 0.6, 0.09, 0.3, i as f32 * (0.035 + 0.006 * i as f32)); } k.thump(140., 60., 0.14, 0.4); k.grit(70., 1700., 0.2, 0.3, 0.4, 0.1); }
-        HarrierCome => { shriek(k, 1050., 1650., 0.35, 0.3, 0.); shriek(k, 1500., 1150., 0.3, 0.2, 0.34); flaps(k, 5, 0.09, 0.4); }
-        HarrierDive => { shriek(k, 2300., 620., 0.4, 0.26, 0.); k.t(Tone { src: Noise, pass: Some(Band), c: 700., cto: 2600., ct: 0.35, q: 2., a: 0.3, d: 0.3, amp: 0.7, ..T }); }
-        HarrierDown => { shriek(k, 1500., 380., 0.25, 0.3, 0.); k.t(Tone { f: 150., to: 50., d: 0.2, amp: 0.6, at: 0.24, ..T }); flaps(k, 4, 0.06, 0.35); k.grit(60., 2600., 0.15, 0.3, 0.3, 0.25); }
-        ThiefCome => giggle(k, &[79., 82., 79., 84.], 0.),
-        ThiefTakes => { k.whoosh(1500., 3800., 0.05, 0.5); for (i, n) in [86., 81., 75.].into_iter().enumerate() { k.hit(Crystal, midi(n), 0.6, 0.5, 0.17, i as f32 * 0.05); } giggle(k, &[84., 87., 84.], 0.2); }
-        ThiefCaught => { k.t(Tone { src: Pulse(0.3), f: 900., to: 420., slide: 0.1, d: 0.2, amp: 0.2, crush: 9000., ..T }); k.thump(170., 60., 0.15, 0.5); for (i, n) in [81., 86.].into_iter().enumerate() { k.hit(Crystal, midi(n), 0.6, 0.9, 0.18, 0.1 + i as f32 * 0.06); } }
-        ThiefAway => giggle(k, &[87., 84., 82., 79., 75.], 0.),
+        HarrierCome => { flaps(k, 5, 0.09, 0.4); }
+        HarrierDive => { k.t(Tone { src: Noise, pass: Some(Band), c: 700., cto: 2600., ct: 0.35, q: 2., a: 0.3, d: 0.3, amp: 0.7, ..T }); }
+        HarrierDown => { k.t(Tone { f: 150., to: 50., d: 0.2, amp: 0.6, at: 0.24, ..T }); flaps(k, 4, 0.06, 0.35); k.grit(60., 2600., 0.15, 0.3, 0.3, 0.25); }
+        // All of what these are is in their throats: see `cry`.
+        ThiefCome | ThiefAway | RatSqueak | ToadCroak | Cough | Cry => {}
+        ThiefTakes => { k.whoosh(1500., 3800., 0.05, 0.5); for (i, n) in [86., 81., 75.].into_iter().enumerate() { k.hit(Crystal, midi(n), 0.6, 0.5, 0.17, i as f32 * 0.05); } }
+        ThiefCaught => { k.thump(170., 60., 0.15, 0.5); for (i, n) in [81., 86.].into_iter().enumerate() { k.hit(Crystal, midi(n), 0.6, 0.9, 0.18, 0.1 + i as f32 * 0.06); } }
         SentrySees => for (i, n) in [81., 87.].into_iter().enumerate() { k.t(Tone { src: Fm(1.41, 1.8, 0.3), f: midi(n), h: 0.05, d: 0.35, amp: 0.24, at: i as f32 * 0.09, crush: 16000., loose: 0.002, ..T }); },
         SentryAlarm => {
             for i in 0..4 { let n = if i % 2 == 0 { 81. } else { 75. }; k.t(Tone { src: Pulse(0.35), f: midi(n), pass: Some(Band), c: 1500., q: 0.8, a: 0.004, h: 0.11, d: 0.08, amp: 0.4, at: i as f32 * 0.16, crush: 11000., loose: 0.002, ..T }); }
             k.hit(Bell, midi(69.), 0.8, 2.2, 0.32, 0.); k.hit(Bell, midi(63.), 0.8, 2., 0.2, 0.02);
         }
-        BatsStir => { flaps(k, 3, 0.11, 0.2); for i in 0..2 { squeak(k, 4300., 0.05, i as f32 * 0.17); } }
-        BatsBurst => { flaps(k, 10, 0.045, 0.55); for i in 0..8 { squeak(k, 4800., 0.11, i as f32 * 0.07); } k.hiss(Band, 900., 1900., 0.7, 0.05, 0.9, 0.5); }
-        RatSqueak => { squeak(k, 3000., 0.16, 0.); squeak(k, 3500., 0.12, 0.1); }
-        ToadCroak => {
-            // Each toad has a pitch of its own, so a room of them is a room and not one loud toad.
-            let f = 78. + 60. * k.roll();
-            for i in 0..2 { k.t(Tone { src: Pulse(0.1), f: f * (1. + 0.12 * i as f32), to: f * 0.9, slide: 0.15, pass: Some(Band), c: 420. + 3. * f, q: 4., a: 0.02, h: 0.12, d: 0.09, amp: 0.85, at: i as f32 * 0.21, vib: (28., 1.5), ..T }); }
-        }
+        BatsStir => flaps(k, 3, 0.11, 0.2),
+        BatsBurst => { flaps(k, 10, 0.045, 0.55); k.hiss(Band, 900., 1900., 0.7, 0.05, 0.9, 0.5); }
         // Thick and slow, and lower than a frog's: it comes up through something that is not water.
         Bubble => { let g = 0.25 + 0.3 * m.n.clamp(0., 1.); for (f, at) in [(120., 0.), (165., 0.13)] { k.t(Tone { f, to: f * 2.6, slide: 0.09, d: 0.13, amp: g, at, loose: 0.2, ..T }); } k.hiss(Band, 380., 240., 1.2, 0.01, 0.2, g * 0.4); }
         ToadPlop => { k.t(Tone { f: 260., to: 950., slide: 0.05, d: 0.09, amp: 0.45, ..T }); k.t(Tone { f: 480., to: 1300., slide: 0.03, d: 0.06, amp: 0.2, at: 0.07, ..T }); k.hiss(Band, 900., 420., 1., 0.004, 0.18, 0.3); }
         MothSettles => { flaps(k, 4, 0.05, 0.14); k.t(Tone { src: Fm(2., 0.5, 0.3), f: midi(81.), to: midi(80.), slide: 0.4, a: 0.1, d: 0.9, amp: 0.06, ..T }); }
         WispCalls => for (i, n) in [86., 93., 88.].into_iter().enumerate() { k.t(Tone { src: Sine, f: midi(n), to: midi(n + 0.4), slide: 0.4, a: 0.09, h: 0.12, d: 0.9, amp: 0.13, at: i as f32 * 0.21, vib: (5.5, 0.35), send: 2., loose: 0.004, ..T }); },
         KeeperSwing => { k.whoosh(130., 620., 0.3, 1.5); k.hit(Iron, 172., 0.4, 1., 0.3, 0.2); k.thump(74., 36., 0.4, 0.6); }
-        KeeperKneels => { iron_rain(k, 5, 0.07, 0.24, 0.); k.thump(86., 34., 0.5, 0.9); k.hit(Stone, 88., 0.4, 0.3, 0.5, 0.02); growl(k, 43., 31., 0.9, 0.35); }
-        KeeperRises => { iron_rain(k, 4, 0.1, 0.18, 0.); growl(k, 33., 43., 0.7, 0.42); k.hit(Bell, midi(45.), 0.4, 2., 0.2, 0.5); }
+        KeeperKneels => { iron_rain(k, 5, 0.07, 0.24, 0.); k.thump(86., 34., 0.5, 0.9); k.hit(Stone, 88., 0.4, 0.3, 0.5, 0.02); }
+        KeeperRises => { iron_rain(k, 4, 0.1, 0.18, 0.); k.hit(Bell, midi(45.), 0.4, 2., 0.2, 0.5); }
         ReaperComes => {
-            for (i, n) in [62., 63., 69., 70.].into_iter().enumerate() { k.t(Tone { src: Choir(0.25 + 0.2 * i as f32), f: midi(n), a: 1., h: 0.6, d: 2., amp: 0.2, vib: (4. + i as f32 * 0.4, 0.3), pan: i as f32 * 0.4 - 0.6, ..T }); }
             k.t(Tone { src: Noise, pass: Some(Band), c: 300., cto: 1400., ct: 1., q: 4., a: 0.9, h: 0.2, d: 1.2, amp: 0.8, ..T });
             k.hit(Bell, midi(51.), 0.4, 5., 0.3, 0.);
         }
-        ReaperStrikes => { k.whoosh(900., 4200., 0.09, 0.8); k.hit(Iron, 1320., 0.9, 1.2, 0.3, 0.07); for n in [63., 68.] { k.t(Tone { src: Choir(1.), f: midi(n), to: midi(n - 5.), slide: 0.5, a: 0.02, h: 0.15, d: 0.8, amp: 0.24, ..T }); } k.thump(130., 38., 0.4, 0.7); }
+        ReaperStrikes => { k.whoosh(900., 4200., 0.09, 0.8); k.hit(Iron, 1320., 0.9, 1.2, 0.3, 0.07); k.thump(130., 38., 0.4, 0.7); }
 
         // --- the floor's temper, and the run ---
         AlarmUp => { let n = 38. + m.n.clamp(0., 6.).floor(); k.hit(Bell, midi(n), 0.25, 2.4, 0.26, 0.28); k.t(Tone { f: midi(n), a: 0.05, d: 0.9, amp: 0.2, at: 0.28, vib: (5., 0.2), ..T }); }
@@ -1039,21 +1026,8 @@ fn gem(alarm: f32, amp: f32, k: &mut Kit) {
 fn iron_rain(k: &mut Kit, n: usize, gap: f32, amp: f32, at: f32) {
     for i in 0..n { let (f, a, w) = (620. + 2100. * k.roll(), 0.6 + 0.4 * k.roll(), k.roll()); k.hit(Iron, f, 0.55, 0.3, amp * a, at + (i as f32 + 0.5 * w) * gap); }
 }
-fn growl(k: &mut Kit, from: f32, to: f32, h: f32, amp: f32) {
-    k.t(Tone { src: Fm(0.503, 3.2, 9.), f: midi(from), to: midi(to), slide: h, pass: Some(Low), c: 900., cto: 320., ct: h, q: 1.2, a: 0.06, h, d: 0.5, amp, drive: 0.7, vib: (17., 0.7), crush: 13000., ..T });
-    k.t(Tone { src: Choir(0.5), f: midi(from), to: midi(to), slide: h, a: 0.08, h: h * 0.8, d: 0.5, amp: amp * 0.6, ..T });
-}
-fn shriek(k: &mut Kit, f: f32, to: f32, h: f32, amp: f32, at: f32) {
-    k.t(Tone { src: Fm(1.51, 2.4, 2.), f, to, slide: h, pass: Some(High), c: 500., a: 0.02, h, d: 0.14, amp, at, vib: (31., 0.9), crush: 18000., loose: 0.05, ..T });
-}
 fn flaps(k: &mut Kit, n: usize, gap: f32, amp: f32) {
     for i in 0..n { k.t(Tone { src: Noise, pass: Some(Band), c: 620., cto: 330., ct: 0.04, q: 1.1, a: 0.018, d: 0.07, amp, at: i as f32 * gap, loose: 0.13, ..T }); }
-}
-fn squeak(k: &mut Kit, f: f32, amp: f32, at: f32) {
-    k.t(Tone { src: Fm(2.02, 0.8, 0.2), f, to: f * 1.35, slide: 0.03, a: 0.006, h: 0.015, d: 0.05, amp, at, loose: 0.13, ..T });
-}
-fn giggle(k: &mut Kit, notes: &[f32], from: f32) {
-    for (i, n) in notes.iter().enumerate() { k.t(Tone { src: Pulse(0.2), f: midi(*n - 0.7), to: midi(*n), slide: 0.02, pass: Some(Band), c: 1900., q: 1.3, a: 0.006, h: 0.03, d: 0.06, amp: 0.3, at: from + i as f32 * 0.085, crush: 10000., ..T }); }
 }
 
 /// 0 move, 1 accept, 2 back, 3 refused.
