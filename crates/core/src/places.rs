@@ -159,7 +159,7 @@ sorted_hidden! {
         hiss_at, frost_at, felled, buried, stumps, trail, folk, caps, rot, glows, bitten, wild, bursts, gaps, iced, jolts, sprung, rained, darts, flying_shafts,
     }
     run {
-        books_used, lore_seed, trial, lab, draft, room, falls_free, closes, below, answers, pose, spare, blows, cut, links, cries, touch, spots, surface_cuts, surface_openings, cave_openings, bore_cuts, shaft_exits,
+        books_used, lore_seed, trial, lab, unharmed, draft, room, falls_free, closes, below, answers, pose, spare, blows, cut, links, cries, touch, spots, surface_cuts, surface_openings, cave_openings, bore_cuts, shaft_exits,
     }
     you {
         nobody: bool, had: crate::data::Weapon, stolen: f32, why: Option<Box<crate::why::Why>>, stride: f32, loud_at: f32, struck: bool, still: f32, reels_until: f32, fell_on: f32, pitch: f32, swing_tilt: f32,

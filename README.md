@@ -52,7 +52,8 @@ Tap Guard to parry, hold it for a weapon special. With a shield ready, Guard rai
 On touch, Guard shares a position with Heavy, which is available when you equip a bow or firearm.
 Every key can be changed in Options. The two mouse buttons and the controller’s buttons cannot.
 **Fewer buttons** in Options is off at first. With it on, **Interact** also bars the door you face when there is nothing else to use, and **Next weapon** puts your weapons away after the last one. The usual keys still work.
-Touch controls appear when a finger does. F11 is fullscreen.
+Touch controls appear when a finger does. F11 is fullscreen. F1 opens the developer tools in a run of your own: a big bomb, a dig,
+god mode and more. The run is kept as it was before the first of them, and what follows is not counted.
 
 What there is to know, and the game never says outright:
 
