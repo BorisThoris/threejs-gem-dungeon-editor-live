@@ -29,7 +29,7 @@ pub fn all(w: &World) -> Result<(), String> { let _rows = gem_matter::trial::rea
 fn places(w: &World) -> Result<(), String> {
     let f = &w.floor;
     if let Some((i, t)) = f.things.iter().enumerate().find(|(i, t)| t.id != *i || !t.x.is_finite() || !t.y.is_finite() || !t.t.is_finite() || t.room >= f.rooms.len()) { return Err(format!("thing {i}: {t:?}")); }
-    if let Some(d) = f.doors.iter().find(|d| !d.open.is_finite() || !(0. ..=1.).contains(&d.open) || !d.grate_until.is_finite()) { return Err(format!("{d:?}")); }
+    if let Some(d) = f.doors.iter().find(|d| !d.open.is_finite() || !(0. ..=crate::tuning::building::DOOR_FOLDS).contains(&d.open) || !d.grate_until.is_finite()) { return Err(format!("{d:?}")); }
     if let Some(r) = w.fires.iter().find(|r| r.x < 0 || r.y < 0 || r.x >= f.w || r.y >= f.h || !r.heat.is_finite() || !r.fuel.is_finite()) { return Err(format!("{r:?}")); }
     if let Some(l) = w.lost.iter().find(|l| ![l.at.0, l.at.1, l.at.2, l.v.0, l.v.1, l.v.2, l.t].iter().all(|v| v.is_finite()) || f.tile(l.at.0, l.at.1) == Tile::Void) { return Err(format!("{:?} of {} lies at {:?}", l.figure, l.owner, l.at)); }
     let all = |v: V| v.0.is_finite() && v.1.is_finite() && v.2.is_finite();

@@ -346,7 +346,7 @@ const WRECKS: &[Wreck] = &[
         for p in all { for s in Stuff::ALL { w.lab_pour(s, p.0, p.1); } }
     }),
     ("slag on every doorstep", |w| { for i in 0..w.floor.doors.len() { let d = &w.floor.doors[i]; if d.kind == DoorKind::Door { let (x, y) = d.center(); for _ in 0..4 { w.lab_pour(Stuff::Slag, x, y); } } } }),
-    ("creeper in every room", |w| { for i in 0..w.floor.rooms.len() { let r = &w.floor.rooms[i]; let (x, y) = (r.cx as f32 + 0.5, r.cy as f32 + 0.5); if w.floor.tile(x, y).open() { w.lab_pour(Stuff::Creeper, x, y); w.lab_pour(Stuff::Fungus, x, y); } } }),
+    ("creeper in every room", |w| { for i in 0..w.floor.rooms.len() { let (x, y) = w.floor.rooms[i].middle(); let (x, y) = (x as f32 + 0.5, y as f32 + 0.5); if w.floor.tile(x, y).open() { w.lab_pour(Stuff::Creeper, x, y); w.lab_pour(Stuff::Fungus, x, y); } } }),
     ("every door barred, and a grate behind it", |w| { for i in 0..w.floor.doors.len() { if w.floor.doors[i].kind == DoorKind::Door { w.lab_bar(i, true, GRATE_S); } } }),
     ("a door frozen shut", |w| {
         let r = w.floor.exit_room;
@@ -374,10 +374,11 @@ fn asks(w: &mut World, after: &str) {
     if let Err(e) = w.way_on() { panic!("after {after}: {e}"); }
     let rooms = &w.floor.rooms;
     let r = &rooms[(w.time * 7.) as usize % rooms.len()];
-    let i = w.floor.idx(r.cx as f32, r.cy as f32);
+    let (x, y) = r.middle();
+    let i = (y * w.floor.w + x) as usize;
     if matches!(r.kind, RoomKind::Secret | RoomKind::Vault) || !w.floor.tiles[i].open() || w.floor.flags[i] & SOLID != 0 { return; }
     // way_on only reads the world. Lend it the other position, then restore every field put touches.
-    let (x, y, name) = (r.cx as f32 + 0.5, r.cy as f32 + 0.5, r.name);
+    let (x, y, name) = (x as f32 + 0.5, y as f32 + 0.5, r.name);
     let p = &w.player;
     let was = (p.x, p.y, p.px, p.py, p.vx, p.vy);
     put(w, x, y);

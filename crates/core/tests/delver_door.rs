@@ -3,6 +3,7 @@
 use gem_core::doors::{hang_at, placement};
 use gem_core::map::{Biome, OPAQUE, SOLID, Tile};
 use gem_core::nav::{FAR, Field};
+use gem_core::state::Mode;
 use gem_core::tuning::{PLAYER_R, traversal::FOLD};
 use gem_core::{Input, World};
 use gem_matter::plan;
@@ -152,6 +153,16 @@ fn bend(goes: f32) -> gem_core::map::Floor {
     } }
     floor
 }
+/// Through the doorway, and south as soon as they are behind it. Tells whether they got there.
+fn goes_round(w: &mut World, goes: f32) -> bool {
+    let (cx, cy) = w.floor.doors[0].center();
+    for _ in 0..240 {
+        let through = (w.player.x - cx) * goes > 1.5;
+        w.step(&if through { Input { my: 1., ..Input::default() } } else { Input { mx: goes, ..Input::default() } });
+    }
+    w.player.y > cy + 1.6 && (w.player.x - cx) * goes > 0.5
+}
+fn told(w: &World) -> String { format!("they are at {}, {}, the leaf {} open", w.player.x, w.player.y, w.floor.doors[0].open) }
 #[test]
 fn a_door_leaves_the_way_round_the_corner_behind_it_open() {
     for goes in [-1., 1.] {
@@ -159,11 +170,21 @@ fn a_door_leaves_the_way_round_the_corner_behind_it_open() {
         let (cx, cy) = w.floor.doors[0].center();
         w.mobs.clear();
         puts_delver(&mut w, cx - goes * 2.4, cy);
-        for _ in 0..240 {
-            let through = (w.player.x - cx) * goes > 1.5;
-            w.step(&if through { Input { my: 1., ..Input::default() } } else { Input { mx: goes, ..Input::default() } });
-        }
-        assert!(w.player.y > cy + 1.6, "towards {goes}: the leaf shuts them in at {}, {}, open {}", w.player.x, w.player.y, w.floor.doors[0].open);
+        assert!(goes_round(&mut w, goes), "towards {goes}: {}", told(&w));
+    }
+}
+/// A crate at the end of the leaf is no wall: in an open room they walk round both, and the leaf stands open like any other.
+#[test]
+fn a_leaf_with_a_crate_at_its_end_stands_open_in_a_room() {
+    for goes in [-1., 1.] {
+        let mut floor = leaf(Biome::Timber, 0.).floor;
+        let (cx, cy) = floor.doors[0].center();
+        for x in [cx - 3., cx + 3.] { let i = floor.idx(x, cy + 1.5); floor.flags[i] |= SOLID; }
+        let mut w = World::lab_on(floor);
+        w.mobs.clear();
+        puts_delver(&mut w, cx - goes * 0.8, cy);
+        steps(&mut w, &Input::default(), 40);
+        assert_eq!(w.floor.doors[0].open, 1., "towards {goes}");
     }
 }
 /// With something right behind them they cannot step back from a leaf that opens towards them, and it would hold them there.
@@ -177,8 +198,45 @@ fn a_door_opens_away_from_whoever_cannot_step_back() {
         let mut w = World::lab_on(floor);
         w.mobs.clear();
         puts_delver(&mut w, cx - goes * 1.6, cy + 0.5);
-        steps(&mut w, &Input { mx: goes, ..Input::default() }, 240);
-        assert!((w.player.x - cx) * goes > 1.2, "towards {goes}: the leaf holds them at {}, {}, open {}", w.player.x, w.player.y, w.floor.doors[0].open);
+        assert!(goes_round(&mut w, goes), "towards {goes}: {}", told(&w));
+    }
+}
+/// Both hands of it would shut off a corner. Whoever stops behind it for a while is not shut in when it closes either.
+#[test]
+fn a_door_between_two_corners_lets_them_round_both() {
+    for goes in [-1., 1.] {
+        let (mut floor, other) = (bend(goes), bend(-goes));
+        let (cx, cy) = floor.doors[0].center();
+        for y in 2..12 { for x in 2..17 { if (x as f32 + 0.5 - cx) * goes < -0.5 {
+            let i = (y * floor.w + x) as usize;
+            (floor.tiles[i], floor.room_at[i], floor.flags[i]) = (other.tiles[i], other.room_at[i], other.flags[i]);
+        } } }
+        let mut w = World::lab_on(floor);
+        w.mobs.clear();
+        puts_delver(&mut w, cx - goes * 1.6, cy + 2.);
+        steps(&mut w, &Input { my: -1., ..Input::default() }, 40);
+        for _ in 0..240 {
+            if (w.player.x - cx) * goes > 1.9 { break; }
+            w.step(&Input { mx: goes, ..Input::default() });
+        }
+        steps(&mut w, &Input::default(), 120);
+        assert!(goes_round(&mut w, goes), "towards {goes}: {}", told(&w));
+    }
+}
+/// The latch of a kicked leaf is gone and it never shuts again, so it has to lie where it is in nobody's way.
+#[test]
+fn a_kicked_leaf_leaves_the_corner_behind_it_open() {
+    for goes in [-1f32, 1.] {
+        let mut w = World::lab_on(bend(goes));
+        let (cx, cy) = w.floor.doors[0].center();
+        let aim = Some(if goes > 0. { 0. } else { std::f32::consts::PI });
+        w.mobs.clear();
+        puts_delver(&mut w, cx - goes * 2., cy - 0.5);
+        for n in 0..60 { w.step(&Input { aim, kick: n == 0, ..Input::default() }); }
+        assert!(w.floor.doors[0].broken && w.building.leaves.iter().any(|l| l.door == 0), "towards {goes}: the kick has not opened it on its hinges");
+        let d = &w.floor.doors[0];
+        assert!((placement(&w.floor, d, 0.5).0.0 - cx) * goes > 0., "towards {goes}: the leaf comes back at the kicker");
+        assert!(goes_round(&mut w, goes), "towards {goes}: {}", told(&w));
     }
 }
 
@@ -324,5 +382,25 @@ fn a_leaf_opens_away_from_a_delver_who_stands_against_it() {
         puts_delver(&mut w, cx + side * 0.8, cy);
         for _ in 0..90 { w.step(&Input { mx: -side, ..Input::default() }); }
         assert!((w.player.x - cx) * side < -0.7, "from side {side} they stop at {} by the doorway at {cx}, open {}", w.player.x, w.floor.doors[0].open);
+    }
+}
+
+#[test]
+fn a_door_that_a_creature_opens_goes_into_its_room() {
+    for side in [-1f32, 1.] {
+        let mut floor = leaf(Biome::Timber, 0.).floor;
+        let (cx, cy) = floor.doors[0].center();
+        // The doorway is in the wall of a room that is only on that side of it.
+        (floor.rooms[0].x, floor.rooms[0].w) = if side < 0. { (2, 7) } else { (10, 7) };
+        let mut w = World::lab_on(floor);
+        w.mobs.clear();
+        puts_delver(&mut w, cx - side * 5., cy + 3.);
+        let id = w.lab_guard(cx - side, cy, false);
+        let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap();
+        m.set(Mode::Stagger);
+        m.timer = 0.4;
+        steps(&mut w, &Input::default(), 3);
+        let d = &w.floor.doors[0];
+        assert!(d.open > 0. && (placement(&w.floor, d, 1.).0.0 - cx) * side > 0., "side {side}: the leaf goes out of the room, open {}", d.open);
     }
 }

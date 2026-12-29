@@ -506,6 +506,10 @@ pub mod building {
     /// How far up a door goes when it is open.
     pub const DOOR_LIFTS: f32 = crate::map::DOOR_H - 0.12;
     pub const DOOR_OPEN_SPEED: f32 = 6.;
+    /// How many quarters of a turn a leaf makes that would shut off the way with the first: round until it lies in the wall beside its doorway.
+    pub const DOOR_FOLDS: f32 = 2.;
+    /// How many tiles from its doorway there may still be a way round an open leaf. A longer way than that is none.
+    pub const DOOR_ROUND: i32 = 6;
     /// How far a sliding leaf goes into its jamb, in tiles.
     pub const DOOR_SLIDES: f32 = gem_matter::doors::DOOR_W + 0.12;
     /// The share of a leaf a kick can take off at the latch.

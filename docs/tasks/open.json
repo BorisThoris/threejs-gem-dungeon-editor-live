@@ -19,7 +19,8 @@
    "cargo test -p gem_core --release --test ether"
   ],
   "risk": "More bones may be left in walls: 36% against 26% in one run.",
-  "value": 4
+  "value": 4,
+  "status": "done"
  },
  {
   "id": "open-04",
@@ -81,7 +82,8 @@
    "cargo test -p gem_core --release --test delver_door"
   ],
   "risk": "The drawn door reads the same place: change both at once.",
-  "value": 3
+  "value": 3,
+  "status": "done"
  },
  {
   "id": "open-07",
@@ -101,6 +103,7 @@
    "cargo test -p gem_core --release --test delver_door --test kick"
   ],
   "risk": "",
-  "value": 4
+  "value": 4,
+  "status": "done"
  }
 ]

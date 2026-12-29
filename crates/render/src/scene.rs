@@ -20,7 +20,7 @@ use gem_core::nav::clear;
 use gem_core::places::Which;
 use gem_core::props::{askew, stance, stand};
 use gem_core::doors::{DoorPose, figure, hang_at, placement};
-use gem_core::{DrawnMob, Light, LightKind, Mob, Mode, Relic, Weapon, World, tuning::{*, growth::CAP_SWELLS, building::ROOF_WARNS}};
+use gem_core::{DrawnMob, Light, LightKind, Mob, Mode, Relic, Weapon, World, tuning::{*, growth::CAP_SWELLS, building::{DOOR_FOLDS, ROOF_WARNS}}};
 use gem_core::ether::Body;
 use gem_core::lying;
 use gem_core::shards::rubble::Patch;
@@ -57,6 +57,8 @@ fn shaft_is_clear(eye: V, tail: V, length: V) -> bool {
     (from - length * along).len() > CLEARANCE
 }
 
+/// Whether a leaf that is so far open stands still there: shut, open, or folded back into the wall.
+fn rests(open: f32) -> bool { [0., 1., DOOR_FOLDS].contains(&open) }
 /// What the picture is taken of this frame.
 pub struct Shot<'a> { pub(crate) ready_shaft: Option<ReadyShaft>, pub(crate) placing: Option<u32>, pub pack: Option<usize>, pub(crate) pack_motion: &'a crate::pack_motion::PackMotion, pub floor: &'a Floor, pub world: Option<&'a World>, pub(crate) events: &'a [gem_core::Event], pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub glide: &'a Glide, pub day: Option<&'a Day>, pub time: f32, pub dt: f32, pub alpha: f32, /// No light flickers or flashes; and nothing that only stirs stirs.
     pub even: bool, pub still: bool, /// Where the lamp hangs when the hand is still in another place.
@@ -71,7 +73,7 @@ impl Shot<'_> {
             return DoorPose { open: d.open, ground: w.floor.ground_at(x, y), grate: down as u8 as f32 };
         }
         DoorPose {
-            open: self.world.map_or(d.open, |w| self.glide.door(w, i)).clamp(0., 1.),
+            open: self.world.map_or(d.open, |w| self.glide.door(w, i)).clamp(0., DOOR_FOLDS),
             ground: self.level.ground_at(x, y),
             grate: self.glide.grate(i, down).clamp(0., 1.),
         }
@@ -566,13 +568,13 @@ impl Scene {
             if (x - ex).hypot(y - ey) > s.cam.reach() { continue; }
             let own = s.world.is_some_and(|w| w.building.leaves.iter().any(|l| l.door == i));
             let DoorPose { ground: g, open, grate: drop } = s.door_pose(i);
-            let key = 1 | (own as u64) << 5 | (d.broken as u64) << 6 | ((open == 0.) as u64) << 1 | ((open == 1.) as u64) << 2 | (d.barred as u64) << 3 | ((drop >= 1.) as u64) << 4 | (i as u64) << 8 | (g.to_bits() as u64) << 32;
+            let key = 1 | (own as u64) << 5 | (d.broken as u64) << 6 | ((open == 0.) as u64) << 1 | ((open == 1.) as u64) << 2 | (d.barred as u64) << 3 | ((drop >= 1.) as u64) << 4 | ((open == DOOR_FOLDS) as u64) << 7 | (i as u64) << 8 | (g.to_bits() as u64) << 32;
             let face = if d.across { 0. } else { FRAC_PI_2 };
             let at = |k: f32| if d.across { [x + k, y, g] } else { [x, y + k, g] };
             out.room(f.rooms.len() + i, key, unseen[d.room] < 0.6 || unseen[d.other] < 0.6, |to| {
                 to.push(still(Figure::Frame, at(0.5), face));
                 to.push(still(Figure::Frame, at(-0.5), face + PI));
-                if (open == 0. || open == 1.) && !d.broken && !own { to.push(leaf_pose(f, d, g, open)); }
+                if rests(open) && !d.broken && !own { to.push(leaf_pose(f, d, g, open)); }
                 if d.barred { to.push(still(Figure::Bars, at(0.2), face)); }
                 if drop >= 1. { to.push(grate_pose(d, g, 1.)); }
             });
@@ -800,7 +802,7 @@ impl Scene {
             if dx.hypot(dy) > s.cam.reach() || dx.hypot(dy) > 3. && !s.cam.sees([x, y, 1.3], 2.4) { continue; }
             if d.kind != DoorKind::Crack {
                 let DoorPose { ground: g, open, grate: drop } = s.door_pose(i);
-                if !d.broken && open > 0. && open < 1. && s.world.is_none_or(|w| w.building.leaves.iter().all(|l| l.door != i)) { out.put(leaf_pose(f, d, g, open)); }
+                if !d.broken && !rests(open) && s.world.is_none_or(|w| w.building.leaves.iter().all(|l| l.door != i)) { out.put(leaf_pose(f, d, g, open)); }
                 if drop > 0. && drop < 1. { out.put(grate_pose(d, g, drop)); }
             }
         }
