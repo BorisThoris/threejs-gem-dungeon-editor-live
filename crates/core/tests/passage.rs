@@ -416,6 +416,8 @@ fn walk_to(w: &mut World, to: (f32, f32), near: f32) -> bool {
             shut.clear();
             shut.extend(f.flags.iter().map(|g| g & SOLID != 0));
             for d in f.doors.iter().filter(|d| d.locked) { for t in d.tiles() { shut[(t.1 * f.w + t.0) as usize] = true; } }
+            // What is fetched may stand in the rubble. It is reached from beside it.
+            shut[(to.1 as i32 * f.w + to.0 as i32) as usize] = false;
             // The field and destination live for just this walk. Only the obstruction mask can change.
             if n == 0 || last != shut {
                 way.flood(to.0, to.1, &shut, FAR - 1);

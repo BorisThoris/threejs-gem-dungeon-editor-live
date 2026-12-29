@@ -2139,6 +2139,8 @@ mod tests {
         for kind in [Ev::Hit, Ev::Kill] {
             for seen in [true, false] {
                 let mut g = alone();
+                // The lab hears of what its panel does before a step, and so it would take this away.
+                g.lab = false;
                 let w = g.world.as_mut().unwrap();
                 let (px, py, f) = (w.player.x, w.player.y, &w.floor);
                 let hidden = (0..f.tiles.len()).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5))
