@@ -2682,7 +2682,7 @@ pub mod masonry {
     /// The same for what hangs and is about to fall: that is always said, once for all that goes together.
     pub const SAYS_AGAIN: f32 = 0.4;
     /// What cuts a block through, in what a grain of its stuff costs an edge: wood is sooner cut than broken, stone never.
-    pub const CUTS: f32 = 0.8;
+    pub const CUTS: f32 = 0.6;
     /// How high flames reach, how many tiles of depth they burn through per second at full heat and tinder, and how often the face is updated.
     pub const FLAME: f32 = 2.;
     pub const BURNS: f32 = 0.35;
