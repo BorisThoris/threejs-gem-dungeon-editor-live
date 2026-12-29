@@ -111,8 +111,6 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | compose.wgsl fs | 2 | 42 |
 | ether_mote.wgsl vs | 4 | 64 |
 | ether_mote.wgsl dust | 14 | 64 |
-| ether_plane.wgsl firmament | 7 | 56 |
-| ether_plane.wgsl fs | 1 | 56 |
 | ether_pour.wgsl rnd | 1 | 64 |
 | ether_pour.wgsl flow | 4 | 64 |
 | ether_pour.wgsl source | 2 | 64 |
@@ -142,9 +140,10 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | light.wgsl fs | 9 | 62 |
 | rock.wgsl fs_cave | 4 | 14, 15 |
 | sky.wgsl lanterns | 7 | 55 |
-| sky.wgsl stars | 2 | 56 |
 | sky.wgsl heavens | 1 | 56 |
 | sky.wgsl beyond | 6 | 56 |
+| stars.wgsl on_sphere | 1 | 0 |
+| stars.wgsl thick | 1 | 0 |
 | swarm_draw.wgsl draw | 1 | 64 |
 | swarm_step.wgsl curl | 5 | 64 |
 | swarm_step.wgsl advance | 1 | 64 |

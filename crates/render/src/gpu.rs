@@ -45,11 +45,11 @@ pub const SHADERS: [(&str, &str); 20] = [
     ("fx", wgsl!("common", "high_floor", "reach", "fx")), ("bloom", wgsl!("common", "bloom")), ("final", wgsl!("common", "final")), ("ui", wgsl!("common", "ui")), ("hand", wgsl!("common", "hand")), ("window", wgsl!("common", "window")), ("grain", wgsl!("common", "grain")),
     ("grass", wgsl!("common", "grass")), ("air", wgsl!("common", "high_floor", "reach", "air")), ("hole", wgsl!("common", "hole")),
     ("weapon_mesh", wgsl!("common", "weapon_mesh")),
-    ("compose above", wgsl!("common", "clouds", "sky", "weather", "above", "compose")),
+    ("compose above", wgsl!("common", "clouds", "stars", "sky", "weather", "above", "compose")),
     ("light low", wgsl!("common", "level_floor", "reach", "light")), ("fx low", wgsl!("common", "level_floor", "reach", "fx")),
     ("air low", wgsl!("common", "level_floor", "reach", "air")),
     ("stream", wgsl!("common", "stream")),
-    ("ether plane", wgsl!("common", "ether_plane")),
+    ("ether plane", wgsl!("common", "stars", "ether_plane")),
 ];
 /// From here on they are made late (`Gpu::late`): what puts the picture together where there is a sky, which is long, and then all
 /// that walks to a lamp (`reach.wgsl`), for floors without great heights: `Gpu::low`; and water that runs.
