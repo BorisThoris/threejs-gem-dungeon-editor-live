@@ -1,6 +1,6 @@
 //! Close hands on the weapon's grip, with sleeves following the delver's posed bones.
 
-use super::{Vertex, array, vector};
+use super::{Vertex, array, vector, bracer::Bracer, marks::Marks, spot::{Ring, Spot}};
 use gem_core::ether::Body;
 use gem_matter::{Figure, Part, R, V, Zone, aim, plan};
 use std::f32::consts::TAU;
@@ -21,6 +21,8 @@ const DOWN_SLEEVE: [f32; 8] = [0., 0.10, 0.22, 0.36, 0.50, 0.62, 0.73, 0.82];
 const CUFF: [f32; 4] = [0.054, 0.052, 0.026, 0.];
 const ROWS: usize = 2 + DOWN_SLEEVE.len() + CUFF.len();
 const BINDING: usize = ROWS - 3;
+/// Where each row lies on an arm at rest, from the shoulder at 3 to the wrist at 1. Marks and the plate go by it.
+const ALONG: [f32; ROWS] = [3., 2.4, 2., 1.85, 1.68, 1.51, 1.36, 1.25, 1.16, 1.11, 1.09, 1.08, 1.04, 1.];
 
 type Finish = [f32; 4];
 type Row = (V, f32, f32);
@@ -265,6 +267,8 @@ pub(crate) struct Sleeve {
     radius: f32,
     /// How long the upper arm and the forearm are in grains.
     long: [f32; 2],
+    marks: Marks,
+    pub(super) bracer: Option<Bracer>,
 }
 
 /// Bare hands go down in dark leather that keeps their own cast, so that they stand out from the wood they hold.
@@ -299,9 +303,8 @@ impl Sleeve {
         for (s, g) in plan(Figure::OwnLimbs).slots.iter().zip(&body.skin) {
             if s.zone != zone || s.core || !g.held { continue; }
             if let Some(i) = parts.iter().position(|&id| id == s.part as usize) {
-                // What lies on a grain is not the color of the sleeve. What it was remade of is.
-                let rgb = if g.stuff == s.stuff { s.rgb } else { g.rgb };
-                for (sum, c) in colors[i].iter_mut().zip(rgb) { *sum += f32::from(c); }
+                // The sleeve as it was made: what lies on it, and what it has turned into, are its marks.
+                for (sum, c) in colors[i].iter_mut().zip(s.rgb) { *sum += f32::from(c); }
                 counts[i] += 1.;
                 if i == 1 { radius = radius.max(s.at.0.hypot(s.at.1)); }
                 if i < 2 { long[i] = long[i].max(s.at.2); }
@@ -313,8 +316,13 @@ impl Sleeve {
             let [r, g, b] = colors[i].map(|c| (c / (235. * counts[i])).min(1.));
             [r, g, b, gloss[i]]
         });
-        Some(Self { parts, colors, radius: radius.clamp(0.058, 0.125), long })
+        Some(Self { parts, colors, radius: radius.clamp(0.058, 0.125), long, marks: Marks::of(body), bracer: None })
     }
+
+    /// The plate over the forearm, as its wearer has it now.
+    pub(crate) fn wear(&mut self, gear: &gem_core::gear::Gear, side: usize) { self.bracer = Bracer::of(gear, side); }
+    #[cfg(test)]
+    pub(crate) fn plated(&self) -> bool { self.bracer.is_some() }
 
     /// An arm of grains is as long as the figure's own, which is shorter than the sleeve: it is stretched out straight along
     /// the sleeve, from the hand back.
@@ -418,13 +426,29 @@ impl Sleeve {
         } else {
             out.extend(hand.iter().copied().map(draw));
         }
+        // The baked glove keeps where each vertex was on the open hand, five times as large.
+        // The arm grows onto the hand's own vertices, so the hand is marked after it.
+        let which = (hold as usize * 2 + usize::from(close)) * 2 + side;
+        let looks = close.then_some(eye);
+        let hand_spot = |i: usize| {
+            let V(x, y, z) = vector(hand[i].local) * 0.2;
+            Spot { along: ((0.196 - x) / 0.343).clamp(0., 0.9999), round: (-z * palm_side).atan2(y - 0.09) / TAU }
+        };
 
         let wrist_turn = bent.as_ref().map_or(grip, |wrist| grip.then(wrist.turn));
         let hem = root + grip.go(bent.as_ref().map_or(hem_at, |wrist| wrist.bend(hem_at).0));
         if close && matches!(hold, Hold::Sword | Hold::Maul) {
-            super::arm::draw(out, hand_at, side, [shoulder, elbow], wrist_turn, self.radius, [self.colors[0], self.colors[1]], (origin(V::default()), fit(R::ID)));
+            let arm = super::arm::draw(out, hand_at, side, [shoulder, elbow], wrist_turn, self.radius, [self.colors[0], self.colors[1]], (origin(V::default()), fit(R::ID)));
+            let on = super::arm::spots(side);
+            self.marks.lay(which, out, hand_at, looks, |i| i.checked_sub(hand.len()).map_or_else(|| hand_spot(i), |i| on[i]));
+            if let Some(bracer) = &self.bracer {
+                scratch.clear();
+                bracer.draw(scratch, &arm.rings());
+                out.extend(scratch.iter().map(|v| set(*v, origin(V::default()), fit(R::ID), [1.; 4])));
+            }
             return true;
         }
+        self.marks.lay(which, out, hand_at, looks, hand_spot);
         // Keep the cuff on the glove axis and round the rest of the sleeve back to the elbow.
         let join = ((hem - elbow).len() * 0.22).min(0.16);
         let cuff_at = if fitted { hem - wrist_turn.0 * join } else { hem.lerp(wrist, 0.55) };
@@ -463,7 +487,27 @@ impl Sleeve {
         });
         let turn = fit(R::ID);
         let from = origin(V::default());
+        let tube_at = out.len();
         out.extend(scratch.iter().map(|v| set(*v, from, turn, [1.; 4])));
+        // The seam runs along the side of the hand, a quarter of a turn from its back.
+        let round = |j: usize| { let (s, c) = (TAU * j as f32 / SIDES as f32).sin_cos(); (-palm_side * c).atan2(-palm_side * s) / TAU };
+        self.marks.lay(usize::MAX - side, out, tube_at, looks, |v| {
+            let (row, j) = (v / (6 * SIDES), v / 6 % SIDES);
+            let (up, on) = [(0, 0), (0, 1), (1, 1), (0, 0), (1, 1), (1, 0)][v % 6];
+            if row + 1 >= ROWS { return Spot { along: if v / 3 < (ROWS - 1) * 2 * SIDES + SIDES { 3. } else { 1. }, round: 0. }; }
+            Spot { along: ALONG[row + up], round: round(j + on) }
+        });
+        if let Some(bracer) = &self.bracer {
+            let rings: Vec<Ring> = (2..ROWS).rev().map(|i| {
+                let (at, x, y) = sleeve[i];
+                let r = aim(sleeve[(i + 1).min(ROWS - 1)].0 - sleeve[i - 1].0, seam(i));
+                let (back, up) = (r.1 * -palm_side, r.2 * -1.);
+                Ring { at, turn: R(back, up.cross(back), up), half: (y, x), along: ALONG[i] }
+            }).collect();
+            scratch.clear();
+            bracer.draw(scratch, &rings);
+            out.extend(scratch.iter().map(|v| set(*v, from, turn, [1.; 4])));
+        }
         true
     }
 }
@@ -506,6 +550,26 @@ mod tests {
                     assert!(closed.iter().filter(contact).count() >= 4, "{hold:?} side {side}, digit near {z}");
                     assert!(open.iter().filter(contact).count() == 0, "side {side} never opens");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn an_arm_with_blood_soot_and_rime_on_it_is_still_a_sleeve_of_its_own_colors() {
+        use gem_core::wounds::Ail;
+        let sleeve = |wounds: &[Ail], side: usize| {
+            let mut w = gem_core::World::lab(7);
+            for a in wounds { w.lab_wound(*a, 1.); }
+            let limb = gem_core::seen::limb_of(w.delver, &w.player, 0, [Zone::ArmL, Zone::ArmR][side]);
+            let _view = moves::near_view(gem_core::seen::figure(w.delver));
+            (Sleeve::of(&limb, side).expect("a mesh"), gem_core::seen::Shows::of(w.delver, &w.player))
+        };
+        for side in 0..2 {
+            let (clean, shows) = sleeve(&[], side);
+            for wounds in [&[Ail::Bleed][..], &[Ail::Burn], &[Ail::Chill], &[Ail::Bleed, Ail::Burn, Ail::Chill]] {
+                let (marked, now) = sleeve(wounds, side);
+                assert_eq!(marked.colors, clean.colors, "{wounds:?}");
+                assert!(now != shows, "{wounds:?} would not be drawn anew");
             }
         }
     }

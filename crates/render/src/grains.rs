@@ -381,11 +381,19 @@ impl Grains {
             eyes.frame = self.frame;
             return;
         }
+        // A nick in the blade or a dent in a plate leaves the arms as they were.
+        if let Some(eyes) = &mut self.eyes && eyes.shows.limb() == shows.limb() {
+            if eyes.shows.worn() != shows.worn() {
+                for (side, sleeve) in eyes.sleeves.iter_mut().enumerate() { if let Some(sleeve) = sleeve { sleeve.wear(&w.player.gear, side); } }
+            }
+            (eyes.shows, eyes.frame) = (shows, self.frame);
+            return;
+        }
         let revs = self.eyes.as_ref().map_or([0; 2], |e| e.arms.each_ref().map(|b| b.rev));
         let arms = [gem_matter::Zone::ArmL, gem_matter::Zone::ArmR].map(|z| {
             gem_core::seen::limb_of(who, &w.player, revs[usize::from(z == gem_matter::Zone::ArmR)], z)
         });
-        let sleeves = std::array::from_fn(|side| grip::Sleeve::of(&arms[side], side));
+        let sleeves = std::array::from_fn(|side| grip::Sleeve::of(&arms[side], side).map(|mut sleeve| { sleeve.wear(&w.player.gear, side); sleeve }));
         self.eyes = Some(Eyes { shows, arms, sleeves, parts: Vec::new(), mesh: Vec::new(), frame: self.frame });
     }
 
@@ -879,6 +887,27 @@ fn put_box(q: &wgpu::Queue, t: &Texture, (x, y): (u32, u32), (w, h): (u32, u32),
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_arm_before_the_eye_is_made_again_for_a_wound_and_a_plate_and_not_for_the_blade() {
+        use gem_core::wounds::Ail;
+        let mut w = gem_core::World::lab(7);
+        let mut g = Grains::default();
+        g.wear_arms(&w);
+        let now = |g: &Grains| { let e = g.eyes.as_ref().unwrap(); (e.arms.each_ref().map(|a| a.rev), e.sleeves.each_ref().map(|s| s.as_ref().unwrap().plated())) };
+        let clean = now(&g);
+        assert_eq!(clean.1, [false; 2]);
+        w.lab_gear(1., true, false);
+        g.wear_arms(&w);
+        assert_eq!(now(&g), (clean.0, [true; 2]), "a suit is put on over the same arms");
+        w.lab_wound(Ail::Bleed, 1.);
+        g.wear_arms(&w);
+        let hurt = now(&g);
+        assert!(hurt.0 != clean.0 && hurt.1 == [true; 2], "blood shows at once, and the plate stays on");
+        w.lab_wound(Ail::Bleed, 0.);
+        g.wear_arms(&w);
+        assert!(now(&g).0 != hurt.0, "and it goes again");
+    }
 
     #[test]
     fn shafts_keep_the_same_mesh_when_they_leave_the_hand() {
