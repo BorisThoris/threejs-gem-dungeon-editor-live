@@ -61,7 +61,7 @@ type Worn = (u32, u32, bool, (u32, u32), u32, u64, Option<Make>);
 impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., bow_loosed: None, lever: 0., up: 0., rest: 0., tight: [0.; 2], motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, who: Delver::ALL[0], leg: None, found: None, shield: [0.; 2], jolt: [0.; 2], torch: [0.; 2], support_pass: None, torch_key: support::TORCH_KEYS, blaze: Flames::default(), bed: vec![], parried: None, parry_contact: None, fired: None, pickup: None, returning: [None; 2], placement: None, last_held: [None; 2], muzzle: None, ready_shaft: None } } }
 
 /// Dress only the weapon. Bands run round the actual grip axis, across the joins between parts.
-fn inlay(b: &mut Body, f: Figure, m: Make) {
+pub(crate) fn inlay(b: &mut Body, f: Figure, m: Make) {
     let (at, turn) = gem_matter::hands::grip(f, Do::Idle, 0.);
     let (metal, rune) = (m.colour(), m.inlay());
     // What there is no other of is its own stuff through and through, and has no bands to count.

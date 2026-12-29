@@ -250,6 +250,7 @@ impl World {
                         if !said.is_empty() { return self.say(said); }
                         // What one of them was made of does not run into the other, and none of it keeps in a pocket.
                         self.empties_blade(kind);
+                        if m.material().row().flow.is_some() { self.player.gear.bound.coats[kind as usize] = None; }
                         self.player.loot.fitted[kind as usize].replace(m)
                     } else {
                         if let Err(why) = self.receive_arm(kind, m) { return self.say(why); }

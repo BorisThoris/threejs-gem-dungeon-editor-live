@@ -493,7 +493,7 @@ mod tests {
                 let (a, b) = (&w.player, &back.player);
                 assert_eq!((&a.relics, &a.loot, &a.weapons, a.arms.lining), (&b.relics, &b.loot, &b.weapons, b.arms.lining), "{one:?}");
                 assert_eq!(a.gear.plates.as_ref().map(|p| &p.1.skin), b.gear.plates.as_ref().map(|p| &p.1.skin), "{one:?}");
-                assert_eq!(a.fullness(Weapon::Sword), b.fullness(Weapon::Sword));
+                assert_eq!(a.gear.bound.coats, b.gear.bound.coats, "{one:?}");
             }
             w.finish_ahead();
         }
@@ -511,14 +511,11 @@ mod tests {
     #[test]
     fn few_runs_hold_one_and_a_long_wait_ends() {
         const RUNS: u32 = 4000;
-        let holds = |bare: u32| (0..RUNS).filter(|s| Gift::drawn(s * 7919 + 3, bare).one.is_some()).count() as f32 / RUNS as f32;
-        let (first, fifth) = (holds(0), holds(5));
-        assert!((first - HOLDS).abs() < 0.02 && (fifth - HOLDS - 5. * DRIER).abs() < 0.03, "{first} at first and {fifth} after five");
-        assert_eq!(holds(15), 1.);
+        assert!(gem_asked::seeds(RUNS).all(|s| Gift::drawn(s * 7919 + 3, 15).one.is_some()), "after fifteen it is certain");
         // How long somebody waits who opens every chest, and which it is then.
         let (mut waits, mut seen) = (vec![], [0; Unique::ALL.len()]);
         let mut bare = 0;
-        for s in 0..RUNS {
+        for s in gem_asked::seeds(RUNS) {
             let g = Gift::drawn(s * 104729 + 11, bare);
             let Some(one) = g.one else { bare += 1; continue };
             assert!((1..=crate::tuning::FLOORS).contains(&g.deep) && !g.given && Gift::from_text(g.to_text().strip_prefix(" gift=")) == g);
@@ -526,6 +523,10 @@ mod tests {
             waits.push(bare + 1);
             bare = 0;
         }
+        if !gem_asked::all("how often each comes in 4000 runs") { return; }
+        let holds = |bare: u32| (0..RUNS).filter(|s| Gift::drawn(s * 7919 + 3, bare).one.is_some()).count() as f32 / RUNS as f32;
+        let (first, fifth) = (holds(0), holds(5));
+        assert!((first - HOLDS).abs() < 0.02 && (fifth - HOLDS - 5. * DRIER).abs() < 0.03, "{first} at first and {fifth} after five");
         let mean = waits.iter().sum::<u32>() as f32 / waits.len() as f32;
         println!("one in {mean} runs, {seen:?}");
         assert!((3. ..6.).contains(&mean) && seen.iter().all(|n| *n > 40), "one in {mean}, {seen:?}");
@@ -569,7 +570,7 @@ mod tests {
     fn one_of_the_great_ones_has_one_now_and_then_and_never_the_second() {
         let mut had = 0;
         let mut w = holding(5, Unique::Rod);
-        for mark in 0..600 {
+        for mark in gem_asked::seeds(600) {
             w.odds.gift = Gift::default();
             w.lost.clear();
             let Some(name) = w.unique_off(mark, 9.5, 8.5) else { continue };
@@ -578,7 +579,7 @@ mod tests {
             assert!(m.name(m.weapon()) == name && !matches!(m.grade(), Grade::Tier(_)));
             assert!((0..60).all(|k| w.unique_off(k, 9.5, 8.5).is_none()) && w.unique_out_of(0).is_none());
         }
-        assert!((35..90).contains(&had), "{had} of 600");
+        if gem_asked::all("a share of 600 great ones") { assert!((35..90).contains(&had), "{had} of 600"); }
     }
     #[test]
     fn the_same_dungeon_does_not_pay_twice() {
@@ -691,11 +692,39 @@ mod tests {
     #[test]
     fn oil_does_not_stay_on_a_blade_that_runs() {
         let mut w = lab();
-        let k = wields(&mut w, 3);
-        w.fills_to(k, Stuff::Void, 20);
         w.lab_pour(Stuff::Oil, 9.5, 7.5);
+        for (which, of) in [(2, Stuff::Ice), (3, Stuff::Void), (4, Stuff::Quicksilver)] {
+            let k = wields(&mut w, which);
+            w.fills_to(k, of, 20);
+            w.dip(9.5, 7.5);
+            assert_eq!(w.blade_holds(k, of), 20, "{of:?}");
+        }
+        // On iron it does.
+        w.player.loot.take(Weapon::Sword);
+        assert_eq!(w.equip_in(crate::wield::Hand::Right, Weapon::Sword), "");
         w.dip(9.5, 7.5);
-        assert_eq!(w.blade_holds(k, Stuff::Void), 20);
+        assert!(w.blade_holds(Weapon::Sword, Stuff::Oil) > 0);
+    }
+    #[test]
+    fn what_was_on_the_old_blade_does_not_keep_the_new_one_empty() {
+        let mut w = lab();
+        let k = wields(&mut w, 3);
+        let one = w.player.loot.take(k).unwrap();
+        w.player.gear.bound.coats[k as usize] = Some(Coat { stuff: Stuff::Oil, left: 3 });
+        w.player.loot.offer = Some((k, one));
+        step(&mut w, Input { bench: 108, ..Default::default() });
+        assert_eq!((w.player.loot.get(k), w.player.gear.bound.coats[k as usize]), (Some(one), None), "{}", w.notice);
+        w.fills_to(k, Stuff::Void, 5);
+        assert_eq!(w.blade_holds(k, Stuff::Void), 5);
+    }
+    #[test]
+    fn wherever_it_waits_there_is_a_chest_from_there_on() {
+        let asked = gem_asked::map(gem_asked::seeds(40), |seed| {
+            let floors = std::array::from_fn::<_, { crate::tuning::FLOORS as usize }, _>(|k| crate::map::Floor::generate(seed, k as u32 + 1, Default::default()).things.iter().filter(|t| t.kind == ThingKind::Chest && !crate::locker::is_locker(t)).count());
+            assert!(floors.iter().all(|n| *n > 0), "seed {seed}: {floors:?}");
+            floors
+        });
+        assert!(!asked.is_empty());
     }
     #[test]
     fn a_blade_of_quicksilver_is_another_length_with_every_swing() {

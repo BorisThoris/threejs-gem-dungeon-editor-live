@@ -64,7 +64,7 @@ const RARE: [Rare; 5] = [
     (Stuff::Blood, Weapon::Sword, [168, 22, 26], "Leech Blade", "It is blood. Every cut that bleeds makes it longer. It dries and shrinks, and water washes it away."),
     (Stuff::Gold, Weapon::Spear, [246, 186, 62], "Lightning Rod", "Any charge in the room goes to its point, in your hand or on the floor. In your hand it burns you too."),
     (Stuff::Ice, Weapon::Pick, [112, 190, 255], "Ice Pick", "It is what it says. Whoever it cuts is cold to the bone. It melts, sooner by a fire, and grows again in the cold and in standing water."),
-    (Stuff::Void, Weapon::Knife, [58, 22, 96], "The Lodger", "It lives on what it touches. Fed, it is long, heavy and terrible. In your hand and unfed, it will make do with you. Put it away in time."),
+    (Stuff::Void, Weapon::Knife, [60, 18, 106], "The Lodger", "It lives on what it touches. Fed, it is long, heavy and terrible. In your hand and unfed, it will make do with you. Put it away in time."),
     (Stuff::Quicksilver, Weapon::Greatsword, [204, 216, 236], "The Thermometer", "It goes up and down, and gives no reason. Nobody has swung the same length twice. Do not warm it."),
 ];
 impl Make {
