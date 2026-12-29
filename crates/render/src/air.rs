@@ -7,8 +7,8 @@ use wgpu::*;
 
 /// The game's pixels to one of the air's, each way, however fine the scene is (`Way::sizes`).
 pub const COARSE: u32 = 2;
-/// How many specks are asked whether they are there.
-const SPECKS: u32 = 3000;
+/// How many specks are asked whether they are there: so many tiles of the air about the eye, and so many places in each.
+const SPECKS: u32 = 9 * 9 * 3 * 12;
 
 /// What hides, the lamps, what lays both over the scene, and the specks. Not for the first picture, which they would keep back by half
 /// a second on a tablet, but one a frame after it (`Renderer::prepare`), and then the air fades in.
@@ -96,14 +96,19 @@ mod tests {
     #[test]
     fn the_shader_has_the_same_numbers() {
         let text = include_str!("shaders/air.wgsl");
-        for line in [format!("const DAY: vec2f = vec2f({:?}, {:?});", DAY.0, DAY.1)] { assert!(text.contains(&line), "{line}"); }
+        for line in [format!("const DAY: vec2f = vec2f({:?}, {:?});", DAY.0, DAY.1), format!("const EYE: f32 = {:?};", gem_core::tuning::EYE_H), format!("const GUSTS: f32 = {:?};", gem_core::tuning::sky::GUSTS)] { assert!(text.contains(&line), "{line}"); }
+    }
+    #[test]
+    fn every_place_a_speck_may_hang_in_is_asked() {
+        let said = |from: &str| -> u32 { include_str!("shaders/air.wgsl").split_once(from).expect(from).1.split_once(';').unwrap().0.trim_end_matches(')').split(',').map(|v| v.trim().parse::<u32>().unwrap()).product() };
+        assert_eq!(said("const ABOUT: vec3i = vec3i(") * said("const PLACES: i32 = "), SPECKS);
     }
     /// Steam whose grain was nothing just there was mixed as nothing over nothing, and the bloom made the whole sky of a room black of it.
     #[test]
     fn whatever_hangs_in_the_air_is_mixed_in_without_dividing_by_nothing() {
         use naga::{BinaryOperator, Expression, Literal, MathFunction};
         let module = naga::front::wgsl::parse_str(concat!(include_str!("shaders/common.wgsl"), "\n", include_str!("shaders/high_floor.wgsl"), "\n", include_str!("shaders/reach.wgsl"), "\n", include_str!("shaders/air.wgsl"))).unwrap();
-        for name in ["mixed", "air_at", "gas_at", "smoke_at"] {
+        for name in ["mixed", "air_at", "gas_at", "smoke_at", "smoke_in"] {
             let of = &module.functions.iter().find(|(_, f)| f.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("no {name}")).1.expressions;
             let more = |e| matches!(of[e], Expression::Literal(Literal::F32(v)) if v > 0.);
             for (_, e) in of.iter() {
