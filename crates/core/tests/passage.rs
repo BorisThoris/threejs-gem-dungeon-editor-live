@@ -439,6 +439,12 @@ fn walk_to(w: &mut World, to: (f32, f32), near: f32) -> bool {
                 if way.at(x, y) == FAR { way.flood(to.0, to.1, &shut, FAR - 1); }
                 std::mem::swap(&mut last, &mut shut);
             }
+            // What is left of the ground can go while they are on their way, and the only way with it.
+            if way.at(x, y) == FAR && !last[w.floor.idx(x, y)] {
+                let mut any = Field::new(&w.floor);
+                any.flood(to.0, to.1, &last, FAR - 1);
+                if any.at(x, y) == FAR { return false; }
+            }
         }
         let next = way.step(x, y, false).unwrap_or(to);
         let a = if stuck > 40 { n as f32 * 0.07 } else { (next.1 - y).atan2(next.0 - x) };
@@ -450,11 +456,12 @@ fn walk_to(w: &mut World, to: (f32, f32), near: f32) -> bool {
     }
     false
 }
+/// Walks to a thing and uses it. If the way there has gone meanwhile, that is no failure: whoever looks again finds what is left.
 fn works(w: &mut World, i: usize) -> bool {
     let (x, y) = (w.floor.things[i].x, w.floor.things[i].y);
     let from = (w.player.x, w.player.y);
     let depth = w.depth;
-    if !walk_to(w, (x, y), if w.floor.things[i].solid { 1.2 } else { 0.9 }) { if w.depth != depth { return true; } println!("{}: no walk from {from:?} to {:?} at {x},{y} in {:?}: at {:.2},{:.2}; way {:?}, doors {:?}", at(w), w.floor.things[i].kind, w.floor.rooms[w.floor.things[i].room].kind, w.player.x, w.player.y, w.way_on(), w.floor.doors.iter().filter(|d| (d.center().0 - w.player.x).hypot(d.center().1 - w.player.y) < 3.).collect::<Vec<_>>()); return false; }
+    if !walk_to(w, (x, y), if w.floor.things[i].solid { 1.2 } else { 0.9 }) { if w.depth != depth || fetch(w, |t| t.id == i).is_none() { return true; } println!("{}: no walk from {from:?} to {:?} at {x},{y} in {:?}: at {:.2},{:.2}; way {:?}, doors {:?}", at(w), w.floor.things[i].kind, w.floor.rooms[w.floor.things[i].room].kind, w.player.x, w.player.y, w.way_on(), w.floor.doors.iter().filter(|d| (d.center().0 - w.player.x).hypot(d.center().1 - w.player.y) < 3.).collect::<Vec<_>>()); return false; }
     let was = (w.player.gems, w.player.items.len(), w.phase, w.depth);
     for n in 0..240 {
         let aim = Some((y - w.player.y).atan2(x - w.player.x));

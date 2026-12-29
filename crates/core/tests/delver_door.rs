@@ -139,21 +139,24 @@ fn the_delver_can_walk_straight_through_a_door_from_either_side() {
     }
 }
 
-/// A passage two tiles wide that turns right behind its door has just the room that the leaf takes.
+/// A door out of a room, and beyond it a passage two tiles wide that turns south right away: it has just the room that the leaf takes.
+fn bend(goes: f32) -> gem_core::map::Floor {
+    let mut floor = leaf(Biome::Timber, 0.).floor;
+    let (cx, cy) = floor.doors[0].center();
+    floor.things.clear();
+    for y in 2..12 { for x in 2..17 {
+        let (out, south) = ((x as f32 + 0.5 - cx) * goes, y as f32 + 0.5 - cy);
+        let open = out < -0.5 || out < 0.5 && south.abs() < 1. || out > 0.5 && out < 2.5 && south > -1.;
+        let i = (y * floor.w + x) as usize;
+        (floor.tiles[i], floor.room_at[i], floor.flags[i]) = if open { (Tile::Floor, 0, 0) } else { (Tile::Wall, -1, SOLID | OPAQUE) };
+    } }
+    floor
+}
 #[test]
 fn a_door_leaves_the_way_round_the_corner_behind_it_open() {
     for goes in [-1., 1.] {
-        let mut floor = leaf(Biome::Timber, 0.).floor;
-        let (cx, cy) = floor.doors[0].center();
-        floor.things.clear();
-        // Beyond the door only two tiles by two, and from there south.
-        for y in 2..12 { for x in 2..17 {
-            let (out, south) = ((x as f32 + 0.5 - cx) * goes, y as f32 + 0.5 - cy);
-            let open = out < -0.5 || out < 0.5 && south.abs() < 1. || out > 0.5 && out < 2.5 && south > -1.;
-            let i = (y * floor.w + x) as usize;
-            (floor.tiles[i], floor.room_at[i], floor.flags[i]) = if open { (Tile::Floor, 0, 0) } else { (Tile::Wall, -1, SOLID | OPAQUE) };
-        } }
-        let mut w = World::lab_on(floor);
+        let mut w = World::lab_on(bend(goes));
+        let (cx, cy) = w.floor.doors[0].center();
         w.mobs.clear();
         puts_delver(&mut w, cx - goes * 2.4, cy);
         for _ in 0..240 {
@@ -161,6 +164,21 @@ fn a_door_leaves_the_way_round_the_corner_behind_it_open() {
             w.step(&if through { Input { my: 1., ..Input::default() } } else { Input { mx: goes, ..Input::default() } });
         }
         assert!(w.player.y > cy + 1.6, "towards {goes}: the leaf shuts them in at {}, {}, open {}", w.player.x, w.player.y, w.floor.doors[0].open);
+    }
+}
+/// With something right behind them they cannot step back from a leaf that opens towards them, and it would hold them there.
+#[test]
+fn a_door_opens_away_from_whoever_cannot_step_back() {
+    for goes in [-1., 1.] {
+        let mut floor = bend(goes);
+        let (cx, cy) = floor.doors[0].center();
+        let i = floor.idx(cx - goes * 3., cy + 0.5);
+        (floor.tiles[i], floor.room_at[i], floor.flags[i]) = (Tile::Wall, -1, SOLID | OPAQUE);
+        let mut w = World::lab_on(floor);
+        w.mobs.clear();
+        puts_delver(&mut w, cx - goes * 1.6, cy + 0.5);
+        steps(&mut w, &Input { mx: goes, ..Input::default() }, 240);
+        assert!((w.player.x - cx) * goes > 1.2, "towards {goes}: the leaf holds them at {}, {}, open {}", w.player.x, w.player.y, w.floor.doors[0].open);
     }
 }
 
