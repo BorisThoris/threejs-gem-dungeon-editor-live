@@ -188,5 +188,149 @@
   "risk": "A blade without any grain looks like plastic.",
   "value": 2,
   "status": "open"
+ },
+ {
+  "id": "open-12",
+  "title": "The sea, the rain far off and the shade of clouds are read from the world",
+  "why": "Waves of the sea are noise by a clock, streaks of rain and the rim of a cloud's shade are dice in a shader. Row 56.",
+  "size": "M",
+  "needs": [],
+  "files": [
+   "crates/render/src/shaders/sky.wgsl",
+   "crates/render/src/shaders/clouds.wgsl",
+   "crates/render/src/shaders/above.wgsl",
+   "crates/render/src/sky.rs"
+  ],
+  "steps": [
+   "Waves follow from the wind there is and how far its gusts have come.",
+   "Rain far off and the shade of clouds follow from the grains of the clouds alone.",
+   "Name the rows of docs/ZERO.md that end or shrink; whoever joins the work changes the ledger."
+  ],
+  "proof": [
+   "gem_matter zero holds with lower numbers; pictures before and after."
+  ],
+  "risk": "A frame over the land may not cost more than now.",
+  "value": 2,
+  "status": "taken",
+  "owner": "zero-fan"
+ },
+ {
+  "id": "open-13",
+  "title": "What flies by night and by day is somebody, with a place of their own",
+  "why": "Fireflies, bees and moths are dice and a clock in the renderer; the world only says how many. Row 45.",
+  "size": "M",
+  "needs": [],
+  "files": [
+   "crates/core/src/flies.rs",
+   "crates/render/src/flies.rs"
+  ],
+  "steps": [
+   "The world says where each one is and when it shines, from what draws it and drives it off.",
+   "The renderer only reads that.",
+   "Name the rows of docs/ZERO.md that end or shrink; whoever joins the work changes the ledger."
+  ],
+  "proof": [
+   "gem_matter zero holds with lower numbers; pictures before and after.",
+   "cargo test -p gem_core --release --lib flies"
+  ],
+  "risk": "It is walked through every frame: no more than now, and the same on every machine.",
+  "value": 2,
+  "status": "taken",
+  "owner": "zero-fan"
+ },
+ {
+  "id": "open-14",
+  "title": "What drifts in smoke, steam and clean air is what is in it",
+  "why": "Rolls and motes are noise and dice in the shader of the air. Row 61.",
+  "size": "M",
+  "needs": [],
+  "files": [
+   "crates/render/src/shaders/air.wgsl",
+   "crates/render/src/air.rs",
+   "crates/render/src/haze.rs"
+  ],
+  "steps": [
+   "Rolls follow from the smoke of the cells round about and the wind.",
+   "Motes are there by how much hangs in the air of a cell.",
+   "Name the rows of docs/ZERO.md that end or shrink; whoever joins the work changes the ledger."
+  ],
+  "proof": [
+   "gem_matter zero holds with lower numbers; pictures before and after."
+  ],
+  "risk": "It fills the screen: the air pass may not cost more than now.",
+  "value": 2,
+  "status": "taken",
+  "owner": "zero-fan"
+ },
+ {
+  "id": "open-15",
+  "title": "A wet or polished grain glances by its stuff and how it lies",
+  "why": "How single grains glance is dice in the shader of light. Row 62.",
+  "size": "S",
+  "needs": [],
+  "files": [
+   "crates/render/src/shaders/light.wgsl"
+  ],
+  "steps": [
+   "A glance follows from the gloss and the way the grain faces, which the picture has.",
+   "Name the rows of docs/ZERO.md that end or shrink; whoever joins the work changes the ledger."
+  ],
+  "proof": [
+   "gem_matter zero holds with lower numbers; pictures before and after."
+  ],
+  "risk": "It is asked for every lamp and pixel.",
+  "value": 2,
+  "status": "taken",
+  "owner": "zero-fan"
+ },
+ {
+  "id": "open-16",
+  "title": "Each blade of grass and each leaf on the ground is its own",
+  "why": "All blades of a tile follow one tuft, and leaves lie by a hash. Rows 24 and 45.",
+  "size": "M",
+  "needs": [],
+  "files": [
+   "crates/render/src/shaders/grass.wgsl",
+   "crates/render/src/shaders/weather.wgsl",
+   "crates/render/src/grass.rs"
+  ],
+  "steps": [
+   "Blades differ by what the ground of their own cell has: how wet, how trodden, how high.",
+   "Leaves lie where the litter says and lean as the ground does.",
+   "Name the rows of docs/ZERO.md that end or shrink; whoever joins the work changes the ledger."
+  ],
+  "proof": [
+   "gem_matter zero holds with lower numbers; pictures before and after."
+  ],
+  "risk": "Open country is the dearest thing there is to draw.",
+  "value": 2,
+  "status": "taken",
+  "owner": "zero-fan"
+ },
+ {
+  "id": "open-17",
+  "title": "The pictures in the menus are taken of the things themselves",
+  "why": "Things, weapons, relics, the Crown and the delvers in the menus are pictures baked beforehand. Rows 65 and 67.",
+  "size": "L",
+  "needs": [],
+  "files": [
+   "crates/art/src/lib.rs",
+   "crates/art/src/tools.rs",
+   "crates/art/tests/atlas.rs",
+   "crates/ui/src/art.rs",
+   "crates/game/src/lib.rs"
+  ],
+  "steps": [
+   "When the game starts each picture is drawn once from the grains of its figure in gem_matter.",
+   "Take the baked sheet and its rows out.",
+   "Name the rows of docs/ZERO.md that end or shrink; whoever joins the work changes the ledger."
+  ],
+  "proof": [
+   "gem_matter zero holds without the rows of the sheet; gem_art and gem_ui pass; every menu before and after."
+  ],
+  "risk": "The start may not become slower than a fifth of a second, on the web too.",
+  "value": 3,
+  "status": "taken",
+  "owner": "zero-fan"
  }
 ]
