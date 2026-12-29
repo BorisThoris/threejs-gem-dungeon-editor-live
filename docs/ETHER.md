@@ -201,6 +201,10 @@ crack it (`cracks` in the bank) or fire and water have made it brittle. `mends`:
 long. `drinks`: it is made of what it last crossed, and carries, burns, eats iron or freezes as that does. They are put down after
 everybody else with dice of their own, so a floor and a run draw the same with them or without.
 
+**Lumps (`core/src/clump.rs`).** A slime is about a dozen lumps, each a part of its own that follows the feet as fast as its sap runs:
+oil quickly, tallow slowly. Walls and posts push each lump out by itself, so it presses in round a pillar and closes behind it. Blows
+and picture see the same body. At rest in the open, or with nobody near, it is the plain figure and costs nothing.
+
 **Living humanoids.** Townsfolk and Cutpurses need more than a working heart. Losing most of the head or half of the torso ends them even with life left. One useful leg still lets them limp. When too little support remains they fall and stop work, pursuit and theft. A Cutpurse loses its grip on a stolen gem when it falls. A blunt blow can knock a townsfolk character down with a sound body. Further blows and continued bleeding can still kill them. Those who die leave their remaining grains in the usual remains, and their death is kept with the saved floor. In the courtyard the Ether Plane reforms the dead at their usual posts after 45 seconds of play. They refuse conversation and trade for 90 seconds after returning. The wait continues underground, and exact saves keep both timers.
 
 **What sets (`changes/cinder.rs`).** A creature whose anatomy says `sets` is made of something that runs, and goes hard where water, blood, ice or cold is at it, the lowest grains first; the heart never does. How much of it still runs is counted from its grains (`Mob::molten`), and its pace, the time it draws back a blow, whether it bleeds, what a blade meets and how it breaks all follow from that count. What has set breaks off in lumps and lets go of whatever it held up. Fire, slag on the floor and its own heart make it run again. Water that sets it is used up.

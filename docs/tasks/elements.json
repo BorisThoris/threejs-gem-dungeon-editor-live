@@ -704,7 +704,8 @@
    "cargo run -p gem_dungeon --release --example capture -- shot out.png (see the look-at-game skill)"
   ],
   "risk": "CHANGES THE SAVE SHAPE (a new field on Mob). Most uncertain task here, and L because the first commit alone shows a player nothing new; stop after it if the cost is too high. wall_pose.rs has somebody else's uncommitted edits. Party play: lumps are part of the world and must be in the tape's count (tape::every_part_of_the_world_is_counted). New parts change the blueprint again.",
-  "value": 3
+  "value": 3,
+  "status": "done"
  },
  {
   "id": "elem-20",

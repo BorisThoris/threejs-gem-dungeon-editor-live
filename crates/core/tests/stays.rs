@@ -1,6 +1,7 @@
 //! A place stays as it was left, for as long as the run lasts.
 
 use gem_core::bot::Bot;
+use gem_core::ether::Mind;
 use gem_core::map::*;
 use gem_core::places::PlaceId;
 use gem_core::tape::{Player, Recorder, Start};
@@ -27,11 +28,11 @@ fn goes(w: &mut World, n: i32) {
 }
 fn takes(w: &mut World, n: i32) { goes(w, n); arrives(w); }
 fn begun(seed: u32, stays: bool) -> World { let mut w = World::above(seed, Delver::ALL[0]); w.set_stays(stays); w }
-/// All of a floor that somebody could tell from how it was.
+/// All of a floor that somebody could tell from how it was. What is on its way to the purse is paid in when they leave, and is not of it.
 fn told(w: &World) -> String {
     let f = &w.floor;
     format!("{:?} {:?}", (f.which(), &f.tiles, &f.flags, &f.opened, f.things.iter().map(|t| (t.kind, t.gone, t.on, t.state)).collect::<Vec<_>>(), f.doors.iter().map(|d| (d.locked, d.barred, d.broken, d.hits)).collect::<Vec<_>>(),
-        w.mobs.iter().map(|m| (m.id, m.kind, m.hp, m.x.to_bits(), m.y.to_bits(), m.mode)).collect::<Vec<_>>()), (w.grains.len(), &w.props.iter().map(|p| p.thing).collect::<Vec<_>>(), w.lost.iter().map(|l| (l.id, l.at.0.to_bits())).collect::<Vec<_>>(), w.toll, w.player.keys, w.dwell.to_bits()))
+        w.mobs.iter().map(|m| (m.id, m.kind, m.hp, m.x.to_bits(), m.y.to_bits(), m.mode)).collect::<Vec<_>>()), (w.grains.iter().filter(|g| g.mind != Mind::Reel).count(), &w.props.iter().map(|p| p.thing).collect::<Vec<_>>(), w.lost.iter().map(|l| (l.id, l.at.0.to_bits())).collect::<Vec<_>>(), w.toll, w.player.keys, w.dwell.to_bits()))
 }
 
 #[test]

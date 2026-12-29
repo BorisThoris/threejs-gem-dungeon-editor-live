@@ -1,0 +1,104 @@
+[
+ {
+  "id": "open-03",
+  "title": "No arm or bone of somebody leaps in one step",
+  "why": "ether.rs a_body_does_not_jump_from_one_pose_to_another: 2.59 in one step, 0.45 is the most. Limp::meets_room caps the speed of a bone and not its place, and Limp::wants turns a slim bone by the shortest way, which flips near half a turn.",
+  "size": "M",
+  "needs": [],
+  "files": [
+   "crates/core/src/tumble.rs",
+   "crates/core/tests/ether.rs"
+  ],
+  "steps": [
+   "Cap inside the WALL_PASSES loop, before the joints share the load again; a cap after it froze somebody against a wall for 7 s.",
+   "Keep the twist of a slim bone from step to step.",
+   "Only then allow for the turning of the feet, and keep 0.45.",
+   "Check that nobody who wants to walk has every bone still for more than two seconds."
+  ],
+  "proof": [
+   "cargo test -p gem_core --release --test ether"
+  ],
+  "risk": "More bones may be left in walls: 36% against 26% in one run.",
+  "value": 4
+ },
+ {
+  "id": "open-04",
+  "title": "The bot remembers a falling roof until its stones have landed",
+  "why": "play_fire.rs a_roof_comes_down_on_whoever_is_led_under_it: 9 hits of 42, a quarter is wanted. A bay leaves building.falls 0.4 s before it lands, and the bot walks under it.",
+  "size": "S",
+  "needs": [],
+  "files": [
+   "crates/core/src/play/fire.rs"
+  ],
+  "steps": [
+   "Fires keeps the falls it saw until f.at; clear_of, baits and promises read that.",
+   "Then see how promises leads the guard."
+  ],
+  "proof": [
+   "cargo test -p gem_core --release --test play_fire"
+  ],
+  "risk": "",
+  "value": 2
+ },
+ {
+  "id": "open-05",
+  "title": "Every body is fitted to the walls once in a step",
+  "why": "A step still costs 1 to 3 ms in heavy rooms and up to 12 in the worst hundredth, over the budget of 0.7: about ten fits for each body, since crowd_before, crowd_turns and sway_step each fit for themselves.",
+  "size": "L",
+  "needs": [],
+  "files": [
+   "crates/core/src/wall_pose.rs",
+   "crates/core/src/tumble.rs"
+  ],
+  "steps": [
+   "Keep a fit under its pose, the grains still held, and the doors and things near.",
+   "Show with the tapes that nothing comes out differently."
+  ],
+  "proof": [
+   "cargo run -p gem_core --release --example cost",
+   "cargo test -p gem_core --release --test same"
+  ],
+  "risk": "",
+  "value": 4
+ },
+ {
+  "id": "open-06",
+  "title": "A door that a creature opens goes into its room",
+  "why": "Room.cx and cy are cells of the plan, and placement and from_its_room in doors.rs read them as tiles, so on dungeon floors such a door always goes west or north. passage.rs (creeper in every room, asks) reads them the same way.",
+  "size": "S",
+  "needs": [],
+  "files": [
+   "crates/core/src/doors.rs",
+   "crates/core/tests/passage.rs"
+  ],
+  "steps": [
+   "Give Room a middle in tiles, and ask that everywhere.",
+   "See that saves with open doors still look the same."
+  ],
+  "proof": [
+   "cargo test -p gem_core --release --test delver_door"
+  ],
+  "risk": "The drawn door reads the same place: change both at once.",
+  "value": 3
+ },
+ {
+  "id": "open-07",
+  "title": "No door shuts off the way behind it, whoever opens it and however",
+  "why": "One door of 164 looked at shuts off the way whichever way it opens. A kicked leaf never closes, so whoever is behind it stays there. And where the passage turns right behind a door and whoever opens it has no room to step back, the leaf still opens away and can shut off that turn.",
+  "size": "S",
+  "needs": [],
+  "files": [
+   "crates/core/src/doors.rs",
+   "crates/core/src/sim.rs"
+  ],
+  "steps": [
+   "Where shuts_off holds for both hands, a kick breaks the leaf from its hinges.",
+   "Else lay out no such corner: a leaf that folds flat, or a rule where the floor is made."
+  ],
+  "proof": [
+   "cargo test -p gem_core --release --test delver_door --test kick"
+  ],
+  "risk": "",
+  "value": 4
+ }
+]
