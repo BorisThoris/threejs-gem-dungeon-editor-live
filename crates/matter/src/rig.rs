@@ -41,6 +41,8 @@ pub struct Joints {
     pub head: V, pub look: R, pub grip: R,
     pub(crate) kicking: Option<KickingLeg>,
     pub(crate) lantern: Option<V>,
+    /// Where an elbow is that the close view has put there, whatever the length of the arm.
+    pub(crate) elbow: [Option<V>; 2],
 }
 impl Body {
     pub fn joints(&self, p: &Pose) -> Joints {
@@ -54,7 +56,7 @@ impl Body {
         let shoulder = [0, 1].map(|i| chest + spine.go(v(0., side(i) * self.shoulders * s, -0.02 * s)));
         let hand = [0, 1].map(|i| shoulder[i] + spine.go(p.hand[i] * s));
         let foot = [0, 1].map(|i| v(p.foot[i].0 * s, (p.foot[i].1 + side(i) * self.hips) * s, (p.foot[i].2 + 0.07) * s));
-        Joints { hips, spine, chest, shoulder, foot, hand, head, look, kicking: None, lantern: None, grip: aim(p.aim + v(0., 0., 1e-4), p.edge + v(1e-4, 0., 0.)) }
+        Joints { hips, spine, chest, shoulder, foot, hand, head, look, kicking: None, lantern: None, elbow: [None; 2], grip: aim(p.aim + v(0., 0., 1e-4), p.edge + v(1e-4, 0., 0.)) }
     }
 }
 
@@ -153,7 +155,10 @@ pub fn legs(m: &mut Model, b: &Body, j: &Joints, cloth: Mat, boot: Mat, r: f32) 
 pub fn arm(m: &mut Model, b: &Body, j: &Joints, i: usize, sleeve: [Mat; 2], hand: Mat, r: f32) {
     let s = b.size;
     let zone = std::mem::replace(&mut m.zone, if i == 0 { Zone::ArmL } else { Zone::ArmR });
-    m.bend(sleeve, j.shoulder[i], j.hand[i], (b.arm * s, b.arm * s), arm_pole(j, i), [r * s, r * 0.92 * s, r * 0.85 * s]);
+    let [top, mid, end] = [r * s, r * 0.92 * s, r * 0.85 * s];
+    if let Some(elbow) = j.elbow[i] {
+        m.limb(sleeve[0], j.shoulder[i], elbow, top, mid).join_limb(0.03, sleeve[1], elbow, j.hand[i], mid, end);
+    } else { m.bend(sleeve, j.shoulder[i], j.hand[i], (b.arm * s, b.arm * s), arm_pole(j, i), [top, mid, end]); }
     m.join(0., hand, orb(r * 1.2 * s), j.hand[i]);
     m.zone = zone;
 }
