@@ -4,21 +4,20 @@
 use super::{Vertex, spot::Spot, vector};
 use gem_core::ether::Body;
 use gem_matter::looks::{State, shown};
-use gem_matter::{Act, Figure, Stuff, V, Zone, moves, plan, pose, smooth};
+use gem_matter::{Act, Figure, Stuff, V, Zone, moves, plan, pose};
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::f32::consts::TAU;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
-/// Squares from the fingertips to the wrist, and from there to the elbow and the shoulder; and how many go round.
-const LONG: [usize; 3] = [7, 12, 12];
-const ROUND: usize = 14;
-const ROWS: usize = LONG[0] + LONG[1] + LONG[2];
-const PLACES: usize = ROWS * ROUND;
 /// The cells a mark's edge is broken up in: so many for each length of the arm, and so many round it.
-const CELLS: (usize, usize) = (34, 56);
-/// How far that edge strays, as a share of a square.
-const FRAYS: f32 = 0.8;
+/// Two of them are as wide as a grain.
+const CELLS: (usize, usize) = (30, 48);
+/// How far rime reaches from the middle of its grain on the underside, and how much further where the arm looks up, in grains.
+const REACH: (f32, f32) = (0.42, 0.12);
+/// Its thickness, and what a mark has left between two grains, go in so many steps.
+const STEPS: usize = 8;
 /// Beyond this the arm is out of the picture, and its faces stay whole.
 const SEEN: f32 = 2.2;
 /// A face is cut no more often than this along an edge.
@@ -28,7 +27,7 @@ const FULL: f32 = 235.;
 /// So much of what has run over a place is seen, and the rest is what is under it: `gem_core::gear::bloody` has the same.
 const WETS: f32 = 0.8;
 
-/// The grain nearest the middle of a square, if there is anything to see on it. `own`: what it is seen in without that.
+/// What there is to see on a grain. `own`: what it is seen in without that.
 #[derive(Clone, Copy, PartialEq)]
 struct Mark { stuff: Stuff, lies: Lies, state: State, own: [u8; 3], at: V, i: usize }
 #[derive(Clone, Copy, PartialEq)]
@@ -48,17 +47,24 @@ struct Laid { faces: Vec<(u8, u32)>, coats: Vec<u16> }
 /// The same mesh whatever lies on it: how often each face would be cut along an edge, and the cells of its small triangles.
 struct Shape { faces: Vec<(u8, u32)>, cells: Vec<u16> }
 
-/// A cell between four squares: how near each is, how much of a mark it takes to reach here, and how thick rime would lie.
-struct Cell { about: [(u16, f32); 4], edge: f32, crust: f32 }
+/// How many grains a cell lies between.
+const ABOUT: usize = 4;
+/// `about`: the grains nearest to a cell, from the nearest on, and how much each counts there; `rime`: in how many steps of
+/// `STEPS` rime lies there, if its grain has it.
+#[derive(Clone, Copy)]
+struct Cell { about: [(u32, f32); ABOUT], rime: usize }
 
 impl Marks {
     /// `limb`: one whole arm of the player as `gem_core::seen::limb_of` has it, in the same near view.
     pub(super) fn of(limb: &Body) -> Marks {
         let slots = &plan(Figure::OwnLimbs).slots;
         let marked = |i: usize| { let (s, g) = (&slots[i], &limb.skin[i]); g.held && (g.stuff != s.stuff || g.rgb != s.rgb || limb.state(i) != State::default()) };
-        let Some(one) = (0..slots.len()).find(|&i| marked(i)) else { return Marks::default(); };
-        let on: Vec<Option<Mark>> = nearest(slots[one].zone).iter().map(|&i| {
-            let i = i.filter(|&i| marked(i))?;
+        // The way over the arm is looked up before anything lies on it, and not in the middle of a fight.
+        let Some(zone) = (0..slots.len()).find(|&i| limb.skin[i].held).map(|i| slots[i].zone) else { return Marks::default(); };
+        let cells = cells(zone);
+        if !(0..slots.len()).any(marked) { return Marks::default(); }
+        let on: Vec<Option<Mark>> = (0..slots.len()).map(|i| {
+            if !marked(i) { return None; }
             let (s, g) = (&slots[i], &limb.skin[i]);
             let rgb = g.rgb.map(f32::from);
             let lies = if g.stuff != s.stuff { Lies::Other(rgb) }
@@ -66,37 +72,37 @@ impl Marks {
                 else { Lies::Nothing };
             Some(Mark { stuff: g.stuff, lies, state: limb.state(i), own: s.rgb, at: s.at, i })
         }).collect();
-        Marks::seen(&on)
+        Marks::seen(&on, cells)
     }
 
-    fn seen(on: &[Option<Mark>]) -> Marks {
+    /// `on`: what is on each grain. The edge of a mark is the edge of the grains that have it, and between two of them it is between.
+    fn seen(on: &[Option<Mark>], cells: &[Cell]) -> Marks {
         let mut coats: Vec<Coat> = vec![];
-        let mut from: Vec<Mark> = vec![];
-        let mut last = vec![0u16; CELLS.1];
-        let cells = cells().iter().enumerate().map(|(k, cell)| {
-            let (mut much, mut most, mut nearest) = (0., 0., None);
-            for (k, near) in cell.about {
-                let Some(mark) = &on[k as usize] else { continue; };
+        let mut alike = BTreeMap::new();
+        // Each grain in every thickness it has been asked for.
+        let mut known = vec![0u16; on.len() * STEPS * (STEPS + 1)];
+        let cells = cells.iter().map(|cell| {
+            let (mut much, mut nearest) = (0., None);
+            for (i, near) in cell.about {
+                if on[i as usize].is_none() { continue; }
                 much += near;
-                if near > most { (most, nearest) = (near, Some(mark)); }
+                if nearest.is_none() { nearest = Some(i as usize); }
             }
-            let coat = nearest.filter(|_| much > cell.edge).map_or(0, |m| {
-                let mut m = *m;
-                // Soot thins out to its edge in steps, and rime is a crust.
+            let Some(i) = nearest.filter(|_| much > 0.5) else { return 0; };
+            let left = ((much - 0.5) * 2. * STEPS as f32).ceil().clamp(1., STEPS as f32) as usize;
+            let coat = &mut known[(i * STEPS + left - 1) * (STEPS + 1) + cell.rime];
+            if *coat == 0 {
+                let mut m = on[i].expect("it is there");
+                let left = left as f32 / STEPS as f32;
                 let lies = &mut m.state.stain;
-                lies.char = (f32::from(lies.char) * (0.55 + 0.15 * (3. * smooth(0.3, 1., much)).round())) as u8;
-                lies.rime = (f32::from(lies.rime) * cell.crust * smooth(0.2, 1., much)) as u8;
+                lies.char = (f32::from(lies.char) * (0.55 + 0.45 * left)) as u8;
+                lies.rime = (f32::from(lies.rime) * left * cell.rime as f32 / STEPS as f32) as u8;
                 if m.lies == Lies::Nothing && m.state == State::default() { return 0; }
-                // Its neighbors before it and under it are mostly the same.
-                let before = if k % CELLS.1 == 0 { 0 } else { last[k % CELLS.1 - 1] };
-                for near in [before, last[k % CELLS.1]] { if near > 0 && from[near as usize - 1] == m { return near; } }
-                let coat = Coat::of(&m);
-                from.push(m);
-                coats.push(coat);
-                coats.len() as u16
-            });
-            last[k % CELLS.1] = coat;
-            coat
+                // Grains that look alike share a coat, and a face between them stays whole.
+                let c = Coat::of(&m);
+                *coat = *alike.entry(c.steps()).or_insert_with(|| { coats.push(c); coats.len() as u16 });
+            }
+            *coat
         }).collect();
         Marks { cells, coats, ..Marks::default() }
     }
@@ -182,6 +188,12 @@ impl Coat {
         Coat { shows, adds: std::array::from_fn(|c| (light[c] - own[c] * shows[c]) / FULL), gloss: (keeps, least.max(shine(glaze))) }
     }
 
+    /// The same for two that no eye tells apart.
+    fn steps(&self) -> [i16; 8] {
+        let [[a, b, c], [d, e, f]] = [self.shows, self.adds];
+        [a, b, c, d, e, f, self.gloss.0, self.gloss.1].map(|v| (v * 32.).round() as i16)
+    }
+
     fn on(&self, [r, g, b, gloss]: [f32; 4]) -> [f32; 4] {
         let (k, a) = (self.shows, self.adds);
         [(r * k[0] + a[0]).max(0.), (g * k[1] + a[1]).max(0.), (b * k[2] + a[2]).max(0.), (gloss * self.gloss.0).max(self.gloss.1)]
@@ -234,13 +246,17 @@ fn shape(which: usize, faces: usize, at: impl Fn(usize) -> Spot) -> Rc<Shape> {
             let far = |a: Spot, b: Spot| ((a.along - b.along) * CELLS.0 as f32).hypot((a.round - b.round) * CELLS.1 as f32);
             let long = far(on[0], on[1]).max(far(on[1], on[2])).max(far(on[2], on[0]));
             // The hand is made of faces as small as the cells.
-            let n = if on.iter().all(|s| s.along > SEEN) || on.iter().all(|s| s.along <= 1.) { 1 } else { (long * 0.65).ceil().clamp(1., MOST as f32) as usize };
+            let n = if on.iter().all(|s| s.along > SEEN) || on.iter().all(|s| s.along <= 1.) { 1 } else { (long * 0.55).ceil().clamp(1., MOST as f32) as usize };
             shape.faces.push((n as u8, shape.cells.len() as u32));
             small(n, |_, corners| {
-                let share = 1. / (3 * n) as f32;
-                let (v, w) = corners.iter().fold((0., 0.), |s, c| (s.0 + c.0 as f32 * share, s.1 + c.1 as f32 * share));
-                let mix = |of: fn(&Spot) -> f32| of(&on[0]) * (1. - v - w) + of(&on[1]) * v + of(&on[2]) * w;
-                shape.cells.push(cell(Spot { along: mix(|s| s.along), round: mix(|s| s.round) }) as u16);
+                let [a, b, c] = corners.map(|(a, b)| {
+                    let (v, w) = (a as f32 / n as f32, b as f32 / n as f32);
+                    let mix = |of: fn(&Spot) -> f32| of(&on[0]) * (1. - v - w) + of(&on[1]) * v + of(&on[2]) * w;
+                    Spot { along: mix(|s| s.along), round: mix(|s| s.round) }
+                });
+                // Two of them are a small square, and what lies in the middle of their longest side is on both, or the edge has teeth.
+                let (x, y) = [(b, c), (c, a)].into_iter().fold((a, b), |m, s| if far(s.0, s.1) > far(m.0, m.1) { s } else { m });
+                shape.cells.push(cell(Spot { along: (x.along + y.along) * 0.5, round: (x.round + y.round) * 0.5 }) as u16);
             });
         }
         let shape = Rc::new(shape);
@@ -254,64 +270,51 @@ fn cell(at: Spot) -> usize {
     ((at.along.max(0.) * CELLS.0 as f32) as usize).min(3 * CELLS.0 - 1) * CELLS.1 + (at.round.rem_euclid(1.) * CELLS.1 as f32) as usize % CELLS.1
 }
 
-fn cells() -> &'static [Cell] {
-    static ALL: OnceLock<Vec<Cell>> = OnceLock::new();
-    ALL.get_or_init(|| (0..3 * CELLS.0 * CELLS.1).map(|k| {
-        let s = Spot { along: ((k / CELLS.1) as f32 + 0.5) / CELLS.0 as f32, round: ((k % CELLS.1) as f32 + 0.5) / CELLS.1 as f32 };
-        let part = (s.along as usize).min(2);
-        let row = LONG[..part].iter().sum::<usize>() as f32 + (s.along - part as f32) * LONG[part] as f32 - 0.5;
-        let column = s.round * ROUND as f32 - 0.5;
-        let about = [(0., 0.), (0., 1.), (1., 0.), (1., 1.)].map(|(a, b)| {
-            let (r, c) = (row.floor() + a, column.floor() + b);
-            let square = r.clamp(0., ROWS as f32 - 1.) as usize * ROUND + (c as i32).rem_euclid(ROUND as i32) as usize;
-            (square as u16, (1. - (row - r).abs()) * (1. - (column - c).abs()))
-        });
-        // The edge of a mark is frayed. Rime has the cloth between its grains, and it settles on the upper side, which is between
-        // the back of the hand and the thumb.
-        let edge = 0.5 + (grit(s, 3., 11) * 0.6 + grit(s, 1., 5) * 0.4 - 0.5) * FRAYS;
-        let up = 0.5 + 0.5 * (TAU * (s.round + 0.125)).cos();
-        let crust = if grit(s, 1., 23) < 0.45 + 0.45 * up { 0.30 + 0.35 * up + 0.25 * grit(s, 2., 31) } else { 0. };
-        Cell { about, edge, crust }
-    }).collect())
-}
-
-/// One number from 0 to 1 for each cell on the arm, `wide` times as large as the least. It is always the same there.
-fn grit(s: Spot, wide: f32, salt: u32) -> f32 {
-    let round = (CELLS.1 as f32 / wide).round();
-    let (a, b) = ((s.along * CELLS.0 as f32 / wide).floor() as i32 as u32, (s.round.rem_euclid(1.) * round) as u32 % round as u32);
-    let mut h = (a.wrapping_mul(0x9e37_79b1) ^ b.wrapping_mul(0x85eb_ca6b)).wrapping_add(salt.wrapping_mul(0xc2b2_ae35));
-    h = (h ^ (h >> 15)).wrapping_mul(0x2c1b_3c6d);
-    h = (h ^ (h >> 12)).wrapping_mul(0x297a_2d39);
-    ((h ^ (h >> 15)) & 0xffff) as f32 / 65535.
-}
-
-fn shine(gloss: u8) -> f32 { f32::from(gloss) / 15. }
-
-/// The middle of a square, and whether that is on the hand, the forearm or the upper arm.
-fn middle(k: usize) -> (usize, Spot) {
-    let (mut row, mut part) = (k / ROUND, 0);
-    while row >= LONG[part] { row -= LONG[part]; part += 1; }
-    (part, Spot { along: part as f32 + (row as f32 + 0.5) / LONG[part] as f32, round: ((k % ROUND) as f32 + 0.5) / ROUND as f32 })
-}
-
-/// The grain nearest the middle of each square, on the arm of whoever the near view is of.
-fn nearest(zone: Zone) -> &'static [Option<usize>] {
-    static ALL: [[OnceLock<Vec<Option<usize>>>; 2]; Figure::ALL.len()] = [const { [const { OnceLock::new() }; 2] }; Figure::ALL.len()];
+/// The grains about every cell of an arm, of whoever the near view is of.
+fn cells(zone: Zone) -> &'static [Cell] {
+    static ALL: [[OnceLock<Vec<Cell>>; 2]; Figure::ALL.len()] = [const { [const { OnceLock::new() }; 2] }; Figure::ALL.len()];
     ALL[moves::own_class() as usize][usize::from(zone == Zone::ArmR)].get_or_init(|| {
-        let places = places(zone);
-        (0..PLACES).map(|k| {
-            let (part, middle) = middle(k);
-            let off = |s: Spot| {
-                let by = s.round - middle.round;
-                (((s.along - middle.along) * LONG[part] as f32).powi(2)) + ((by - by.round()) * ROUND as f32).powi(2)
+        let limb = places(zone);
+        let grain = plan(Figure::OwnLimbs).grain;
+        let mut all: Vec<(usize, Spot)> = limb.iter().flat_map(|p| p.grains.iter().copied()).collect();
+        all.sort_by(|a, b| a.1.along.total_cmp(&b.1.along).then(a.0.cmp(&b.0)));
+        if all.len() < ABOUT { return vec![Cell { about: [(0, 0.); ABOUT], rime: 0 }; 3 * CELLS.0 * CELLS.1]; }
+        (0..3 * CELLS.0 * CELLS.1).map(|k| {
+            let s = Spot { along: ((k / CELLS.1) as f32 + 0.5) / CELLS.0 as f32, round: ((k % CELLS.1) as f32 + 0.5) / CELLS.1 as f32 };
+            let part = &limb[(s.along as usize).min(2)];
+            // The way over the arm, in tiles.
+            let down = |o: Spot| (o.along - s.along) * part.long;
+            let far = |o: Spot| { let by = o.round - s.round; down(o).hypot((by - by.round()) * part.girth) };
+            let mut about = [(f32::INFINITY, 0); ABOUT];
+            let mut meet = |&(i, o): &(usize, Spot)| {
+                if down(o).abs() > about[ABOUT - 1].0 { return false; }
+                let to = about.partition_point(|a| a.0 <= far(o));
+                if to < ABOUT { about[to..].rotate_right(1); about[to] = (far(o), i as u32); }
+                true
             };
-            places[part].iter().min_by(|a, b| off(a.1).total_cmp(&off(b.1))).map(|p| p.0)
+            let from = all.partition_point(|a| a.1.along < s.along);
+            for a in &all[from..] { if !meet(a) { break; } }
+            for a in all[..from].iter().rev() { if !meet(a) { break; } }
+            let near = about.map(|a| 1. / (a.0 / grain).powi(2).max(0.01));
+            let sum: f32 = near.iter().sum();
+            // Rime sits on the grains, with the cloth between them, and more of it on the upper side, which is between the back of
+            // the hand and the thumb.
+            let up = 0.5 + 0.5 * (TAU * (s.round + 0.125)).cos();
+            let bare = about[0].0 / (grain * (REACH.0 + REACH.1 * up));
+            let rime = if bare < 1. { (0.35 + 0.35 * up + 0.30 * (1. - bare)) * STEPS as f32 } else { 0. };
+            Cell { about: std::array::from_fn(|n| (about[n].1, near[n] / sum)), rime: rime.round() as usize }
         }).collect()
     })
 }
 
+fn shine(gloss: u8) -> f32 { f32::from(gloss) / 15. }
+
+/// The grains of a part, how long it is and how far it is round it, in tiles.
+#[derive(Default)]
+struct Outside { grains: Vec<(usize, Spot)>, long: f32, girth: f32 }
+
 /// Where the grains on the outside of an arm lie: on the hand, the forearm and the upper arm.
-fn places(zone: Zone) -> [Vec<(usize, Spot)>; 3] {
+fn places(zone: Zone) -> [Outside; 3] {
     let slots = &plan(Figure::OwnLimbs).slots;
     let of: Vec<usize> = (0..slots.len()).filter(|&i| slots[i].zone == zone && !slots[i].core).collect();
     let mut ids: Vec<u16> = of.iter().map(|&i| slots[i].part).collect();
@@ -335,11 +338,13 @@ fn places(zone: Zone) -> [Vec<(usize, Spot)>; 3] {
         if folded && from == 1. { down = down * -1.; }
         let side = back.cross(down);
         let (low, high) = on(id).map(|i| slots[i].at.dot(down)).fold((f32::INFINITY, f32::NEG_INFINITY), |e, z| (e.0.min(z), e.1.max(z)));
-        on(id).map(|i| {
+        let wide = on(id).map(|i| slots[i].at.dot(side).hypot(slots[i].at.dot(back))).sum::<f32>() / on(id).count().max(1) as f32;
+        let grains = on(id).map(|i| {
             let at = slots[i].at;
             let round = at.dot(side).atan2(at.dot(back)) / TAU + turned;
             (i, Spot { along: from + ((high - at.dot(down)) / (high - low).max(0.001)).min(0.9999), round: round.rem_euclid(1.) })
-        }).collect()
+        }).collect();
+        Outside { grains, long: high - low, girth: wide * TAU }
     })
 }
 
@@ -467,10 +472,12 @@ mod tests {
 
     #[test]
     fn rime_lets_the_cloth_through_and_lies_thickest_on_the_upper_side() {
-        // Rimed all over, so that only the crust itself is asked.
+        // Rime on every grain, so that only how it lies is asked.
         let mut state = State::default();
         state.stain.rime = 255;
-        let all = Marks::seen(&vec![Some(Mark { stuff: Stuff::Cloth, lies: Lies::Nothing, state, own: [117, 94, 82], at: V(0.03, 0.05, 0.1), i: 7 }); PLACES]);
+        let _view = moves::near_view(seen::figure(World::lab(5).delver));
+        let on: Vec<_> = plan(Figure::OwnLimbs).slots.iter().enumerate().map(|(i, s)| Some(Mark { stuff: s.stuff, lies: Lies::Nothing, state, own: s.rgb, at: s.at, i })).collect();
+        let all = Marks::seen(&on, cells(Zone::ArmL));
         let share = |round: f32| spots().filter(|s| (s.round - round).abs() < 0.1).fold((0, 0), |(on, n), s| (on + usize::from(all.stain(s, CLOTH) != CLOTH), n + 1));
         let [(up, n), (down, m)] = [0.875, 0.375].map(share);
         assert!(up * 10 > n * 7 && up < n && down * 10 < m * 7 && down > 0, "{up} of {n} above, {down} of {m} below");
