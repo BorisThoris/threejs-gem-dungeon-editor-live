@@ -246,7 +246,9 @@ pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[
     };
     let Some(part) = parts.get(anchor) else { return 0; };
     let Some(steel) = steel_grain(figure, anchor).and_then(|i| skin.skin.get(i)) else { return 0; };
-    let color = steel.rgb.map(|c| (c as f32 / 150.).clamp(0.60, 1.20));
+    // Steel is never dark. What is of a strong colour is nothing like steel, and has all of it.
+    let strong = steel.rgb.iter().max().unwrap() - steel.rgb.iter().min().unwrap() > 60;
+    let color = steel.rgb.map(|c| (c as f32 / 150.).clamp(if strong { 0.08 } else { 0.60 }, 1.20));
     let at = part.at - part.turn.go(centre);
     out.extend(geometry.iter().map(|&v| {
         let finish = if v.local[2] > 0.15 && v.color[3] > 0.6 {

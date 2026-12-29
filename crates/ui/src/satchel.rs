@@ -289,13 +289,13 @@ impl Ui {
             return;
         }
         if let Some((weapon, made)) = p.loot.offer {
-            let name = made.name(weapon);
+            let name = format!("{} · {}", made.name(weapon), made.grade().word());
             let width = arms.w - 24.;
             let h = pen.height(&name, width);
             if arms.h > h + 100. {
                 let at = arms.top(h + 5.);
                 pen.thumbnail(self.art.held(&p.gear, weapon), r(at.x, at.y, 19., at.h - 2.), crate::armory::tint(Some(made), WHITE));
-                pen.para(r(at.x + 23., at.y + 1., width, h), Al::Left, &name, GOLD, On::Shade);
+                pen.para(r(at.x + 23., at.y + 1., width, h), Al::Left, &name, crate::armory::grade(made).0, On::Shade);
             }
         }
         use gem_core::wield::{Hand, LoadSlot, Support};
@@ -364,7 +364,8 @@ impl Ui {
             let tint = crate::armory::tint(made, if shown_in_hand { WHITE } else { [170, 162, 174, 255] });
             pen.whole(self.art.held(&p.gear, a), r(at.x + 2., at.y + 1., 34., at.h - 2.), tint);
             if let Some(m) = made {
-                for j in 0..m.tier() { pen.rect(r(at.x + 4. + j as f32 * 5., at.bottom() - 3., 4., 1.), GOLD); }
+                let (rare, marks) = crate::armory::grade(m);
+                for j in 0..marks { pen.rect(r(at.x + 4. + j as f32 * 5., at.bottom() - 3., 4., 1.), rare); }
             }
             // Shorten the name only where the two hand buttons leave little room.
             let name = made.map(|m| m.name(a));
@@ -374,7 +375,7 @@ impl Ui {
                 .or_else(|| Some(k.name).filter(fits))
                 .or_else(|| k.name.split_whitespace().last().filter(fits))
                 .unwrap_or("");
-            pen.line(r(at.x + 38., at.y, name_width, at.h), Al::Left, name, if shown_in_hand { PALE } else { TEXT }, On::Shade);
+            pen.line(r(at.x + 38., at.y, name_width, at.h), Al::Left, name, made.map_or(if shown_in_hand { PALE } else { TEXT }, |m| crate::armory::grade(m).0), On::Shade);
             let mut inspect = hit.on;
             for (hand, id, rect, label) in [(Hand::Left, ARM_LEFT, left, "L"), (Hand::Right, ARM_RIGHT, right, "R")] {
                 let button = self.nav.item(id + i as Id, rect, None);
@@ -404,7 +405,7 @@ impl Ui {
                 shown = Some(a);
                 let location = crate::armory::weapon_where(p, a, grounded);
                 seen = Some(if let Some(m) = made {
-                    (k.name, format!("{location} · Tier {}    {}", m.tier(), m.parts(a)), m.details(a), GOLD)
+                    (k.name, format!("{location} · {}    {}", m.grade().word(), m.parts(a)), m.details(a), crate::armory::grade(m).0)
                 } else { (k.name, format!("{location} · {}{}", stats(w, a), bound(w, a)), k.blurb.into(), if shown_in_hand { PALE } else { TEXT }) });
             }
         }

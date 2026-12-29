@@ -191,8 +191,9 @@ impl Ui {
             pen.whole(self.art.held(&p.gear, p.weapon), well.inset(2.), crate::armory::tint(made, if recovering(w, false) > 0. { [150, 140, 150, 255] } else { WHITE }));
             if let Some(m) = made {
                 let [rune, green, blue] = m.inlay();
-                for i in 0..m.tier() {
-                    pen.rect(r(well.x + 3. + i as f32 * 5., well.bottom() - 3., 4., 2.), if m.enchant() != 0 { [rune, green, blue, 255] } else { GOLD });
+                let (rare, marks) = crate::armory::grade(m);
+                for i in 0..marks {
+                    pen.rect(r(well.x + 3. + i as f32 * 5., well.bottom() - 3., 4., 2.), if m.enchant() != 0 { [rune, green, blue, 255] } else { rare });
                 }
             }
             // How much edge is left on it, once some is gone.
@@ -213,7 +214,11 @@ impl Ui {
             // What it is wet with, and a notch for each blow that is good for.
             if let (Some(k), false) = (bound.1, live) {
                 pen.icon(crate::forge::sign(k.stuff), well.x + 3., well.y + 3.);
-                for i in 0..k.left { let at = r(well.x + 13. + i as f32 * 3., well.y + 4., 1., 5.); pen.rect(at.inset(-1.), INK); pen.rect(at, PALE); }
+                // What is full of itself holds more than there is room for notches.
+                if let Some(m) = made.filter(|m| m.material() == k.stuff) {
+                    pen.rect(r(well.x + 12., well.y + 3., 26., 5.), INK);
+                    pen.rect(r(well.x + 13., well.y + 4., (24. * k.left as f32 / gem_core::tuning::uniques::LEECH_HOLDS as f32).ceil().min(24.), 3.), crate::armory::grade(m).0);
+                } else { for i in 0..k.left { let at = r(well.x + 13. + i as f32 * 3., well.y + 4., 1., 5.); pen.rect(at.inset(-1.), INK); pen.rect(at, PALE); } }
             }
         }
         if p.weapon == Weapon::Crossbow {

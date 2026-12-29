@@ -462,6 +462,10 @@ pub fn soaks(s: Stuff) -> f32 { s.goes().gives }
 pub fn slumps(s: Stuff) -> f32 { s.goes().slumps }
 /// As what it goes up over a fire, a little at a time: what burns as its own air, and what does not burn as somebody else's.
 pub fn fumes(s: Stuff) -> Option<Stuff> { if s == Stuff::Quicksilver { return Some(Stuff::Venom); } (s.row().airs.is_some() && s.row().flow.is_some_and(|f| f.fuel > 0.)).then_some(s) }
+/// Whether it lives on what it touches, and starves without.
+pub fn hungers(s: Stuff) -> bool { s == Stuff::Void }
+/// Whether it never comes to rest: it runs at once wherever it is tipped, and neither dries nor sets.
+pub fn slops(s: Stuff) -> bool { runs(s) > 0. && s.row().warmth.freezes.is_none() && s.row().flow.is_some_and(|f| f.lasts == f32::INFINITY && f.fuel <= 0.) }
 /// The same when water stands in it up to its top and nothing in it lies on anything else: sand lies nearly level.
 pub fn drowns(s: Stuff) -> f32 { s.goes().drowns }
 /// How many times as hard as iron it has to be for iron to come off worse.

@@ -1032,6 +1032,37 @@ fn armory_fits_and_only_apply_spends_a_step() {
 }
 
 #[test]
+fn a_rare_weapon_has_a_colour_and_a_word_of_its_own() {
+    use gem_core::make::Make;
+    let (atlas, _) = stage::atlas();
+    let mark = |a: Weapon, stock: u8| Make::read(&format!("00000001{:02x}10{stock:x}0", a as u8)).expect("a mark that can be read");
+    let plain = (0..).map(|n| Make::roll(n, 1, Weapon::Sword)).find(|m| m.tier() == 1).unwrap();
+    let shown = [(Weapon::Sword, mark(Weapon::Sword, 8), "Unique"), (Weapon::Knife, mark(Weapon::Knife, 11), "Cursed"), (Weapon::Sword, plain, "Tier 1")];
+    for (i, &(a, m, word)) in shown.iter().enumerate() { for screen in [crate::ui::Screen::Satchel, crate::ui::Screen::Armory] {
+        let mut sc = scene("satchel");
+        let mut ui = Ui::new(&atlas);
+        let mut out = UiFrame::default();
+        stage::play(&mut ui, &mut sc, 640., 360., &mut out, |_, _| {});
+        let mut s = sc.settings.clone();
+        let p = &mut sc.world.as_mut().unwrap().player;
+        (p.weapon, p.weapons, p.loot.offer) = (a, vec![a], None);
+        p.loot.put(a, m);
+        // The first arm beside the satchel, or the same one in the list of arms.
+        let id = if screen == crate::ui::Screen::Armory { ui.open(screen); 300 + a as u32 } else { 30 };
+        for _ in 0..3 {
+            ui.nav.focus = id;
+            ui.log = Log::default();
+            ui.frame(&Ctx { dt: 0.1, ..ctx(&sc, 640., 360.) }, &mut s, &mut out);
+        }
+        assert!(ui.log.lines.iter().any(|l| l.2.contains(word)), "{screen:?} does not say {word}");
+        for (j, (_, other, name)) in shown.iter().enumerate() {
+            let there = out.quads.iter().any(|q| q.color[..3] == other.grade().rgb());
+            assert_eq!(there, i == j, "{screen:?} with {word} in hand, and the colour of {name}");
+        }
+    } }
+}
+
+#[test]
 fn the_whole_rack_fits_the_strip() {
     let (atlas, _) = stage::atlas();
     let mut bad = vec![];

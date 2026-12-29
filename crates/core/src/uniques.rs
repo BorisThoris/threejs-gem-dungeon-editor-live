@@ -2,22 +2,58 @@
 //! what it is called, so the next thing made of the same does the same.
 use gem_matter::same::{Alike, Same};
 use gem_matter::{Figure, Stuff};
-use gem_matter::bank::calls;
+use gem_matter::bank::{calls, fumes, hungers, slops};
 use crate::arsenal::outfit::{ROOT, ROOT_NAME, ROOT_STUFF};
 use crate::craft::Coat;
 use crate::damp::lives;
-use crate::make::Make;
-use crate::map::ThingKind;
+use crate::make::{Grade, Make};
 use crate::nav::clear;
 use crate::rng::Rng;
 use crate::state::*;
 use crate::tuning::{DT, uniques::*};
 use crate::{Relic, Weapon};
 
-/// What the first chest of a run may hold.
+/// What a run may hold one of.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Unique { Leech, Rod, Coat, Boot }
-const ALL: [Unique; 4] = [Unique::Leech, Unique::Rod, Unique::Coat, Unique::Boot];
+pub enum Unique { Leech, Rod, Coat, Boot, Pick, Lodger, Glass }
+crate::pack::pack_all!(Unique);
+impl Unique {
+    pub const ALL: [Unique; 7] = { use Unique::*; [Leech, Rod, Coat, Boot, Pick, Lodger, Glass] };
+    /// One word, for saves, and how often it is drawn beside the others.
+    fn row(self) -> (&'static str, u32) {
+        match self { Unique::Leech => ("leech", 3), Unique::Rod => ("rod", 3), Unique::Coat => ("coat", 3), Unique::Boot => ("boot", 3), Unique::Pick => ("pick", 3), Unique::Lodger => ("lodger", 2), Unique::Glass => ("glass", 2) }
+    }
+    /// The number of its make, if it is a weapon.
+    fn make(self) -> Option<usize> { match self { Unique::Leech => Some(0), Unique::Rod => Some(1), Unique::Pick => Some(2), Unique::Lodger => Some(3), Unique::Glass => Some(4), Unique::Coat | Unique::Boot => None } }
+    fn one_of(dice: &mut Rng, all: &[Unique]) -> Unique {
+        let mut n = dice.int(1, all.iter().map(|o| o.row().1 as i32).sum());
+        all.iter().copied().find(|o| { n -= o.row().1 as i32; n <= 0 }).unwrap_or(all[0])
+    }
+}
+
+/// What of all this a run holds: drawn once, as it begins, from dice of its own. The first chest somebody opens from that floor on has
+/// it. Once it is given, by a chest or by one of the great ones, there is no other until the next run.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Gift { pub one: Option<Unique>, pub deep: u32, pub given: bool }
+crate::pack::pack!(Gift { one, deep, given });
+impl Gift {
+    /// `bare`: how many runs before this one gave nothing, as far as anybody knows.
+    pub fn drawn(seed: u32, bare: u32) -> Gift {
+        let mut dice = Rng::named(seed, "unique");
+        if !dice.chance((HOLDS + DRIER * bare as f32).smaller(1.)) { return Gift::default(); }
+        Gift { one: Some(Unique::one_of(&mut dice, &Unique::ALL)), deep: dice.int(1, crate::tuning::FLOORS as i32) as u32, given: false }
+    }
+    /// Nothing is written for a run that has none, so a save from before all this reads the same.
+    pub(crate) fn to_text(self) -> String {
+        if self == Gift::default() { return String::new(); }
+        format!(" gift={}:{}:{}", self.one.map_or("none", |o| o.row().0), self.deep, self.given as u8)
+    }
+    pub(crate) fn from_text(s: Option<&str>) -> Gift {
+        let read = |s: &str| { let [one, deep, given] = s.split(':').collect::<Vec<_>>()[..] else { return None };
+            Some(Gift { one: Unique::ALL.into_iter().find(|o| o.row().0 == one), deep: deep.parse().ok()?, given: given == "1" }) };
+        s.and_then(read).unwrap_or_default()
+    }
+}
 
 /// What a blade is made of, if that runs. It keeps its shape only as long as there is enough of it.
 fn runs(m: Make) -> Option<Stuff> { Some(m.material()).filter(|s| s.row().flow.is_some()) }
@@ -40,13 +76,31 @@ impl Player {
 fn dries(coat: &mut Option<Coat>, of: Stuff) { if let Some(c) = coat.filter(|c| c.stuff == of) { *coat = (c.left > 1).then_some(Coat { left: c.left - 1, ..c }); } }
 /// Whether a coat is of something that still grows.
 fn living(f: Figure, b: &crate::ether::Body) -> bool { crate::gear::coat_material(crate::gear::lining(f, b), 0).is_some_and(lives) }
-/// A coat that is alive does not fall to dust where it lies.
-pub(crate) fn lasts(l: &crate::lost::Lost) -> bool { l.suit.is_some() && l.limp.is_none() && living(l.figure, &l.body) }
+/// A coat that is alive does not fall to dust where it lies, nor does a weapon there is no other of.
+pub(crate) fn lasts(l: &crate::lost::Lost) -> bool { l.suit.is_some() && l.limp.is_none() && living(l.figure, &l.body) || l.wear.as_ref().and_then(|w| w.made).is_some_and(|m| !matches!(m.grade(), Grade::Tier(_))) }
 
 impl World {
     // ------------------------------------------------------------ a blade of what runs in others
-    /// The blade in hand has gone into somebody. If what runs out of them is what it is made of, it takes it up. Says whether it did.
-    pub(crate) fn blade_drinks(&mut self, m: &Mob) -> bool {
+    /// How many drops there are of what the blade of `w` is made of, and as many as that from now on. What it was dipped in stays on it.
+    fn blade_holds(&self, w: Weapon, of: Stuff) -> u8 { self.player.gear.bound.coats[w as usize].filter(|c| c.stuff == of).map_or(0, |c| c.left) }
+    fn fills_to(&mut self, w: Weapon, of: Stuff, left: u8) {
+        let c = &mut self.player.gear.bound.coats[w as usize];
+        if c.is_none_or(|c| c.stuff == of) { *c = (left > 0).then_some(Coat { stuff: of, left: left.smaller(LEECH_HOLDS) }); }
+    }
+    /// The blade in hand has gone into somebody, and is of something that has to do with that. Says whether that was all of it, and
+    /// nothing it was dipped in went in as well.
+    pub(crate) fn blade_lands(&mut self, m: &mut Mob) -> bool {
+        let w = self.player.weapon;
+        let Some(of) = self.player.loot.get(w).and_then(runs) else { return false };
+        let had = self.blade_holds(w, of);
+        let cut = m.hurt_until > self.time;
+        if hungers(of) { if cut { self.fills_to(w, of, had + VOID_EATS); self.player.starved = 0.; } }
+        else if of.row().warmth.melts.is_some() { if cut && had > 0 { self.chill_body(m); self.fills_to(w, of, had - ICE_CUTS); } }
+        else if !slops(of) { return self.blade_drinks(m); }
+        self.player.gear.bound.coats[w as usize].is_none_or(|c| c.stuff == of)
+    }
+    /// If what runs out of them is what it is made of, it takes it up. Says whether it did.
+    fn blade_drinks(&mut self, m: &Mob) -> bool {
         let w = self.player.weapon;
         let Some(of) = self.player.loot.get(w).and_then(runs) else { return false };
         // What stopped at a shield drew nothing.
@@ -59,18 +113,72 @@ impl World {
     fn blades_dry(&mut self) {
         for &w in Weapon::ALL {
             let Some(of) = self.player.loot.get(w).and_then(runs) else { continue };
-            let lasts = of.row().flow.map_or(0., |f| f.lasts);
-            if lasts <= 0. || !self.beats(lasts / LEECH_HOLDS as f32) { continue; }
-            dries(&mut self.player.gear.bound.coats[w as usize], of);
+            let (x, y) = (self.player.x, self.player.y);
+            let lit = w == self.player.weapon && self.player.blade_heat(self.time) > 0.;
+            match self.blade_drips(of, x, y, lit) { 0 => {} 1 => { let n = self.blade_holds(w, of) + 1; self.fills_to(w, of, n); } _ => dries(&mut self.player.gear.bound.coats[w as usize], of) }
         }
+    }
+    /// Whether what runs loses a drop there with this step, or gains one: less than nothing, nothing or 1. `lit`: there is fire on it.
+    fn blade_drips(&self, of: Stuff, x: f32, y: f32, lit: bool) -> i8 {
+        if let Some((at, _)) = of.row().warmth.melts {
+            let warm = self.about(x, y);
+            if !lit && (warm < at || self.wades(x, y)) { return self.beats(ICE_GROWS) as i8; }
+            return -(self.beats(ICE_THAWS[if lit { 2 } else { (warm > ICE_WARM) as usize }]) as i8);
+        }
+        let lasts = of.row().flow.map_or(0., |f| f.lasts);
+        -((lasts > 0. && lasts < f32::INFINITY && self.beats(lasts / LEECH_HOLDS as f32)) as i8)
+    }
+    /// What is in either hand and lives on what it touches touches the hand. It is as hungry when it is taken out as when it was put away.
+    fn blade_acts(&mut self) {
+        if self.phase != Phase::Play || self.depth == 0 && !self.sim.lab || !self.player.stands() { return; }
+        for hand in crate::wield::Hand::ALL {
+            let Some(w) = self.player.visible_weapon_in(hand) else { continue };
+            let Some(of) = self.player.loot.get(w).and_then(runs) else { continue };
+            if hungers(of) && self.blade_holds(w, of) == 0 { self.blade_starves(w, of); }
+            if fumes(of).is_some() && w == self.player.weapon && self.player.blade_heat(self.time) > 0. { self.poison_me(SLOP_FUMES * DT, "the fumes of your own sword"); }
+        }
+    }
+    fn blade_starves(&mut self, w: Weapon, of: Stuff) {
+        if self.player.starved <= 0. { self.say("It has had nothing for a while. It has noticed your hand."); }
+        self.player.starved = (self.player.starved + DT).smaller(VOID_WAITS);
+        // A life, never the last one, and not on top of another.
+        if self.player.starved < VOID_WAITS || self.player.lives <= 1 || self.time < self.player.safe_until { return; }
+        self.player.starved = 0.;
+        let (x, y) = (self.player.x, self.player.y);
+        self.fills_to(w, of, VOID_BITES);
+        self.lose(1, "something you were holding, which was hungry", of, x, y);
+        self.say("It has eaten. Not much is missing.");
+    }
+    /// A blow begins. What slops in the blade has gone somewhere else.
+    pub(crate) fn blade_slops(&mut self) {
+        let w = self.player.weapon;
+        let Some(of) = self.player.loot.get(w).and_then(runs).filter(|s| slops(*s)) else { return };
+        let k = Rng::named(self.seed, &format!("slops/{}/{}", self.seated(), (self.time / DT).round() as u64)).unit();
+        self.fills_to(w, of, 1 + (k * LEECH_HOLDS as f32) as u8);
+    }
+    /// For the lab: one of them in the right hand, so full from 0 to 1.
+    pub fn lab_unique(&mut self, one: Unique, full: f32) {
+        let m = Make::rare(7, one.make().expect("a weapon"));
+        let w = m.weapon();
+        if !self.player.weapons.contains(&w) { self.player.weapons.push(w); }
+        self.player.loot.put(w, m);
+        let said = self.equip_in(crate::wield::Hand::Right, w);
+        assert!(said.is_empty(), "{said}");
+        if let Some(of) = runs(m) { self.player.gear.bound.coats[w as usize] = None; self.fills_to(w, of, (full * LEECH_HOLDS as f32) as u8); }
+    }
+    /// Whatever the blade of `w` is made of has run out of it.
+    pub(crate) fn empties_blade(&mut self, w: Weapon) {
+        if let Some(of) = self.player.loot.get(w).and_then(runs) { self.fills_to(w, of, 0); }
     }
     /// And so does one that lies on the floor.
     pub(crate) fn lying_blades_dry(&mut self) {
         for k in 0..self.lost.len() {
             let Some(of) = self.lost[k].wear.as_ref().and_then(|w| w.made).and_then(runs) else { continue };
-            let lasts = of.row().flow.map_or(0., |f| f.lasts);
-            if lasts <= 0. || !self.beats(lasts / LEECH_HOLDS as f32) { continue; }
-            if let Some(w) = &mut self.lost[k].wear { dries(&mut w.coat, of); }
+            let at = self.lost[k].at;
+            let by = self.blade_drips(of, at.0, at.1, false);
+            let Some(w) = &mut self.lost[k].wear else { continue };
+            if by < 0 { dries(&mut w.coat, of); }
+            else if by > 0 && w.coat.is_none_or(|c| c.stuff == of) { w.coat = Some(Coat { stuff: of, left: (w.coat.map_or(0, |c| c.left) + 1).smaller(LEECH_HOLDS) }); }
         }
     }
     /// Whether another of so many seconds is over with this step.
@@ -134,26 +242,54 @@ impl World {
         for i in gaps { if let Some(s) = crate::gear::coat_material(cut, i) { b.put(p, i, crate::gear::coat_grain(&p.slots[i], b.skin[i], s)); } }
     }
 
-    pub(crate) fn uniques_step(&mut self) { self.blades_dry(); self.coat_mends(); }
+    pub(crate) fn uniques_step(&mut self) { self.blades_dry(); self.blade_acts(); self.coat_mends(); }
 
     // ------------------------------------------------------------ where they are
-    /// The first chest somebody opens on the first floor holds one of them besides. Which it is follows from the run. Says its name.
+    /// The first chest somebody opens from the floor on that the run says holds it besides, if the run has one. Says its name.
     pub(crate) fn unique_out_of(&mut self, chest: usize) -> Option<String> {
-        if self.depth != 1 || self.cycle != 0 || self.sim.lab { return None; }
-        if self.floor.things.iter().enumerate().any(|(i, t)| i != chest && t.kind == ThingKind::Chest && t.on && !crate::locker::is_locker(t)) { return None; }
-        let mut dice = Rng::named(self.seed, "unique");
-        let mut one = *dice.pick(&ALL);
-        if one == Unique::Boot && self.has(Relic::Glove) { one = *dice.pick(&ALL[..3]); }
+        let gift = self.odds.gift;
+        if gift.given || self.depth < gift.deep || self.depth == 0 || self.sim.lab { return None; }
+        let mut dice = Rng::named(self.seed, &format!("unique/{chest}"));
+        let mut one = gift.one?;
+        if one == Unique::Boot && self.has(Relic::Glove) { one = Unique::Leech; }
+        self.unique_given();
         Some(self.gives_unique(one, dice.next()))
+    }
+    /// Now and then one of the great ones has a weapon like that on them, if nobody has found one yet. Says its name.
+    pub(crate) fn unique_off(&mut self, mark: u32, x: f32, y: f32) -> Option<String> {
+        let mut dice = Rng::named(mark, "unique");
+        if self.odds.gift.given || !dice.chance(GREAT) { return None; }
+        let arms: Vec<Unique> = Unique::ALL.into_iter().filter(|o| o.make().is_some()).collect();
+        let m = Make::rare(dice.next(), Unique::one_of(&mut dice, &arms).make()?);
+        self.unique_given();
+        self.lays_unique(m, x, y);
+        Some(m.name(m.weapon()))
+    }
+    fn unique_given(&mut self) {
+        self.odds.gift.given = true;
+        if let Some(k) = &mut self.odds.known { k.bare = 0; }
+    }
+    /// How much of it there is when it is found. Blood has long dried.
+    fn found_full(m: Make) -> Option<Coat> { runs(m).filter(|s| hungers(*s) || slops(*s) || s.row().warmth.melts.is_some()).map(|stuff| Coat { stuff, left: LEECH_HOLDS }) }
+    fn lays_unique(&mut self, m: Make, x: f32, y: f32) {
+        let n = self.lost.len();
+        self.drop_make(m, x, y);
+        if let Some(w) = self.lost.get_mut(n).and_then(|l| l.wear.as_mut()) { w.coat = World::found_full(m); }
+        self.emit(Ev::RelicGet, x, y, 0.);
     }
     pub(crate) fn gives_unique(&mut self, one: Unique, seed: u32) -> String {
         let (x, y) = (self.player.x, self.player.y);
         match one {
-            Unique::Leech | Unique::Rod => {
-                let m = Make::rare(seed, (one == Unique::Rod) as usize);
+            Unique::Leech | Unique::Rod | Unique::Pick | Unique::Lodger | Unique::Glass => {
+                let m = Make::rare(seed, one.make().expect("a weapon"));
                 let w = m.weapon();
-                let at = if self.receive_arm(w, m).is_ok() || self.player.loot.add((w, m)) { self.emit(Ev::WeaponGet, x, y, w as usize as f32); "" } else { self.drop_make(m, x, y); " on the floor" };
-                format!("the {}{at}", m.name(w))
+                let name = m.name(w);
+                let the = if name.starts_with("The ") { "" } else { "the " };
+                // One of the kind may be in use already. Then it lies there, and nothing runs out of it in a pocket.
+                if self.player.weapons.contains(&w) || self.receive_arm(w, m).is_err() { self.lays_unique(m, x, y); return format!("{the}{name} on the floor"); }
+                self.player.gear.bound.coats[w as usize] = World::found_full(m);
+                self.emit(Ev::RelicGet, x, y, 0.);
+                format!("{the}{name}")
             }
             Unique::Coat => {
                 let mut b = crate::gear::suit(Figure::Ironhand);
@@ -180,7 +316,7 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Delver, Input, map::MobKind};
+    use crate::{Delver, Input, map::{MobKind, ThingKind}};
     const UP: f32 = -std::f32::consts::FRAC_PI_2;
 
     fn lab() -> World { let mut w = World::lab(5); w.mobs.clear(); w.lab_stand(9.5, 8.5); w.player.face = UP; w }
@@ -190,14 +326,17 @@ mod tests {
         let m = Make::rare(7, which);
         if !w.player.weapons.contains(&m.weapon()) { w.receive_arm(m.weapon(), m).unwrap(); }
         w.player.loot.put(m.weapon(), m);
-        w.player.draw_weapon(m.weapon());
+        assert_eq!(w.equip_in(crate::wield::Hand::Right, m.weapon()), "");
         m.weapon()
     }
+    /// The hand has got over the last thing it did.
+    fn ready(w: &mut World) { while w.time <= w.player.ready_at || w.player.act != crate::state::Act::Idle { step(w, Input::default()); } }
     /// One blow at whoever stands there, who neither moves nor dies of it.
     fn cuts(w: &mut World, kind: MobKind) {
         w.mobs.clear();
         let m = w.spawn(kind, 9.5, 7.5);
         (m.hp, m.max_hp) = (90, 90);
+        ready(w);
         for k in 0..70 {
             for m in &mut w.mobs { m.set(Mode::Stagger); m.timer = 9.; }
             step(w, Input { attack: k == 0, ..Default::default() });
@@ -342,7 +481,7 @@ mod tests {
 
     #[test]
     fn each_of_them_is_the_same_after_either_save() {
-        for one in ALL {
+        for one in Unique::ALL {
             let mut w = World::new(3, Delver::ALL[0]);
             w.gives_unique(one, 11);
             if one == Unique::Leech {
@@ -359,53 +498,100 @@ mod tests {
             w.finish_ahead();
         }
     }
+    /// A run that holds this one, from the first floor on.
+    fn holding(seed: u32, one: Unique) -> World {
+        let mut w = World::new(seed, Delver::ALL[0]);
+        w.phase = Phase::Play;
+        w.mobs.clear();
+        w.odds.gift = Gift { one: Some(one), deep: 1, given: false };
+        w
+    }
+    fn chest(w: &World) -> Option<usize> { w.floor.things.iter().position(|t| t.kind == ThingKind::Chest && !t.on && !crate::locker::is_locker(t)) }
+
     #[test]
-    fn the_first_chest_of_a_run_holds_one_of_them_and_the_next_does_not() {
-        let mut seen = [0; 4];
-        for seed in 0..40 {
-            let mut w = World::new(seed, Delver::ALL[0]);
-            let chests: Vec<usize> = (0..w.floor.things.len()).filter(|&i| w.floor.things[i].kind == ThingKind::Chest).collect();
-            assert!(!chests.is_empty(), "seed {seed} has no chest on the first floor");
-            let first = w.clone().unique_out_of(chests[0]).expect("the first chest");
-            seen[["Leech", "Rod", "Coat", "Boot"].iter().position(|n| first.contains(n)).unwrap()] += 1;
-            w.floor.things[chests[0]].on = true;
-            if let Some(&next) = chests.get(1) { assert_eq!(w.unique_out_of(next), None); }
-            w.depth = 2;
-            assert_eq!(w.unique_out_of(chests[0]), None);
+    fn few_runs_hold_one_and_a_long_wait_ends() {
+        const RUNS: u32 = 4000;
+        let holds = |bare: u32| (0..RUNS).filter(|s| Gift::drawn(s * 7919 + 3, bare).one.is_some()).count() as f32 / RUNS as f32;
+        let (first, fifth) = (holds(0), holds(5));
+        assert!((first - HOLDS).abs() < 0.02 && (fifth - HOLDS - 5. * DRIER).abs() < 0.03, "{first} at first and {fifth} after five");
+        assert_eq!(holds(15), 1.);
+        // How long somebody waits who opens every chest, and which it is then.
+        let (mut waits, mut seen) = (vec![], [0; Unique::ALL.len()]);
+        let mut bare = 0;
+        for s in 0..RUNS {
+            let g = Gift::drawn(s * 104729 + 11, bare);
+            let Some(one) = g.one else { bare += 1; continue };
+            assert!((1..=crate::tuning::FLOORS).contains(&g.deep) && !g.given && Gift::from_text(g.to_text().strip_prefix(" gift=")) == g);
+            seen[one as usize] += 1;
+            waits.push(bare + 1);
+            bare = 0;
         }
-        assert!(seen.iter().all(|n| *n > 2), "{seen:?}");
+        let mean = waits.iter().sum::<u32>() as f32 / waits.len() as f32;
+        println!("one in {mean} runs, {seen:?}");
+        assert!((3. ..6.).contains(&mean) && seen.iter().all(|n| *n > 40), "one in {mean}, {seen:?}");
+        assert!(seen[Unique::Lodger as usize] < seen[Unique::Rod as usize], "{seen:?}");
     }
     #[test]
-    fn whoever_opens_the_first_chest_has_what_it_says() {
-        for seed in 0..12 {
-            let mut w = World::new(seed, Delver::ALL[0]);
-            w.phase = Phase::Play;
-            w.mobs.clear();
-            let i = w.floor.things.iter().position(|t| t.kind == ThingKind::Chest && !crate::locker::is_locker(t)).unwrap();
-            let (x, y) = (w.floor.things[i].x, w.floor.things[i].y);
-            let (x, y) = w.free_near(x, y);
+    fn whoever_opens_the_chest_has_what_it_says_and_the_next_has_nothing() {
+        for (seed, one) in Unique::ALL.into_iter().enumerate() {
+            let mut w = holding(seed as u32, one);
+            w.odds.known = Some(crate::odd::Known { bare: 4, ..Default::default() });
+            let i = chest(&w).unwrap();
+            let (x, y) = w.free_near(w.floor.things[i].x, w.floor.things[i].y);
             w.lab_stand(x, y);
             w.use_target(crate::sim::Target::Thing(i));
-            assert!(w.floor.things[i].on, "seed {seed}");
+            assert!(w.floor.things[i].on, "{one:?}");
             let p = &w.player;
-            let rare = |m: Option<Make>| m.is_some_and(|m| [Make::rare(0, 0), Make::rare(0, 1)].iter().any(|r| r.name(r.weapon()) == m.name(m.weapon())));
-            let has = p.relics.contains(&Relic::Glove) || p.arms.lining == ROOT || Weapon::ALL.iter().any(|&k| rare(p.loot.get(k)))
-                || p.loot.finds().any(|f| rare(Some(f.1))) || w.lost.iter().any(|l| lasts(l) || rare(l.wear.as_ref().and_then(|w| w.made)));
-            assert!(has, "seed {seed}: {}", w.notice);
+            let name = one.make().map(|k| { let m = Make::rare(0, k); m.name(m.weapon()) });
+            let is = |m: Option<Make>| m.is_some_and(|m| Some(m.name(m.weapon())) == name);
+            let has = match one {
+                Unique::Boot => p.relics.contains(&Relic::Glove),
+                Unique::Coat => p.arms.lining == ROOT || w.lost.iter().any(lasts),
+                _ => Weapon::ALL.iter().any(|&k| is(p.loot.get(k))) || w.lost.iter().any(|l| is(l.wear.as_ref().and_then(|w| w.made))),
+            };
+            assert!(has, "{one:?}: {}", w.notice);
+            assert!(w.odds.gift.given && w.odds.known.as_ref().unwrap().bare == 0);
+            assert_eq!(w.unique_out_of(i), None);
             w.audit().unwrap();
         }
+    }
+    #[test]
+    fn nothing_lies_above_the_floor_the_run_says_and_a_save_remembers() {
+        let mut w = holding(3, Unique::Rod);
+        w.odds.gift.deep = 2;
+        assert_eq!(w.unique_out_of(0), None);
+        for r in saves(&mut w) { assert_eq!(r.odds.gift, w.odds.gift); }
+        w.odds.gift.deep = 1;
+        assert!(w.unique_out_of(0).is_some());
+        for r in saves(&mut w) { assert!(r.odds.gift.given); }
+    }
+    #[test]
+    fn one_of_the_great_ones_has_one_now_and_then_and_never_the_second() {
+        let mut had = 0;
+        let mut w = holding(5, Unique::Rod);
+        for mark in 0..600 {
+            w.odds.gift = Gift::default();
+            w.lost.clear();
+            let Some(name) = w.unique_off(mark, 9.5, 8.5) else { continue };
+            had += 1;
+            let m = w.lost.last().and_then(|l| l.wear.as_ref()).and_then(|k| k.made).unwrap();
+            assert!(m.name(m.weapon()) == name && !matches!(m.grade(), Grade::Tier(_)));
+            assert!((0..60).all(|k| w.unique_off(k, 9.5, 8.5).is_none()) && w.unique_out_of(0).is_none());
+        }
+        assert!((35..90).contains(&had), "{had} of 600");
     }
     #[test]
     fn the_same_dungeon_does_not_pay_twice() {
         let mut w = World::above(7, Delver::ALL[0]);
         w.phase = Phase::Play;
         w.set_stays(true);
+        w.odds.gift = Gift { one: Some(Unique::Rod), deep: 1, given: false };
         let mut opened = 0;
         for _ in 0..3 {
             w.lab_under();
             w.phase = Phase::Play;
             assert_eq!(w.depth, 1);
-            if let Some(i) = w.floor.things.iter().position(|t| t.kind == ThingKind::Chest && !t.on && !crate::locker::is_locker(t)) {
+            if let Some(i) = chest(&w) {
                 if w.unique_out_of(i).is_some() { opened += 1; }
                 w.floor.things[i].on = true;
             }
@@ -414,6 +600,122 @@ mod tests {
         }
         assert_eq!(opened, 1);
         w.finish_ahead();
+    }
+    #[test]
+    fn a_pick_of_ice_melts_by_a_fire_and_grows_in_the_water() {
+        let mut w = lab();
+        let k = wields(&mut w, 2);
+        let of = Stuff::Ice;
+        w.fills_to(k, of, LEECH_HOLDS);
+        let long = w.player.working_arm().reach;
+        wait(&mut w, 10.);
+        let room = w.blade_holds(k, of);
+        assert!((LEECH_HOLDS - 2..LEECH_HOLDS).contains(&room), "{room} after ten seconds in a room");
+        cuts(&mut w, MobKind::Bonehand);
+        let rime = |m: &Mob| (0..m.body.skin.len()).any(|i| m.body.stain(i).rime > 0);
+        println!("{room} drops, then {}; {} hp", w.blade_holds(k, of), w.mobs[0].hp);
+        assert!(w.mobs[0].hp < 90 && rime(&w.mobs[0]) && w.blade_holds(k, of) < room);
+        w.mobs.clear();
+        w.player.blade_lit_until = w.time + 9.;
+        wait(&mut w, 7.);
+        assert_eq!(w.blade_holds(k, of), 0, "there was fire on it");
+        assert!(w.player.working_arm().reach < long);
+        w.player.blade_lit_until = 0.;
+        let i = w.player_place();
+        w.floor.tiles[i] = crate::map::Tile::Water;
+        assert!(w.wades(w.player.x, w.player.y));
+        wait(&mut w, 6.);
+        assert!(w.blade_holds(k, of) >= 4, "{}", w.blade_holds(k, of));
+    }
+    #[test]
+    fn a_blade_of_void_eats_what_it_cuts_and_then_whoever_holds_it() {
+        let mut w = lab();
+        let k = wields(&mut w, 3);
+        let of = Stuff::Void;
+        let (weak, quick) = (w.player.working_arm().damage, w.player.working_arm().windup);
+        // It does not ask what they are made of.
+        for _ in 0..3 { cuts(&mut w, MobKind::Bonehand); }
+        w.mobs.clear();
+        assert!(w.blade_holds(k, of) > VOID_EATS && w.player.working_arm().damage > weak && w.player.working_arm().windup > quick);
+        w.fills_to(k, of, 0);
+        w.player.safe_until = 0.;
+        let stands = |w: &mut World, secs: f32| { let had = w.player.lives; for _ in 0..(secs / DT) as usize { w.step(&Input { aim: Some(UP), ..Default::default() }); } had - w.player.lives };
+        (w.player.lives, w.player.max_lives) = (4, 4);
+        assert_eq!(stands(&mut w, VOID_WAITS - 1.), 0);
+        assert!(w.player.starved > 1., "and it has said so");
+        assert_eq!(stands(&mut w, 2.), 1);
+        assert!(w.blade_holds(k, of) > 0, "that fed it");
+        // Whoever has one life left keeps it, and in a strap it touches nobody.
+        w.fills_to(k, of, 0);
+        w.player.lives = 1;
+        assert_eq!(stands(&mut w, VOID_WAITS * 2.), 0);
+        w.player.lives = 4;
+        w.player.draw_weapon(Weapon::Sword);
+        w.fills_to(k, of, 0);
+        assert_eq!(stands(&mut w, VOID_WAITS * 2.), 0);
+        w.audit().unwrap();
+    }
+    #[test]
+    fn each_can_be_laid_down_and_taken_up_and_does_not_fall_to_dust() {
+        for one in Unique::ALL.into_iter().filter(|o| o.make().is_some()) {
+            let mut w = lab();
+            let m = Make::rare(11, one.make().unwrap());
+            let k = m.weapon();
+            // Two long ones do not go on one back.
+            if k.sling().is_none() { w.pack_arm(k); }
+            w.lays_unique(m, 9.5, 7.9);
+            for _ in 0..(70. / DT) as usize { w.step(&Input::default()); }
+            let id = w.lost.iter().find(|l| l.wear.as_ref().and_then(|w| w.made) == Some(m)).unwrap_or_else(|| panic!("{one:?} is gone")).id;
+            w.take_up(id);
+            // Whoever has one like it already has it among their finds.
+            assert!(w.player.loot.get(k) == Some(m) || w.player.loot.offer == Some((k, m)), "{one:?}: {}", w.notice);
+            assert!(!w.lost.iter().any(|l| l.id == id));
+            w.player.loot.offer = None;
+            wields(&mut w, one.make().unwrap());
+            let m = w.player.loot.get(k).unwrap();
+            assert!(w.lay_arm(k), "{one:?} cannot be laid down");
+            wait(&mut w, 1.);
+            assert!(w.lost.iter().any(|l| l.wear.as_ref().and_then(|w| w.made) == Some(m)));
+        }
+    }
+    #[test]
+    fn what_was_given_stays_given_on_a_floor_that_woke_before() {
+        let mut w = holding(3, Unique::Rod);
+        w.odds.known = Some(crate::odd::Known { bare: 4, ..Default::default() });
+        let woke = w.odds.clone();
+        w.sim.links.firsts.push((w.floor.place, woke));
+        assert!(w.unique_out_of(0).is_some() && w.first_here());
+        assert!(w.odds.gift.given && w.odds.known.as_ref().unwrap().bare == 0);
+        assert_eq!(w.unique_out_of(0), None);
+    }
+    #[test]
+    fn oil_does_not_stay_on_a_blade_that_runs() {
+        let mut w = lab();
+        let k = wields(&mut w, 3);
+        w.fills_to(k, Stuff::Void, 20);
+        w.lab_pour(Stuff::Oil, 9.5, 7.5);
+        w.dip(9.5, 7.5);
+        assert_eq!(w.blade_holds(k, Stuff::Void), 20);
+    }
+    #[test]
+    fn a_blade_of_quicksilver_is_another_length_with_every_swing() {
+        let mut w = lab();
+        let k = wields(&mut w, 4);
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..8 {
+            // As a hand does it: drawn, held for a while, and let go.
+            ready(&mut w);
+            for n in 0..40 { step(&mut w, Input { attack: n < 20, combat: n < 20, ..Default::default() }); }
+            seen.insert(w.blade_holds(k, Stuff::Quicksilver));
+        }
+        assert!(seen.len() >= 5 && seen.iter().all(|n| (1..=LEECH_HOLDS).contains(n)), "{seen:?}");
+        let last = w.blade_holds(k, Stuff::Quicksilver);
+        wait(&mut w, 30.);
+        assert_eq!(w.blade_holds(k, Stuff::Quicksilver), last, "it does not dry");
+        assert_eq!(w.player.ill, 0.);
+        w.player.blade_lit_until = w.time + 5.;
+        wait(&mut w, 2.);
+        assert!(w.player.ill > 0.1, "warm, it goes up as poison: {}", w.player.ill);
     }
     #[test]
     fn a_friend_with_the_rod_takes_the_charge_meant_for_nobody() {

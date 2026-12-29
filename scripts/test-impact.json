@@ -1,6 +1,6 @@
 {
   "uniques": {
-    "paths": ["crates/core/src/uniques.rs", "crates/core/src/make.rs", "crates/core/src/wares.rs"],
+    "paths": ["crates/core/src/uniques.rs", "crates/core/src/make.rs", "crates/core/src/wares.rs", "crates/core/src/odd.rs"],
     "checks": ["wares/water_freezes_under_the_boot_and_whoever_wears_it_slides", "wares/a_kick_with_the_boot_is_cold_and_a_kick_is_not", "same/a_kept_tape_comes_out_as_it_is_written"]
   },
   "road-shutter": {

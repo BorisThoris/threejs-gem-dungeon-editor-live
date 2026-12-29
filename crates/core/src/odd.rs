@@ -92,20 +92,23 @@ pub struct Known {
     pub last: Vec<Odd>,
     /// Runs begun since one had any.
     pub dry: u32,
+    /// Runs begun since one gave something there is only one of. See `crate::uniques`.
+    pub bare: u32,
 }
 fn names(v: &[Odd]) -> String { v.iter().map(|o| o.row().name).collect::<Vec<_>>().join("+") }
 fn named(s: &str) -> Vec<Odd> { let mut v = vec![]; for o in s.split('+').filter_map(Odd::named) { if !v.contains(&o) { v.push(o); } } v }
 crate::pack::pack_all!(Odd);
-crate::pack::pack!(Known { met, last, dry });
+crate::pack::pack!(Known { met, last, dry, bare });
 impl Known {
     /// In one word.
-    pub fn to_text(&self) -> String { format!("{}/{}/{}", names(&self.met), names(&self.last), self.dry) }
+    pub fn to_text(&self) -> String { format!("{}/{}/{}{}", names(&self.met), names(&self.last), self.dry, if self.bare > 0 { format!("/{}", self.bare) } else { String::new() }) }
     /// What a row no longer stands for is forgotten.
     pub fn from_text(s: &str) -> Option<Known> {
-        let [met, last, dry] = s.split('/').collect::<Vec<_>>()[..] else { return None };
+        let parts: Vec<&str> = s.split('/').collect();
+        let (met, last, dry, bare) = match parts[..] { [met, last, dry] => (met, last, dry, 0), [met, last, dry, bare] => (met, last, dry, bare.parse().ok()?), _ => return None };
         let mut last = named(last);
         last.truncate(LAST);
-        Some(Known { met: named(met), last, dry: dry.parse().ok()? })
+        Some(Known { met: named(met), last, dry: dry.parse().ok()?, bare })
     }
     fn found(&mut self, o: Odd) {
         if !self.met.contains(&o) { self.met.push(o); }
@@ -117,7 +120,7 @@ impl Known {
     /// in counts for what was seen in it, and for nothing else.
     pub fn watch(&mut self, w: &World) -> bool {
         let was = self.clone();
-        if let Some(k) = &w.odds.known { (self.last, self.dry) = (k.last.clone(), k.dry); }
+        if let Some(k) = &w.odds.known { (self.last, self.dry, self.bare) = (k.last.clone(), k.dry, k.bare); }
         for o in w.odds.known.iter().flat_map(|k| &k.met).chain(&w.odds.found) { if !self.met.contains(o) { self.met.push(*o); } }
         *self != was
     }
@@ -175,19 +178,22 @@ pub struct Odds {
     pub here: Option<Here>,
     /// What this run has come upon, for the records.
     pub found: Vec<Odd>,
+    /// What there is only one of, and whether it is still to be found.
+    pub gift: crate::uniques::Gift,
     #[cfg(test)]
     stands_in: Option<Lay>,
 }
 #[cfg(not(test))]
-crate::pack::pack!(Odds { known, draw, on, here, found });
+crate::pack::pack!(Odds { known, draw, on, here, found, gift });
 #[cfg(test)]
-crate::pack::pack!(Odds { known, draw, on, here, found } anew { stands_in: None });
+crate::pack::pack!(Odds { known, draw, on, here, found, gift } anew { stands_in: None });
 impl Odds {
     pub fn begun(seed: u32, known: Option<Known>) -> Odds { Odds::begun_of(seed, known, &Odd::ready()) }
     fn begun_of(seed: u32, mut known: Option<Known>, ready: &[Odd]) -> Odds {
         let draw = draw(seed, known.as_ref(), ready);
-        if let Some(k) = &mut known { k.dry = if draw.what.is_some() { 0 } else { k.dry.saturating_add(1) }; }
-        Odds { known, draw, ..Default::default() }
+        let gift = crate::uniques::Gift::drawn(seed, known.as_ref().map_or(0, |k| k.bare));
+        if let Some(k) = &mut known { k.bare = k.bare.saturating_add(1); k.dry = if draw.what.is_some() { 0 } else { k.dry.saturating_add(1) }; }
+        Odds { known, draw, gift, ..Default::default() }
     }
     /// Another run begins in the same world: from above again, or once more round.
     pub(crate) fn again(&mut self, seed: u32) { *self = Odds { found: std::mem::take(&mut self.found), ..Odds::begun(seed, self.known.take()) }; }
@@ -196,6 +202,7 @@ impl Odds {
     /// Nothing is written for a run that has none and knows of none, so a save from before all this reads the same.
     pub(crate) fn to_text(&self) -> String {
         let mut s = self.draw.what.map_or(String::new(), |o| format!(" odd={}:{}:{}", o.row().name, self.draw.deep, self.on.unwrap_or(0)));
+        s += &self.gift.to_text();
         if let Some(k) = &self.known { s += &format!(" knew={}", k.to_text()); }
         s
     }
@@ -327,7 +334,7 @@ mod tests {
         for n in [1, 2, 3] { let is = often(&Odd::ALL[..n]); assert!((is - n as f32 * EACH).abs() < 0.03, "{n}: {is}"); }
         assert!((often(&Odd::ALL) - MOST).abs() < 0.03);
         // One place alone comes again, and is not dearer for having been seen.
-        let k = Known { met: vec![Odd::Lake], last: vec![Odd::Lake], dry: 9 };
+        let k = Known { met: vec![Odd::Lake], last: vec![Odd::Lake], dry: 9, bare: 0 };
         let n = (0..800).filter(|s| draw(*s, Some(&k), &[Odd::Lake]).what.is_some()).count();
         assert!((60..150).contains(&n), "{n}");
         // The same seed says the same thing.
@@ -336,8 +343,9 @@ mod tests {
 
     #[test]
     fn what_is_known_goes_through_a_line_of_text() {
-        let k = Known { met: vec![Odd::Queue, Odd::Lake], last: vec![Odd::Lake], dry: 2 };
+        let k = Known { met: vec![Odd::Queue, Odd::Lake], last: vec![Odd::Lake], dry: 2, bare: 0 };
         assert_eq!(Known::from_text(&k.to_text()), Some(k.clone()));
+        assert_eq!(Known::from_text("queue+lake/lake/2/7"), Some(Known { bare: 7, ..k.clone() }));
         assert_eq!(Known::from_text("//0"), Some(Known::default()));
         assert_eq!(Known::from_text("lake+gone+lake/lake/1").unwrap().met, [Odd::Lake]);
         assert!(Known::from_text("lake").is_none() && !k.to_text().contains(' '));

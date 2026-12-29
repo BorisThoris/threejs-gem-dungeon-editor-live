@@ -1824,6 +1824,31 @@ pub mod uniques {
     /// Dry and full: how long it is, of what the smith made it, and what that adds to a blow, in whole blows.
     pub const LEECH_SPAN: (f32, f32) = (0.7, 1.35);
     pub const LEECH_HARM: (f32, f32) = (-1., 2.);
+    /// The same for a blade of ice, and how many drops a cut costs it. Then the seconds until it loses one: in a room, by a fire, and
+    /// with fire on it; and until it gains one where it freezes, or in standing water. By a fire is from so many degrees on.
+    pub const ICE_SPAN: (f32, f32) = (0.6, 1.15);
+    pub const ICE_HARM: (f32, f32) = (-1., 1.);
+    pub const ICE_CUTS: u8 = 1;
+    pub const ICE_THAWS: [f32; 3] = [8., 1., 0.2];
+    pub const ICE_GROWS: f32 = 1.;
+    pub const ICE_WARM: f32 = 30.;
+    /// For one that eats: what a cut feeds it, how much slower a full one is lifted, how many seconds it goes hungry in a hand before
+    /// it eats of that, and how much that feeds it.
+    pub const VOID_SPAN: (f32, f32) = (0.8, 1.3);
+    pub const VOID_HARM: (f32, f32) = (0., 4.);
+    pub const VOID_EATS: u8 = 8;
+    pub const VOID_HEAVY: f32 = 0.6;
+    pub const VOID_WAITS: f32 = 15.;
+    pub const VOID_BITES: u8 = 16;
+    /// For one that slops. Nobody can say how long it is next. And what its fumes do to whoever holds it, in a second with fire on it.
+    pub const SLOP_SPAN: (f32, f32) = (0.45, 1.5);
+    pub const SLOP_HARM: (f32, f32) = (-2., 3.);
+    pub const SLOP_FUMES: f32 = 0.12;
+    /// The share of runs that hold one of them, how much more it is for every run before that gave none, and the share of the great
+    /// ones that have one on them, if the run has given none yet.
+    pub const HOLDS: f32 = 0.12;
+    pub const DRIER: f32 = 0.06;
+    pub const GREAT: f32 = 0.1;
     /// In tiles: how far before whoever holds it the point of a rod is, how far off it calls a charge, and how near the point one is struck.
     pub const ROD_AHEAD: f32 = 1.6;
     pub const ROD_CALLS: f32 = 12.;

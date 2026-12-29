@@ -947,6 +947,7 @@ impl World {
                 (p.vx, p.vy) = (c * forward, s * forward);
                 p.vz = p.vz.smaller(crate::tuning::traversal::AIR_KICK_RISE);
             }
+            if !kick { self.blade_slops(); }
             let p = &mut self.player;
             let drawn = if !kick && input.combat {
                 let ready = p.swing_times().0 * crate::tuning::guard::DRAWN;

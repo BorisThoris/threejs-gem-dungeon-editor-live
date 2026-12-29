@@ -64,6 +64,8 @@ impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacit
 fn inlay(b: &mut Body, f: Figure, m: Make) {
     let (at, turn) = gem_matter::hands::grip(f, Do::Idle, 0.);
     let (metal, rune) = (m.colour(), m.inlay());
+    // What there is no other of is its own stuff through and through, and has no bands to count.
+    let tiered = matches!(m.grade(), gem_core::make::Grade::Tier(_));
     let mut parts = vec![];
     pose(f, Do::Idle, 0., &mut parts);
     let offset = (m.seed() & 255) as f32 / 255.;
@@ -74,11 +76,11 @@ fn inlay(b: &mut Body, f: Figure, m: Make) {
         let edge = (z * 7. + (x.abs() + y.abs()) * 4. + offset).rem_euclid(1.);
         let colour = if m.enchant() != 0 && edge < 0.13 {
             rune.map(|c| c.saturating_add(38))
-        } else if ring >= 0. && ring < m.tier() as f32 && ring.fract() < 0.42 {
+        } else if ring >= 0. && ring < m.tier() as f32 && ring.fract() < 0.42 && tiered {
             [236, 190, 100]
         } else { metal };
         let polish = 0.82 + m.quality() as f32 * 0.003;
-        let k = if colour == metal { 0.57 } else { 0.89 };
+        let k = if colour == metal && tiered { 0.57 } else { 0.89 };
         grain.rgb = std::array::from_fn(|i| (grain.rgb[i] as f32 * (1. - k) + colour[i] as f32 * k * polish) as u8);
     }
 }

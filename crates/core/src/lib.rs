@@ -92,7 +92,7 @@ pub mod lantern;
 pub mod learn;
 pub mod looks;
 mod lent;
-mod uniques;
+pub mod uniques;
 mod lining;
 pub mod life;
 pub mod lightway;

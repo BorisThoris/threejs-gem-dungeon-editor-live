@@ -62,12 +62,14 @@ pub struct Player {
     pub room: i32, /// 0..1: how lit the player is, and so how quickly they are seen.
     pub exposure: f32, /// Gems a door let them by without: the next one asks for them. See `crate::passage`.
     pub owed: i32,
+    /// Seconds that something hungry has been in the hand without a bite. See `crate::uniques`.
+    pub starved: f32,
     pub using: Option<crate::item_use::ItemUse>,
     pub motion: crate::traversal::Motion,
 }
 pack!(Player {
     x, y, px, py, vx, vy, z, pz, vz, stood, face, moving, sprinting, act, act_t, ready_at, kick_at, sent_by_friend, weapon, weapons, lives, max_lives, safe_until, gems, keys, kits, charges, ether,
-    blade_lit_until, oil, lamp_up, raise, sees, gear, items, gaps, slots, known, relics, swift_until, mire_until, gloom_until, ill, mends, room, exposure, owed, craft, wounds, limbs, arms, loot, swing, wield,
+    blade_lit_until, oil, lamp_up, raise, sees, gear, items, gaps, slots, known, relics, swift_until, mire_until, gloom_until, ill, mends, room, exposure, owed, starved, craft, wounds, limbs, arms, loot, swing, wield,
 } item_use { using } traversal { motion });
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]

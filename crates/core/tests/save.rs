@@ -503,12 +503,17 @@ fn nothing_is_forgotten() {
     on("burnt, eaten, rusted and frosted", w, &|w| marks(w) == [true; 4] && w.mobs.iter().any(|m| (0..4).filter(|k| has(&m.body, *k)).count() > 1));
     // An odd place half way through whatever goes on there, and what is known of the others.
     let mut w = World::new(3, Delver::ALL[0]);
-    let known = odd::Known { met: vec![odd::Odd::Lake, odd::Odd::Queue], last: vec![odd::Odd::Queue], dry: 2 };
+    let known = odd::Known { met: vec![odd::Odd::Lake, odd::Odd::Queue], last: vec![odd::Odd::Queue], dry: 2, bare: 3 };
     w.odds.draw = odd::Draw { what: Some(odd::Odd::Cloud), deep: 1 };
     let mut here = odd::Here::new(odd::Odd::Cloud, vec![1], { let r = &w.floor.rooms[1]; (r.cx as f32 + 0.5, r.cy as f32 + 0.5) });
     here.state = [0.25, -3., 7.5, 1.];
     (w.odds.known, w.odds.on, w.odds.here, w.odds.found) = (Some(known), Some(1), Some(here), vec![odd::Odd::Lake]);
     on("an odd place", w, &|w| w.odds.here.as_ref().is_some_and(|h| h.state[2] == 7.5) && w.odds.known.is_some());
+    // A run that holds one of a kind further down, and a hungry blade that has waited for a while.
+    let mut w = World::new(3, Delver::ALL[0]);
+    w.odds.gift = gem_core::uniques::Gift { one: Some(gem_core::uniques::Unique::Rod), deep: 2, given: false };
+    w.player.starved = 4.5;
+    on("one of a kind", w, &|w| w.odds.gift.deep == 2 && w.player.starved == 4.5);
     // A bell that has been struck.
     let (mut w, at) = World::lab_secret(3, "Bell");
     for t in &mut w.floor.things { if t.kind != ThingKind::Wonder && (t.x - at.0).hypot(t.y - at.1) < 3. { t.gone = true; } }
@@ -1144,7 +1149,7 @@ fn a_save_of_another_build_is_entered_without_harm() {
     assert!(w.stats.rooms > 1, "it can be played: {} rooms", w.stats.rooms);
     assert!(World::resume(&text.replacen("lives=3", "lives=9", 1)).is_none(), "nobody has been at it");
     // One of today, as a build would find it that has another world: what is known of odd places and the draw of the run stay.
-    let known = odd::Known { met: vec![odd::Odd::Lake, odd::Odd::Queue], last: vec![odd::Odd::Queue], dry: 2 };
+    let known = odd::Known { met: vec![odd::Odd::Lake, odd::Odd::Queue], last: vec![odd::Odd::Queue], dry: 2, bare: 3 };
     let mut w = World::knowing(11, Delver::ALL[0], Some(known));
     let (knew, line) = (w.odds.known.clone(), w.checkpoint().split(' ').filter(|p| !p.starts_with("odd=")).collect::<Vec<_>>().join(" ") + " odd=lake:2:0");
     w = World::resume(&line).expect("a run that has a lake further down");

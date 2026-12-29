@@ -292,7 +292,7 @@ impl World {
     }
     /// The blade has gone into somebody, with whatever it was dipped in. `lit`: and with fire on it.
     pub(crate) fn coat_lands(&mut self, m: &mut Mob, lit: bool) {
-        if self.blade_drinks(m) { return; }
+        if self.blade_lands(m) { return; }
         let w = self.player.weapon as usize;
         // What a blade is made of does nothing to whoever has none of it.
         let Some(mut c) = self.player.gear.bound.coats[w].filter(|c| coats(c.stuff)) else { return };
@@ -360,6 +360,8 @@ impl World {
     pub(crate) fn dip(&mut self, x: f32, y: f32) {
         let w = self.player.weapon as usize;
         let Some((s, _)) = self.pools.at(x, y) else { return };
+        // Nothing stays on a blade that runs itself.
+        if self.player.shown(self.player.weapon).is_some_and(|m| m.material().row().flow.is_some()) { return; }
         let of = self.blade_is();
         // What is hard there is only struck.
         if !coats(s) { if gem_matter::bank::runs(s) > 0. { self.tries(of, s, Lacks::Heat(0.), x, y); } return; }

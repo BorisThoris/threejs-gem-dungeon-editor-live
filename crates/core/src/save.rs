@@ -210,6 +210,7 @@ impl World {
         if let Some(clocks) = get(s, "courtyard") { w.home.read_courtyard(clocks, Some(w.time)); }
         if let Some(locker) = get(s, "locker") { w.home.lockers = crate::locker::Lockers::read(locker)?; }
         w.odds = crate::odd::Odds::from_text(get(s, "odd"), get(s, "knew"));
+        w.odds.gift = crate::uniques::Gift::from_text(get(s, "gift"));
         w.events.clear();
         w.fallen = get(s, "fell").map_or(vec![], |t| crate::ground::from_text(t, depth));
         w.slab.took = get(s, "took").and_then(|v| v.split_once(':')).and_then(|(p, s)| Some((crate::limbs::Place::ALL.into_iter().find(|k| format!("{k:?}") == p)?, crate::craft::named(s)?)));
