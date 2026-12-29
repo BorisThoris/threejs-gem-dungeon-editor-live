@@ -97,6 +97,11 @@ impl<W: Party> Rig<W> {
         while self.now < end { if so(self) { return true; } self.run(0.02, give); }
         so(self)
     }
+    /// Until everybody is at the same step. Whoever changes all worlds by hand has to do it there, or they are no longer the same.
+    pub fn level(&mut self, give: &mut dyn FnMut(u16, u32, Option<&W>) -> Input) {
+        let most = self.all.iter().map(|m| m.s.at()).max().unwrap();
+        while self.all.iter().any(|m| m.s.at() < most) { self.now += 1.; for m in &mut self.all { if m.s.at() < most { m.runs(self.now, give); } else { m.due = self.now; } } }
+    }
     pub fn all_play(&self) -> bool { self.all.iter().filter(|m| !m.off).all(|m| m.s.plays()) }
 }
 

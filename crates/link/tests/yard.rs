@@ -66,6 +66,7 @@ fn the_road_survives_reconnect_and_the_founder_is_distinct_from_the_leader() {
     let bad = Bad { delay: 32., uneven: 20., loses: 0.02, doubles: 0.08 };
     let mut r = Rig::new(4, bad, Together::in_courtyard(7, Delver::ALL[0]), 2);
     assert!(r.until(20., &mut idle, |r| r.all_play() && r.all.iter().all(|m| m.world.as_ref().is_some_and(|t| t.world().seats() == 3))));
+    r.level(&mut idle);
     for m in &mut r.all {
         m.s.opens = Opens::Always;
         let w = m.world.as_mut().unwrap().world_mut();
