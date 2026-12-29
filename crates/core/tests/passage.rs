@@ -405,19 +405,20 @@ fn no_wreck_is_a_dead_end() {
 
 /// Walks there as a person would, taking planks down and knocking ice off on the way.
 fn walk_to(w: &mut World, to: (f32, f32), near: f32) -> bool {
+    let here = w.floor.place;
     let mut way = Field::new(&w.floor);
     let mut stuck = 0;
     let (mut last, mut shut) = (Vec::new(), Vec::with_capacity(w.floor.flags.len()));
     for n in 0..60 * 90u32 {
         let (x, y) = (w.player.x, w.player.y);
+        // Whoever falls through a hole on the way is off this floor, and what they went for is not on the next one.
+        if w.floor.place != here { return false; }
         if (to.0 - x).hypot(to.1 - y) < near { return true; }
         if n % 15 == 0 {
             let f = &w.floor;
             shut.clear();
             shut.extend(f.flags.iter().map(|g| g & SOLID != 0));
             for d in f.doors.iter().filter(|d| d.locked) { for t in d.tiles() { shut[(t.1 * f.w + t.0) as usize] = true; } }
-            // What is fetched may stand in the rubble. It is reached from beside it.
-            shut[(to.1 as i32 * f.w + to.0 as i32) as usize] = false;
             // The field and destination live for just this walk. Only the obstruction mask can change.
             if n == 0 || last != shut {
                 way.flood(to.0, to.1, &shut, FAR - 1);
@@ -437,7 +438,8 @@ fn walk_to(w: &mut World, to: (f32, f32), near: f32) -> bool {
 fn works(w: &mut World, i: usize) -> bool {
     let (x, y) = (w.floor.things[i].x, w.floor.things[i].y);
     let from = (w.player.x, w.player.y);
-    if !walk_to(w, (x, y), if w.floor.things[i].solid { 1.2 } else { 0.9 }) { println!("{}: no walk from {from:?} to {:?} at {x},{y} in {:?}: at {:.2},{:.2}; way {:?}, doors {:?}", at(w), w.floor.things[i].kind, w.floor.rooms[w.floor.things[i].room].kind, w.player.x, w.player.y, w.way_on(), w.floor.doors.iter().filter(|d| (d.center().0 - w.player.x).hypot(d.center().1 - w.player.y) < 3.).collect::<Vec<_>>()); return false; }
+    let depth = w.depth;
+    if !walk_to(w, (x, y), if w.floor.things[i].solid { 1.2 } else { 0.9 }) { if w.depth != depth { return true; } println!("{}: no walk from {from:?} to {:?} at {x},{y} in {:?}: at {:.2},{:.2}; way {:?}, doors {:?}", at(w), w.floor.things[i].kind, w.floor.rooms[w.floor.things[i].room].kind, w.player.x, w.player.y, w.way_on(), w.floor.doors.iter().filter(|d| (d.center().0 - w.player.x).hypot(d.center().1 - w.player.y) < 3.).collect::<Vec<_>>()); return false; }
     let was = (w.player.gems, w.player.items.len(), w.phase, w.depth);
     for n in 0..240 {
         let aim = Some((y - w.player.y).atan2(x - w.player.x));
