@@ -1,16 +1,24 @@
 //! What the world has left on the first-person arm: blood, soot and rime, from the grains of the same limb. A limb that is
 //! something else by now looks it. Nothing here has a color of its own: the grains and `gem_matter::looks` say them all.
 
-use super::{Vertex, spot::Spot};
+use super::{Vertex, array, spot::Spot, vector};
 use gem_core::ether::Body;
 use gem_matter::looks::{State, shown};
-use gem_matter::{Act, Figure, Stuff, V, Zone, plan, pose};
+use gem_matter::{Act, Figure, Stuff, V, Zone, plan, pose, smooth};
+use std::cell::RefCell;
 use std::f32::consts::TAU;
 
 /// Squares from the fingertips to the wrist, and from there to the elbow and the shoulder; and how many go round.
 const LONG: [usize; 3] = [7, 12, 12];
 const ROUND: usize = 14;
-const PLACES: usize = (LONG[0] + LONG[1] + LONG[2]) * ROUND;
+const ROWS: usize = LONG[0] + LONG[1] + LONG[2];
+const PLACES: usize = ROWS * ROUND;
+/// The cells a mark's edge is broken up in: so many for each length of the arm, and so many round it.
+const CELLS: (usize, usize) = (34, 56);
+/// How far that edge strays, as a share of a square.
+const FRAYS: f32 = 0.8;
+/// Beyond this the arm is out of the picture, and its faces stay whole.
+const SEEN: f32 = 2.2;
 /// What a mesh has as 1 is this bright on a grain.
 const FULL: f32 = 235.;
 /// So much of what has run over a place is seen, and the rest is what is under it: `gem_core::gear::bloody` has the same.
@@ -24,7 +32,10 @@ enum Lies { Nothing, /// This has run over it.
     Wet([f32; 3]), /// It is all of another stuff, in this color.
     Other([f32; 3]) }
 
-pub(super) struct Marks { on: Vec<Option<Mark>>, any: bool }
+/// `cells`: what is seen in each cell, with as much of the soot and rime as shows there. `cut`: how each mesh so far comes apart.
+pub(super) struct Marks { on: Vec<Option<Mark>>, any: bool, cells: Vec<Option<Mark>>, cut: RefCell<Vec<(usize, Vec<Bit>)>> }
+/// A small triangle: the face it is cut from, its corners as shares of that face's, and its color.
+struct Bit { face: u32, corners: Option<[[f32; 3]; 3]>, colors: [[f32; 4]; 3] }
 
 impl Marks {
     /// `limb`: one arm of the player as `gem_core::seen::limb_of` has it, in the same near view.
@@ -32,7 +43,7 @@ impl Marks {
         let slots = &plan(Figure::OwnLimbs).slots;
         let mut on = vec![None; PLACES];
         let marked = |i: usize| { let (s, g) = (&slots[i], &limb.skin[i]); g.held && (g.stuff != s.stuff || g.rgb != s.rgb || limb.state(i) != State::default()) };
-        if !(0..slots.len()).any(marked) { return Marks { on, any: false }; }
+        if !(0..slots.len()).any(marked) { return Marks { on, any: false, cells: vec![], cut: RefCell::default() }; }
         let places = places(limb);
         for (k, to) in on.iter_mut().enumerate() {
             let (part, middle) = middle(k);
@@ -48,12 +59,49 @@ impl Marks {
                 else { Lies::Nothing };
             *to = marked(i).then(|| Mark { stuff: g.stuff, lies, state: limb.state(i), at: s.at, i });
         }
-        Marks { on, any: true }
+        Marks::seen(on)
     }
 
-    /// The color and gloss of a vertex with what lies on it there.
+    fn seen(on: Vec<Option<Mark>>) -> Marks {
+        let mut marks = Marks { on, any: true, cells: vec![], cut: RefCell::default() };
+        marks.cells = (0..3 * CELLS.0 * CELLS.1).map(|k| {
+            let at = Spot { along: ((k / CELLS.1) as f32 + 0.5) / CELLS.0 as f32, round: ((k % CELLS.1) as f32 + 0.5) / CELLS.1 as f32 };
+            let (mut m, much) = marks.lying(at)?;
+            // Soot thins out to its edge in steps. Rime is a crust of grains with the cloth between them, and it settles on the
+            // upper side, which is between the back of the hand and the thumb.
+            let up = 0.5 + 0.5 * (TAU * (at.round + 0.125)).cos();
+            let crust = if grit(at, 1., 23) < 0.45 + 0.45 * up { (0.30 + 0.35 * up + 0.25 * grit(at, 2., 31)) * smooth(0.2, 1., much) } else { 0. };
+            let lies = &mut m.state.stain;
+            lies.char = (f32::from(lies.char) * (0.55 + 0.15 * (3. * smooth(0.3, 1., much)).round())) as u8;
+            lies.rime = (f32::from(lies.rime) * crust) as u8;
+            Some(m)
+        }).collect();
+        marks
+    }
+
+    /// What lies at a place, and how much of it there is, from none to 1. The edge of a mark is frayed.
+    fn lying(&self, s: Spot) -> Option<(Mark, f32)> {
+        let part = (s.along.max(0.) as usize).min(2);
+        let row = LONG[..part].iter().sum::<usize>() as f32 + (s.along - part as f32).clamp(0., 1.) * LONG[part] as f32 - 0.5;
+        let column = s.round.rem_euclid(1.) * ROUND as f32 - 0.5;
+        let (mut much, mut most, mut nearest) = (0., 0., None);
+        for (a, b) in [(0., 0.), (0., 1.), (1., 0.), (1., 1.)] {
+            let (r, c) = (row.floor() + a, column.floor() + b);
+            let near = (1. - (row - r).abs()) * (1. - (column - c).abs());
+            let k = r.clamp(0., ROWS as f32 - 1.) as usize * ROUND + (c as i32).rem_euclid(ROUND as i32) as usize;
+            let Some(mark) = self.on[k] else { continue; };
+            much += near;
+            if near > most { (most, nearest) = (near, Some(mark)); }
+        }
+        let edge = 0.5 + (grit(s, 3., 11) * 0.6 + grit(s, 1., 5) * 0.4 - 0.5) * FRAYS;
+        nearest.filter(|_| much > edge).map(|m| (m, much))
+    }
+
+    /// The color and gloss of a place with what lies on it there.
     pub(super) fn stain(&self, at: Spot, finish: [f32; 4]) -> [f32; 4] {
-        let Some(m) = self.any.then(|| self.on[square(at)]).flatten() else { return finish; };
+        if !self.any { return finish; }
+        let cell = ((at.along.max(0.) * CELLS.0 as f32) as usize).min(3 * CELLS.0 - 1) * CELLS.1 + (at.round.rem_euclid(1.) * CELLS.1 as f32) as usize % CELLS.1;
+        let Some(m) = self.cells[cell] else { return finish; };
         let [r, g, b, mut gloss] = finish;
         let mut rgb = [r, g, b].map(|c| c * FULL);
         match m.lies {
@@ -74,22 +122,85 @@ impl Marks {
         [r, g, b, gloss]
     }
 
-    /// Puts the marks on a mesh face by face, so that they lie in steps as they do on the grains. `n` vertices share a face, and
-    /// `at` says where each of them lies.
-    pub(super) fn lay(&self, mesh: &mut [Vertex], n: usize, at: impl Fn(usize) -> Spot) {
+    /// Puts the marks on the triangles of `mesh` from `first` on. `at` says where each of their vertices lies on the arm at rest,
+    /// counted from there. A triangle with a mark about it comes apart into small ones of one color each.
+    /// `which` is one number for each mesh that is ever laid, whose places and colors at rest are always the same.
+    pub(super) fn lay(&self, which: usize, mesh: &mut Vec<Vertex>, first: usize, at: impl Fn(usize) -> Spot) {
         if !self.any { return; }
-        for (k, face) in mesh.chunks_mut(n).enumerate() {
-            let first = at(k * n);
-            let (along, round) = (0..face.len()).map(|i| at(k * n + i)).fold((0., 0.), |sum, s| {
-                // The short way round from the first of them.
-                let by = s.round - first.round;
-                (sum.0 + s.along, sum.1 + by - by.round())
-            });
-            let share = 1. / face.len() as f32;
-            let middle = Spot { along: along * share, round: first.round + round * share };
-            for v in face { v.color = self.stain(middle, v.color); }
+        let whole = mesh.split_off(first);
+        let mut cut = self.cut.borrow_mut();
+        let k = cut.iter().position(|c| c.0 == which).unwrap_or_else(|| { cut.push((which, self.cut(&whole, at))); cut.len() - 1 });
+        mesh.reserve(cut[k].1.len() * 3);
+        for bit in &cut[k].1 {
+            let face = &whole[bit.face as usize * 3..][..3];
+            match bit.corners {
+                None => mesh.extend((0..3).map(|i| Vertex { color: bit.colors[i], ..face[i] })),
+                Some(w) => mesh.extend((0..3).map(|i| Vertex { color: bit.colors[i], ..between(face, w[i]) })),
+            }
         }
     }
+
+    fn cut(&self, whole: &[Vertex], at: impl Fn(usize) -> Spot) -> Vec<Bit> {
+        let mut bits = vec![];
+        for (k, face) in whole.chunks_exact(3).enumerate() {
+            let on = [0, 1, 2].map(|i| at(k * 3 + i));
+            // The short way round from the first of them.
+            let on = on.map(|s| { let by = s.round - on[0].round; Spot { along: s.along, round: on[0].round + by - by.round() } });
+            let own = [0, 1, 2].map(|i| face[i].color);
+            if !self.any_about(&on) { bits.push(Bit { face: k as u32, corners: None, colors: own }); continue; }
+            let mix = |w: [f32; 3]| Spot { along: (0..3).map(|i| on[i].along * w[i]).sum(), round: (0..3).map(|i| on[i].round * w[i]).sum() };
+            let cells = |a: Spot, b: Spot| ((a.along - b.along) * CELLS.0 as f32).hypot((a.round - b.round) * CELLS.1 as f32);
+            let long = cells(on[0], on[1]).max(cells(on[1], on[2])).max(cells(on[2], on[0]));
+            // The hand is made of faces as small as the cells.
+            let n = if on.iter().all(|s| s.along > SEEN) || on.iter().all(|s| s.along <= 1.) { 1 } else { (long * 0.65).ceil().clamp(1., 8.) as usize };
+            let corner = |a: usize, b: usize| { let (a, b) = (a as f32 / n as f32, b as f32 / n as f32); [1. - a - b, a, b] };
+            let from = bits.len();
+            for a in 0..n { for b in 0..n - a {
+                let mut small = |w: [[f32; 3]; 3]| {
+                    let middle = mix(std::array::from_fn(|i| (w[0][i] + w[1][i] + w[2][i]) / 3.));
+                    let colors = w.map(|w| self.stain(middle, std::array::from_fn(|c| (0..3).map(|i| own[i][c] * w[i]).sum())));
+                    bits.push(Bit { face: k as u32, corners: Some(w), colors });
+                };
+                small([corner(a, b), corner(a + 1, b), corner(a, b + 1)]);
+                if a + b + 1 < n { small([corner(a + 1, b), corner(a + 1, b + 1), corner(a, b + 1)]); }
+            } }
+            // Where they all came out the same, the whole face does.
+            let color = bits[from].colors[0];
+            if bits[from..].iter().flat_map(|b| b.colors).all(|c| c.iter().zip(color).all(|(a, b)| (a - b).abs() < 0.004)) {
+                bits.truncate(from);
+                bits.push(Bit { face: k as u32, corners: None, colors: [color; 3] });
+            }
+        }
+        bits
+    }
+
+    /// Whether a mark may lie on a face with these corners.
+    fn any_about(&self, on: &[Spot; 3]) -> bool {
+        let row = |s: &Spot| (square(*s) / ROUND) as i32;
+        let column = |s: &Spot| (s.round * ROUND as f32).floor() as i32;
+        let ends = |of: &dyn Fn(&Spot) -> i32| { let v = on.each_ref().map(of); (v[0].min(v[1]).min(v[2]) - 1, v[0].max(v[1]).max(v[2]) + 1) };
+        let ((low, high), (left, right)) = (ends(&row), ends(&column));
+        (low.max(0)..=high.min(ROWS as i32 - 1)).any(|r| (left..=right).any(|c| self.on[r as usize * ROUND + c.rem_euclid(ROUND as i32) as usize].is_some()))
+    }
+}
+
+/// A place on a triangle, by its share of each corner. A corner itself comes back as it was, or the faces beside it would part.
+fn between(face: &[Vertex], w: [f32; 3]) -> Vertex {
+    if let Some(i) = w.iter().position(|w| *w == 1.) { return face[i]; }
+    let of = |get: fn(&Vertex) -> [f32; 3]| std::array::from_fn(|k| (0..3).map(|i| get(&face[i])[k] * w[i]).sum::<f32>());
+    Vertex {
+        at: of(|v| v.at), normal: array(vector(of(|v| v.normal)).norm()), local: of(|v| v.local), ..face[0]
+    }
+}
+
+/// One number from 0 to 1 for each cell on the arm, `wide` times as large as the least. It is always the same there.
+fn grit(s: Spot, wide: f32, salt: u32) -> f32 {
+    let round = (CELLS.1 as f32 / wide).round();
+    let (a, b) = ((s.along * CELLS.0 as f32 / wide).floor() as i32 as u32, (s.round.rem_euclid(1.) * round) as u32 % round as u32);
+    let mut h = (a.wrapping_mul(0x9e37_79b1) ^ b.wrapping_mul(0x85eb_ca6b)).wrapping_add(salt.wrapping_mul(0xc2b2_ae35));
+    h = (h ^ (h >> 15)).wrapping_mul(0x2c1b_3c6d);
+    h = (h ^ (h >> 12)).wrapping_mul(0x297a_2d39);
+    ((h ^ (h >> 15)) & 0xffff) as f32 / 65535.
 }
 
 fn shine(gloss: u8) -> f32 { f32::from(gloss) / 15. }
@@ -189,7 +300,7 @@ mod tests {
         };
         let [soot, rime, blood] = [Ail::Burn, Ail::Chill, Ail::Bleed].map(on);
         assert!(light(soot) < light(CLOTH) * 0.6 && soot[3] < CLOTH[3] * 0.5, "{soot:?}");
-        assert!(light(rime) > light(CLOTH) * 1.1 && rime[2] > rime[0], "{rime:?}");
+        assert!(light(rime) > light(CLOTH) * 1.1 && rime[2] / rime[0] > CLOTH[2] / CLOTH[0] * 1.15, "{rime:?}");
         assert!(light(blood) < light(CLOTH) * 0.8 && blood[0] > blood[1] * 2. && blood[3] > CLOTH[3], "{blood:?}");
     }
 
@@ -204,13 +315,44 @@ mod tests {
         assert!(spots().all(|s| right.stain(s, CLOTH) == CLOTH));
     }
 
-    /// Every face has one color, so a mark ends at an edge.
+    /// A sleeve of large faces, flat, as a mesh and as the places on it.
+    fn sleeve() -> (Vec<Vertex>, Vec<Spot>) {
+        let on: Vec<Spot> = (0..8 * 12).flat_map(|k| [(0, 0), (0, 1), (1, 1), (0, 0), (1, 1), (1, 0)]
+            .map(|(a, b)| Spot { along: 1. + (k / 12 + a) as f32 / 8., round: (k % 12 + b) as f32 / 12. })).collect();
+        (on.iter().map(|s| Vertex { at: [s.along, s.round, 0.], normal: [0., 0., 1.], local: [0.; 3], color: CLOTH, depth: 1. }).collect(), on)
+    }
+
     #[test]
-    fn marks_lie_in_steps() {
-        let marks = arm(&[(Ail::Burn, 1.)], Zone::ArmL);
-        let mut mesh = vec![Vertex { at: [0.; 3], normal: [0., 0., 1.], local: [0.; 3], color: CLOTH, depth: 1. }; 3000];
-        marks.lay(&mut mesh, 6, |v| Spot { along: (v / 6) as f32 / 170. + (v % 2) as f32 * 0.02, round: 0.97 + (v % 3) as f32 * 0.03 });
-        assert!(mesh.chunks(6).all(|f| f.iter().all(|v| v.color == f[0].color)));
-        assert!(mesh.iter().any(|v| v.color != CLOTH) && mesh.iter().any(|v| v.color == CLOTH));
+    fn a_mark_ends_in_small_steps_and_leaves_no_gap_in_the_sleeve() {
+        let area = |m: &[Vertex]| m.chunks(3).map(|t| (vector(t[1].at) - vector(t[0].at)).cross(vector(t[2].at) - vector(t[0].at)).len() * 0.5).sum::<f32>();
+        let same = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-5);
+        for a in [Ail::Bleed, Ail::Burn, Ail::Chill] {
+            let (mut mesh, on) = sleeve();
+            let whole = area(&mesh);
+            let marks = arm(&[(a, 1.)], Zone::ArmL);
+            marks.lay(0, &mut mesh, 0, |i| on[i]);
+            let once: Vec<_> = mesh.iter().map(|v| (v.at, v.color)).collect();
+            let (mut again, _) = sleeve();
+            marks.lay(0, &mut again, 0, |_| panic!("it is known by now"));
+            assert!(again.iter().map(|v| (v.at, v.color)).eq(once));
+            assert!((area(&mesh) - whole).abs() < whole * 1e-4);
+            assert!(mesh.chunks(3).all(|t| same(t[0].color, t[1].color) && same(t[1].color, t[2].color)), "{a:?}");
+            assert!(mesh.iter().any(|v| same(v.color, CLOTH)) && mesh.iter().any(|v| !same(v.color, CLOTH)), "{a:?}");
+            assert!(mesh.len() < 15_000, "{a:?}: {} vertices", mesh.len());
+        }
+        let (mut mesh, on) = sleeve();
+        arm(&[], Zone::ArmL).lay(0, &mut mesh, 0, |i| on[i]);
+        assert_eq!(mesh.len(), on.len());
+    }
+
+    #[test]
+    fn rime_lets_the_cloth_through_and_lies_thickest_on_the_upper_side() {
+        // Rimed all over, so that only the crust itself is asked.
+        let one = arm(&[(Ail::Chill, 1.)], Zone::ArmL);
+        let mark = one.on.iter().flatten().next().copied();
+        let all = Marks::seen(vec![mark; PLACES]);
+        let share = |round: f32| spots().filter(|s| (s.round - round).abs() < 0.1).fold((0, 0), |(on, n), s| (on + usize::from(all.stain(s, CLOTH) != CLOTH), n + 1));
+        let [(up, n), (down, m)] = [0.875, 0.375].map(share);
+        assert!(up * 10 > n * 7 && up < n && down * 10 < m * 7 && down > 0, "{up} of {n} above, {down} of {m} below");
     }
 }
