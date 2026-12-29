@@ -46,7 +46,7 @@ fn stuff(s: Stuff) -> Option<&'static str> { Some(match s { Stuff::Water => "wat
 fn mark(w: &World, m: &Mob, was: Mode) -> Option<Mark> {
     let p = &w.player;
     let of = |by, sure| Mark { x: p.x, y: p.y, at: w.time, by, of: Of::You, id: 0, sure };
-    m.soul.mark.filter(|q| q.at > 0.).or_else(|| w.notices(m, &w.as_quarry()).filter(|n| n.0 == Sense::Sight).map(|n| of(n.0, n.1))).or_else(|| (was == Mode::Idle && fights(m)).then(|| of(Sense::Ear, 0.5)))
+    m.soul.mark.filter(|q| q.at > 0.).or_else(|| w.notices(m, &w.as_quarry()).filter(|n| n.0 == Sense::Sight).map(|n| of(n.0, n.1))).or_else(|| (was == Mode::Idle && (fights(m) || m.mode == Mode::Seek)).then(|| of(Sense::Ear, 0.5)))
 }
 /// What the player is by, if it has a name that can be said.
 fn by(w: &World, x: f32, y: f32) -> Option<&'static str> {

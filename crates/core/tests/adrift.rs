@@ -21,24 +21,30 @@ fn stone(w: &World) -> usize { w.floor.things.iter().position(|t| t.kind == Thin
 fn place(w: &World, i: usize) -> (f32, f32) { (w.floor.things[i].x, w.floor.things[i].y) }
 fn stand(w: &mut World, x: f32, y: f32) { let z = w.floor.ground_at(x, y); let p = &mut w.player; (p.x, p.y, p.px, p.py) = (x, y, x, y); (p.z, p.pz, p.vz, p.stood) = (z, z, 0., (x, y)); }
 fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { w.player.lives = 9; w.step(&Input { aim: Some(0.), ..Default::default() }); w.audit().unwrap(); } }
+/// Until nothing is on its way down any more, and whoever it hit is over it.
+fn lands(w: &mut World) { for _ in 0..20 { if w.lost.iter().all(|l| l.rests) { break; } wait(w, 0.5); } wait(w, 1.5); }
 /// Floor to stand on that has no teeth.
 fn open(w: &World, x: f32, y: f32) -> bool { let i = w.floor.idx(x, y); w.floor.tiles[i].open() && w.floor.flags[i] & SOLID == 0 && w.floor.door_at[i] < 0 && !w.floor.things.iter().any(|t| !t.gone && is_trap(t.kind) && w.floor.idx(t.x, t.y) == i) }
 fn way(w: &World) -> (f32, f32) { let f = w.floor.things[stone(w)].face; (f.cos(), f.sin()) }
 fn along(d: (f32, f32), v: (f32, f32)) -> f32 { d.0 * v.0 + d.1 * v.1 }
-fn act(w: &mut World, weapon: Weapon, kick: bool, at: (f32, f32)) {
+fn act(w: &mut World, weapon: Weapon, kick: bool, at: (f32, f32)) { act_at(w, weapon, kick, at, 0.); }
+fn act_at(w: &mut World, weapon: Weapon, kick: bool, at: (f32, f32), pitch: f32) {
     if !w.player.weapons.contains(&weapon) { w.player.weapons.push(weapon); }
     w.equip(weapon);
     (w.player.ready_at, w.player.kick_at, w.player.charges, w.player.lives) = (0., 0., 12, 9);
     let aim = Some((at.1 - w.player.y).atan2(at.0 - w.player.x));
-    w.step(&Input { attack: !kick, kick, aim, ..Default::default() });
-    for _ in 0..40 { w.step(&Input { aim, ..Default::default() }); }
+    w.step(&Input { attack: !kick, kick, aim, pitch, ..Default::default() });
+    for _ in 0..40 { w.step(&Input { aim, pitch, ..Default::default() }); }
     w.audit().unwrap();
 }
-/// Next to a thing, on the side from which a push goes that way, or the nearest side to it there is room on.
+/// Next to a thing, on the side from which a push goes that way, or the nearest side to it there is room on and no corner in between.
 fn behind(w: &World, i: usize, a: f32) -> (f32, f32) { side(w, i, a).unwrap() }
 fn side(w: &World, i: usize, a: f32) -> Option<(f32, f32)> {
     let (x, y) = place(w, i);
-    (0..16).map(|k| a + PI + (if k % 2 == 0 { 1. } else { -1. }) * (k as f32 / 2.).ceil() * TAU / 16.).map(|b| (x + b.cos() * 1.15, y + b.sin() * 1.15)).find(|p| open(w, p.0, p.1))
+    let all: Vec<(f32, f32)> = (0..16).map(|k| a + PI + (if k % 2 == 0 { 1. } else { -1. }) * (k as f32 / 2.).ceil() * TAU / 16.).map(|b| (x + b.cos() * 1.15, y + b.sin() * 1.15)).filter(|p| open(w, p.0, p.1)).collect();
+    // As wide as a blow is, and not only along the middle of it.
+    let free = |p: &&(f32, f32)| [-0.25, 0., 0.25].iter().all(|o| { let (u, v) = ((y - p.1) / 1.15 * o, (p.0 - x) / 1.15 * o); nav::clear(&w.floor, p.0 + u, p.1 + v, x + u, y + v, false) });
+    all.iter().find(free).or(all.first()).copied()
 }
 fn push(w: &mut World, a: f32) { let i = stone(w); let (p, to) = (behind(w, i, a), place(w, i)); stand(w, p.0, p.1); act(w, Weapon::Sword, true, to); wait(w, 1.); }
 /// Out of the way of everything but in the room: against a wall far from there.
@@ -47,8 +53,20 @@ fn aside(w: &mut World, from: (f32, f32)) {
     let to = (0..w.floor.tiles.len()).map(|i| ((i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5)).filter(|p| w.floor.room_of(p.0, p.1) == r && open(w, p.0, p.1)).max_by(|a, b| (a.0 - from.0).hypot(a.1 - from.1).total_cmp(&(b.0 - from.0).hypot(b.1 - from.1))).unwrap();
     stand(w, to.0, to.1);
 }
-/// Strikes it until it is gone. Says how many blows that took.
-fn fell(w: &mut World, i: usize) -> usize { for n in 1..60 { let (p, to) = (behind(w, i, 0.), place(w, i)); stand(w, p.0, p.1); act(w, Weapon::Axe, false, to); if w.floor.things[i].gone { return n; } } let t = &w.floor.things[i]; panic!("{:?} stands for ever: n {} state {}, prop {:?}; you {} {} act {:?} phase {:?} lives {} weapon {:?}, seed {} depth {} time {}, it is at {} {}, about: {:?}, said {:?}", t.kind, t.n, t.state, w.prop(i).map(|p| (p.body.left, p.body.skin.len())), w.player.x, w.player.y, w.player.act, w.phase, w.player.lives, w.player.weapon, w.floor.seed, w.depth, w.time, t.x, t.y, w.floor.things.iter().filter(|o| (o.x - t.x).hypot(o.y - t.y) < 2.).map(|o| (o.kind, o.x, o.y, o.gone)).collect::<Vec<_>>(), w.events.iter().rev().take(30).map(|e| e.kind).collect::<Vec<_>>()) }
+/// Looks at the middle of what is left of what is low. A level blow goes over a table, and over the foot of a crate.
+fn chops(w: &mut World, i: usize) {
+    let low = matches!(w.floor.things[i].kind, ThingKind::Crate | ThingKind::Barrel | ThingKind::Table);
+    if !low { return act(w, Weapon::Axe, false, place(w, i)); }
+    let (aim, pitch) = w.lab_sight(i);
+    let to = (w.player.x + aim.cos(), w.player.y + aim.sin());
+    act_at(w, Weapon::Axe, false, to, pitch);
+}
+/// Strikes it until it is gone. Says how many blows that took. Where the axe catches on what stands beside there, it is struck from another side.
+fn fell(w: &mut World, i: usize) -> usize { let (mut n, mut a) = (0, 0.); for _ in 0..60 {
+    let p = behind(w, i, a); stand(w, p.0, p.1); w.notice.clear(); chops(w, i);
+    if w.floor.things[i].gone { return n + 1; }
+    if w.notice == "There is no room for that swing." { a += TAU * 3. / 16.; } else { n += 1; }
+} let t = &w.floor.things[i]; panic!("{:?} stands for ever: n {} state {}, prop {:?}; you {} {} act {:?} phase {:?} lives {} weapon {:?}, seed {} depth {} time {}, it is at {} {}, about: {:?}, said {:?}", t.kind, t.n, t.state, w.prop(i).map(|p| (p.body.left, p.body.skin.len())), w.player.x, w.player.y, w.player.act, w.phase, w.player.lives, w.player.weapon, w.floor.seed, w.depth, w.time, t.x, t.y, w.floor.things.iter().filter(|o| (o.x - t.x).hypot(o.y - t.y) < 2.).map(|o| (o.kind, o.x, o.y, o.gone)).collect::<Vec<_>>(), w.events.iter().rev().take(30).map(|e| e.kind).collect::<Vec<_>>()) }
 /// A run of clear floor with a stop within four seconds of sliding, even in a very wide room.
 fn drops(w: &mut World, s: f32) -> ((f32, f32), (f32, f32)) {
     let (at, d) = (place(w, stone(w)), way(w));
@@ -213,10 +231,10 @@ fn walkers_lean() {
     for seed in SEEDS {
         let mut w = room(seed);
         let (at, d) = (place(&w, stone(&w)), way(&w));
-        // A clear run along the pull beside the stone.
+        // A clear run along the pull beside the stone. Once that is broken, what hung or stood by it comes down first, and hits nobody on the way.
         let Some(o) = [1.2f32, -1.2, 1.7, -1.7, 2.2, -2.2].into_iter().find(|o| (-10..=10).all(|k| { let k = k as f32 * 0.2; [-0.35, 0., 0.35].iter().all(|e| open(&w, at.0 + d.0 * k - d.1 * (o + e), at.1 + d.1 * k + d.0 * (o + e))) })) else { continue };
         let mid = (at.0 - d.1 * o, at.1 + d.0 * o);
-        let mut run = |s: f32, broken: bool| { let i = stone(&w); if broken && !w.floor.things[i].gone { fell(&mut w, i); } stand(&mut w, mid.0 - d.0 * s * 1.2, mid.1 - d.1 * s * 1.2); w.player.vx = 0.; w.player.vy = 0.; let from = (w.player.x, w.player.y); for _ in 0..24 { w.step(&Input { mx: d.0 * s, my: d.1 * s, ..Default::default() }); } along(d, (w.player.x - from.0, w.player.y - from.1)) * s };
+        let mut run = |s: f32, broken: bool| { let i = stone(&w); if broken && !w.floor.things[i].gone { fell(&mut w, i); lands(&mut w); } stand(&mut w, mid.0 - d.0 * s * 1.2, mid.1 - d.1 * s * 1.2); w.player.vx = 0.; w.player.vy = 0.; let from = (w.player.x, w.player.y); for _ in 0..24 { w.step(&Input { mx: d.0 * s, my: d.1 * s, ..Default::default() }); } along(d, (w.player.x - from.0, w.player.y - from.1)) * s };
         let (with, against, plain) = (run(1., false), run(-1., false), run(1., true));
         assert!(with > plain * 1.12 && against < plain * 0.88 && against > plain * 0.6, "seed {seed}: {with} {against} {plain}");
         n += 1;
@@ -285,7 +303,10 @@ fn whoever_is_struck_comes_towards_the_blow() {
         if broken { fell(&mut w, i); }
         // Across the pull, so that it neither helps nor hinders.
         let (cx, cy) = (-d.1, d.0);
-        let Some(me) = [(1.5, -1.), (1.5, 0.), (-1.5, -1.), (-1.5, 0.), (-2., -2.)].into_iter().map(|(u, v)| (at.0 + d.0 * u + cx * v, at.1 + d.1 * u + cy * v)).find(|p| (0..=20).all(|k| { let k = k as f32 * 0.2; open(&w, p.0 + cx * k, p.1 + cy * k) })) else { continue };
+        // With room for a whole body beside that line: whoever is put half into the rock, or against a shelf on it, is held there by
+        // their own limbs.
+        let shelf = |x: f32, y: f32| w.floor.things.iter().any(|t| !t.gone && t.kind == ThingKind::Shelf && (t.x - x).hypot(t.y - y) < 0.8);
+        let Some(me) = [(1.5, -1.), (1.5, 0.), (-1.5, -1.), (-1.5, 0.), (-2., -2.), (2., -1.), (2., 0.), (-2., -1.), (-2., 0.)].into_iter().map(|(u, v)| (at.0 + d.0 * u + cx * v, at.1 + d.1 * u + cy * v)).find(|p| (0..=20).all(|k| [-0.4, 0., 0.4].iter().all(|o| { let k = k as f32 * 0.2; open(&w, p.0 + cx * k + d.0 * o, p.1 + cy * k + d.1 * o) }) && !shelf(p.0 + cx * k as f32 * 0.2, p.1 + cy * k as f32 * 0.2))) else { continue };
         stand(&mut w, me.0, me.1);
         let id = w.lab_guard(me.0 + cx * 1.9, me.1 + cy * 1.9, false);
         w.mobs[0].mode = Mode::Stagger; w.mobs[0].timer = 9.;
@@ -571,6 +592,8 @@ fn the_pull_lifts_a_flying_shaft() {
         if !w.player.weapons.contains(&Weapon::Bow) { w.player.weapons.push(Weapon::Bow); }
         w.equip(Weapon::Bow);
         w.player.arms.arrows = 2;
+        // It comes off the back before the string is drawn.
+        while w.time < w.player.ready_at { w.step(&Input { aim: Some(0.), ..Default::default() }); }
         for k in 0..80 {
             w.step(&Input { aim: Some(0.), attack: k < 42, ..Default::default() });
             if !w.shafts().is_empty() { break; }

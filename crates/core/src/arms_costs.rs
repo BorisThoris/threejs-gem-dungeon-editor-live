@@ -22,6 +22,8 @@ pub const CHARGE_REACH: f32 = 1.12;
 pub const CHARGE_WIND: f32 = 1.35;
 pub const CHARGE_SET: f32 = 0.09;
 pub const CHARGE_RETURN: f32 = 1.2;
+/// How far to either side of the aim a held blow from above can strike, in degrees. It has the force of the full cut, and all of it for one.
+pub const FELL_ARC: f32 = 20.;
 pub struct Charged {
     pub arc: f32, pub harm: i32, pub room: usize, pub point: bool,
 }
@@ -41,6 +43,30 @@ pub fn charge(w: Weapon) -> Charged {
     };
     Charged { arc, harm, room, point }
 }
+/// How much of whoever swings goes along with a blow that was not drawn back, of 0 to 1, and from which weight of the head on, in
+/// grains of stone, that comes through the haft whole.
+pub const BODY_BEHIND: f32 = 0.35;
+pub const HEAD_BACKED: f32 = 1900.;
+/// A windup longer than this many seconds only gathers, and so many more go by before the head is there.
+pub const GATHERS: f32 = 0.32;
+pub const COMES: f32 = 0.1;
+/// No head comes faster, in tiles a second. How far one falls that was raised overhead, in degrees.
+pub const HEAD_FASTEST: f32 = 12.;
+pub const FALLS: f32 = 110.;
+/// Grains of stone at a tile a second for each grain of dust that a blow stirs up, the most there may be, and how many tiles a
+/// second faster it flies for each.
+pub const DUST_FOR: f32 = 1500.;
+pub const DUST_MOST: f32 = 90.;
+pub const DUST_FLIES: f32 = 0.03;
+/// How much more of a sound brittle wall a blunt head crushes, for each sword's weight of it that lands square.
+pub const SOUND_CRUSH: f32 = 1.;
+/// From how many tiles past the hand a weapon is a long one, and up to how many a blade is so short that the hand is back at once.
+pub const LONG_ARM: f32 = 1.3;
+pub const HANDY_ARM: f32 = 0.8;
+/// From how many times the weight of a sword's blade a blunt head crushes; and how far beside the haft one hangs that swings on a chain,
+/// as a share of the length of the haft.
+pub const CRUSHES_FROM: f32 = 2.;
+pub const HANGS_OFF: f32 = 0.2;
 pub const LEVER: f32 = 0.45;
 /// From one click of a gun with no load in it to the next.
 pub const CLICK: f32 = 0.2;

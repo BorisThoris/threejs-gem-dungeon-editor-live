@@ -137,6 +137,9 @@ start it with the client running. Without it everything is played by a stand-in 
 | Cloud switched off | one | it plays, and nothing is asked |
 | The dungeon of the day, to its end | two | both are on the board, and each sees a star beside the other after a while |
 | Inviting, joining with the game open, joining with it closed | two | both stand on the page "Play with a friend", and after "Go down" in one dungeon |
+| In a live courtyard, face the Ether socket, seat the crystal and visit by the golden rune | two, separate networks | The host stays in their existing yard. The guest takes shape on a clear stone and goes home to their own yard on leaving |
+| Access modes at the socket | two, plus a third account for a public request | Invite-only stays unlisted, Friends shows a rune, and a public knock gets no world until the owner allows it. Removing the crystal cancels a waiting knock |
+| Steam overlay invite with the game open and closed | two | The same crossing works after consent, and Cancel or a stale invitation returns the traveller to their prior world |
 | Playing together for ten minutes, one leaves, the other goes on | two, with the same build; Windows and Linux may play together | nobody waits longer than a moment, and whoever was left leads |
 | Two PCs in one house without Steam: Play with a friend, Open a game here, and at the other Type an address | none | both stand on the page; Windows asks once, at the PC that opens the game, whether it may be reached, and has to be told yes for the kind of network the PC is in: many a home network is marked as a public one |
 | A creature from the Workshop | one | "By others" shows it beside "Who goes down?", and it is met in the lab |

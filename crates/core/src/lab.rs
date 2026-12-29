@@ -128,6 +128,7 @@ impl World {
         let (f, r) = if what == crate::made::Made::Draft { let f = crate::plans::lab_floor(seed); let r = of(&f).expect("it was drawn for that"); (f, r) } else { (0..600).find_map(|k: u32| { let f = Floor::generate(seed.wrapping_add(k / 3), k % 3 + 1, Options::default()); let r = of(&f)?; Some((f, r)) }).unwrap_or_else(|| panic!("no floor has {what:?}: does its room ever get filled?")) };
         let mut w = World::lab_on(f);
         w.mobs.retain(|m| m.room == r as i32 && m.kind != MobKind::Warden && !crate::beings::made(m.kind));
+        w.icehouse_emptied();
         // Just inside a door, looking at what it is made of: the door from which that is in sight, and nearest.
         let f = &w.floor;
         let wet: Vec<(f32, f32)> = (0..f.tiles.len()).filter(|&i| f.room_at[i] == r as i16 && f.tiles[i] == Tile::Water).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).collect();
@@ -167,7 +168,7 @@ impl World {
     /// What is left of what the Crown wears over a zone, as near its middle as there is any.
     pub fn lab_plate(&self, m: &Mob, z: gem_matter::Zone) -> gem_matter::V {
         let (mut pose, mut spare) = (vec![], Default::default());
-        m.stand(1., &mut pose, &mut spare);
+        m.stand_with(&self.floor, &self.props, &self.building.leaves, self.time, 1., &mut pose, &mut spare);
         let on = gem_matter::plan(m.figure()).slots.iter().enumerate().filter(|(i, s)| s.worn && s.over == z && m.body.skin.get(*i).is_none_or(|k| k.held)).map(|(_, s)| pose[s.part as usize].put(s.at));
         let on: Vec<_> = on.collect();
         let mid = on.iter().fold(gem_matter::V::default(), |a, v| a + *v) * (1. / Alike::larger(on.len() as f32, 1.));
@@ -239,6 +240,13 @@ impl World {
         let mut h = crate::shields::Held::whole();
         h.up = 1.;
         match id { None => { (self.player.gear.shield, self.player.gear.raise) = (Some(h.body), 1.); (self.player.lamp_up, self.player.raise) = (false, 0.); } Some(id) => if let Some(m) = self.mobs.iter_mut().find(|m| m.id == id) { m.shield = Some(h); } }
+    }
+    /// Takes selected grains out of a creature's held shield.
+    pub fn lab_shield_lacks(&mut self, id: u32, of: impl Fn(usize) -> bool) {
+        let Some(h) = self.mobs.iter_mut().find(|m| m.id == id).and_then(|m| m.shield.as_mut()) else { return; };
+        for (i, slot) in gem_matter::plan(gem_matter::Figure::Shield).slots.iter().enumerate() {
+            if of(i) { h.body.drop(slot, i); }
+        }
     }
     /// Makes the blade in hand go at the next knock on iron.
     pub fn lab_worn_out(&mut self) { let w = self.player.weapon; self.player.gear.dull[w as usize] = 1.; }
@@ -390,7 +398,7 @@ impl World {
     /// From here on this is the lab, wherever it is: with the laws that are only tried there.
     pub fn lab_laws(&mut self) { self.sim.lab = true; }
     /// The land as one finds it who comes up now.
-    pub fn lab_land_again(&mut self) { self.sky_lay(); self.lake_lay(); self.icefall_lay(); self.stars_lay(); }
+    pub fn lab_land_again(&mut self) { self.sky_lay(); self.lake_lay(); self.icefall_lay(); self.stars_lay(); self.icehouse_look(); crate::adrift::lay(self); }
     /// A star comes down there, under whatever sky there is.
     pub fn lab_star(&mut self, x: f32, y: f32) { self.star_comes(x, y); }
     /// Somebody else's plates on the player, whole.
@@ -405,12 +413,22 @@ impl World {
         let on = self.lost.swap_remove(k).shard.and_then(|s| s.tie).expect("it had one").on;
         self.unmoored(on);
     }
+    /// Where the player looks to see the middle of what is left of a thing: which way, and how far up or down.
+    pub fn lab_sight(&self, i: usize) -> (f32, f32) {
+        let (t, prop) = (&self.floor.things[i], self.prop(i));
+        let mut parts = vec![];
+        let f = crate::props::stand(t, prop.map_or(0., |p| p.sunk), &mut parts).expect("it has a body");
+        let held = gem_matter::plan(f).slots.iter().enumerate().filter(|(k, _)| prop.is_none_or(|p| p.body.skin[*k].held));
+        let (sum, n) = held.fold((gem_matter::V::default(), 0f32), |a, (_, s)| (a.0 + parts[s.part as usize].put(s.at), a.1 + 1.));
+        let d = sum * (1. / n.larger(1.)) - self.sight_eye(self.floor.foot_of(t));
+        (d.1.arctangent2(d.0), d.2.arctangent2(d.0.hypotenuse(d.1)))
+    }
     /// Stands a pillar somewhere.
     pub fn lab_pillar(&mut self, x: f32, y: f32) -> usize { self.lab_rest(ThingKind::Pillar, x, y) }
     /// A door of planks that stands by itself, seen from the west or the east.
     pub fn lab_leaf(&mut self, x: f32, y: f32) {
         let (x, y) = (x as i32, y as i32);
-        let made = Door { kind: DoorKind::Door, x, y, across: true, room: 0, other: 0, open: 0., locked: false, barred: true, grate_until: 0., jammed: false, seen: true, hits: 0, broken: false, wide: 2 };
+        let made = Door { kind: DoorKind::Door, x, y, across: true, room: 0, other: 0, open: 0., locked: false, barred: true, grate_until: 0., jammed: false, seen: true, hits: 0, broken: false, wide: 2, away: false };
         for k in 0..2 { let i = self.floor.idx(x as f32 + 0.5, (y + k) as f32 + 0.5); self.floor.door_at[i] = self.floor.doors.len() as _; self.floor.flags[i] |= crate::map::OPAQUE; }
         self.floor.doors.push(made);
         self.floor.made_anew();
@@ -452,12 +470,20 @@ impl World {
         w.sim.checkpoint.clear();
         w
     }
-    /// A real floor with nobody on it, two steps in front of its first cracked wall (seeds that have none are passed over).
+    /// A real floor with nobody on it, two steps in front of its first cracked wall (seeds that have none are passed over). What is
+    /// furnished is no place to stand: whoever was put into it could not get out.
     pub fn lab_weak(seed: u32) -> World {
-        let (mut w, k) = (seed..).find_map(|s| { let w = World::new(s, crate::data::Delver::ALL[0]); let k = *w.building.weak.first()?; Some((w, k)) }).expect("some floor has one");
-        let open = |s: &&(i32, i32), n: i32| w.floor.tile((k.x + s.0 * n) as f32 + 0.5, (k.y + s.1 * n) as f32 + 0.5).open();
-        let s = *crate::building::SIDES.iter().find(|s| open(s, 1)).expect("it can be got at");
-        let n = if open(&&s, 2) { 2. } else { 1. };
+        let free = |w: &World, (x, y): (i32, i32), s: (i32, i32), n: i32| {
+            let (x, y) = ((x + s.0 * n) as f32 + 0.5, (y + s.1 * n) as f32 + 0.5);
+            w.floor.tile(x, y).open() && w.floor.flags[w.floor.idx(x, y)] & SOLID == 0
+        };
+        let (mut w, k, s) = (seed..).find_map(|seed| {
+            let w = World::new(seed, crate::data::Delver::ALL[0]);
+            let k = *w.building.weak.first()?;
+            let s = *crate::building::SIDES.iter().find(|s| free(&w, (k.x, k.y), **s, 1))?;
+            Some((w, k, s))
+        }).expect("some floor has one that can be got at");
+        let n = if free(&w, (k.x, k.y), s, 2) { 2. } else { 1. };
         w.mobs.clear();
         (w.player.x, w.player.y) = (k.x as f32 + 0.5 + s.0 as f32 * n, k.y as f32 + 0.5 + s.1 as f32 * n);
         w.player.face = (-s.1 as f32).arctangent2(-s.0 as f32);

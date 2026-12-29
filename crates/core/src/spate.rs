@@ -134,8 +134,12 @@ impl World {
             let by = (l.2 * SHOVES).smaller(SHOVES_MOST * DT);
             let (dx, dy) = (l.0 / far * by, l.1 / far * by);
             match b.who {
-                Some(Body::Player(k)) => self.by(k, |w| (w.player.x, w.player.y, _) = crate::nav::slide(&w.floor, b.x, b.y, dx, dy, PLAYER_R, &w.sim.walk)),
-                Some(Body::Mob(k)) if !waits && !self.mobs[k].rooted() => { let to = crate::nav::slide(&self.floor, b.x, b.y, dx, dy, 0.25, &self.sim.walk); (self.mobs[k].x, self.mobs[k].y) = (to.0, to.1); }
+                Some(Body::Player(k)) => self.by(k, |w| { w.slide_player(w.player.z, dx, dy, false); }),
+                Some(Body::Mob(k)) if !waits && !self.mobs[k].rooted() => {
+                    let mut mobs = std::mem::take(&mut self.mobs);
+                    self.slide_mob_body(&mut mobs[k], dx, dy, 0.25, false);
+                    self.mobs = mobs;
+                }
                 _ => {}
             }
         }

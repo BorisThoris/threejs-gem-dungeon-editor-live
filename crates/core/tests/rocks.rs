@@ -156,7 +156,9 @@ fn slate_comes_away_in_sheets() {
 
 #[test]
 fn iron_on_flint_lights_what_lies_at_its_foot() {
-    let lit = |of: Stuff, oil: bool| { let (mut w, x, y) = before(of); if oil { w.lab_pour(Stuff::Oil, x as f32 - 0.4, y as f32 + 0.5); } for k in 0..6 { blow(&mut w, if k == 0 { -0.395 } else { 0.2 - k as f32 * 0.1 }); if !w.fires.is_empty() { return true; } } false };
+    // The first blow goes where `before` has looked: one tile up, and the wall is so far off.
+    let first = ((1. - gem_core::tuning::EYE_H) / 0.6).atan();
+    let lit = |of: Stuff, oil: bool| { let (mut w, x, y) = before(of); if oil { w.lab_pour(Stuff::Oil, x as f32 - 0.4, y as f32 + 0.5); } for k in 0..6 { blow(&mut w, if k == 0 { first } else { 0.2 - k as f32 * 0.1 }); if !w.fires.is_empty() { return true; } } false };
     assert_eq!((lit(Stuff::Flint, true), lit(Stuff::Flint, false), lit(Stuff::Limestone, true)), (true, false, false));
 }
 

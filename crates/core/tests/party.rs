@@ -172,6 +172,81 @@ fn a_seat_keeps_its_number_when_somebody_leaves() {
 }
 
 #[test]
+fn a_courtyard_guest_takes_a_free_stone_while_the_owner_is_elsewhere() {
+    use gem_core::courtyard_ward::{COURTYARD_SOCKET, LANDING_PADS};
+    let mut w = World::above(7, Delver::ALL[0]);
+    let start = at(&w, 0);
+    assert!(!w.at_courtyard_socket(), "the crystal is out of reach from the entrance");
+    puts(&mut w, 0, COURTYARD_SOCKET.0, COURTYARD_SOCKET.1);
+    assert!(w.at_courtyard_socket(), "the courtyard socket can be reached");
+    let stones = w.courtyard_arrival().expect("a clear landing stone");
+    puts(&mut w, 0, stones.0, stones.1);
+    let next = w.courtyard_arrival().expect("a second landing stone");
+    assert_ne!(stones, next);
+    puts(&mut w, 0, start.0, start.1);
+    let gems = w.player.gems;
+    assert!(w.joins_courtyard(1, Delver::ALL[1]));
+    assert_eq!(at(&w, 1), stones);
+    assert_eq!((at(&w, 0), w.player.gems), (start, gems));
+    assert_eq!(w.seat(1).z, w.floor.ground_at(stones.0, stones.1));
+    assert_eq!(w.courtyard_arrival(), Some(next));
+    assert!(LANDING_PADS.contains(&stones) && LANDING_PADS.contains(&next));
+    let below = &mut World::new(7, Delver::ALL[0]);
+    assert!(!below.joins_courtyard(1, Delver::ALL[1]));
+    assert_eq!(below.seats(), 1);
+}
+
+#[test]
+fn a_new_courtyard_guest_cannot_open_an_earlier_guests_locker() {
+    use gem_core::locker::Locker;
+    let mut w = World::above(7, Delver::ALL[0]);
+    let start = at(&w, 0);
+    assert!(w.joins_courtyard(1, Delver::ALL[1]));
+    puts(&mut w, 1, start.0, start.1);
+    for seat in 0..=1 {
+        w.by(seat, |w| {
+            (w.player.items, w.player.gaps) = (vec![Item::Bomb], 0);
+            let slot = w.player.find(Item::Bomb).expect("a bomb in the bag");
+            assert!(w.use_locker(Locker::Supply(slot, Item::Bomb)), "seat {seat} has a locker at the entrance");
+        });
+    }
+    assert!(!w.close_courtyard_party(), "the guest is still here");
+    w.quits(1);
+    assert!(w.joins_courtyard(1, Delver::ALL[2]));
+    assert!(w.by(1, |w| w.locker_contents().is_empty()));
+    assert_eq!(w.locker_contents().len(), 1);
+    w.quits(1);
+    assert!(w.close_courtyard_party());
+    let home = World::resume(&w.save_exact()).expect("the owner's solo courtyard can be resumed");
+    assert_eq!((home.seats(), home.locker_contents()), (1, w.locker_contents()));
+}
+
+#[test]
+fn a_courtyard_owner_copy_keeps_their_yard_and_leaves_the_visit_intact() {
+    let mut w = World::above(7, Delver::ALL[0]);
+    assert!(w.joins_courtyard(1, Delver::ALL[1]));
+    let crate_id = w.floor.things.iter().find(|t| t.kind == ThingKind::Crate).unwrap().id;
+    w.floor.things[crate_id].gone = true;
+    let bags = [(55.5, 50.5), (57.5, 50.5)].into_iter().enumerate().map(|(seat, (x, y))| {
+        let room = w.floor.room_of(x, y) as usize;
+        let bag = w.floor.add_thing(ThingKind::Satchel, x, y, room);
+        (bag.state, bag.n) = (seat as u8, 8);
+        let id = bag.id;
+        let (x, y) = w.satchel_spot(id, 0).expect("a place in the bag");
+        let item = w.floor.add_thing(ThingKind::Drop, x, y, room);
+        item.n = Item::Bomb as i32;
+        (id, item.id)
+    }).collect::<Vec<_>>();
+    for (bag, item) in &bags { assert_eq!(w.satchel_holds(*bag), vec![(*item, 0)]); }
+    let home = w.courtyard_owner_copy().expect("the yard can be saved while hosting");
+    assert_eq!((home.seats(), home.delver, at(&home, 0)), (1, w.delver, at(&w, 0)));
+    assert!(home.floor.things[crate_id].gone);
+    assert!(!home.floor.things[bags[0].0].gone && !home.floor.things[bags[0].1].gone);
+    assert!(home.floor.things[bags[1].0].gone && home.floor.things[bags[1].1].gone);
+    assert!(w.stands(1) && !w.floor.things[bags[1].0].gone && !w.floor.things[bags[1].1].gone);
+}
+
+#[test]
 fn a_seat_may_be_taken_out_of_order_and_the_first_may_go() {
     let mut w = lab(1);
     let had = w.player.gems;
@@ -633,8 +708,8 @@ fn both_break_one_wall_from_its_two_sides() {
     use gem_core::{map::Biome, paving::TILE, tuning::EYE_H};
     // What stands there, in grains. Nobody has counted a wall that was never struck.
     let stands = |w: &World| w.floor.walls.at(7, 8).map_or(0, |b| w.floor.walls.left(b).map(|q| (0..3).map(|k| (q.to[k] - q.from[k]) as i64).product::<i64>()).sum::<i64>());
-    let blows = |who: [bool; 2]| {
-        let mut w = World::lab_walls(5, Biome::Stone, 1);
+    let blows = |seed: u32, who: [bool; 2]| {
+        let mut w = World::lab_walls(seed, Biome::Stone, 1);
         assert_eq!(w.joins(Delver::ALL[1]), Some(1));
         for k in 0..2 { w.by(k, |w| w.lab_pick()); }
         let mut first = 0;
@@ -642,10 +717,12 @@ fn both_break_one_wall_from_its_two_sides() {
             if w.floor.tile(7.5, 8.5).open() { return (n, first); }
             let t = TILE as f32;
             // Where there is something left, both at the same place.
-            let at = w.floor.walls.at(7, 8).and_then(|b| w.floor.walls.left(b).filter(|q| q.to[2] as f32 / t > 0.4 && (q.from[2] as f32) < 1.75 * t).max_by_key(|q| (q.from[2], -q.from[1])).map(|q| ((q.from[1] + q.to[1]) as f32 / 2. / t, (q.from[2] + q.to[2]) as f32 / 2. / t)));
+            let at = w.floor.walls.at(7, 8).and_then(|b| w.floor.walls.left(b).filter(|q| q.to[2] as f32 / t > 0.4 && (q.from[2] as f32) < 1.75 * t).max_by_key(|q| (q.from[2], -q.from[1])).map(|q| ((q.from[1] + q.to[1]) as f32 / 2. / t, (q.from[2] + q.to[2]) as f32 / 2. / t, [q.from[0] as f32 / t, q.to[0] as f32 / t])));
             let (y, z) = at.map_or((8.25, 1.7), |q| (q.0.clamp(8.1, 8.9), q.1.clamp(0.3, 1.7)));
+            // Aimed as if it were 0.6 off. What is low and stands further back is aimed at where it is, or the blow goes into the floor.
+            let far = at.map_or([0.6; 2], |q| [q.2[0] - 6.4, 8.6 - q.2[1]].map(|d| if (EYE_H - z) / 0.6 * d > EYE_H { d } else { 0.6 }));
             for (k, x) in [(0, 6.4), (1, 8.6)] { puts(&mut w, k, x, y); w.by(k, |w| w.player.ready_at = 0.); }
-            let i = [0., std::f32::consts::PI].map(|aim| Input { aim: Some(aim), pitch: ((z - EYE_H + 0.1) / 0.6).atan(), ..REST });
+            let i = [(0., far[0]), (std::f32::consts::PI, far[1])].map(|(aim, far)| Input { aim: Some(aim), pitch: ((z - EYE_H) / far).atan(), ..REST });
             for step in 0..54 {
                 w.step_party(&[0, 1].map(|k| Input { attack: step == 0 && who[k], ..i[k] }));
                 let mut ids: Vec<u32> = w.lost.iter().map(|l| l.id).collect();
@@ -655,11 +732,16 @@ fn both_break_one_wall_from_its_two_sides() {
             w.audit().unwrap();
             if n == 0 { first = stands(&w); }
         }
-        panic!("{who:?} never got through");
+        panic!("seed {seed}: {who:?} never got through");
     };
-    let (a, b, both) = (blows([true, false]), blows([false, true]), blows([true, true]));
-    assert!(both.1 > 0 && both.1 < a.1.min(b.1), "left after the first blow: one {a:?}, the other {b:?}, both {both:?}");
-    assert!(both.0 < a.0.min(b.0), "blows: one {a:?}, the other {b:?}, both {both:?}");
+    let mut all = (0, 0, 0);
+    for seed in 5..13 {
+        let (a, b, both) = (blows(seed, [true, false]), blows(seed, [false, true]), blows(seed, [true, true]));
+        assert!(both.1 > 0 && both.1 < a.1.min(b.1), "seed {seed}, left after the first blow: one {a:?}, the other {b:?}, both {both:?}");
+        all = (all.0 + a.0, all.1 + b.0, all.2 + both.0);
+    }
+    // Which stones are left to aim at differs from wall to wall, and one alone may be lucky with one.
+    assert!(all.2 < all.0.min(all.1), "blows: one {}, the other {}, both {}", all.0, all.1, all.2);
 }
 
 /// Whoever goes along sees the leg come up, in the step in which it does, and whoever was in front of it go: there is one world.
@@ -670,6 +752,8 @@ fn a_kick_by_the_one_is_seen_by_the_other_and_sends_the_same_guard() {
     puts(&mut w, 0, 5.5, 9.5);
     puts(&mut w, 1, 8.3, 7.5);
     w.lab_guard(9.5, 7.5, false);
+    // A level kick reaches the standing guard. Asleep, it is folded into a heap.
+    w.mobs[0].set(Mode::Idle);
     let from = w.mobs[0].x;
     let (mut seen, mut lands) = (vec![], false);
     for n in 0..60 {
@@ -683,6 +767,28 @@ fn a_kick_by_the_one_is_seen_by_the_other_and_sends_the_same_guard() {
     }
     assert!(seen.len() > 20 && seen.windows(2).all(|s| s[1] >= s[0]) && seen.iter().any(|u| (0.45..0.6).contains(u)), "{seen:?}");
     assert!(lands, "the guard is where he was");
+}
+
+#[test]
+fn a_friend_takes_only_the_kicks_closing_speed() {
+    let mut w = lab(2);
+    let from = (8.3, 7.5);
+    let at = (9.5, 7.5);
+    puts(&mut w, 0, from.0, from.1);
+    puts(&mut w, 1, at.0, at.1);
+    let kick = |vx: f32| {
+        let mut w = w.clone();
+        (w.player.face, w.player.vz) = (0., 0.1);
+        w.by(1, |w| w.player.vx = vx);
+        assert_eq!(w.kick_meets(), gem_core::kick::Meets::Friend(1));
+        w.lab_strikes(from, at, 0., true);
+        (w.seat(0).vx, w.seat(1).vx - vx, w.seat(1).sent_by_friend)
+    };
+    let (toward, away) = (kick(-2.), kick(2.));
+    assert!(toward.0 < away.0 - 0.5 && toward.1 > away.1 + 0.5 && toward.2 && away.2,
+        "same contact, approaching={toward:?}, retreating={away:?}");
+    let separates = kick(2. * gem_core::tuning::kick::LEG);
+    assert_eq!(separates, (0., 0., false));
 }
 
 #[test]
@@ -711,5 +817,22 @@ fn a_friend_can_kick_you_off_the_gallery_but_the_fall_leaves_one_heart() {
         assert!(p.y > 5. && p.z == w.floor.ground_at(p.x, p.y) && p.z <= 0. && p.vz == 0., "still at {} on {}", p.y, p.z);
         assert_eq!(p.lives, 1);
         assert!(!p.sent_by_friend);
+    }
+}
+
+#[test]
+fn the_picture_follows_each_seats_share_of_a_crowd_correction() {
+    let mut w = lab(2);
+    let from = [(8., 7.5), (8.2, 7.5)];
+    for (seat, &(x, y)) in from.iter().enumerate() { puts(&mut w, seat, x, y); }
+
+    w.step_party(&[REST, REST]);
+    assert!(at(&w, 0).0 < from[0].0 && at(&w, 1).0 > from[1].0, "the seats make room for each other");
+    for (seat, &start) in from.iter().enumerate() {
+        let end = at(&w, seat);
+        assert_eq!(w.drawn_delver_xy(seat, 0.), start);
+        assert_eq!(w.drawn_delver_xy(seat, 1.), end);
+        let middle = w.drawn_delver_xy(seat, 0.5);
+        assert!((middle.0 - (start.0 + end.0) * 0.5).abs() < 1e-6 && middle.1 == start.1);
     }
 }

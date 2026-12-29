@@ -381,6 +381,8 @@ fn a_heap_covers_what_is_low_behind_it() {
         w.player.weapon = data::Weapon::Pistol;
         w.player.weapons = vec![data::Weapon::Pistol];
         let id = w.lab_beast(kind, 9.5, 4.9);
+        // Up and about: who sleeps lies low.
+        w.mobs.iter_mut().find(|m| m.id == id).unwrap().set(Mode::Idle);
         let lives = |w: &World| w.mobs.iter().find(|m| m.id == id && m.fightable()).map_or(0, |m| m.hp);
         let was = lives(&w);
         w.step(&Input { attack: true, aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() });
@@ -433,4 +435,45 @@ fn wet_clay_in_a_fire_bursts() {
     assert!(flew > 0, "none of it came off");
     assert!(w.pools.all_of(Stuff::Brick) < 0.5, "{}", w.pools.all_of(Stuff::Brick));
     balanced(&w, Stuff::Clay);
+}
+
+/// Bile that is poured over a heap of limestone runs down to its foot and eats into it from there, and each pays for the other.
+#[test]
+fn bile_eats_a_heap_of_limestone_and_both_are_less() {
+    use gem_core::{bond::TILE, flow::Why, reacts::A_GRAIN};
+    let used = |on: Stuff| {
+        let mut w = bare();
+        w.lab_pour(Stuff::Limestone, 9.5, 6.5);
+        wait(&mut w, 6.);
+        let had = w.pools.all_of(Stuff::Limestone);
+        w.lab_pour(on, 9.5, 6.5);
+        wait(&mut w, 8.);
+        for s in [Stuff::Limestone, on] { balanced(&w, s); }
+        let (heap, wet) = (w.pools.gone(Stuff::Limestone, Why::Used), w.pools.gone(on, Why::Used));
+        println!("{on:?}: {heap} of {had} is eaten, for {wet} of it");
+        assert!((had - heap - w.pools.all_of(Stuff::Limestone)).abs() < 0.001, "{on:?}: nothing else becomes of the heap");
+        (heap, wet)
+    };
+    assert_eq!(used(Stuff::Water).0, 0., "water leaves it as it is");
+    let (heap, wet) = used(Stuff::Bile);
+    // So many grains there are in a full cell of it.
+    let grains = heap * TILE.pow(3) as f32 / (CELLS * CELLS) as f32 * HIGH;
+    assert!(heap > 0.1, "only {heap} is eaten");
+    assert!((grains * A_GRAIN * 0.99..grains * A_GRAIN * 1.1).contains(&wet), "{grains} grains for {wet}");
+}
+
+/// As much of it as its row says, and no more: under what is left of the heap, or where that was.
+#[test]
+fn eaten_limestone_leaves_its_sand() {
+    use gem_core::flow::Why;
+    let (into, share) = Stuff::Limestone.kin().eaten.unwrap();
+    let mut w = bare();
+    w.lab_pour(Stuff::Limestone, 9.5, 6.5);
+    wait(&mut w, 6.);
+    assert_eq!((into, w.pools.all_of(into)), (Stuff::Sand, 0.));
+    for _ in 0..3 { w.lab_pour(Stuff::Bile, 9.5, 6.5); wait(&mut w, 8.); }
+    for s in [Stuff::Limestone, into] { balanced(&w, s); }
+    let (heap, left) = (w.pools.gone(Stuff::Limestone, Why::Used), w.pools.all_of(into));
+    println!("{heap} is eaten and leaves {left}");
+    assert!(heap > 0.1 && (left - heap * share).abs() < heap * 0.01, "{left} of {heap}");
 }

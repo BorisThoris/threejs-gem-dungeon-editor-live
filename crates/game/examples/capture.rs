@@ -148,16 +148,19 @@ impl Studio {
         self.play(dt, press, Input::default())
     }
     fn play(&mut self, dt: f32, press: Press, input: Input) -> (f32, f32) {
+        self.play_from(dt, press, input, (0., 0.))
+    }
+    fn play_from(&mut self, dt: f32, press: Press, input: Input, look: (f32, f32)) -> (f32, f32) {
         let start = std::time::Instant::now();
         let ui = self.gfx.ui_size(self.game.settings.ui_scale);
         self.game.ui.drawn = self.gfx.drawn();
         let g = &self.gfx;
         let was = self.game.world.as_ref().map(|w| w.floor.place);
-        self.game.frame(dt, &Hands { input, look: (0., 0.), press, device: self.device, ui, to_ui: &|x, y, h| g.to_ui(x, y, h), key_name: &keys::name });
+        self.game.frame(dt, &Hands { input, look, press, device: self.device, ui, to_ui: &|x, y, h| g.to_ui(x, y, h), key_name: &keys::name });
         if !self.hud { self.game.out.quads.clear(); }
         let game = start.elapsed().as_secs_f32() * 1000.;
         (self.gfx.lens, self.gfx.shown) = (self.game.lens(), self.game.shown());
-        self.gfx.frame_all(self.game.world.as_mut(), self.game.view, self.game.alpha, dt, &self.game.events, &self.game.out, &self.game.settings).expect("a frame");
+        self.game.draws(&mut self.gfx, dt).expect("a frame");
         let all = start.elapsed().as_secs_f32() * 1000.;
         // The first picture of another place is the longest there is.
         if let Some(w) = self.game.world.as_ref().filter(|w| was.is_some_and(|p| p != w.floor.place)) { println!("floor {} in {all:.1} ms, {game:.1} of them the game's", w.depth); }
@@ -335,6 +338,7 @@ fn ready_shield(world: &mut gem_core::World, left: bool) {
 ///     moor X Y A (a boulder that falls upwards, on two chains) | unchain N | piece Boulder X Y H (any figure, as a piece let go of there) | seam X Y N A (an ore, by its number) | star X Y (one comes down there) | hour H (so late, and it goes on)
 ///     friend Robber X Y TOX TOY [Axe] (somebody else who goes down, there and looking there, with that in hand) | bid N walk X Y S | bid N run X Y S | bid N look X Y | bid N lay WEAPON | bid N charge|guard SECONDS | bid N hit|kick|lamp|still|falls|rises|plates|drink|use|shield-left|shield-right (what the Nth of them does; the first is 1)
 ///     set calm|flashes|contrast|captions|marks|touch [off]
+///     court-socket on|off (crystal in its socket) | court-signs (enter the plane with example invitations) | court-save (write the current courtyard fixture) | plane-look YAW PITCH (turn in the plane) | court-arrival (a delver takes shape at a free courtyard stone)
 fn lab(s: &mut Studio, dir: &str, text: &str) {
     use gem_core::Mode;
     std::fs::create_dir_all(dir).unwrap();
@@ -516,7 +520,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "wound" => { let a = gem_core::wounds::Ail::ALL.into_iter().find(|a| format!("{a:?}") == w[1]).unwrap_or_else(|| panic!("no wound called {}", w[1])); world.lab_wound(a, n(2)); secs = 0.02; }
             "slab" => { let (x, y) = (world.player.x + world.player.face.cos() * 1.1, world.player.y + world.player.face.sin() * 1.1); let what: Vec<_> = (1..w.len()).map(stuff).collect(); world.lab_slab(x, y, &what); secs = 0.02; }
             "limb" => { let p = gem_core::limbs::Place::ALL.into_iter().find(|p| format!("{p:?}") == w[1]).unwrap_or_else(|| panic!("no place called {}", w[1])); world.lab_limb(p, stuff(2), n(3)); world.lab_limb_is(p, w.get(4).map_or(0., |v| v.parse().expect("how hot")), w.get(5).map_or(0., |v| v.parse().expect("how brittle"))); secs = 0.02; }
-            "roll" => {
+            "roll" if w.len() > 2 => {
                 let p = &mut world.player;
                 p.loot.put(p.weapon, gem_core::make::Make::roll(w[1].parse().expect("seed"), w[2].parse().expect("depth"), p.weapon));
             }
@@ -751,6 +755,33 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "unhang" => for z in gem_matter::Zone::ALL.into_iter().filter(|z| w[1].split(',').any(|n| n == format!("{z:?}"))) { world.lab_unhang(z); },
             "laws" => world.lab_laws(),
             "last" => for m in &mut world.mobs { m.hp = 1; },
+            "court-socket" => s.game.ui.channel.open = w.get(1) == Some(&"on"),
+            "court-save" => {
+                assert!(world.on_courtyard());
+                let save = world.save_exact();
+                assert!(!save.is_empty());
+                std::fs::write(format!("{dir}/courtyard-fixture.txt"), save).expect("the courtyard fixture");
+            }
+            "court-signs" => {
+                let c = &mut s.game.ui.channel;
+                c.can_visit = true;
+                c.can_host = true;
+                c.runes = [("Mira", true, 2, false), ("Ilya", false, 0, false), ("Orra", true, 1, false), ("Ilse", true, 3, true), ("Bram", true, 1, true)]
+                    .into_iter().enumerate().map(|(i, (name, above, places, knock))| gem_ui::Rune {
+                        lobby: i as u64 + 1, owner: i as u64 + 1, name: name.into(), places, above, knock,
+                    }).collect();
+                s.game.open_channel(true);
+            }
+            "plane-look" => {
+                let (_, view, _, _) = s.game.picture();
+                s.play_from(1. / 60., Press::default(), Input::default(), (n(1) - view.yaw, n(2) - view.pitch));
+            }
+            "court-arrival" => {
+                assert!(world.joins_courtyard(1, Delver::ALL[1]), "a clear courtyard stone");
+                let p = world.seat(1);
+                let event = gem_core::Event::crossed(1, 1, p.x, p.y);
+                s.gfx.frame(Some(world), s.game.view, s.game.alpha, 1. / 60., &[event], &s.game.out, &s.game.settings).expect("a frame");
+            }
             "outfitter" => {
                 *world = World::above(n(1) as u32, Delver::Vagrant);
                 s.game.view.yaw = world.player.face;

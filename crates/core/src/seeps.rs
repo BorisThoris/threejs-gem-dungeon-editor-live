@@ -5,6 +5,7 @@
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
+use crate::bond::Yard;
 use crate::building::SIDES;
 use crate::ether::Grain;
 use crate::faces::{OVER, Spot};
@@ -56,16 +57,19 @@ impl World {
     fn wall_dies(&mut self, f: Face, at: &Cells, kills: impl Fn(Stuff) -> bool) {
         // Where nothing ever grew there is nothing to look for.
         if self.floor.greens((f.0.1 * self.floor.w + f.0.0) as usize).is_none() { return; }
-        for (j, k, _, _, share) in self.joints_over(f, at) {
-            if share > 0. && k.grown.is_some_and(|g| kills(g.0)) { self.joint_dies(&j); }
+        for (j, k, ..) in self.joints_over(f, at) {
+            if k.grown.is_some_and(|g| kills(g.0)) { self.joint_dies(&j); }
         }
     }
     /// Every joint that shows on that side of a wall, with what its years have made of it, how damp both its sides are where the
-    /// wall is wettest along it, and the share of it that lies under `at`.
-    fn joints_over(&self, ((x, y), side): Face, at: &Cells) -> Vec<(Meets, Joint, Side, Side, f32)> {
+    /// wall is wettest along it, and the share of it that lies under `at`. Those of which nothing does are left out.
+    fn joints_over(&mut self, ((x, y), side): Face, at: &Cells) -> Vec<(Meets, Joint, Side, Side, f32)> {
         let foot = self.floor.ground_at(x as f32 + 0.5 + SIDES[side].0 as f32, y as f32 + 0.5 + SIDES[side].1 as f32);
         let (fx, fy) = (x as f32, y as f32);
-        let s = self.floor.stands_in([fx - 0.5, fy - 0.5, foot], [fx + 1.5, fy + 1.5, foot + HIGHEST], false);
+        // Faces beside each other are of the same stones, and so is a wall that is kept because of one: they are laid out once.
+        let had = std::mem::take(&mut self.floor.walls.laid);
+        let mut yard = Yard::with(&self.floor, had);
+        let mut s = self.floor.stands_among(&mut yard, [fx - 0.5, fy - 0.5, foot], [fx + 1.5, fy + 1.5, foot + HIGHEST], false);
         let (on, along) = if SIDES[side].0 != 0 { (0, 1) } else { (1, 0) };
         // How far in from the face it still gets.
         let near = |p: &Piece| { let face = [fx, fy][on] + if SIDES[side].0 + SIDES[side].1 > 0 { 1. } else { 0. }; p.from[on] < face + 0.01 && p.to[on] > face - 0.01 };
@@ -74,16 +78,25 @@ impl World {
         let cell = |v: f32| (((v - [fx, fy][along]) * c).floor().larger(0.) as usize).smaller(last);
         let over = |j: &Meets| cell(j.from[along] + 0.01)..=cell(j.upto[along] - 0.01).larger(cell(j.from[along] + 0.01));
         let up = |j: &Meets| { let low = ((j.from[2] + 0.01) * c).floor() as i16; low..=(((j.upto[2] - 0.01) * c).floor() as i16).larger(low) };
-        self.floor.aged(&s).into_iter().zip(&s.joints).filter_map(|(a, j)| {
+        // Each joint ages by itself, so only those that count are asked for their years.
+        let shares: Vec<(Meets, f32)> = std::mem::take(&mut s.joints).into_iter().filter_map(|j| {
             let (p, q) = (s.piece(j.of)?, s.piece(j.to?)?);
             // It is told of from both sides, and in the tile where it lies.
             let mid = [0, 1].map(|k| ((j.from[k] + j.upto[k]) / 2.).floor() as i32);
             if p.id > q.id || mid[along] != [x, y][along] || p.kind != Kind::Laid || q.kind != Kind::Laid || !near(p) || !near(q) { return None; }
-            let (hit, all) = up(j).flat_map(|u| over(j).map(move |k| (u, k as u8))).fold((0, 0), |n, k| (n.0 + at.contains(&k) as u32, n.1 + 1));
+            let (hit, all) = up(&j).flat_map(|u| over(&j).map(move |k| (u, k as u8))).fold((0, 0), |n, k| (n.0 + at.contains(&k) as u32, n.1 + 1));
+            (hit > 0).then(|| (j, hit as f32 / all as f32))
+        }).collect();
+        s.joints = shares.iter().map(|(j, _)| *j).collect();
+        let aged = self.floor.aged_in(&mut yard, &s);
+        let out = aged.into_iter().zip(shares).filter_map(|(a, (j, share))| {
+            let (a, p, q) = (a?, s.piece(j.of)?, s.piece(j.to?)?);
             let z = (j.from[2] + j.upto[2]) / 2.;
-            let damp = |p: &Piece| (p.of, over(j).map(|k| self.face_damp(p.of, (x, y), side, (k as f32 + 0.5) / c, z)).fold(Damp::rest(p.of), |a, b| if b.wet > a.wet { b } else { a }));
-            Some((*j, a?, damp(p), damp(q), hit as f32 / all as f32))
-        }).collect()
+            let damp = |p: &Piece| (p.of, over(&j).map(|k| self.face_damp(p.of, (x, y), side, (k as f32 + 0.5) / c, z)).fold(Damp::rest(p.of), |a, b| if b.wet > a.wet { b } else { a }));
+            Some((j, a, damp(p), damp(q), share))
+        }).collect();
+        self.floor.walls.laid = yard.laid;
+        out
     }
     /// The face of a wall that was damp has frozen: once, and as much of it as there is rime on.
     fn wall_freezes(&mut self, f: Face, rimed: &Cells) {

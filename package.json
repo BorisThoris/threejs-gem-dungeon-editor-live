@@ -18,6 +18,9 @@
         "film": "cargo run -p gem_dungeon --release --example capture -- film project-media/.captures/run.mp4 --seed 7 --from 4 --seconds 32",
         "film:ether": "cargo run -p gem_dungeon --release --example capture -- lab project-media/.captures --script project-media/ether.lab --no-hud",
         "test": "python3 scripts/test-ether.py smoke",
+        "tasks": "node scripts/tasks.mjs",
+        "test:compare": "node scripts/compare-tests.mjs",
+        "test:tools": "node --test scripts/tasks.test.mjs scripts/compare-tests.test.mjs",
         "test:cost": "python3 scripts/test-cost.py",
         "test:repro": "python3 scripts/test-repro.py",
         "test:case": "python3 scripts/test-ether.py case",
@@ -46,6 +49,7 @@
         "icons:check": "node scripts/generate-app-icons.mjs --check",
         "trailers": "node scripts/build-project-trailers.mjs",
         "trailers:check": "node scripts/build-project-trailers.mjs --check",
+        "rig": "node scripts/weapon-rig.mjs",
         "test:media": "node --test scripts/project-media.test.mjs",
         "test:media:e2e": "node scripts/project-media.e2e.mjs"
     },

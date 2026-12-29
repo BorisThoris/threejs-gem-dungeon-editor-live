@@ -1,10 +1,12 @@
 //! The bag and the finds move in the picture. The world still owns every transfer.
-use crate::{camera::Camera, grains::Grains, hands::Hands, level::Level};
-use gem_core::{Act, Phase, World, ether::Body, lying, tuning::bags::{BOTTOM, EACH, WIDE, DEEP}};
-use gem_matter::{Figure, R, V, aim, pitch, plan, roll, yaw};
+use crate::{camera::Camera, grains::Grains, hands::Hands, level::Level, pack_hand::{self, LIES, LIFTS, PackHand}};
+use gem_core::{Act, Phase, World, ether::Body, lying, tuning::bags::{EACH, WIDE, DEEP}};
+use gem_matter::{Figure, R, V, pitch, plan, roll, yaw};
 
-use gem_ui::PUT_ON;
+use gem_ui::{PUT_ON, Reach};
 const SETTLE: f32 = 0.32;
+/// How far something leans that has just been let go of, in radians, and as much while it is still held.
+const LEANS: f32 = 0.32;
 const DRAW_LOOK: (f32, f32) = (0.18, 0.64);
 type Pocket = Option<(usize, Figure, V)>;
 
@@ -25,7 +27,7 @@ impl Bag {
         for (body, place) in w.satchel_holds(id) {
             let Some((what, _, _)) = w.goods_lie(body) else { continue };
             let Some((x, y)) = w.satchel_spot(id, place) else { continue };
-            pockets[place] = Some((body, what, V(x, y, BOTTOM + 0.09)));
+            pockets[place] = Some((body, what, V(x, y, LIES)));
         }
         Some(Self { id, mid, turn, face: w.floor.things[id].face, pockets, arm: w.satchel_arm(id) })
     }
@@ -56,6 +58,7 @@ pub(crate) struct PackMotion {
     carry: Option<Carry>,
     drawing: Option<(usize, f32)>,
     drops: Vec<Settle>,
+    hand: PackHand,
 }
 
 fn ease(t: f32) -> f32 { let t = t.clamp(0., 1.); t * t * (3. - 2. * t) }
@@ -63,7 +66,7 @@ fn ease(t: f32) -> f32 { let t = t.clamp(0., 1.); t * t * (3. - 2. * t) }
 impl PackMotion {
     pub fn follow(&mut self, w: Option<&World>, focus: Option<(usize, f32)>, reset: bool, dt: f32) {
         let Some(w) = w.filter(|w| !reset && w.phase == Phase::Play && w.player.act != Act::Dead) else {
-            *self = Self::default();
+            *self = Self { hand: std::mem::take(&mut self.hand), ..Self::default() };
             return;
         };
         let worn = w.player.wears_satchel();
@@ -102,6 +105,7 @@ impl PackMotion {
                 let from = old.pockets.iter().flatten().find(|p| p.0 == body).map_or(entry, |p| p.2);
                 // Interrupted moves continue from the visible pose.
                 let from = self.drops.iter().find(|d| d.body == body).map_or(from, |d| settled(d).0);
+                let from = self.hand.put(body, j).unwrap_or(from);
                 self.drops.retain(|d| d.body != body);
                 self.drops.push(Settle { body, from, place, age: 0. });
             }
@@ -110,11 +114,25 @@ impl PackMotion {
         self.looked = focus.is_some();
     }
 
+    /// The glove goes where the interface has it. This comes after `follow`, and with reduced motion too: then it is there at once.
+    pub fn reaches(&mut self, w: Option<&World>, focus: Option<(usize, f32)>, reach: Option<Reach>, reset: bool, calm: bool, dt: f32) {
+        let (Some(w), Some((bag, _))) = (w.filter(|w| !reset && w.phase == Phase::Play && w.player.act != Act::Dead), focus) else {
+            self.hand = PackHand::default();
+            return;
+        };
+        let Some((body, from)) = self.hand.follow(w, bag, reach, calm, dt) else { return };
+        // Let go of and not put anywhere, it goes back into its own pocket.
+        if !calm && let Some(&(_, _, place)) = self.beside.as_ref().and_then(|b| b.pockets.iter().flatten().find(|p| p.0 == body)) {
+            self.drops.retain(|d| d.body != body);
+            self.drops.push(Settle { body, from, place, age: 0. });
+        }
+    }
+
     pub fn carrying(&self) -> bool { self.carry.is_some() }
     pub fn drawing_from(&self) -> Option<usize> { self.drawing.map(|(id, _)| id) }
 
     pub fn covers(&self, id: usize) -> bool {
-        self.carry.as_ref().is_some_and(|c| c.bag.id == id || c.bag.pockets.iter().flatten().any(|p| p.0 == id))
+        self.hand.has() == Some(id) || self.carry.as_ref().is_some_and(|c| c.bag.id == id || c.bag.pockets.iter().flatten().any(|p| p.0 == id))
     }
 
     pub fn look(&self, cam: &mut Camera, w: Option<&World>) {
@@ -132,6 +150,12 @@ impl PackMotion {
     pub fn pocket(&self, id: usize, at: V, face: f32, what: Figure) -> (V, R) {
         let (at, wobble) = self.drops.iter().find(|d| d.body == id).map_or((at, 0.), settled);
         (at, pocket_turn(face, what, wobble))
+    }
+
+    /// The glove over that satchel, when it is looked into.
+    pub fn draw_hand(&self, bag: usize, cam: &Camera, level: &Level, w: &World, hands: &mut Hands, out: &mut Grains) {
+        let t = &w.floor.things[bag];
+        self.hand.draw(w, bag, V(cam.right[0], cam.right[1], cam.right[2]), level.ground_at(t.x, t.y), |what| pocket_turn(t.face, what, LEANS), hands, out);
     }
 
     pub fn draw(&self, cam: &Camera, level: &Level, w: &World, hands: &mut Hands, out: &mut Grains) {
@@ -161,15 +185,7 @@ impl PackMotion {
         for (side, what) in [(-1., Figure::ArmSatchelLeft), (1., Figure::ArmSatchelRight)] {
             let grip = mid + tip.go(V(0.37, -side * 0.52, 0.21) - centre);
             let hand = grip + (-forward * 0.68 + right * (side * 0.25) + V(0., 0., -0.12)) * (1. - reach);
-            let turn = aim(V(0., 0., 1.), forward - right * (side * 0.24));
-            let sleeve = V(0., 0., -0.27);
-            let scale = 0.73;
-            let turn = R((turn.0 + sleeve) * scale, turn.1 * scale, turn.2 * scale);
-            let body = hands.arm(what, None, &w.player, 0);
-            out.body(0xff00_0000 | what as u32, what, body, 0., 0., 0., |parts, _| {
-                gem_matter::pose(what, gem_matter::Act::Idle, 0., parts);
-                for part in parts { part.at = hand + turn.go(part.at); part.turn = turn.then(part.turn); }
-            });
+            pack_hand::glove(what, hand, forward - right * (side * 0.24), w, hands, out);
         }
     }
 }
@@ -184,12 +200,12 @@ fn pocket_turn(face: f32, what: Figure, wobble: f32) -> R {
 
 fn settled(d: &Settle) -> (V, f32) {
     let t = (d.age / SETTLE).clamp(0., 1.);
-    let bounce = if t < 0.48 { 0.20 * (1. - (t / 0.48).powi(2)) }
+    let bounce = if t < 0.48 { LIFTS * (1. - (t / 0.48).powi(2)) }
         else { 0.045 * (std::f32::consts::PI * (t - 0.48) / 0.52).sin() * (1. - t) };
-    (d.from.lerp(d.place, ease(t / 0.68)) + V(0., 0., bounce), (1. - t) * (t * 13.).cos() * 0.32)
+    (d.from.lerp(d.place, ease(t / 0.68)) + V(0., 0., bounce), (1. - t) * (t * 13.).cos() * LEANS)
 }
 
-fn prop(out: &mut Grains, what: Figure, mid: V, turn: R) {
+pub(crate) fn prop(out: &mut Grains, what: Figure, mid: V, turn: R) {
     out.body(0, what, &Body::default(), 0., 0., 0., |parts, _| lying::posed(what, mid, turn, parts));
 }
 
@@ -237,6 +253,57 @@ mod tests {
         motion.follow(Some(&w), None, false, PUT_ON);
         assert!(!motion.carrying());
         assert_eq!(w.player.at(7), Some(Item::Healing));
+    }
+
+    #[test]
+    fn the_hand_holds_the_find_and_its_pocket_is_empty() {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        w.lab_stand(6.5, 7.5);
+        w.player.items = vec![Item::Rattle, Item::Rattle, Item::Rattle, Item::Rattle, Item::Healing];
+        (w.player.gaps, w.player.slots) = (0, 16);
+        w.step(&Input { aim: Some(0.), bag: true, ..Default::default() });
+        let id = w.open_pack().unwrap();
+        let body = w.satchel_holds(id)[0].0;
+        let focus = Some((id, 1.));
+        let dt = 1. / 60.;
+        for calm in [false, true] {
+            let mut motion = PackMotion::default();
+            let frame = |motion: &mut PackMotion, w: &World, over, holds, dt| {
+                motion.follow(Some(w), focus, calm, dt);
+                motion.reaches(Some(w), focus, Some(Reach { over, holds }), false, calm, dt);
+            };
+            let own = Some((Item::Healing, Some(0)));
+            let spot = |w: &World, place| { let (x, y) = w.satchel_spot(id, place).unwrap(); V(x, y, LIES) };
+            frame(&mut motion, &w, Some(0), None, dt);
+            assert!(!motion.covers(body), "an empty hand takes nothing");
+            frame(&mut motion, &w, Some(0), own, dt);
+            assert!(motion.covers(body) && !motion.covers(id), "its pocket is empty");
+            assert_eq!(motion.hand.put(body, 0), Some(spot(&w, 0)), "and the hand has it");
+
+            frame(&mut motion, &w, Some(6), own, dt);
+            let at = motion.hand.put(body, 6).unwrap();
+            assert_eq!((at - spot(&w, 6)).len() < 1e-4, calm, "it travels, unless motion is reduced");
+            frame(&mut motion, &w, Some(6), own, 1.);
+            assert!((motion.hand.put(body, 6).unwrap() - spot(&w, 6)).len() < 1e-4 && motion.covers(body));
+            frame(&mut motion, &w, None, own, dt);
+            assert!(motion.covers(body), "over the belt it is not in its pocket either");
+
+            // In a party the world hears of it a few steps later. Until then it is in the hand and not back where it was.
+            let mut w = w.clone();
+            for _ in 0..4 { frame(&mut motion, &w, Some(6), None, dt); assert!(motion.covers(body)); }
+            let had = motion.hand.put(body, 6).unwrap();
+            assert!(w.move_in_pack(id, 4, 10, Item::Healing));
+            frame(&mut motion, &w, Some(6), None, dt);
+            assert!(!motion.covers(body), "it stands in the new pocket");
+            assert_eq!(motion.drops.iter().map(|d| (d.body, d.from)).collect::<Vec<_>>(), if calm { vec![] } else { vec![(body, had)] });
+
+            // What is let go of over its own pocket is in it.
+            frame(&mut motion, &w, Some(6), Some((Item::Healing, Some(6))), dt);
+            assert!(motion.covers(body));
+            frame(&mut motion, &w, Some(6), None, dt);
+            assert!(!motion.covers(body));
+        }
     }
 }
 

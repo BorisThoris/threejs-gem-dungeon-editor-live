@@ -89,7 +89,7 @@ impl World {
                 let at = self.power_spot();
                 match power { Power::Set => self.set_still(Cold::set(at), SET_SECS), Power::Draw => self.draw_in(at), Power::Mend => self.make_whole(at) }
                 self.player.ether -= power.cost();
-                self.events.push(Event { kind: Ev::Worked, x: at.x, y: at.y, h: 0.4, n: power as usize as f32, ..Default::default() });
+                self.events.push(Event::worked(self.seated(), false, power as usize, at.x, at.y));
                 self.noise(x, y, WORK_HEARD, true);
             }
             Err(why) => { self.emit(Ev::Deny, x, y, 0.); self.say(why); }
@@ -202,7 +202,7 @@ impl World {
         if m.body.skin.is_empty() { m.body = Body::of(f, true, m.body.rev); }
         m.body.douse();
         m.body.leak = 0.;
-        for i in 0..m.body.skin.len() { let s = m.body.skin[i]; if s.held && meet(s.stuff, Stuff::Water) == Some((Meet::Temper, true)) { m.body.warms(i, 0, BRITTLE); } }
+        for i in 0..m.body.skin.len() { let s = m.body.skin[i]; if s.held && gem_matter::laws::cracks_in(s.stuff) { m.body.warms(i, 0, BRITTLE); } }
         for i in 0..m.body.skin.len() { m.body.rime(p, i, true); }
         self.change_chilled(m);
         // The Warden and the Crown have braced themselves against worse.
@@ -431,6 +431,7 @@ impl World {
         self.clear_tile(x, y);
         self.wall_forget(x, y);
         self.floor.close_up(k);
+        self.gas_shut(k);
         self.sim.dirty = true;
     }
     /// Its bonds grow again, and what they are made of is the ether that was paid.

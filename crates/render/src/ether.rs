@@ -12,6 +12,7 @@ use crate::level::Level;
 use bytemuck::{Pod, Zeroable};
 use gem_core::map::MobKind;
 use gem_core::places::PlaceId;
+use gem_core::powers::Verb;
 use gem_core::{Ev, Event, World};
 use gem_core::props::stance;
 use gem_core::tuning::crown::GAP_DEEP;
@@ -58,6 +59,7 @@ fn manner(a: Shown, b: Shown, calm: bool) -> Option<Manner> {
         (_, Won) => Manner::Rise,
         // A run begins, from the title or from the end of the last one.
         _ if moved && matches!(a.screen, Lost | Won) || a.floor.is_none() && b.floor.is_some() => Manner::Descend,
+        (Channel, _) | (_, Channel) => Manner::Rise,
         (Floor, _) | (_, Floor) => Manner::Drain,
         _ if moved => Manner::Drain,
         (Play, _) => Manner::Sag,
@@ -75,7 +77,7 @@ pub struct Now<'a> {
     pub fine: u32, pub calm: bool, /// A machine that would rather move blocks of four.
     pub weak: bool, /// Where a charge is running through the wet.
     pub struck: &'a [(f32, f32)], /// What came out of the walls just now.
-    pub broke: &'a [crate::broke::Bit], pub dt: f32,
+    pub broke: &'a [crate::broke::Bit], pub dt: f32, pub alpha: f32,
 }
 
 // ------------------------------------------------------------------ motes
@@ -110,6 +112,61 @@ const GEM: [[u8; 3]; 3] = [[124, 226, 214], [226, 255, 248], [44, 132, 146]];
 const BRASS: [[u8; 3]; 3] = [[255, 210, 110], [255, 236, 170], [196, 140, 60]];
 /// About as big as a grain.
 const BIT: Stuff = Stuff { rgb: ETHER, glow: 0., size: 3, life: 0.9, wait: 0. };
+
+// ------------------------------------------------------------------ what a power looks like
+/// What it costs comes out of the vessel in so many pixels, and so many more show what it does.
+const COST: usize = 16;
+const SIGN: usize = 54;
+/// How soon the air stops them, a second. Thrown at the length of their way times this, they come to rest at the end of it.
+const STOPS: f32 = 6.;
+/// Where a power works: the place on the floor, which way is right and which is on from there, both level, and where the hand is.
+#[derive(Clone, Copy)]
+struct Mark { at: V3, side: (f32, f32), on: (f32, f32), hand: V3 }
+impl Mark {
+    /// So far to the right, on and up, as a way through the world.
+    fn way(&self, p: V3) -> V3 { [self.side.0 * p[0] + self.on.0 * p[1], self.side.1 * p[0] + self.on.1 * p[1], p[2]] }
+    fn put(&self, p: V3) -> V3 { let w = self.way(p); std::array::from_fn(|i| self.at[i] + w[i]) }
+}
+/// One pixel of it: thrown at a speed, or sent to a place.
+struct Fleck { at: V3, s: Stuff, goes: Goes }
+enum Goes { Thrown(V3, Throw), Sent(V3) }
+
+/// Each power has a shape and a movement of its own, so that nobody needs its colour to know it. Where nothing may fly, the shape
+/// stands there for a moment, and that is all. `roll` gives 0 to 1.
+fn signs(v: Verb, m: &Mark, calm: bool, roll: &mut impl FnMut() -> f32, out: &mut Vec<Fleck>) {
+    let hue = gem_core::make::inlaid(v);
+    let hues = [hue, hue.map(|c| c + (255 - c) / 3), hue.map(|c| c - c / 4)];
+    for i in 0..SIGN {
+        let (k, turn) = ((i as f32 + 0.5) / SIGN as f32, if i % 2 == 0 { 1. } else { -1. });
+        let mut span = |a: f32, b: f32| a + (b - a) * roll();
+        // Where it is first and where it comes to rest: to the right, on, and up from the floor.
+        let (from, to): (V3, V3) = match v {
+            // A ring that closes, and then stands still.
+            Verb::Set => { let ((s, c), up) = ((k * 2. * PI).sin_cos(), span(0.08, 0.2)); ([c * 0.95, s * 0.95, up], [c * 0.42, s * 0.42, up]) }
+            // A wedge with its point to whoever draws. It flies to the hand.
+            Verb::Draw => { let d = span(0., 1.); let p = [span(-0.4, 0.4) * d, 1.1 * d - 0.9, span(0.1, 0.2)]; (p, p) }
+            // Stitches across a seam, from above and from below in turn.
+            Verb::Mend => { let x = (k - 0.5) * 1.2; ([x, -0.25, 0.55 - turn * 0.5], [x, -0.25, 0.55 + turn * 0.1]) }
+            // A tongue that rises to a point.
+            Verb::Stoke => { let ((s, c), r) = (span(-PI, PI).sin_cos(), 0.35 * (1. - k)); ([c * 0.35, s * 0.35, 0.05], [c * r, s * r, 0.2 + 1.1 * k]) }
+            // A fan, thrown open away from the hand.
+            Verb::Thrust => { let (a, up) = (span(-0.6, 0.6), span(0.1, 0.45)); ([a * 0.35, -0.35, up], [a.sin() * 1.1, a.cos() * 1.1 - 0.1, up]) }
+            // A lump that comes in two and falls.
+            Verb::Loose => ([span(-0.16, 0.16), span(-0.16, 0.16), span(0.35, 0.7)], [turn * span(0.3, 0.75), span(-0.4, 0.4), 0.03]),
+        };
+        let s = Stuff { rgb: hues[(span(0., 3.) as usize).min(2)], glow: if calm { 0.7 } else { 1. }, size: 3, life: 0.7, wait: 0. };
+        out.push(if calm { Fleck { at: m.put(to), s, goes: Goes::Thrown([0.; 3], Throw { fall: 0., drag: 0., floor: m.at[2], wander: 0. }) } }
+            else if v == Verb::Draw { Fleck { at: m.put(from), s: Stuff { life: span(0.36, 0.48), wait: 0.15 * k, ..s }, goes: Goes::Sent(m.hand) } }
+            else {
+                let falls = v == Verb::Loose;
+                let mut speed = m.way(std::array::from_fn(|i| (to[i] - from[i]) * STOPS));
+                if falls { speed[2] = 0.9; }
+                Fleck { at: m.put(from), s: Stuff { life: span(0.7, 0.95), ..s }, goes: Goes::Thrown(speed, Throw { fall: if falls { 9. } else { 0. }, drag: STOPS, floor: m.at[2], wander: 0. }) }
+            });
+    }
+}
+/// What happened is told in pixels that fly. Where nothing may, only what a power did is still shown, since nothing else shows it.
+fn told(kind: Ev, calm: bool) -> bool { !calm || kind == Ev::Worked }
 
 /// Instances written once, where the oldest were. What is alive is one stretch of it, or two when it wraps.
 struct Ring { buf: Buffer, new: Vec<Mote>, death: Vec<f32>, head: usize, tail: usize }
@@ -333,12 +390,13 @@ impl Ether {
                 }
             }
         }
-        for m in w.mobs.iter().filter(|m| !m.gone && m.body.hot > 0 && near(m.x, m.y)) {
+        for m in w.mobs.iter().filter(|m| !m.gone && m.body.hot > 0) {
+            let at = w.drawn_mob_at(m, now.alpha).at;
+            if !near(at.0, at.1) { continue; }
             let size = gem_matter::plan(m.figure()).size;
-            let g = now.level.ground_at(m.x, m.y);
             let n = self.due((m.body.hot as f32).min(150.) * 0.9, dt);
             let up = size.1 * self.unit();
-            self.spray(n, [m.x, m.y, g + m.h + up], size.0 * 0.4, 0.3, 0.3, Kind::Flame, &FIRE, 1., (0.9, 1.8));
+            self.spray(n, [at.0, at.1, at.2 + m.h - w.mire.mob(m) + up], size.0 * 0.4, 0.3, 0.3, Kind::Flame, &FIRE, 1., (0.9, 1.8));
         }
         // Furniture burns where the fire has got to in it.
         for p in w.props.iter().filter(|p| p.body.hot > 0) {
@@ -378,6 +436,12 @@ impl Ether {
         let ahead = |far: f32, right: f32, up: f32| -> V3 { std::array::from_fn(|i| cam.eye[i] + cam.fwd[i] * far + cam.right[i] * right + cam.up[i] * up) };
         let here = End::World([e.x, e.y, g + e.h]);
         match e.kind {
+            Ev::Crossed => {
+                let (x, y) = gem_core::courtyard_ward::COURTYARD_SOCKET;
+                let from = End::World([x, y, now.level.ground_at(x, y) + 0.38]);
+                self.stream(28, from, here, &[[239, 188, 108], ETHER, ETHER], 0.28,
+                    Stuff { glow: 0.72, life: 0.42, size: 2, ..BIT }, Bend { pop: [0.07, 0.07, 0.4], bend: 0.12, turns: Turn::Never });
+            }
             // One grain through the glass: 0 into the vessel, 1 into the purse, 2 out of the vessel to whoever pulls, 3 to the blade it may be bound to. It comes at
             // speed and goes on at speed.
             Ev::Grain => {
@@ -394,8 +458,20 @@ impl Ether {
             // What the Warden had taken comes home, when it is made to let go. Anything else came as grains.
             Ev::Unravel if e.mob == Some(MobKind::Warden) => self.stream((e.n * 5.).clamp(30., 300.) as usize, here, glass(a.ether), &[ETHER, [255, 170, 90], ETHER], 0.12, Stuff { glow: 0.8, life: 0.4, ..BIT }, Bend { pop: [0.6; 3], bend: 0.22, turns: Turn::Into }),
             Ev::EtherShot => self.stream(40, glass(a.ether), End::World(ahead(0.9, 0.14, -0.16)), &[ETHER; 3], 0.07, Stuff { life: 0.15, glow: 1., size: 2, ..BIT }, Bend { pop: [8., 6., 0.], bend: 0.15, turns: Turn::Never }),
-            // What a power costs goes to where it works, and is seen to go.
-            Ev::Worked => self.stream(70, glass(a.ether), here, &[ETHER; 3], 0.1, Stuff { life: 0.35, glow: 1., size: 2, ..BIT }, Bend { pop: [14., 10., 0.], bend: 0.2, turns: Turn::From }),
+            // What a power costs goes to where it works, and is seen to go. What it does there has a shape of its own.
+            Ev::Worked => if let Some(v) = Verb::ALL.get(e.n as usize) {
+                if !now.calm { self.stream(COST, glass(a.ether), here, &[ETHER; 3], 0.1, Stuff { life: 0.35, glow: 1., size: 2, ..BIT }, Bend { pop: [14., 10., 0.], bend: 0.2, turns: Turn::Never }); }
+                // A staff in the ground works the way it was set, whichever way its owner looks by now.
+                let set = now.world.and_then(|w| w.planted_staff()).filter(|f| (f.0 - e.x).hypot(f.1 - e.y) < 0.01);
+                let on = set.map_or((side.1, -side.0), |f| (f.2.cos(), f.2.sin()));
+                let mark = Mark { at: [e.x, e.y, g], side: (-on.1, on.0), on, hand: ahead(0.9, 0.14, -0.16) };
+                let mut flecks = Vec::with_capacity(SIGN);
+                signs(*v, &mark, now.calm, &mut || self.unit(), &mut flecks);
+                for f in flecks { match f.goes {
+                    Goes::Thrown(speed, t) => self.throw(f.at, speed, f.s, t),
+                    Goes::Sent(to) => { let bend = self.span(-0.12, 0.12); self.send(End::World(f.at), End::World(to), f.s, Bend { bend, ..Bend::default() }); }
+                } }
+            },
             Ev::BladeLit => self.stream(36, End::World([e.x + cam.fwd[0], e.y + cam.fwd[1], g + 1.1]), End::World(ahead(0.8, 0.32, -0.05)), &FIRE, 0.14, Stuff { life: 0.3, glow: 1., size: 2, ..BIT }, Bend { pop: [0.3; 3], bend: 0.3, turns: Turn::Never }),
             Ev::ThiefTakes => self.stream(40, glass(a.gems), End::World([e.x, e.y, g + 0.9]), &GEM, 0.14, Stuff { glow: 0.6, life: 0.45, ..BIT }, Bend { pop: [12., 12., 0.], bend: 0.25, turns: Turn::Never }),
             Ev::Buy => self.stream((24. * e.n.clamp(1., 5.)) as usize, glass(a.gems), End::World(ahead(1.1, 0., -0.35)), &GEM, 0.2, Stuff { glow: 0.6, life: 0.45, size: 2, ..BIT }, Bend { pop: [12., 12., 0.], bend: 0.25, turns: Turn::Never }),
@@ -483,6 +559,8 @@ impl Ether {
         let size = match &self.vats { Some(v) if v.size != targets.size => Size::Other, Some(v) if v.div == targets.div => Size::Same, _ => Size::Anew };
         if size != Size::Same { self.vats = Some(self.vats(gpu, targets)); }
 
+        let departing = now.ui.plane.as_ref().is_some_and(|p| p.departure.is_some());
+        let in_plane = now.ui.plane.is_some() && !departing;
         let shown = Shown { screen: now.ui.screen, floor: now.world.map(|w| (w.seed, w.floor.place)) };
         if shown.floor != self.curtain.was.floor { self.world.clear(); self.glass.clear(); }
         // Through a hole one goes with open eyes.
@@ -490,13 +568,19 @@ impl Ether {
             if seed == w.seed && w.links().joins(from, w.floor.place) { self.curtain.was.floor = shown.floor; }
         }
         let was = self.curtain.was;
-        let (how, begun) = self.curtain.on(shown, (now.level.pages.built, now.level.pages.bare), size, now.calm, now.dt);
+        // The delver's own crossing is already drawn in the courtyard. The plane builds none of the floor's usual stones.
+        if departing && !now.calm {
+            self.curtain.was = shown;
+            self.curtain.pour = None;
+            self.curtain.left = 0.;
+        }
+        let (how, begun) = self.curtain.on(shown, (now.level.pages.built, now.level.pages.bare && !in_plane && !departing), size, now.calm || in_plane, now.dt);
         // A fade is heard as what it stands in for.
         if let Some(how) = how { self.begun = Some((manner(was, shown, false).unwrap_or(how).kind(), how.long())); }
         if begun { self.begin(targets.size, now); }
         self.advance(gpu, targets.size, now);
 
-        if !now.calm { for e in events { self.event(e, now); } }
+        for e in events.iter().filter(|e| told(e.kind, now.calm)) { self.event(e, now); }
         if let Some(w) = now.world { self.sources(w, now); }
         self.world.send(&gpu.queue, self.clock);
         self.glass.send(&gpu.queue, self.clock);
@@ -647,6 +731,69 @@ mod tests {
         }
         println!("{wood} of wood and {stone} of stone, {waited} pictures at the most");
         assert!(wood > 1 && stone > 1);
+    }
+    /// The pixels of a power that works at the origin, with the hand two steps back from it.
+    fn worked(v: Verb, calm: bool) -> Vec<Fleck> {
+        let (mut out, mut dice) = (vec![], 7u32);
+        let mut roll = || { dice = dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); (dice >> 8) as f32 / 16_777_216. };
+        signs(v, &Mark { at: [0.; 3], side: (1., 0.), on: (0., 1.), hand: [0., -2., 1.4] }, calm, &mut roll, &mut out);
+        out
+    }
+    /// Where one is so many seconds after it was born, as the shader has it but for the bounce.
+    fn gone(f: &Fleck, t: f32) -> V3 {
+        match &f.goes {
+            Goes::Sent(to) => { let u = (t / f.s.life).min(1.); std::array::from_fn(|i| f.at[i] + (to[i] - f.at[i]) * u) }
+            Goes::Thrown(v, w) => {
+                let slow = if w.drag > 0. { (1. - (-w.drag * t).exp()) / w.drag } else { t };
+                let up = if w.fall > 0. { (v[2] * t - 0.5 * w.fall * t * t).max(w.floor - f.at[2]) } else { v[2] * slow };
+                [f.at[0] + v[0] * slow, f.at[1] + v[1] * slow, f.at[2] + up]
+            }
+        }
+    }
+    /// How far on and how high they are on the whole, and how far apart to the sides, along the way and in height. Never their colour.
+    fn shape(of: &[Fleck], t: f32) -> [f32; 5] {
+        let at: Vec<V3> = of.iter().map(|f| gone(f, t)).collect();
+        let mean = |k: &dyn Fn(&V3) -> f32| at.iter().map(k).sum::<f32>() / at.len() as f32;
+        let mid: V3 = std::array::from_fn(|i| mean(&|p| p[i]));
+        let wide: V3 = std::array::from_fn(|i| mean(&|p| (p[i] - mid[i]).abs()));
+        [mid[1], mid[2], wide[0], wide[1], wide[2]]
+    }
+    fn all_apart(shapes: &[[f32; 5]]) {
+        for (i, a) in shapes.iter().enumerate() { for b in &shapes[i + 1..] {
+            assert!(a.iter().zip(b).any(|(a, b)| (a - b).abs() > 0.15), "two powers look alike: {a:?} and {b:?}");
+        } }
+    }
+    #[test]
+    fn six_powers_leave_six_pictures() {
+        let all = Verb::ALL.map(|v| worked(v, false));
+        for (v, of) in Verb::ALL.into_iter().zip(&all) {
+            assert!(!of.is_empty() && COST + of.len() <= 70, "{v:?}: {}", of.len());
+            assert!(of.iter().any(|f| f.s.rgb == gem_core::make::inlaid(v)), "{v:?} has the colour of its inlay");
+            let (a, b) = (shape(of, 0.), shape(of, 0.5));
+            let seen = match v {
+                Verb::Set => b[2] < a[2] * 0.6 && b[3] < a[3] * 0.6 && (b[1] - a[1]).abs() < 0.01,
+                Verb::Draw => of.iter().all(|f| (gone(f, 0.5)[1] + 2.).abs() < 0.01),
+                Verb::Mend => of.iter().all(|f| (gone(f, 0.)[2] - 0.55) * (gone(f, 0.5)[2] - 0.55) < 0.),
+                Verb::Stoke => b[1] > a[1] + 0.5,
+                Verb::Thrust => b[0] > a[0] + 0.8,
+                Verb::Loose => b[1] < a[1] - 0.3 && b[2] > a[2] + 0.3,
+            };
+            assert!(seen, "{v:?} goes from {a:?} to {b:?}");
+        }
+        all_apart(&all.map(|of| shape(&of, 0.5)));
+    }
+    #[test]
+    fn calm_still_shows_where_a_power_worked() {
+        assert!(told(Ev::Worked, true) && !told(Ev::Boom, true) && !told(Ev::Hurt, true) && told(Ev::Boom, false));
+        let all = Verb::ALL.map(|v| worked(v, true));
+        for (v, of) in Verb::ALL.into_iter().zip(&all) {
+            assert!(!of.is_empty(), "{v:?} is not seen");
+            for f in of {
+                assert!(gone(f, 0.) == gone(f, 0.5) && f.s.wait == 0. && f.s.life < 1., "{v:?} moves, or stays");
+                assert!(f.at[0].hypot(f.at[1]) < 1.2, "{v:?} is somewhere else: {:?}", f.at);
+            }
+        }
+        all_apart(&all.map(|of| shape(&of, 0.)));
     }
     /// What never comes is not waited for, whatever way it was to come; and where nothing is missing nothing is held back.
     #[test]

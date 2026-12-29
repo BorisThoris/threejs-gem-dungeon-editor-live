@@ -15,7 +15,7 @@ use gem_core::made::Made;
 use gem_core::map::{Biome, MobKind};
 use gem_core::nature::Bent;
 use gem_core::wounds::Ail;
-use gem_matter::{Can, Stuff, Zone, anatomy, bank::MEETINGS};
+use gem_matter::{Can, Stuff, Zone, anatomy, bank::{MEETINGS, Pair}};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Topic { Stuff(Stuff), Beast(MobKind), /// Something a blow can leave on the player.
@@ -62,7 +62,14 @@ fn stuff(s: Stuff, l: &Learnt) -> Page {
     let mut does: Vec<String> = says(s).into_iter().filter(|t| l.knows(s, t.0)).map(|t| t.1).collect();
     let mut more = Trait::ALL.into_iter().any(|t| t.shows(s) && !l.knows(s, t));
     let mut others: Vec<(&str, String)> = vec![];
-    for (i, (a, b, _)) in MEETINGS.iter().enumerate().filter(|(_, m)| concerns(s, m)) { if !l.met.contains(&(*a, *b)) { more = true; } else if s == *a { does.push(fact(i)); } else if s == *b { others.push((name(*a), fact(i)[name(*a).len()..].into())); } else { does.push(heading(&format!("{} leaves it on {}.", name(*a), name(*b)))); } }
+    let mut its: Vec<(Vec<String>, String)> = vec![];
+    for (a, b, _) in MEETINGS.iter().filter(|m| concerns(s, m)) { let i = Pair(*a, *b); if !l.met.contains(&(*a, *b)) { more = true; } else if s == *a { its.push((fact(i).split(name(*b)).map(String::from).collect(), name(*b).into())); } else if s == *b { others.push((name(*a), fact(i)[name(*a).len()..].into())); } else { does.push(heading(&format!("{} leaves it on {}.", name(*a), name(*b)))); } }
+    // What it does with several alike is one sentence, if that names them once.
+    while let Some((how, _)) = its.first().cloned() {
+        let to: Vec<String> = its.iter().filter(|i| i.0 == how).map(|i| i.1.clone()).collect();
+        its.retain(|i| i.0 != how);
+        if how.len() == 2 { does.push(how.join(&list(&to))); } else { does.extend(to.iter().map(|b| how.join(b))); }
+    }
     // What is true of several is said of one, and then who else.
     while let Some((who, what)) = others.first().cloned() {
         let too: Vec<String> = others.iter().skip(1).filter(|o| o.1 == what).map(|o| o.0.into()).collect();
@@ -153,10 +160,15 @@ mod tests {
                 if k.of(s) { l.did.push((s, k)); }
                 for (_, w) in all.iter().filter(|a| a.0 == k) { assert!(text(t, &l).contains(w.as_str()), "{s:?}: {w}"); }
             }
-            for (i, (a, b, _)) in MEETINGS.iter().enumerate().filter(|(_, m)| concerns(s, m)) {
+            for (a, b, _) in MEETINGS.iter().filter(|m| concerns(s, m)) {
+                let i = Pair(*a, *b);
                 let fact = |i| if s == *a || s == *b { fact(i) } else { format!("leaves it on {}.", name(*b)) };
-                // Or it is one of those it is true of as well.
-                let said = |l: &Learnt| text(t, l).contains(&fact(i)) || text(t, l).split(". ").any(|w| w.starts_with("So do") && w.contains(name(*a)));
+                // Or it is one of several in one sentence, or one of those it is true of as well.
+                let whole = fact(i);
+                let how: Vec<&str> = whole.split(name(*b)).collect();
+                let among = |w: &str| s == *a && how.len() == 2 && w.strip_prefix(how[0]).and_then(|w| w.strip_suffix(how[1].trim_end_matches('.')))
+                    .is_some_and(|all| all.split(", ").flat_map(|w| w.split(" and ")).any(|w| w == name(*b)));
+                let said = |l: &Learnt| text(t, l).contains(&fact(i)) || text(t, l).trim_end_matches('.').split(". ").any(among) || text(t, l).split(". ").any(|w| w.starts_with("So do") && w.contains(name(*a)));
                 assert!(t.page(&l).more && !said(&l), "{s:?} gives it away");
                 l.met.push((*a, *b));
                 assert!(said(&l), "{s:?}: {}", text(t, &l));

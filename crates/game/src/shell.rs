@@ -184,6 +184,7 @@ impl App {
         if !self.hands.playing { self.hands.puts_back(); }
         self.hands.bow = self.game.playing() && self.game.world.as_ref().is_some_and(|w| w.player.weapon == gem_core::Weapon::Bow);
         self.hands.bow_left = self.hands.bow && self.game.world.as_ref().is_some_and(|w| w.player.weapon_hand() == gem_core::wield::Hand::Left);
+        (self.hands.bars, self.hands.empties) = self.game.fewer();
         self.game.ui.raised = self.hands.raised();
         self.game.ui.throw_force = self.hands.throw_force();
         #[cfg(not(target_arch = "wasm32"))]
@@ -234,7 +235,7 @@ impl App {
             Ask::Settings => {}
             Ask::Print(t) => log(t),
             // The desk reads the records, where what was done without anybody listening stands as well.
-            Ask::Deed(_) | Ask::Which { .. } | Ask::Score { .. } | Ask::Today | Ask::Visit(_) | Ask::Party(_) => {}
+            Ask::Deed(_) | Ask::Which { .. } | Ask::Score { .. } | Ask::Today | Ask::Visit(_) | Ask::Party(_) | Ask::Market(_) => {}
         } }
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -244,15 +245,21 @@ impl App {
             let told = self.desk.frame(dt, g);
             let n = g.asks.len();
             self.friends.frame(&told, &mut self.desk, g);
+            for a in &g.asks {
+                if let Ask::Market(action) = a { self.desk.place.market_do(action.clone()); }
+            }
+            if let Some(market) = self.desk.place.market_view().filter(|m| **m != g.ui.market) { g.ui.market.clone_from(market); }
             // What has been said by now is written down; this is what they have to say.
             for a in &g.asks[n..] { if let Ask::Print(t) = a { log(t); } }
             // Nor to a window of the shop's own that comes up over the game.
             if self.desk.covered && !covered && g.world.is_some() && by_hand { g.paused = true; self.hands.let_go(); g.lost_focus(); }
         }
         if g.settings.fullscreen != self.full { self.full = g.settings.fullscreen; window.set_fullscreen(self.full.then_some(Fullscreen::Borderless(None))); }
-        self.sound.speech(g.speech());
+        self.sound.speech(if g.in_channel() { None } else { g.speech() });
         if !g.far.is_empty() { g.far.extend_from_slice(&g.events); }
-        self.sound.frame(g.world.as_ref(), g.shown_view(), if g.far.is_empty() { &g.events } else { &g.far }, g.paused, if by_hand { g.settings.volume } else { 0. }, g.settings.music, dt);
+        let (world, view, _, events) = g.picture();
+        let (view, events) = if g.in_channel() { (view, events) } else { (g.shown_view(), if g.far.is_empty() { events } else { &g.far[..] }) };
+        self.sound.frame(world, view, events, g.paused, if by_hand { g.settings.volume } else { 0. }, g.settings.music, dt);
         (gfx.lens, gfx.shown) = (g.lens(), g.shown());
         #[cfg(target_arch = "wasm32")]
         { gfx.idle = self.still > STILL; }
@@ -267,7 +274,7 @@ impl App {
         let result = {
             #[cfg(all(feature = "diagnostics", target_arch = "wasm32"))]
             let _frame = gem_matter::startup::span("render-frame");
-            injected.map_or_else(|| gfx.frame_all(g.world.as_mut(), g.view, g.alpha, dt, &g.events, &g.out, &g.settings), Ok)
+            injected.map_or_else(|| g.draws(gfx, dt), Ok)
         };
         #[cfg(target_arch = "wasm32")]
         if let Some(c) = &mut self.clock { c.end(); }

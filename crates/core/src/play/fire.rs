@@ -17,7 +17,7 @@ use crate::tuning::heat::BLADE_SEARS;
 use crate::tuning::*;
 use crate::wet::douses;
 use gem_matter::bank::{carries, sears};
-use gem_matter::{Meet, Stuff, meet};
+use gem_matter::{Stuff, laws::lights};
 use std::f32::consts::TAU;
 
 #[derive(Clone, Default)]
@@ -36,8 +36,8 @@ pub struct Fires {
     hold: Option<(f32, f32, f32, f32)>,
     /// Until when nothing more is set alight, and the gun is kept to hand for a charge.
     done: f32, keeps: f32,
-    /// The pillar it has been at.
-    bitten: Option<usize>,
+    /// The pillar it has been at, what there was of its neck when that was last looked at, and the most that one blow has taken of it.
+    bitten: Option<(usize, f32, f32)>,
     /// Where it stands to have somebody under the roof, and until when it does not think again.
     lure: Option<(f32, f32, f32)>,
 }
@@ -58,7 +58,6 @@ fn way(w: &World, x: f32, y: f32) -> f32 { (y - w.player.y).arctangent2(x - w.pl
 fn seen(w: &World, x: f32, y: f32) -> bool { clear(&w.floor, w.player.x, w.player.y, x, y, false) }
 fn tile(x: f32, y: f32) -> (i32, i32) { (x.floor() as i32, y.floor() as i32) }
 fn mid(t: (i32, i32)) -> (f32, f32) { (t.0 as f32 + 0.5, t.1 as f32 + 0.5) }
-fn takes_fire(s: Stuff) -> bool { meet(s, Stuff::Ember) == Some((Meet::Light, true)) }
 fn stands(f: &Floor, x: f32, y: f32) -> bool { f.tile(x, y).open() && f.flags[f.idx(x, y)] & SOLID == 0 }
 /// Somebody worth the trouble: on its feet or asleep, and not vermin.
 fn foe(m: &Mob) -> bool { m.fightable() && m.walks() && m.h < 0.4 && !matches!(m.mode, Mode::Kneel | Mode::Away) && !matches!(m.kind, MobKind::Rat | MobKind::Louse | MobKind::Stoat) }
@@ -77,6 +76,15 @@ fn lands(w: &World, t: &Thing, a: f32) -> (i32, i32) {
     let (x, y) = if t.kind == ThingKind::Torch { let o = t.out(); (t.x + o.0 * 0.6, t.y + o.1 * 0.6) } else { (t.x + a.cosine(), t.y + a.sine()) };
     if w.floor.tile(x, y).open() && w.floor.tile(x, y) != Tile::Water { tile(x, y) } else { tile(t.x, t.y) }
 }
+/// How far down to look to strike the thick of what stands there: a level blade goes over what is low.
+fn down_on(w: &World, t: &Thing) -> f32 {
+    let mut parts = vec![];
+    let Some(f) = crate::props::stand(t, 0., &mut parts) else { return 0. };
+    let p = gem_matter::plan(f);
+    if p.size.1 >= EYE_H { return 0.; }
+    let middle = p.slots.iter().map(|s| parts[s.part as usize].put(s.at).2).sum::<f32>() / p.slots.len() as f32;
+    -((EYE_H - middle) / far(w, t.x, t.y).larger(PLAYER_R)).arctangent()
+}
 /// Whether a ball sent at a thing meets that first.
 fn shot_at(w: &World, t: &Thing) -> bool {
     let (d, a) = (far(w, t.x, t.y), way(w, t.x, t.y));
@@ -93,7 +101,7 @@ impl Fires {
         const UNTOLD: u16 = u16::MAX;
         self.heap.clear();
         self.heap.resize(f.tiles.len(), 0);
-        for of in [&w.pools, &w.growth] { for c in of.cells.iter().filter(|c| takes_fire(c.stuff)) { let (x, y) = of.spot(c.at); self.heap[f.idx(x, y)] = UNTOLD; } }
+        for of in [&w.pools, &w.growth] { for c in of.cells.iter().filter(|c| lights(c.stuff)) { let (x, y) = of.spot(c.at); self.heap[f.idx(x, y)] = UNTOLD; } }
         for t in f.things.iter().filter(|t| !t.gone && flammable(t.kind)) { self.heap[f.idx(t.x, t.y)] = UNTOLD; }
         self.teeth.clear();
         self.teeth.resize(f.tiles.len(), false);
@@ -128,6 +136,22 @@ impl Fires {
         let (x, y) = mid(at);
         if at == p || h > 0 && h == self.on(w, p) { return false; }
         tile(m.x, m.y) == at || h > 0 && self.at(w, m.x, m.y) == h && (m.x - x).hypotenuse(m.y - y) < RUNS_TO
+    }
+    /// Whether whoever is nearest lies or stands in what is alight and has not caught yet. A ball would only be before the fire.
+    fn has_them(&self, w: &World) -> bool {
+        let near = w.mobs.iter().filter(|m| foe(m) && seen(w, m.x, m.y)).min_by(|a, b| far(w, a.x, a.y).against(&far(w, b.x, b.y)));
+        near.is_some_and(|m| burnable(m.kind) && !m.burning() && far(w, m.x, m.y) > RUNS_TO && self.lit.contains(&self.at(w, m.x, m.y)))
+    }
+    /// What the last blow has taken out of the pillar it is at.
+    fn learns(&mut self, w: &World) {
+        if let Some((thing, was, most)) = &mut self.bitten { let now = neck(w, *thing); (*was, *most) = (now, (*was - now).larger(*most)); }
+    }
+    /// Whether one more blow like the best it has had would bring a pillar down. A post cut from one side bends the more by the square
+    /// of what it has lost, and `strain` says how much of what it bears is asked of it now.
+    fn nearly(&self, w: &World, thing: usize) -> bool {
+        let (now, asked) = (neck(w, thing), w.prop(thing).map_or(0., |p| p.strain));
+        let then = now - self.bitten.filter(|b| b.0 == thing).map_or(0., |b| b.2);
+        then <= 0. || asked * (now / then).raised(2) >= 1.
     }
     /// The first step of the shortest way from the player to somewhere `good` says, over ground `open` says; and whether there is one.
     fn nearest(&self, w: &World, open: impl Fn(f32, f32) -> bool, good: impl Fn(f32, f32) -> bool) -> Option<(f32, f32)> {
@@ -178,8 +202,6 @@ pub fn neck(w: &World, thing: usize) -> f32 {
     let most = rows.values().map(|r| r.0).max().unwrap_or(0);
     rows.values().filter(|r| r.0 * 8 > most).map(|r| r.1 as f32 / r.0 as f32).fold(1., Alike::smaller)
 }
-/// Another blow or two and it goes.
-const NEARLY: f32 = 0.55;
 
 pub(super) fn errands(h: &mut Habits, w: &World, out: &mut Vec<Errand>) {
     let p = &w.player;
@@ -213,7 +235,7 @@ fn flames(h: &Habits, w: &World, near: &[&Mob], out: &mut Vec<Errand>) {
 fn spills(h: &Habits, w: &World, near: &[&Mob], out: &mut Vec<Errand>) {
     // A blade that is alight does not make a hole, it makes a fire.
     if hot(w) || near.iter().any(|m| hunts(m) && far(w, m.x, m.y) < 5.) { return; }
-    for t in w.floor.things.iter().filter(|t| full_of(w, t, takes_fire) || t.kind == ThingKind::Barrel && whole(w, t)) {
+    for t in w.floor.things.iter().filter(|t| full_of(w, t, lights) || t.kind == ThingKind::Barrel && whole(w, t)) {
         if far(w, t.x, t.y) > 9. || h.fire.lit.contains(&h.fire.at(w, t.x, t.y)) { continue; }
         let to = |m: &Mob| (m.x - t.x).hypotenuse(m.y - t.y);
         if !near.iter().filter(|m| burnable(m.kind) && !m.burning() && clear(&w.floor, t.x, t.y, m.x, m.y, false)).any(|m| to(m) < if sleeps(m) { 6. } else { 9. }) { continue; }
@@ -238,7 +260,7 @@ fn perches(h: &Habits, w: &World, near: &[&Mob], out: &mut Vec<Errand>) {
             let to = (m.x - cx).hypotenuse(m.y - cy);
             if best.is_some_and(|b| d >= b.2) || to < 1.4 || hunts(m) && to < d || !clear(f, cx, cy, m.x, m.y, false) { continue; }
             // Oil beside it: what grows is not lit from here, and wood is not walked through.
-            let wet = |x: i32, y: i32| w.pools.on(x, y, takes_fire) > 0.8;
+            let wet = |x: i32, y: i32| w.pools.on(x, y, lights) > 0.8;
             let good = if theirs > 0 { to < 3.2 && (-1..=1).any(|b| (-1..=1).any(|a| wet(x + a, y + b) && fire.on(w, (x + a, y + b)) == theirs)) }
                 else { hunts(m) && (1..=3).filter(|k| { let u = 0.4 + *k as f32 * 0.6; let t = tile(cx + (m.x - cx) / to * u, cy + (m.y - cy) / to * u); u < to && wet(t.0, t.1) }).count() > 1 };
             if good { best = Some((cx, cy, d)); }
@@ -277,7 +299,7 @@ fn ring(fire: &Fires, w: &World, t: &Thing, from: (f32, f32)) -> Option<(f32, f3
 fn pillars(h: &Habits, w: &World, near: &[&Mob], out: &mut Vec<Errand>) {
     for t in w.floor.things.iter().filter(|t| !t.gone && holds_roof(t.kind) && far(w, t.x, t.y) < 9.) {
         if w.building.falls.iter().any(|f| f.thing == t.id) { continue; }
-        let nearly = neck(w, t.id) < NEARLY;
+        let nearly = h.fire.nearly(w, t.id);
         for m in near.iter().filter(|m| heavy(w, m)) {
             let (d, mine) = ((m.x - t.x).hypotenuse(m.y - t.y), far(w, m.x, m.y));
             // There is time to cut it while they are not looking, or are a good way off yet.
@@ -302,8 +324,8 @@ pub(super) fn arrived(h: &mut Habits, w: &World, e: &Errand, i: &mut Input) {
     if what == PILLAR {
         let t = thing.expect("it is one");
         // The last blow is kept until somebody is under it: `topple`.
-        h.fire.bitten = Some(t.id);
-        if neck(w, t.id) < NEARLY && !w.mobs.iter().any(|m| foe(m) && sleeps(m) && (m.x - t.x).hypotenuse(m.y - t.y) < UNDER) { i.aim = Some(aim); return; }
+        if h.fire.bitten.is_none_or(|b| b.0 != t.id) { h.fire.bitten = Some((t.id, neck(w, t.id), 0.)); }
+        if h.fire.nearly(w, t.id) && !w.mobs.iter().any(|m| foe(m) && sleeps(m) && (m.x - t.x).hypotenuse(m.y - t.y) < UNDER) { i.aim = Some(aim); return; }
     }
     // One blow at a time: what follows on in a chain cuts otherwise, and this has to be left standing by a neck.
     if what == PILLAR && w.player.arms.beat > 0 { i.aim = Some(aim); return; }
@@ -311,7 +333,7 @@ pub(super) fn arrived(h: &mut Habits, w: &World, e: &Errand, i: &mut Input) {
     if w.player.weapon.info().balls > 0 { (i.next, i.attack) = (true, false); return; }
     i.next = false;
     i.aim = Some(aim);
-    if ready(w, false) { h.fire.strikes(w, i, aim, 0., false); }
+    if ready(w, false) { h.fire.strikes(w, i, aim, thing.map_or(0., |t| down_on(w, t)), false); }
 }
 
 pub(super) fn reflex(h: &mut Habits, w: &World, i: &mut Input) {
@@ -319,6 +341,7 @@ pub(super) fn reflex(h: &mut Habits, w: &World, i: &mut Input) {
     if !(torch || burn || flood || breaks) || w.boss.is_some() { return; }
     let fire = &mut h.fire;
     fire.look(w, false);
+    fire.learns(w);
     if let Some((aim, pitch, from, until)) = fire.hold {
         // It has only now been let go.
         if w.time == from {} else if w.time < until && w.player.act != Act::Hurt { (i.aim, i.pitch, i.attack, i.kick, i.next, i.prev, i.mx, i.my) = (Some(aim), pitch, false, false, false, false, 0., 0.); } else { fire.hold = None; }
@@ -326,7 +349,9 @@ pub(super) fn reflex(h: &mut Habits, w: &World, i: &mut Input) {
     if fire.hold.is_none() && w.arena.is_none() && !fire.bites(w, w.player.x, w.player.y) {
         let _ = burn && light(fire, w, i) || flood && charge(fire, w, i) || breaks && topple(fire, w, i);
     }
-    if torch || burn || flood { careful(fire, w, i); }
+    if burn && fire.hold.is_none() && w.player.weapon.info().balls > 0 && fire.has_them(w) { i.attack = false; }
+    // Whatever it is they do: what a roof brings down strikes sparks as well.
+    careful(fire, w, i);
     if breaks { from_under(w, i); }
 }
 
@@ -355,7 +380,7 @@ fn light(fire: &mut Fires, w: &World, i: &mut Input) -> bool {
         let aim = if d - 0.35 <= blade.reach { Some((way(w, m.x, m.y), 0., tile(m.x, m.y))) } else if hunts(m) && d < blade.reach + 1.2 { None } else {
             // Low, onto the floor between; whoever is a step off would be in the way of that.
             let to = |c: &crate::wet::Cell| { let (x, y) = w.pools.spot(c.at); (x, y, far(w, x, y)) };
-            let cells = w.pools.cells.iter().filter(|c| takes_fire(c.stuff)).map(to).filter(|c| c.2 > 0.7 && c.2 < blade.reach - 0.15 && seen(w, c.0, c.1) && fire.at(w, c.0, c.1) == theirs);
+            let cells = w.pools.cells.iter().filter(|c| lights(c.stuff)).map(to).filter(|c| c.2 > 0.7 && c.2 < blade.reach - 0.15 && seen(w, c.0, c.1) && fire.at(w, c.0, c.1) == theirs);
             cells.min_by(|a, b| (a.0 - m.x).hypotenuse(a.1 - m.y).against(&(b.0 - m.x).hypotenuse(b.1 - m.y))).map(|c| (way(w, c.0, c.1), -((EYE_H - 0.1) / c.2).arctangent(), tile(c.0, c.1)))
         };
         let Some((a, pitch, at)) = aim else { continue };
@@ -428,16 +453,16 @@ fn topple(fire: &mut Fires, w: &World, i: &mut Input) -> bool {
         baits(fire, w, i, m);
         return true;
     }
-    let Some(thing) = fire.bitten else { return false };
+    let Some((thing, ..)) = fire.bitten else { return false };
     let t = &w.floor.things[thing];
     // Whoever is to have this roof on them is led to it, and not kicked away from it.
-    if i.kick && !t.gone && neck(w, thing) < NEARLY && let Some(m) = w.mobs.iter().filter(|m| foe(m) && heavy(w, m) && far(w, m.x, m.y) < kick::REACH).min_by(|a, b| far(w, a.x, a.y).against(&far(w, b.x, b.y))) {
+    if i.kick && !t.gone && fire.nearly(w, thing) && let Some(m) = w.mobs.iter().filter(|m| foe(m) && heavy(w, m) && far(w, m.x, m.y) < kick::REACH).min_by(|a, b| far(w, a.x, a.y).against(&far(w, b.x, b.y))) {
         let (a, k) = (way(w, m.x, m.y), w.kick_sends(m));
         if (m.x + a.cosine() * k - t.x).hypotenuse(m.y + a.sine() * k - t.y) > (m.x - t.x).hypotenuse(m.y - t.y) { i.kick = false; }
     }
     if !ready(w, false) { return false; }
     let d = far(w, t.x, t.y);
-    if t.gone || d < UNDER || w.building.falls.iter().any(|f| f.thing == thing) || neck(w, thing) >= NEARLY { return false; }
+    if t.gone || d < UNDER || w.building.falls.iter().any(|f| f.thing == thing) || !fire.nearly(w, thing) { return false; }
     if !w.mobs.iter().any(|m| foe(m) && heavy(w, m) && (m.x - t.x).hypotenuse(m.y - t.y) < UNDER - 0.3 && clear(&w.floor, t.x, t.y, m.x, m.y, false)) { return false; }
     let (a, g) = (way(w, t.x, t.y), p.weapon.info());
     // Nobody in the way of it.

@@ -99,6 +99,7 @@ impl World {
             (World::lab_on(f), r)
         };
         w.mobs.retain(|m| m.room == r as i32 && m.kind != MobKind::Warden);
+        w.icehouse_emptied();
         let f = &w.floor;
         let mid = { let r = &f.rooms[r]; (r.x as f32 + r.w as f32 / 2., r.y as f32 + r.h as f32 / 2.) };
         let mut tiles: Vec<(f32, f32)> = (0..f.tiles.len()).filter(|&i| f.room_at[i] == r as i16 && f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && f.door_at[i] < 0).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5)).filter(|p| !f.things.iter().any(|t| (t.x - p.0).hypotenuse(t.y - p.1) < 0.7)).collect();
@@ -130,13 +131,15 @@ impl World {
         for i in &w.building.held { let _ = write!(o, " scar={i}"); }
         for k in w.building.weak.iter().filter(|k| new.floor.tile(k.x as f32, k.y as f32).open()) { let _ = write!(o, " wall={},{},{:.2}", k.x, k.y, k.left); }
         o += &w.walls_text();
+        // Whoever is in a block of ice has another number where this is read, and is found by the place: all that is written is that somebody is.
+        let says = |t: &Thing| (t.on, if t.kind == ThingKind::Icefast { (t.n != 0) as i32 } else { t.n }, t.state);
         for (i, t) in w.floor.things.iter().enumerate() {
             match new.floor.things.get(i) {
                 Some(_) if t.gone => { let _ = write!(o, " gone={i}"); }
-                Some(n) if (n.on, n.n, n.state) != (t.on, t.n, t.state) => { let _ = write!(o, " now={i},{},{},{}", t.on as u8, t.n, t.state); }
+                Some(n) if says(n) != says(t) => { let (on, n, state) = says(t); let _ = write!(o, " now={i},{},{n},{state}", on as u8); }
                 Some(_) => {}
                 // The number of whatever was set down goes with its place in the list, so those that are gone leave a gap.
-                None => { let _ = write!(o, " thing={:?},{:.2},{:.2},{:.3},{},{},{},{},{:.2}", t.kind, t.x, t.y, t.face, t.on as u8, t.n, t.state, t.gone as u8, t.t); }
+                None => { let _ = write!(o, " thing={:?},{:.2},{:.2},{:.3},{},{},{},{},{:.2}", t.kind, t.x, t.y, t.face, t.on as u8, says(t).1, t.state, t.gone as u8, t.t); }
             }
         }
         for q in w.props.iter().filter(|q| !w.floor.things[q.thing].gone) { if let Some((f, _)) = crate::props::stance(&w.floor.things[q.thing]) { let _ = write!(o, " prop={},{:.2},{:.2},{:.2},{}", q.thing, q.left, q.hole.0, q.hole.1, body_text(f, &q.body)); } }

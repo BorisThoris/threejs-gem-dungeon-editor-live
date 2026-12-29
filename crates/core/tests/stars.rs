@@ -15,6 +15,8 @@ fn above(seed: u32, days: f64) -> World {
     at(&mut w.sky, days);
     w
 }
+/// In the yard, north of the ward: on the paving of the crossing stones nothing chars and nothing is spilt.
+fn open_yard(w: &World) -> (f32, f32) { let at = (w.player.x + 3., w.player.y - 7.); assert!(!w.floor.courtyard_ward(at.0, at.1)); at }
 fn star(w: &World) -> Option<&lost::Lost> { w.lost.iter().find(|l| l.figure == Figure::Fallen) }
 fn hot(l: &lost::Lost) -> usize { l.body.skin.iter().filter(|s| s.held && s.heat > 120).count() }
 
@@ -43,7 +45,7 @@ fn it_comes_down_on_some_nights_and_not_on_the_first() {
 #[test]
 fn it_lies_there_hot_and_the_ground_is_black() {
     let mut w = above(5, NIGHT);
-    let (x, y) = (w.player.x + 3., w.player.y);
+    let (x, y) = open_yard(&w);
     w.lab_star(x, y);
     for _ in 0..(tuning::stars::COMES * 60.) as usize + 8 { w.step(&Input::default()); }
     let l = star(&w).expect("it lies there");
@@ -61,7 +63,7 @@ fn it_lies_there_hot_and_the_ground_is_black() {
 #[test]
 fn water_makes_it_brittle() {
     let mut w = above(5, NIGHT);
-    let (x, y) = (w.player.x + 3., w.player.y);
+    let (x, y) = open_yard(&w);
     w.lab_star(x, y);
     for _ in 0..(tuning::stars::COMES * 60.) as usize + 8 { w.step(&Input::default()); }
     for _ in 0..3 { w.lab_pour(gem_matter::Stuff::Water, x, y); for _ in 0..20 { w.step(&Input::default()); } }

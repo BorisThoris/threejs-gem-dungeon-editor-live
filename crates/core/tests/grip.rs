@@ -10,7 +10,11 @@ const POURED: [Option<Stuff>; 8] = [None, Some(Stuff::Oil), Some(Stuff::Tallow),
 fn strip(s: Option<Stuff>) -> World {
     let mut w = World::lab(5);
     w.mobs.clear();
-    if let Some(s) = s { for i in 0..9 { w.lab_pour(s, 6.5 + i as f32, 7.); } }
+    if let Some(s) = s {
+        for i in 0..9 { w.lab_pour(s, 6.5 + i as f32, 7.); }
+        // One pour does not reach the next. In between there is dry floor, and that stops whoever slides.
+        if bank::slick(s) { for i in 0..8 { w.lab_pour(s, 7. + i as f32, 7.); } }
+    }
     w
 }
 

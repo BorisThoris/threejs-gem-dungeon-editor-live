@@ -55,6 +55,8 @@ impl Gift {
     }
 }
 
+/// Whether a blade is of something that runs, and so is as long as there is enough of it.
+pub(crate) fn fills_itself(m: Make) -> bool { runs(m).is_some() }
 /// What a blade is made of, if that runs. It keeps its shape only as long as there is enough of it.
 fn runs(m: Make) -> Option<Stuff> { Some(m.material()).filter(|s| s.row().flow.is_some()) }
 

@@ -182,11 +182,13 @@ fn nothing_is_forgotten() {
     for (k, x) in [(ThingKind::Drop, 9.5), (ThingKind::Key, 11.5)] { w.lab_goods(k, x, 5.5, 1.2, gem_matter::V(0.5, 0., 0.)); }
     for _ in 0..6 { w.step(&Input::default()); }
     on("a gem that lies, a flask and a key that fall", w, &|w| !w.lying.is_empty() && w.lost.iter().filter(|l| l.goods().is_some()).count() == 2);
-    // Somebody on their way from a kick.
+    // Somebody on their way from a kick. He is on his feet: the boot lands on what it meets, and goes over a guard asleep in a heap.
     let mut w = World::lab(4);
     w.mobs.clear();
     (w.player.x, w.player.y, w.player.safe_until) = (9.5, 10.5, 0.);
     w.lab_guard(9.5, 9.4, false);
+    w.mobs[0].set(Mode::Stagger);
+    (w.mobs[0].timer, w.mobs[0].face) = (0.4, 1.57);
     for k in 0..60 { w.step(&Input { aim: Some(-1.57), kick: k == 0, ..Default::default() }); if w.mobs[0].flung != (0., 0.) { break; } }
     on("somebody in the air", w, &|w| w.mobs[0].flung != (0., 0.));
     // A barrel kicked off its foot, shut yet, with what was in it.
@@ -353,15 +355,33 @@ fn nothing_is_forgotten() {
         on(&format!("{power:?} at work"), w, &|w| w.player.craft.store.all().count() > 1 && w.player.gear.bound.edges.iter().any(|e| e.is_some()) && w.player.gear.bound.coats.iter().any(|e| e.is_some()));
     }
     // Those that are made of something else than flesh, with some of it gone.
-    // A slime is never that: it comes apart into two.
+    // A slime comes apart, and each piece of it is a smaller one that can be cut again.
     for k in [MobKind::Golem, MobKind::Clockwork, MobKind::Slime] {
         let mut w = World::lab(5);
         w.mobs.clear();
         let id = w.lab_beast(k, 9.5, 5.5);
         w.step(&Input::default());
         for n in 0..12 { let Some((x, y)) = w.mobs.iter().find(|m| m.id == id && !m.gone).map(|m| (m.x, m.y)) else { break }; let a = aim(&w, x, y, 0.3 + (n % 4) as f32 * 0.3); let _ = w.lab_harm(if n % 2 == 0 { Harm::Cut } else { Harm::Blunt }, 1, 0.6, None, &a); for _ in 0..6 { w.player.lives = 90; w.step(&Input::default()); } if w.mobs.iter().any(|m| m.id == id && m.hp * 2 < m.max_hp) { break; } }
-        on(&format!("a wounded {k:?}"), w, &|w| w.mobs.iter().any(|m| m.kind == k && m.mode != Mode::Dead && !m.body.skin.is_empty()) || k == MobKind::Slime && w.mobs.iter().filter(|m| m.kind == MobKind::Gob && !m.gone).count() == 2);
+        on(&format!("a wounded {k:?}"), w, &|w| w.mobs.iter().any(|m| m.kind == k && m.mode != Mode::Dead && !m.body.skin.is_empty()) || k == MobKind::Slime && w.mobs.iter().any(|m| m.kind == MobKind::Gob && m.mode != Mode::Dead && !m.body.skin.is_empty()));
     }
+    // Two pieces of one slime that have found each other and are not yet one.
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    w.lab_beast(MobKind::Slime, 9.5, 5.5);
+    (w.player.x, w.player.y) = (3.5, 11.);
+    w.step(&Input::default());
+    let a = aim(&w, 9.5, 5.5, 0.4);
+    let _ = w.lab_harm(Harm::Cut, 1, std::f32::consts::FRAC_PI_2, None, &a);
+    let touches = |w: &World| w.mobs.iter().filter(|m| m.rejoin.touched > 0.).count() == 2;
+    for n in 0..60 * 9 {
+        for (k, m) in w.mobs.iter_mut().filter(|m| m.mode != Mode::Dead).enumerate() {
+            if n < 260 { (m.x, m.y) = (8.9 + 1.2 * k as f32, 5.5); m.set(Mode::Stagger); m.timer = 9.; } else if n == 260 { m.set(Mode::Chase); m.timer = 6.; }
+        }
+        w.player.lives = 90;
+        w.step(&Input::default());
+        if touches(&w) { break; }
+    }
+    on("two pieces of a slime that touch", w, &touches);
     let mut w = World::lab_crown(3, 0);
     for k in 0..120 { w.player.lives = 90; w.step(&about(k)); }
     for z in [Zone::ArmL, Zone::Torso] { w.lab_unhang(z); for k in 0..60 { w.player.lives = 90; w.step(&about(k)); } }
@@ -402,7 +422,7 @@ fn nothing_is_forgotten() {
     let p = &mut w.player;
     (p.items, p.gaps, p.owed, p.lives) = (vec![Item::Bomb, Item::Snare], 0b101, 2, 9);
     w.fate.losses.push(fate::Loss { by: format!("a rat, the {}th", 7).into(), depth: 1, cycle: 0, at: 3.5, lives: 1, iron: false, behind: true, past: false, stood: Some(Stuff::Oil) });
-    w.fate.tried = 5;
+    w.fate.tried = gem_matter::bank::Pair::all().take(3).collect();
     on("places on the belt, and a loss", w, &|w| w.player.at(0).is_none() && w.player.at(3) == Some(Item::Snare) && w.fate.losses.len() == 1);
     // A coffer beaten on, with things in it.
     let mut w = World::lab(1);
@@ -436,7 +456,8 @@ fn nothing_is_forgotten() {
         ("pieces of one another in the air", &|w| shards(w).any(|l| l.shard.as_ref().unwrap().stage()[2] && !l.rests)),
         ("a stump in the ground and pieces in the air", &|w| shards(w).any(|l| l.shard.as_ref().unwrap().rooted) && shards(w).any(|l| !l.rests)),
         ("a bay that trickles", &|w| bay(w, false)),
-        ("a bay in the air", &|w| bay(w, true)),
+        // A laid roof is no longer a bay once it lets go: it comes down as the grains it was laid of.
+        ("a bay in the air", &|w| bay(w, true) || shards(w).any(|l| l.figure == gem_matter::Figure::RoofTile && !l.rests)),
         ("a bay down and another on its way", &|w| !w.building.fallen.is_empty() && !w.building.falls.is_empty()),
         ("a roof that settles", &|w| !w.building.fallen.is_empty() && w.building.falls.is_empty() && w.building.frames.iter().any(|f| !f.still)),
     ];
@@ -993,7 +1014,7 @@ fn what_hangs_in_the_air_is_kept() {
     w.lab_guard(9.5, 5.5, true);
     w.lab_beast(MobKind::Rat, 11.5, 6.5);
     let (x, y) = (w.player.x, w.player.y);
-    for (k, s) in gem_core::smoke::HANGS.into_iter().enumerate() { assert!(w.air_add(s, [x, x, 11.5, 11.5, 9.5][k], [y, y, 6.5, 6.5, 8.5][k], 6.) > 5., "{s:?}"); }
+    for (k, s) in gem_core::smoke::HANGS.into_iter().enumerate() { assert!(w.air_add(s, [x, x, 11.5, 11.5, 9.5, 13.5][k], [y, y, 6.5, 6.5, 8.5, 6.5][k], 6.) > 5., "{s:?}"); }
     for k in 0..90 { w.player.lives = 90; for m in w.mobs.iter_mut().filter(|m| m.kind == MobKind::Rat) { (m.x, m.y, m.hp) = (11.5, 6.5, m.max_hp); } w.step(&about(k)); }
     assert!(w.smoke.others && w.mobs.iter().any(|m| m.lungs.slow_until > 0.), "nobody has coughed");
     let mut w = plays_on(w, 4., "gases and throats", |_, k| about(k));

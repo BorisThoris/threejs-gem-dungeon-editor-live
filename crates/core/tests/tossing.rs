@@ -319,3 +319,120 @@ fn the_plate_that_was_pressed_keeps_its_identity_when_taken_up_again() {
         if kind == RoomKind::Memory { assert_eq!(back.memory.as_ref().unwrap().expect, 1); }
     }
 }
+
+/// That weapon in hand, and somebody who cannot get out of its way so far off, if anybody.
+fn armed(arm: Weapon, far: Option<f32>) -> World {
+    let mut w = lab(&[]);
+    // The sword is there from the start.
+    if arm != Weapon::Sword {
+        w.player.weapons = vec![Weapon::Sword, arm];
+        let said = w.equip(arm);
+        assert!(said.is_empty(), "{arm:?}: {said}");
+    }
+    if let Some(far) = far { guard(&mut w, far); }
+    w
+}
+fn guard(w: &mut World, far: f32) {
+    w.lab_guard(3.5 + far, 7.5, false);
+    let m = w.mobs.last_mut().unwrap();
+    m.set(Mode::Stagger);
+    (m.timer, m.hp, m.max_hp) = (9., 40, 40);
+}
+fn thrown(w: &World) -> &lost::Lost { w.lost.iter().find(|l| l.wear.as_ref().is_some_and(|wear| wear.laid)).expect("it has left the hand") }
+/// Throws it that way, and how fast it leaves the hand.
+fn throw(w: &mut World, pitch: f32) -> f32 {
+    w.events.clear();
+    w.step(&Input { throw_arm: true, aim: Some(0.), pitch, ..Default::default() });
+    thrown(w).v.len()
+}
+/// What it does to whoever it meets in so many seconds: the harm in every blow that somebody is thanked for.
+fn blows(w: &mut World, s: f32) -> Vec<f32> {
+    let mut all = vec![];
+    for _ in 0..(s * 60.) as usize {
+        all.extend(w.events.iter().filter(|e| e.kind == Ev::Hit && e.impact_seat() == Some(0)).map(|e| e.n));
+        w.events.clear();
+        w.player.lives = 9;
+        w.step(&Input { aim: Some(0.), ..Default::default() });
+    }
+    all
+}
+
+#[test]
+fn every_weapon_that_is_thrown_hurts_whoever_it_meets() {
+    let few = [Weapon::Knife, Weapon::Spear, Weapon::Axe, Weapon::Pistol, Weapon::Staff];
+    let every = gem_asked::all("every weapon there is");
+    for &arm in Weapon::ALL.iter().filter(|&&arm| arm != Weapon::Found && (every || few.contains(&arm))) {
+        let mut w = armed(arm, Some(1.6));
+        throw(&mut w, -0.1);
+        let all = blows(&mut w, 1.);
+        println!("{arm:?}: {all:?}");
+        assert!(all.len() == 1 && all[0] >= 1., "{arm:?} lands once and does harm: {all:?}");
+    }
+}
+
+#[test]
+fn a_thrown_weapon_strikes_once_and_lies_down_flat() {
+    for arm in [Weapon::Spear, Weapon::Bill, Weapon::Maul, Weapon::Greatsword, Weapon::Staff] { for far in [None, Some(1.6)] {
+        let mut w = armed(arm, far);
+        throw(&mut w, if far.is_some() { -0.1 } else { -0.3 });
+        let mut all = blows(&mut w, 4.);
+        let l = thrown(&w);
+        println!("{arm:?} at {far:?}: {:.2} high, {all:?}", l.at.2);
+        assert!(l.rests && l.at.2 < 0.45, "{arm:?} at {far:?} stands on its end: {} high", l.at.2);
+        assert_eq!(l.owner, u32::MAX, "nobody is thanked for what lies there");
+        // Whoever stands over it now takes no harm from it.
+        let at = l.at;
+        w.lab_guard(at.0, at.1, false);
+        all.extend(blows(&mut w, 0.5));
+        assert_eq!(all.len(), usize::from(far.is_some()), "{arm:?} at {far:?}: {all:?}");
+    } }
+}
+
+#[test]
+fn a_heavier_weapon_flies_slower_and_strikes_harder() {
+    let [(staff, light), (sword, _), (maul, heavy)] = [Weapon::Staff, Weapon::Sword, Weapon::Maul].map(|arm| {
+        let mut w = armed(arm, Some(1.6));
+        let fast = throw(&mut w, -0.1);
+        (fast, blows(&mut w, 1.).iter().sum::<f32>())
+    });
+    println!("{staff:.1}, {sword:.1} and {maul:.1} tiles a second, {light} and {heavy} of harm");
+    assert!(staff > sword + 0.5 && sword > maul + 0.5, "{staff}, {sword}, {maul}");
+    assert!(heavy > light && light >= 1., "{light}, {heavy}");
+}
+
+#[test]
+fn what_a_thrown_blade_was_dipped_in_goes_in_with_it() {
+    let mut w = armed(Weapon::Spear, Some(1.6));
+    w.lab_edge(gem_matter::Stuff::Venom);
+    let left = |w: &World| thrown(w).wear.as_ref().and_then(|wear| wear.coat).map(|c| c.left);
+    throw(&mut w, -0.1);
+    let was = left(&w).expect("it takes what it is wet with along");
+    assert_eq!(blows(&mut w, 1.).len(), 1);
+    assert_eq!(left(&w), Some(was - 1));
+}
+
+#[test]
+fn a_thrown_blade_there_is_no_other_of_does_what_it_is_and_not_what_is_in_the_hand() {
+    use gem_core::uniques::Unique;
+    let drops = |w: &World| thrown(w).wear.as_ref().and_then(|wear| wear.coat).map_or(0, |c| c.left);
+    for one in [Unique::Lodger, Unique::Pick] {
+        let mut bit = 0;
+        for far in [1.6, 2., 2.4, 2.8] {
+            let mut w = armed(Weapon::Sword, Some(far));
+            w.lab_unique(one, 0.3);
+            throw(&mut w, -0.1);
+            let was = drops(&w);
+            if blows(&mut w, 1.).len() != 1 { continue; }
+            let m = w.mobs.last().unwrap();
+            let rime = (0..m.body.skin.len()).any(|i| m.body.stain(i).rime > 0);
+            println!("{one:?} from {far}: {was} drops, then {}, rime {rime}", drops(&w));
+            // It turns over on its way. With the flat or the butt it only knocks, as any other does.
+            bit += if one == Unique::Pick { rime } else { drops(&w) > was } as u32;
+            assert!(!rime || one == Unique::Pick && drops(&w) < was, "whoever is cold of it has some of it");
+            assert!(thrown(&w).wear.as_ref().unwrap().made.is_some_and(|m| !matches!(m.grade(), gem_core::make::Grade::Tier(_))), "{one:?} is itself still");
+            assert!(w.player.loot.get(Weapon::Sword).is_none() && w.player.gear.bound.coats[Weapon::Sword as usize].is_none(), "and the sword in the hand is a sword");
+            w.audit().unwrap();
+        }
+        assert!(bit > 0, "{one:?} never goes in");
+    }
+}

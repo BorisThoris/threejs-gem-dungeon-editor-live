@@ -62,7 +62,7 @@ impl World {
     fn pair_off_way(&self, of: &[(f32, f32)]) -> Vec<u16> {
         let f = &self.floor;
         let shut: Vec<bool> = f.flags.iter().zip(&f.door_at).map(|(g, d)| g & SOLID != 0 && *d < 0).collect();
-        let (mut from, mut to) = (Field::new(f), Field::new(f));
+        let (mut from, mut to) = (Field::plain(f), Field::plain(f));
         from.flood(f.start.0, f.start.1, &shut, FAR - 1);
         to.flood(f.exit.0, f.exit.1, &shut, FAR - 1);
         let all = from.at(f.exit.0, f.exit.1);
@@ -84,11 +84,8 @@ impl World {
         (m.z, m.pz, m.stood, m.room) = (z, z, (x, y), room);
     }
 
-    /// One of them, up and after nobody: it looks where it looks, and goes for whoever comes into that.
-    pub(crate) fn pair_watches(&mut self, m: &mut Mob, d: f32, dir: f32) {
-        if self.watches_player(m, d, dir, WATCHES) { self.pair_wakes(m); }
-    }
-    pub(crate) fn pair_wakes(&mut self, m: &mut Mob) { m.set(Mode::Chase); m.timer = 6.; self.emit(Ev::BoneRise, m.x, m.y, 0.); }
+    /// One of them, up and after nobody: it looks where it looks, and stands on watch like any other that does.
+    pub(crate) fn pair_watches(&mut self, m: &mut Mob, d: f32, dir: f32) { self.guard_watches(m, d, dir, WATCHES); }
 }
 
 #[cfg(test)]

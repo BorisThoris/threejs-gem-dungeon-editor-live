@@ -157,7 +157,7 @@ impl Stuff {
             Stuff::Flesh => const { &dry("flesh", 1., 1., 0.5, 0) },
             Stuff::Cloth => const { &dry("cloth", 1., 1., 1., 0) },
             Stuff::Wood => const { &dry("wood", 1.3, 1., 0.6, 0) },
-            Stuff::Stone => const { &Row { cracks: 4, warmth: holds(0.12, 0.3), ..dry("stone", 9., 6., 0., 1) } },
+            Stuff::Stone => const { &Row { cracks: 4, warmth: holds(0.12, 0.3), airs: Some(Airs { name: "stone dust", rises: 0., lasts: 5., spreads: 1.2, hides: 0.9, chokes: 0.3, scalds: 0., fuel: 0., rgb: [150, 143, 132] }), ..dry("stone", 9., 6., 0., 1) } },
             Stuff::Gold => const { &Row { warmth: holds(0.45, 4.), ..dry("gold", 2.5, 2., 0., 11) } },
             Stuff::Gem => const { &Row { cracks: 4, gleams: 14., warmth: holds(0.05, 0.6), ..dry("gemstone", 12., 8., 0., 14) } },
             Stuff::Ember => const { &Row { glow: 0, warmth: Warmth { comes: 900., ..PLAIN }, ..dry("ember", 1., 1., 0., 0) } },
@@ -311,11 +311,11 @@ impl Meet {
     /// What comes of it, as a sentence about any two stuffs: a new row needs no words of its own, and a new way of meeting
     /// has to bring its sentence here. The handbook, the lessons and the lab's page of reasons all say this one.
     pub fn says(self, a: Stuff, b: Stuff) -> String {
-        let burns = a.row().tinder > 0.;
+        let (burns, flame) = (a.row().tinder > 0., b == Stuff::Ember);
         let (a, b) = (name(a), name(b));
         let mut s = match self {
             Meet::Quench => format!("{a} puts out {b}."),
-            Meet::Light => format!("{a} takes {b}."),
+            Meet::Light => if flame { format!("{a} takes {b}.") } else { format!("{a} takes fire from {b}.") },
             Meet::Set(into) => format!("{a} sets hard in {b}, as {}.", name(into)),
             Meet::Eat => format!("{a} eats {b}."),
             Meet::Temper => format!("{a}, hot, goes cold and brittle in {b}."),
@@ -339,102 +339,79 @@ impl Meet {
 }
 /// What people call a stuff. Open fire goes by `Ember` in the tables, and by its own name everywhere else.
 pub fn name(s: Stuff) -> &'static str { if s == Stuff::Ember { "fire" } else { s.row().name } }
-/// How many stuffs there may be, and how many meetings: sets of them are kept as a bit each in a `u128`.
+/// How many stuffs there may be: sets of them are kept as a bit each in a `u128`. There may be any number of meetings.
 pub const MOST: usize = 128;
-/// A row of `MEETINGS`, as a sentence.
-pub fn fact(i: usize) -> String { let (a, b, how) = MEETINGS[i]; how.says(a, b) }
-/// The whole of the chemistry. Either order may be asked for; the answer is told from the side of the row.
-pub const MEETINGS: [(Stuff, Stuff, Meet); 50] = {
-    use Stuff::*;
-    [
-        (Water, Ember, Meet::Quench),
-        (Oil, Ember, Meet::Light),
-        (Tallow, Ember, Meet::Light),
-        (Slag, Water, Meet::Set(Stone)),
-        (Slag, Blood, Meet::Set(Stone)),
-        (Bile, Iron, Meet::Eat),
-        (Iron, Water, Meet::Temper),
-        (Ice, Ember, Meet::Melt),
-        (Slag, Ice, Meet::Set(Stone)),
-        (Creeper, Water, Meet::Feed),
-        (Fungus, Blood, Meet::Feed),
-        (Fungus, Tallow, Meet::Feed),
-        (Fungus, Flesh, Meet::Feed),
-        (Fungus, Bone, Meet::Feed),
-        (Creeper, Ember, Meet::Light),
-        (Fungus, Ember, Meet::Light),
-        (Bile, Creeper, Meet::Eat),
-        (Bile, Fungus, Meet::Eat),
-        (Venom, Ember, Meet::Light),
-        (Venom, Flesh, Meet::Sicken),
-        (Balm, Flesh, Meet::Mend),
-        (Balm, Venom, Meet::Cure),
-        (Stone, Water, Meet::Temper),
-        (Oil, Water, Meet::Float),
-        (Tallow, Water, Meet::Float),
-        (Oil, Blood, Meet::Float),
-        (Bile, Water, Meet::Foul),
-        (Blood, Water, Meet::Foul),
-        (Venom, Water, Meet::Foul),
-        (Venom, Blood, Meet::Foul),
-        (Iron, Oil, Meet::Toughen),
-        (Iron, Tallow, Meet::Toughen),
-        (Damp, Ember, Meet::Flash),
-        (Lightstone, Water, Meet::Temper),
-        // Old boards, in the damp.
-        (Fungus, Wood, Meet::Feed),
-        (Sap, Ember, Meet::Light),
-        (Sand, Ember, Meet::Smother),
-        (Gravel, Ember, Meet::Smother),
-        (Earth, Ember, Meet::Smother),
-        (Clay, Ember, Meet::Smother),
-        (Quicklime, Ember, Meet::Smother),
-        (Quicklime, Water, Meet::Slake(Lime)),
-        (Quicklime, Blood, Meet::Slake(Lime)),
-        (Quicksilver, Gold, Meet::Eat),
-        (Water, Quicksilver, Meet::Float),
-        (Blood, Quicksilver, Meet::Float),
-        (Oil, Quicksilver, Meet::Float),
-        (Tallow, Quicksilver, Meet::Float),
-        (Coal, Ember, Meet::Light),
-        (Bile, Limestone, Meet::Eat),
-    ]
-};
-/// What happens where `a` and `b` touch, and whether `a` is the one the row is about.
-pub fn meet(a: Stuff, b: Stuff) -> Option<(Meet, bool)> {
-    crate::trial::meetings().iter().find_map(|&(p, q, m)| if (p, q) == (a, b) { Some((m, true)) } else if (p, q) == (b, a) { Some((m, false)) } else { None })
+/// Two stuffs that do something to each other, as their row in `MEETINGS` has them: the one it is about first. Whoever keeps what has
+/// been seen keeps this, so a new row changes nothing about it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub struct Pair(pub Stuff, pub Stuff);
+impl Pair {
+    /// All there are, in the order of the table.
+    pub fn all() -> impl Iterator<Item = Pair> { MEETINGS.into_iter().map(|m| Pair(m.0, m.1)) }
+    /// The two that touch, whichever is named first. None: they leave each other alone.
+    pub fn met(a: Stuff, b: Stuff) -> Option<Pair> { MET[a as usize][b as usize].map(|(_, first)| if first { Pair(a, b) } else { Pair(b, a) }) }
+    /// What the first does with the second. None: the table has no such row.
+    pub fn how(self) -> Option<Meet> { MET[self.0 as usize][self.1 as usize].filter(|m| m.1).map(|m| m.0) }
+    /// Its own number, which stays: a new stuff goes behind all the others.
+    pub const fn number(self) -> u16 { (self.0 as u16) << 8 | self.1 as u16 }
+    pub fn of(number: u16) -> Option<Pair> { Some(Pair(*Stuff::ALL.get(number as usize >> 8)?, *Stuff::ALL.get(number as usize & 255)?)) }
+    /// The one that stood at a place of the table when saves went by places; and back.
+    pub fn placed(n: usize) -> Option<Pair> { Pair::all().take(PLACED).nth(n) }
+    pub fn place(self) -> Option<usize> { Pair::all().take(PLACED).position(|p| p == self) }
 }
+/// So many rows there were while a save, or a mark on a tape, knew them by their places. They stay the first of `MEETINGS`, in their
+/// order, and what is new goes behind them; otherwise such a save gives only the start of its floor.
+pub const PLACED: usize = 50;
+/// A set of them, each once and by their numbers, so that it is the same on every machine however it came about.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Pairs(Vec<Pair>);
+impl Pairs {
+    pub fn has(&self, p: Pair) -> bool { self.at(p).is_ok() }
+    /// True when it was not in it yet.
+    pub fn add(&mut self, p: Pair) -> bool { let at = self.at(p); if let Err(i) = at { self.0.insert(i, p); } at.is_err() }
+    pub fn len(&self) -> usize { self.0.len() }
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+    pub fn list(&self) -> &[Pair] { &self.0 }
+    fn at(&self, p: Pair) -> Result<usize, usize> { self.0.binary_search_by_key(&p.number(), |q| q.number()) }
+}
+impl FromIterator<Pair> for Pairs {
+    fn from_iter<I: IntoIterator<Item = Pair>>(all: I) -> Pairs { let mut s = Pairs::default(); for p in all { s.add(p); } s }
+}
+/// A row of `MEETINGS`, as a sentence. Nothing, where there is none.
+pub fn fact(p: Pair) -> String { p.how().map_or(String::new(), |how| how.says(p.0, p.1)) }
+/// The whole of the chemistry, as the laws have it: nobody writes a row, and a new stuff has its own by what it is. Either order may be asked
+/// for; the answer is told from the side of the row.
+pub const MEETINGS: [(Stuff, Stuff, Meet); crate::laws::MANY] = crate::laws::ALL_OF_THEM;
+/// What `meet` answers for any two, by their places in `Stuff::ALL`: looked up, as some rooms ask a million times while they are made.
+pub(crate) type Met = [[Option<(Meet, bool)>; Stuff::ALL.len()]; Stuff::ALL.len()];
+/// The table of a list of meetings. Of two rows about the same pair the first counts.
+pub(crate) const fn tabled(list: &[(Stuff, Stuff, Meet)]) -> Met {
+    let (mut t, mut i): (Met, _) = ([[None; Stuff::ALL.len()]; Stuff::ALL.len()], 0);
+    while i < list.len() {
+        let (a, b, m) = list[i];
+        let (a, b) = (a as usize, b as usize);
+        if t[a][b].is_none() { t[b][a] = Some((m, false)); t[a][b] = Some((m, true)); }
+        i += 1;
+    }
+    t
+}
+pub(crate) static MET: Met = tabled(&MEETINGS);
+/// What happens where `a` and `b` touch, and whether `a` is the one the row is about.
+#[inline]
+pub fn meet(a: Stuff, b: Stuff) -> Option<(Meet, bool)> { crate::trial::table()[a as usize][b as usize] }
 /// Whether the first eats the second away; and whether there is anything it eats.
 pub fn eats(a: Stuff, b: Stuff) -> bool { meet(a, b) == Some((Meet::Eat, true)) }
 pub fn devours(s: Stuff) -> bool { crate::trial::meetings().iter().any(|m| m.0 == s && m.2 == Meet::Eat) }
 /// Whether a charge runs through it.
-pub fn carries(s: Stuff) -> bool { matches!(s, Stuff::Water | Stuff::Quicksilver | Stuff::Blood | Stuff::Bile
-    | Stuff::Venom | Stuff::Balm) }
+pub fn carries(s: Stuff) -> bool { s.kin().carries }
 /// Whether a charge out of the air goes to it before anything else: lightning, and what hangs in the north by night.
-pub fn draws(s: Stuff) -> bool { matches!(s, Stuff::Iron) }
+pub fn draws(s: Stuff) -> bool { s.kin().draws }
 /// Whether a charge leaves what it runs through and goes to it across the air. It never tarnishes, so nothing on it stands in the way.
 pub fn calls(s: Stuff) -> bool { matches!(s, Stuff::Gold) }
 /// How much of its footing a foot has on it, whoever's foot it is: how soon it is as fast as it would be, and how soon it stands. 1 is dry stone.
-pub const fn grip(s: Stuff) -> f32 {
-    match s {
-        Stuff::Oil | Stuff::Tallow | Stuff::Ice => 0.16,
-        Stuff::Stone | Stuff::Lime | Stuff::Brick | Stuff::Lightstone | Stuff::Clinker | Stuff::Wood | Stuff::Bone | Stuff::Iron | Stuff::Gold | Stuff::Gem | Stuff::Fireglass => 1.,
-        Stuff::Flint | Stuff::Limestone | Stuff::Sandstone | Stuff::Slate | Stuff::Coal | Stuff::Granite => 1.,
-        Stuff::Cloth | Stuff::Flesh | Stuff::Ash | Stuff::Ember | Stuff::Creeper | Stuff::Fungus | Stuff::Leaf | Stuff::Petal | Stuff::Glimmer => 1.,
-        Stuff::Water | Stuff::Blood | Stuff::Bile | Stuff::Slag | Stuff::Ether => 1.,
-        // It rolls away from under a foot.
-        Stuff::Quicksilver => 0.5,
-        // Bark is rough, and sap sticks.
-        Stuff::Bark | Stuff::Sap => 1.,
-        // A salve: it gives a little.
-        Stuff::Balm => 0.6,
-        Stuff::Venom | Stuff::Damp | Stuff::Wilful | Stuff::Lode | Stuff::Void => 1.,
-        // It gives under a foot, but nobody goes over on it.
-        Stuff::Sand | Stuff::Quicklime | Stuff::Gravel | Stuff::Earth | Stuff::Clay => 1.,
-    }
-}
-/// The same when a heap of it is wet through: nobody stands fast on wet clay.
-pub fn grip_wet(s: Stuff) -> f32 { if s == Stuff::Clay { 0.5 } else { grip(s) } }
+pub const fn grip(s: Stuff) -> f32 { s.kin().grips }
+/// The same when a heap of it is wet through.
+pub fn grip_wet(s: Stuff) -> f32 { s.kin().grips_wet.unwrap_or(grip(s)) }
 /// How far it is from holding a foot, beside oil: 0 where one stands fast.
 pub fn slides(s: Stuff) -> f32 { (1. - grip(s)) / (1. - grip(Stuff::Oil)) }
 /// Whether a foot slides on it.
@@ -461,7 +438,7 @@ pub fn soaks(s: Stuff) -> f32 { s.goes().gives }
 /// How steeply it rests when it is wet through, of how it does dry: earth runs, sand holds together, clay is butter, and gravel lets water by.
 pub fn slumps(s: Stuff) -> f32 { s.goes().slumps }
 /// As what it goes up over a fire, a little at a time: what burns as its own air, and what does not burn as somebody else's.
-pub fn fumes(s: Stuff) -> Option<Stuff> { if s == Stuff::Quicksilver { return Some(Stuff::Venom); } (s.row().airs.is_some() && s.row().flow.is_some_and(|f| f.fuel > 0.)).then_some(s) }
+pub fn fumes(s: Stuff) -> Option<Stuff> { if s.kin().fumes.is_some() { return s.kin().fumes; } (s.row().airs.is_some() && s.row().flow.is_some_and(|f| f.fuel > 0.)).then_some(s) }
 /// Whether it lives on what it touches, and starves without.
 pub fn hungers(s: Stuff) -> bool { s == Stuff::Void }
 /// Whether it never comes to rest: it runs at once wherever it is tipped, and neither dries nor sets.
@@ -474,6 +451,9 @@ fn harder(s: Stuff) -> bool { s.row().edge >= SCRATCHES * Stuff::Iron.row().edge
 /// Whether iron that strikes it throws sparks that live long enough to light something: it is much harder, and its splinters are sharp
 /// enough to cut some off.
 pub fn sparks(s: Stuff) -> bool { harder(s) && s.breaks() == crate::breaks::Breaks::Shatters }
+/// Whether a filing of it burns as it flies: a metal that rusts does slowly in one piece what it does at once as dust. One that nothing
+/// eats comes off cold.
+pub fn fines(s: Stuff) -> bool { s.goes().metal && s.kin().yields }
 /// Whether a point turns on it: as hard as that, and it does not go to splinters.
 pub fn turns(s: Stuff) -> bool { harder(s) && s.breaks() == crate::breaks::Breaks::Blocks }
 /// Whether it comes away in sheets: it goes along a crack all at once, and is a rock, too soft to throw sparks.
@@ -495,8 +475,8 @@ mod tests {
     fn every_stuff_has_a_row_of_its_own() {
         // A foot with no hold at all could never leave.
         for s in Stuff::ALL { assert!(grip(s) > 0., "{s:?}"); }
-        // The rules keep sets of stuffs, and of meetings, in this many bits.
-        assert!(Stuff::ALL.len() <= MOST && MEETINGS.len() <= MOST);
+        // The rules keep sets of stuffs in this many bits.
+        assert!(Stuff::ALL.len() <= MOST);
         for (i, s) in Stuff::ALL.iter().enumerate() {
             assert_eq!(*s as usize, i, "{s:?} is out of order");
             let r = s.row();
@@ -504,6 +484,25 @@ mod tests {
             assert!(Stuff::ALL[..i].iter().all(|o| o.row().name != r.name), "two called {}", r.name);
             if let Some(f) = r.flow { assert!(f.lasts > 0. && f.stands > 0. && f.stands <= 1.); assert_eq!(f.fuel > 0., r.tinder > 0., "{s:?} burns or it does not"); }
         }
+    }
+
+    #[test]
+    fn the_table_says_what_the_list_says() {
+        let listed = |a: Stuff, b: Stuff| MEETINGS.iter().find_map(|&(p, q, m)| if (p, q) == (a, b) { Some((m, true)) } else if (p, q) == (b, a) { Some((m, false)) } else { None });
+        for a in Stuff::ALL { for b in Stuff::ALL { assert_eq!(meet(a, b), listed(a, b), "{a:?} and {b:?}"); } }
+    }
+
+    /// A save has these numbers in it: one that changes takes what somebody has found out for something else.
+    #[test]
+    fn a_pair_keeps_its_number_and_a_set_its_order() {
+        assert_eq!([Pair(Stuff::Water, Stuff::Ember), Pair(Stuff::Oil, Stuff::Ember), Pair(Stuff::Bile, Stuff::Limestone)].map(Pair::number), [2824, 3336, 4137]);
+        for p in Pair::all() { assert_eq!((Pair::of(p.number()), Pair::met(p.0, p.1), Pair::met(p.1, p.0)), (Some(p), Some(p), Some(p)), "{p:?}"); assert!(!fact(p).is_empty() && p.how().is_some(), "{p:?}"); }
+        assert_eq!((Pair::of(u16::MAX), Pair::met(Stuff::Iron, Stuff::Iron), Pair(Stuff::Ember, Stuff::Water).how()), (None, None, None));
+        for n in 0..PLACED { assert_eq!(Pair::placed(n).and_then(Pair::place), Some(n)); }
+        assert_eq!(Pair::placed(PLACED), None);
+        let (there, mut back) = (Pair::all().collect::<Pairs>(), Pairs::default());
+        for p in Pair::all().collect::<Vec<_>>().into_iter().rev() { assert!(!back.has(p) && back.add(p) && !back.add(p) && back.has(p), "{p:?}"); }
+        assert_eq!((back.len(), &back), (MEETINGS.len(), &there));
     }
 
     #[test]

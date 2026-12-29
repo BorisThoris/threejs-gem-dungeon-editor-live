@@ -3,6 +3,9 @@
 //!
 //! The lab, filled until nothing more fits, one kind of thing at a time and then all of them. Counted in time this thread
 //! has worked where the system says so, since the clock on the wall mostly measures the other programs.
+//! Use `--crowd` for the packed guard encounter from the creature contact guide.
+
+#[path = "cost/crowd.rs"] mod crowd;
 
 use gem_core::sky::Weather;
 use gem_core::{Input, Mode, World, tuning};
@@ -35,6 +38,7 @@ fn above(how: Weather) -> World { let mut w = World::lab_land(7); w.sky.fix(Some
 const OAK: &str = "an oak, cut down";
 
 fn main() {
+    if std::env::args().skip(1).any(|a| a == "--crowd") { crowd::run(); return; }
     let players = std::env::args().skip_while(|a| a != "--players").nth(1).map_or(1, |n| n.parse::<usize>().expect("one to four").clamp(1, 4));
     println!("{:<34}{:>9}{:>9}{:>9}   grains pools fires bodies", "one step, ms", "median", "99th", "worst");
     let scenes: [(&str, fn(&mut World)); 32] = [

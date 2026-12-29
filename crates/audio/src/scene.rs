@@ -106,7 +106,7 @@ impl Ears {
         self.stale -= dt;
         let key = (f.which(), f.w);
         if self.stale > 0. && key == self.floor { return; }
-        if key != self.floor { self.seem.clear(); self.walk = Field::new(f); self.floor = key; }
+        if key != self.floor { self.seem.clear(); self.walk = Field::plain(f); self.floor = key; }
         self.stale = 0.1;
         // What would get from here to there gets from there to here: one noise at the ears answers for all others.
         // With as many specks as a near one has: it is asked ten times a second, and by things close by. What is the same is kept.

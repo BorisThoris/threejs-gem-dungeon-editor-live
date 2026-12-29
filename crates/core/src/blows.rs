@@ -2,6 +2,9 @@
 //! meets iron that is worn: an edge pays for every grain of it (`World::carve`), a point looks for the way round it, and weight
 //! goes through it into whatever is underneath. Only a blow that says what it is (`sim.force`) is asked.
 
+mod melee;
+pub(crate) use melee::{Swings, through_delver};
+
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::data::Weapon;
@@ -201,7 +204,7 @@ mod tests {
     fn sound_plate_rings_even_when_the_edge_takes_nothing_off() {
         let (mut w, mut m) = guard(true);
         m.strip(&[]);
-        m.stand(1., &mut w.sim.pose, &mut w.sim.spare);
+        m.stand_on(&w.floor, 1., &mut w.sim.pose, &mut w.sim.spare);
         let s = plan(m.figure()).slots.iter().zip(&m.body.skin).find(|(s, k)| plate(s, k)).unwrap().0;
         let at = w.sim.pose[s.part as usize].put(s.at);
         let eye = V(m.x, m.y + 1.2, at.2);
@@ -239,7 +242,7 @@ mod tests {
             let (mut w, mut m) = guard(true);
             m.strip(&[]);
             let (mut pose, mut spare) = (vec![], Default::default());
-            m.stand(1., &mut pose, &mut spare);
+            m.stand_on(&w.floor, 1., &mut pose, &mut spare);
             let p = plan(Figure::Ironhand);
             let at: Vec<V> = p.slots.iter().map(|s| pose[s.part as usize].put(s.at)).collect();
             let (sum, n) = p.slots.iter().zip(&at).filter(|(s, _)| s.zone == Zone::Heart).fold((V::default(), 0.), |a, (_, v)| (a.0 + *v, a.1 + 1.));
@@ -275,15 +278,24 @@ mod tests {
         println!("{with:?} {without:?}");
         assert!(with.1 < 400 && with.0 < without.0, "worse for him with it");
     }
-    /// Blow after blow on one place, in the time it takes him to have none left.
+    /// Blow after blow on one place, in the time it takes him to have none left. Weight takes no iron off him: what goes had lost the
+    /// bone it sat on.
     #[test]
     fn a_hammering_leaves_the_plates_on_and_lames_him() {
         let (mut w, mut m) = guard(true);
         let (at, mut n) = (V(m.x, m.y + 1.2, 0.25), 0);
         w.sim.force = Some(Force::BLUNT);
         while m.can(Can::Walk) >= 0.6 && n < 3 { w.wound(&mut m, 2, -FRAC_PI_2, 0., Cut::Blade { eye: at, normal: V(0., 0., 1.) }); n += 1; }
-        println!("{n} blows on the shin: walks {:.2}, armour {:.2}, life {}", m.can(Can::Walk), m.armour(), m.hp);
-        assert!(m.can(Can::Walk) < 0.6 && m.armour() > 0.97 && m.hp > 0);
+        let p = plan(m.figure());
+        let (mut pose, mut spare) = (vec![], Default::default());
+        m.stand_on(&w.floor, 1., &mut pose, &mut spare);
+        let at: Vec<V> = p.slots.iter().map(|s| pose[s.part as usize].put(s.at)).collect();
+        let far = |a: usize, b: usize| { let d = at[a] - at[b]; d.dot(d) };
+        let bone: Vec<usize> = (0..at.len()).filter(|i| !p.slots[*i].worn && !matches!(p.slots[*i].zone, Zone::Held | Zone::Loose)).collect();
+        let gone: Vec<usize> = (0..at.len()).filter(|i| p.slots[*i].plate() && !m.body.skin[*i].held).collect();
+        let torn = gone.iter().filter(|i| bone.iter().min_by(|a, b| far(**i, **a).against(&far(**i, **b))).is_some_and(|b| m.body.skin[*b].held)).count();
+        println!("{n} blows on the shin: walks {:.2}, armour {:.2}, {torn} of {} torn off, life {}", m.can(Can::Walk), m.armour(), gone.len(), m.hp);
+        assert!(m.can(Can::Walk) < 0.6 && (torn as f32) < m.body.plates as f32 * 0.01 && m.hp > 0);
     }
     #[test]
     fn the_warden_is_not_made_to_reel_by_it() {

@@ -56,8 +56,8 @@ impl World {
     }
     /// A push of so much, weight times speed, that way and so high over its foot. Says what it did.
     pub(crate) fn push_thing(&mut self, i: usize, a: f32, much: f32, high: f32) -> Push {
-        let kind = self.floor.things[i].kind;
-        if planted(kind) || self.building.falls.iter().any(|f| f.thing == i) { return Push::Stands; }
+        let t = &self.floor.things[i];
+        if planted(t.kind) || self.floor.courtyard_ward(t.x, t.y) || self.building.falls.iter().any(|f| f.thing == i) { return Push::Stands; }
         // A pot is nothing to push.
         let how = if stance(&self.floor.things[i]).is_some() { self.thing_takes(i, V(a.cosine(), a.sine(), 0.), much, high) } else { Push::Goes(much / self.thing_weighs(i)) };
         let t = &self.floor.things[i];

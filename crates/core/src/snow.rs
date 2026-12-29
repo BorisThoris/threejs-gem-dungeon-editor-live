@@ -69,6 +69,15 @@ impl Snow {
         let (x, y) = (tile as i32 % wide * CELLS, tile as i32 / wide * CELLS);
         for c in (0..CELLS * CELLS).map(|k| ((y + k / CELLS) * self.w + x + k % CELLS) as usize) { if self.lee[c] == 0 { (self.lee[c], self.open) = (100, self.open + 1); } }
     }
+    /// The new roof takes what would fall here. The snow already on the ground melts there.
+    pub(crate) fn shelters(&mut self, tile: usize, wide: i32) {
+        if self.cells.is_empty() { return; }
+        let (x, y) = (tile as i32 % wide * CELLS, tile as i32 / wide * CELLS);
+        for c in (0..CELLS * CELLS).map(|k| ((y + k / CELLS) * self.w + x + k % CELLS) as usize) {
+            if std::mem::take(&mut self.lee[c]) > 0 { self.open = self.open.saturating_sub(1); }
+        }
+        self.roofs.shelters(tile);
+    }
     pub fn at(&self, x: f32, y: f32) -> Flakes { self.cell(x, y).and_then(|c| self.cells.get(c)).copied().unwrap_or_default() }
     pub(crate) fn set(&mut self, c: usize, to: Flakes) {
         let was = self.cells[c];
@@ -206,9 +215,9 @@ impl World {
         let (round, mut c) = (turn / SHARE, turn % SHARE);
         while c < self.snow.cells.len() {
             let (f, l) = (self.snow.cells[c], self.snow.lee[c]);
-            if l > 0 && (shed && snows || f.deep > 0 || f.wet > 0) {
+            if l > 0 && shed && snows || f.deep > 0 || f.wet > 0 {
                 let (x, y) = self.pools.spot(c as u32);
-                let much = if shed { self.clouds.falls_at(x, y) } else { 0. };
+                let much = if l > 0 && shed { self.clouds.falls_at(x, y) } else { 0. };
                 let (falls, rains) = if snows { (much, 0.) } else { (0., much) };
                 let warm = self.sky.warm + self.about(x, y) - self.sky_air(x, y) + BELOW * self.sky.hearth(x, y);
                 let to = if self.snow_floats(x, y) { Flakes::default() } else { after(f, warm, falls, rains, l as f32 / 100., secs, whim(c, round)) };

@@ -441,9 +441,14 @@ fn mend_hangs_a_door_again_for_wood() {
     look(&mut w, 1., a);
     assert!(w.floor.doors[i].open > 0.9);
 }
+/// Before a cracked wall that is faced with stone.
+fn weak_stone() -> World {
+    let stone = |w: &World| { let k = &w.building.weak[0]; w.floor.faced((k.y * w.floor.w + k.x) as usize) == Stuff::Stone };
+    (1..80).map(World::lab_weak).find(stone).expect("a cracked wall of stone")
+}
 #[test]
 fn mend_closes_a_gap_that_can_be_opened_again() {
-    let mut w = World::lab_weak(1);
+    let mut w = weak_stone();
     let a = w.player.face;
     let k = *w.building.weak.iter().min_by(|p, q| { let d = |k: &building::Weak| (k.x as f32 + 0.5 - w.player.x).hypot(k.y as f32 + 0.5 - w.player.y); d(p).total_cmp(&d(q)) }).unwrap();
     let (kx, ky) = (k.x as f32 + 0.5, k.y as f32 + 0.5);
@@ -508,6 +513,8 @@ fn mend_puts_plates_back_on_you_for_iron() {
         for _ in 0..90 { step(&mut w, Input::default()); if saw(&w, Ev::Plated) { break; } }
     }
     w.mobs.clear();
+    // A blow from that side cracks the lantern as well, and Mend sees to that before the plates.
+    w.player.gear.cracked = false;
     let left = w.player.gear.armour();
     assert!(left < whole);
     w.player.craft = Default::default();
@@ -518,29 +525,43 @@ fn mend_puts_plates_back_on_you_for_iron() {
 }
 
 // ---------------------------------------------------------------- no way to get rich, and saves
-/// The same for somebody who is cut, made whole and cut again: what comes of it is what was in him the first time.
+/// The same for somebody who is cut, made whole and cut again. What Mend grew back is owed before any more of it is kept, so there is never
+/// more of a stuff than was out of him at one time. What is gone out of his hands stays gone, and is had once. What chips out of the
+/// player's own blade is iron like any other: four grains with each nick, and no more than that comes on top.
 #[test]
 fn wounding_and_mending_an_enemy_fills_no_store() {
     let mut w = empty();
     guard(&mut w, 7.2, false);
-    let mut had = None;
+    let out = |w: &World, of: Stuff, hand: bool| {
+        let m = &w.mobs[0];
+        m.body.skin.iter().zip(&plan(m.figure()).slots).filter(|(s, k)| !s.held && k.stuff == of && (k.zone == Zone::Held) == hand).count() as u32
+    };
+    let mut most = [0; Stuff::ALL.len()];
+    let (mut had, mut chips) = (0, 0);
     for _ in 0..5 {
         // Every blow throws him back a little.
         (w.mobs[0].hp, w.mobs[0].max_hp, w.mobs[0].x, w.mobs[0].y) = (40, 40, 9.5, 7.2);
         swing(&mut w, 0.);
         for _ in 0..150 { w.mobs[0].set(Mode::Stagger); w.mobs[0].timer = 9.; step(&mut w, Input::default()); }
-        if let Some(h) = had { assert!(kept(&w) <= h, "{h} then {}", kept(&w)); }
-        had = Some(had.unwrap_or(0).max(kept(&w)));
+        // `cast` forgets what has been heard, so every nick is counted once.
+        chips += 4 * w.events.iter().filter(|e| e.kind == Ev::Nick).count() as u32;
+        for s in Stuff::ALL {
+            let most = &mut most[s as usize];
+            *most = (*most).max(out(&w, s, false));
+            let (has, may) = (w.player.craft.store.of(s) as u32, *most + out(&w, s, true) + if s == Stuff::Iron { chips } else { 0 });
+            assert!(has <= may, "{s:?}: {has} are kept, and {may} were out of him and off the blade at most");
+        }
+        had = had.max(kept(&w));
         assert!(cast(&mut w, Power::Mend, UP, 0.), "{} {:?} {}", w.notice, (w.mobs[0].x, w.mobs[0].y, w.mobs[0].hp), w.player.ether);
     }
-    assert!(had > Some(20));
+    assert!(had > 20);
 }
 /// Over and over, with everything that comes loose taken in: there is less of it each time, in the store and in the purse.
 #[test]
 fn breaking_and_mending_never_pays() {
     let mut crates = empty();
     at(&mut crates, 6.5, 8.2);
-    let mut weak = World::lab_weak(1);
+    let mut weak = weak_stone();
     let a = weak.player.face;
     let d = nav::ray(&weak.floor, weak.player.x, weak.player.y, a, 9.);
     let (x, y) = (weak.player.x + a.cos() * (d - 0.8), weak.player.y + a.sin() * (d - 0.8));

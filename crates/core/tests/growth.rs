@@ -59,15 +59,16 @@ fn fungus_lives_on_the_dead_and_they_lie_still_in_it() {
 #[test]
 fn what_it_does_with_everything_else_is_learnt_by_seeing_it() {
     let mut n = 0;
-    for (i, (a, b, _)) in gem_matter::bank::MEETINGS.into_iter().enumerate().filter(|(_, m)| m.0.row().grows.is_some() || m.1.row().grows.is_some()) {
+    for p in gem_matter::bank::Pair::all().filter(|p| p.0.row().grows.is_some() || p.1.row().grows.is_some()) {
+        let (a, b) = (p.0, p.1);
         let mut w = lab();
         (w.player.x, w.player.y) = (9.5, 9.5);
         w.lab_pour(a, 9.5, 7.);
         wait(&mut w, 0.5);
-        assert_eq!(w.met >> i & 1, 0, "{a:?} by itself");
+        assert!(!w.met.has(p), "{a:?} by itself");
         if b == Stuff::Ember { w.lab_light(9.5, 7.); } else { for _ in 0..3 { w.lab_pour(b, 9.5, 7.); } }
         wait(&mut w, 3.);
-        assert_eq!(w.met >> i & 1, 1, "{a:?} and {b:?}");
+        assert!(w.met.has(p), "{a:?} and {b:?}");
         n += 1;
     }
     assert!(n >= 9);

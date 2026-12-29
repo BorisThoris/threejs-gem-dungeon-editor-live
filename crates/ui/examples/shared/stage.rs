@@ -104,7 +104,9 @@ fn all_known(w: &mut World) {
 
 pub fn scenes() -> Vec<Scene> {
     let s = |name, world: Option<World>, paused, script: Vec<Press>| Scene { name, world, paused, device: Device::Keyboard, records: some_records(), settings: keyed(), resume: true, script, events: vec![], toast: None, late: None, then: |_| {}, panel: None };
-    let base = || run(404, Delver::Robber);
+    // Played once: every scene has the same four seconds behind it, and some forty of them begin there.
+    let played = run(404, Delver::Robber);
+    let base = || played.clone();
     let mut v = vec![
         s("title", None, false, vec![down()]),
         s("friends", None, false, vec![]),
@@ -120,9 +122,9 @@ pub fn scenes() -> Vec<Scene> {
         s("handbook_new", Some(base()), true, vec![down(), down(), down(), ok()]),
         s("records", None, false, vec![up(), up(), up(), ok()]),
         s("options", None, false, vec![up(), up(), ok(), down()]),
-        s("options_wounds", None, false, { let mut k = vec![up(), up(), ok()]; k.extend(vec![down(); 21]); k }),
+        s("options_wounds", None, false, { let mut k = vec![up(), up(), ok()]; k.extend(vec![down(); 24]); k }),
         Scene { device: Device::Pad, ..s("handbook_wounds", None, false, vec![down(), down(), down(), ok(), up(), right(), right(), down()]) },
-        s("options_keys", None, false, { let mut k = vec![up(), up(), ok()]; k.extend(vec![down(); 24]); k.push(ok()); k }),
+        s("options_keys", None, false, { let mut k = vec![up(), up(), ok()]; k.extend(vec![down(); 25]); k.push(ok()); k }),
     ];
     let downs = |n: usize, mut to: Vec<Press>| { to.extend(vec![down(); n]); to };
     for (name, n) in [("handbook_full", 19), ("handbook_oil", 8)] { v.push(s(name, Some(base()), true, downs(n, vec![down(), down(), down(), ok()]))); }
@@ -361,7 +363,7 @@ pub fn scenes() -> Vec<Scene> {
     w.ended_by = by;
     w.fate.losses = vec![blow("a sac, from too near", 1), blow("your own shot, through the wet", 1), blow("a fire that running slag had lit", 2), blow(by, 2)];
     w.fate.help = vec![Help::Wear, Help::Charge(gem_matter::Stuff::Water)];
-    w.fate.tried = 0b1011;
+    w.fate.tried = gem_matter::bank::Pair::all().take(3).collect();
     w.deeds = vec![Deed::Bombed, Deed::Unscathed, Deed::ThreeWays, Deed::Conductor, Deed::Doused];
     v.push(s("lost_told", Some(w.clone()), false, vec![]));
     // And as it mostly is.

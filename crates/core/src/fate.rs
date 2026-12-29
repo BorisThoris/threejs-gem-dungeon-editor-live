@@ -17,7 +17,7 @@ use crate::tuning::ether::ETHER_SHOT;
 use crate::tuning::fate::*;
 use crate::tuning::gear::BLOW_CHIPS;
 use crate::tuning::power;
-use gem_matter::bank::{MEETINGS, carries, slick};
+use gem_matter::bank::{Pair, Pairs, carries, slick};
 use gem_matter::{Meet, Stuff};
 use std::borrow::Cow;
 
@@ -58,8 +58,8 @@ crate::pack::pack_enum!(Help { Drink, Wear, Charge(s), Burn(s), Bar, Still, Dous
 pub struct Fate {
     /// The latest, oldest first, `LOSSES` at most.
     pub losses: Vec<Loss>,
-    /// Rows of `MEETINGS` that have come about by the player's own doing, a bit each.
-    pub tried: u128,
+    /// Which two stuffs have met by the player's own doing.
+    pub tried: Pairs,
     /// At the end of a run that was lost, the best first.
     pub help: Vec<Help>,
     // --- of this floor and this moment: a `checkpoint` leaves these out ---
@@ -67,13 +67,13 @@ pub struct Fate {
     acts: bool, from: usize,
     /// Where the player lately let something loose, and until when what comes of it there is theirs.
     wake: Vec<(f32, f32, f32)>,
-    /// Rows the player has brought about in this step, and where.
-    here: Vec<(usize, f32, f32)>,
+    /// Which two the player has brought together in this step, and where.
+    here: Vec<(Pair, f32, f32)>,
     /// Where everybody who was fighting stood as this step began: some of them may not have lived to its end.
     fights: Vec<(f32, f32)>,
     /// Those that were of a fight, and when last.
-    lately: Vec<(usize, f32)>, /// Rows not paid for yet.
-    owed: u128,
+    lately: Vec<(Pair, f32)>, /// Those not paid for yet.
+    owed: Pairs,
     /// Whom a blade or a ball has struck.
     cut: Vec<u32>,
     /// The next blow is one that iron does not stop. A blow that has not been looked into.
@@ -82,7 +82,7 @@ pub struct Fate {
     door: Option<(usize, f32, (f32, f32))>, through: Vec<(u32, f32)>,
 }
 crate::pack::pack!(Fate { losses, tried, help, acts, from, wake, here, fights, lately, owed, cut, seared, blow, door, through });
-impl Fate { pub(crate) fn sane(&self, doors: usize) -> bool { self.lately.iter().map(|l| l.0).chain(self.here.iter().map(|h| h.0)).all(|l| l < MEETINGS.len()) && self.door.is_none_or(|d| d.0 < doors) } }
+impl Fate { pub(crate) fn sane(&self, doors: usize) -> bool { self.door.is_none_or(|d| d.0 < doors) } }
 #[derive(Clone, Copy, Debug)]
 struct Blow { x: f32, y: f32, seared: bool, /// Lives there were.
     had: i32 }
@@ -95,7 +95,7 @@ fn unpack(s: &str) -> String { s.replace('_', " ").replace(';', ",") }
 impl Fate {
     pub(crate) fn to_text(&self) -> String {
         let losses: Vec<String> = self.losses.iter().map(|l| format!("{}:{}:{}:{}:{}:{}:{}", l.depth, l.cycle, l.at, l.lives, l.iron as u8 | (l.behind as u8) << 1 | (l.past as u8) << 2, l.stood.map_or("-".into(), word), pack(&l.by))).collect();
-        let tried: Vec<String> = MEETINGS.iter().enumerate().filter(|(i, _)| self.tried >> i & 1 == 1).map(|(_, m)| format!("{}+{}", word(m.0), word(m.1))).collect();
+        let tried: Vec<String> = Pair::all().filter(|p| self.tried.has(*p)).map(|m| format!("{}+{}", word(m.0), word(m.1))).collect();
         format!("fate={} tried={}", losses.join(","), tried.join(","))
     }
     /// What cannot be read, or is no row any more, is left out.
@@ -108,13 +108,13 @@ impl Fate {
         };
         let mut f = Fate { losses: losses.unwrap_or("").split(',').filter_map(loss).collect(), ..Default::default() };
         f.losses.drain(..f.losses.len().saturating_sub(LOSSES));
-        for m in tried.unwrap_or("").split(',').filter_map(|m| { let (a, b) = m.split_once('+')?; Some((stuff(a)?, stuff(b)?)) }) { if let Some(i) = MEETINGS.iter().position(|r| (r.0, r.1) == m) { f.tried |= 1 << i; } }
+        for m in tried.unwrap_or("").split(',').filter_map(|m| { let (a, b) = m.split_once('+')?; Some((stuff(a)?, stuff(b)?)) }) { if let Some(p) = Pair::met(m.0, m.1) { f.tried.add(p); } }
         f
     }
-    /// How many of them, of `MEETINGS`.
-    pub fn tries(&self) -> u32 { self.tried.count_ones() }
+    /// How many of them.
+    pub fn tries(&self) -> u32 { self.tried.len() as u32 }
     /// Another floor: nothing on it has been done yet.
-    pub(crate) fn lands(&mut self) { *self = Fate { losses: std::mem::take(&mut self.losses), tried: self.tried, owed: self.owed, from: usize::MAX, ..Default::default() }; }
+    pub(crate) fn lands(&mut self) { *self = Fate { losses: std::mem::take(&mut self.losses), tried: std::mem::take(&mut self.tried), owed: std::mem::take(&mut self.owed), from: usize::MAX, ..Default::default() }; }
 }
 
 /// Somebody is at it, or reeling from it.
@@ -282,23 +282,21 @@ impl World {
     }
     /// A row of the bank has come about.
     /// The same for whoever let it loose.
-    pub(crate) fn fate_met(&mut self, row: usize, x: f32, y: f32) { let k = self.party_first(|w| w.fate_mine(x, y)); self.by(k, |w| w.fate_meets(row, x, y)); }
-    fn fate_meets(&mut self, row: usize, x: f32, y: f32) {
+    pub(crate) fn fate_met(&mut self, row: Pair, x: f32, y: f32) { let k = self.party_first(|w| w.fate_mine(x, y)); self.by(k, |w| w.fate_meets(row, x, y)); }
+    fn fate_meets(&mut self, row: Pair, x: f32, y: f32) {
         if !self.fate_mine(x, y) { return; }
         if !self.fate.here.iter().any(|h| h.0 == row && (h.1 - x).hypotenuse(h.2 - y) < 0.5) { self.fate.here.push((row, x, y)); }
-        if self.fate.tried >> row & 1 == 1 { return; }
-        self.fate.tried |= 1 << row;
-        self.fate.owed |= 1 << row;
+        if self.fate.tried.add(row) { self.fate.owed.add(row); }
     }
     /// Pays for what was new, when everybody is back in their places.
     fn fate_pays(&mut self) {
         if self.phase != Phase::Play { return; }
         let owed = std::mem::take(&mut self.fate.owed);
-        for (i, (_, _, how)) in MEETINGS.iter().enumerate().filter(|(i, _)| owed >> i & 1 == 1) {
+        for p in owed.list() {
             let (x, y) = (self.player.x, self.player.y);
-            self.emit(Ev::Tried, x, y, i as f32);
+            self.emit(Ev::Tried, x, y, p.number() as f32);
             self.add_ether(PAYS);
-            if *how == Meet::Quench { self.deed(Deed::Doused); }
+            if p.how() == Some(Meet::Quench) { self.deed(Deed::Doused); }
         }
         if self.fate.tries() >= MANY { self.deed(Deed::Assayer); }
         // Only what came about beside somebody who was at it is of the fight.
@@ -319,9 +317,40 @@ impl World {
     pub(crate) fn fate_down(&mut self, m: &Mob) { if m.armour().larger(m.wits.wore) > 0.5 && !self.sim.wild && !self.fate.cut.contains(&m.id) && (self.fate_mine(m.x, m.y) || m.burning()) { self.deed(Deed::Unscathed); } }
 }
 
+/// What has met as it was written when each was a bit at its place in the table, for whoever makes a save of that time.
+#[cfg(test)]
+pub(crate) fn bits(of: &Pairs) -> u128 { of.list().iter().fold(0u128, |b, p| b | 1 << p.place().expect("a row of that time")) }
+#[cfg(test)]
+impl Fate {
+    /// Its fields of then: each by the name of its mark, and as bytes.
+    pub(crate) fn placed(&self) -> [(&'static str, Vec<u8>); 4] {
+        fn bytes(v: impl crate::pack::Pack) -> Vec<u8> { let mut o = crate::pack::Out::default(); v.put(&mut o); o.0 }
+        let at = |p: Pair| p.place().expect("a row of that time");
+        [("Fate.tried", bytes(bits(&self.tried))), ("Fate.here", bytes(self.here.iter().map(|h| (at(h.0), h.1, h.2)).collect::<Vec<_>>())),
+            ("Fate.lately", bytes(self.lately.iter().map(|l| (at(l.0), l.1)).collect::<Vec<_>>())), ("Fate.owed", bytes(bits(&self.owed)))]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whichever two of the table somebody brings together, they are paid for it once, and it is said which two they were.
+    #[test]
+    fn every_row_of_the_table_is_paid_and_told_by_its_name() {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        for p in Pair::all() { for pays in [PAYS, 0.] {
+            w.events.clear();
+            w.player.ether = 0.;
+            w.fate_acts(true);
+            w.fate_met(p, 9.5, 6.);
+            w.fate_acts(false);
+            w.fate_step();
+            let told: Vec<_> = w.events.iter().filter(|e| e.kind == Ev::Tried).map(|e| Pair::of(e.n as u16)).collect();
+            assert_eq!((w.player.ether, told), (pays, if pays > 0. { vec![Some(p)] } else { vec![] }), "{p:?}");
+        } }
+    }
 
     /// What kills somebody in the step it comes about in was of the fight with them. Beside the body, later, it is of none.
     #[test]
@@ -331,7 +360,7 @@ mod tests {
         let id = w.lab_guard(9.5, 5.5, false);
         let row = |w: &mut World, k: usize, dies: bool| {
             w.fate_acts(true);
-            w.fate_met(k, 9.5, 6.);
+            w.fate_met(Pair::placed(k).unwrap(), 9.5, 6.);
             if dies {
                 let mut mobs = std::mem::take(&mut w.mobs);
                 for m in mobs.iter_mut().filter(|m| m.id == id) { w.die(m); }

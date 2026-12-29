@@ -82,9 +82,11 @@ pub fn harrier(m: &mut Model, act: Act, t: f32) {
     let feather = mt(VIOLET, -0.8);
     let mats = [mt(DRAB, -0.4).thin(), feather.thin()];
     // Wing beat, sweep, nose down, height.
+    let walking = act == Act::Walk;
     let (up, sweep, nose, z, over) = match act {
         Act::Dive => (0.92 + 0.08 * (t * TAU).cosine(), 0.45, 0.75, 0.38, 0.),
         Act::Down => (0.06 - 0.19 * (t * TAU).cosine(), 0.10, 0.1, 0.17, 0.),
+        Act::Walk => (0.06 - 0.19 * (t * TAU).cosine(), 0.1, 0.12, 0.25, 0.13 * (t * TAU).sine()),
         Act::Dead => (track(&[0.7, 0.2, -0.05, -0.1], t), 0.15, track(&[-0.3, 0.3, 0.2, 0.1], t), track(&[0.4, 0.22, 0.13, 0.11], t), 0.75 * smooth(0., 0.75, t)),
         _ => (0.10 + 0.65 * (t * TAU).cosine(), 0.05 - 0.05 * (t * TAU).sine(), 0.05, 0.27 + 0.05 * (t * TAU).sine(), 0.),
     };
@@ -99,7 +101,10 @@ pub fn harrier(m: &mut Model, act: Act, t: f32) {
         m.on(Zone::Head).put(mt(RED, -0.5), orb(0.095), v(0.34, 0., 0.12)).join_limb(0.02, mt(BONE, 0.), v(0.40, 0., 0.11), v(0.55, 0., 0.03), 0.045, 0.012);
         for y in [-1., 1.] { m.dot(v(0.39, 0.07 * y, 0.15), v(0.4, y, 0.5), 0xffe38a, 1.); }
         let reach = if act == Act::Dive { 0.27 } else { 0.10 };
-        for y in [-1., 1.] { m.on(if y < 0. { Zone::LegL } else { Zone::LegR }).limb(mt(GOLD, -0.8).thin(), v(0.02, 0.07 * y, -0.10), v(reach, 0.08 * y, -0.22), 0.03, 0.02); }
+        for (i, y) in [-1., 1.].into_iter().enumerate() {
+            let p = if walking { crate::rig::stride(t + i as f32 * 0.5, 0.10, 0.08) } else { V::default() };
+            m.on(if y < 0. { Zone::LegL } else { Zone::LegR }).limb(mt(GOLD, -0.8).thin(), v(0.02, 0.07 * y, -0.10), v(reach, 0.08 * y, -0.22) + p, 0.03, 0.02);
+        }
     });
 }
 

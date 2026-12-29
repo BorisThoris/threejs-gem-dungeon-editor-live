@@ -71,7 +71,8 @@ fn it_drinks_when_it_is_hurt() {
     plays(&mut w, &mut Bot::with(true, &[Piece::Belt]), 3., |_, _| {});
     assert!(w.player.lives > 6 && w.player.items.is_empty(), "{} lives, {:?}", w.player.lives, w.player.items);
 }
-/// The nearest it comes to a guard who stands between it and a gem.
+/// The nearest it comes to a guard who stands between it and a gem, on its way there. What it does about him afterwards is no matter:
+/// it may go back to one who is dead.
 #[test]
 fn whoever_shuns_company_goes_round_it() {
     let near = |p: &[Piece]| {
@@ -80,7 +81,7 @@ fn whoever_shuns_company_goes_round_it() {
         w.floor.add_thing(ThingKind::Gem, 9.5, 2.6, 0);
         w.lab_guard(9.9, 6.5, true);
         let mut d = f32::MAX;
-        plays(&mut w, &mut Bot::with(true, p), 6., |w, _| if let Some(m) = w.mobs.first() { d = d.min((m.x - w.player.x).hypot(m.y - w.player.y)); });
+        plays(&mut w, &mut Bot::with(true, p), 6., |w, _| if w.player.gems == 0 && let Some(m) = w.mobs.first() { d = d.min((m.x - w.player.x).hypot(m.y - w.player.y)); });
         assert!(w.player.gems > 0, "{p:?} never got the gem");
         d
     };

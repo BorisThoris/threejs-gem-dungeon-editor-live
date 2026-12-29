@@ -68,7 +68,8 @@ impl Held {
 /// What else there is to say of a seat at a step. Only the host says any of it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Note { #[default] Plays, /// Nobody is at that seat, or they were not heard in time.
-    Still, Comes(Delver), Goes }
+    Still, Comes(Delver), Goes,
+    Crosses(Delver) }
 
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Item { pub held: Held, pub does: Vec<Between>, pub note: Note }
@@ -89,6 +90,8 @@ const DOWN: u8 = 16;
 const DID: u8 = 32;
 const NOTE: u8 = 64;
 const MORE: u8 = 128;
+/// What a note says once the high bit for held combat has been taken off.
+const CROSSING: u8 = 3 + Delver::ALL.len() as u8;
 
 /// As many of these as go into `room` bytes, from the first on, and how many that was. The first is told apart from nothing.
 pub fn write<'a>(items: impl Iterator<Item = &'a Item>, room: usize, o: &mut Out) -> usize {
@@ -107,7 +110,7 @@ pub fn write<'a>(items: impl Iterator<Item = &'a Item>, room: usize, o: &mut Out
             if what & DOWN != 0 { o.bits(h.down); }
             if what & DID != 0 { o.n8(i.does.len().min(DOES) as u8); for b in i.does.iter().take(DOES) { o.text(&b.text()); } }
             if what & NOTE != 0 {
-                let note = match i.note { Note::Plays => 0, Note::Still => 1, Note::Goes => 2, Note::Comes(d) => 3 + d as u8 };
+                let note = match i.note { Note::Plays => 0, Note::Still => 1, Note::Goes => 2, Note::Comes(d) => 3 + d as u8, Note::Crosses(d) => CROSSING + d as u8 };
                 o.n8(note | (u8::from(h.combat) << 7));
             }
             if o.0.len() > full { o.0.truncate(from); break; }
@@ -148,7 +151,11 @@ pub fn read(i: &mut In) -> Option<Vec<Item>> {
         if what & NOTE != 0 {
             let note = i.n8()?;
             h.combat = note & 128 != 0;
-            was.note = match note & 127 { 0 => Note::Plays, 1 => Note::Still, 2 => Note::Goes, d => Note::Comes(Delver::from_index(d as usize - 3)?) };
+            was.note = match note & 127 {
+                0 => Note::Plays, 1 => Note::Still, 2 => Note::Goes,
+                d if d >= CROSSING => Note::Crosses(Delver::from_index((d - CROSSING) as usize)?),
+                d => Note::Comes(Delver::from_index((d - 3) as usize)?),
+            };
         }
         all.push(was.clone());
     }

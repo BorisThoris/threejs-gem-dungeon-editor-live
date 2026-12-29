@@ -81,7 +81,13 @@ impl World {
         let blank = |what, far: f32, stuff| Look { what, far, at: eye + dir * far, stuff, zone: None, worn: false, heat: 0., degrees: AIR, brittle: false, figure: None, left: (0, 0), held_by: (0, 0), able: vec![], armour: 0., deep: 0. };
         // How far along the line a grain is, if the line goes through it.
         let hit = |p: V, r: f32| { let d = p - eye; let k = d.dot(dir); (k > 0.05 && d.dot(d) - k * k < r * r).then_some(k) };
-        let near = |x: f32, y: f32, r: f32| hit(V(x, y, eye.2 + dir.2 * ((x - eye.0) * dir.0 + (y - eye.1) * dir.1)), r).is_some();
+        // How near the line goes by on the plan. Straight down it is one spot there, and whatever stands on that is in its way.
+        let flat = dir.0 * dir.0 + dir.1 * dir.1;
+        let near = |x: f32, y: f32, r: f32| {
+            let (dx, dy) = (x - eye.0, y - eye.1);
+            let k = if flat > 1e-9 { ((dx * dir.0 + dy * dir.1) / flat).larger(0.) } else { 0. };
+            (dx - dir.0 * k).hypotenuse(dy - dir.1 * k) < r
+        };
         let mut parts: Vec<Part> = vec![];
         let mut spare = Default::default();
         let mut on: Vec<bool> = vec![];
@@ -102,7 +108,7 @@ impl World {
                 held_by: (near.iter().filter(|n| **n).count() as u32, near.len() as u32), ..blank(what, k, b.skin.get(i).map_or(s.stuff, |s| s.stuff))
             });
         };
-        for m in self.mobs.iter().filter(|m| !m.gone && near(m.x, m.y, 1.6)) { m.stand(1., &mut parts, &mut spare); body(What::Mob(m.id), m.figure(), &m.body, &parts, &mut most); }
+        for m in self.mobs.iter().filter(|m| !m.gone && near(m.x, m.y, 1.6)) { m.stand_with(&self.floor, &self.props, &self.building.leaves, self.time, 1., &mut parts, &mut spare); body(What::Mob(m.id), m.figure(), &m.body, &parts, &mut most); }
         let whole = crate::ether::Body::default();
         for (i, t) in self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && near(t.x, t.y, 1.2)) {
             let Some(f) = stand(t, self.prop(i).map_or(0., |p| p.sunk), &mut parts) else { continue };
@@ -131,6 +137,24 @@ impl World {
 mod tests {
     use super::*;
     use crate::{Input, map::ThingKind};
+
+    /// Whoever looks down on a creature or a thing sees it, and not the floor under it.
+    #[test]
+    fn what_is_straight_below_is_seen() {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        let id = w.lab_guard(6.5, 9.5, false);
+        let i = w.floor.add_thing(ThingKind::Barrel, 8.5, 7.5, 0).id;
+        for dir in [V(0., 0., -1.), V(0.01, 0., -1.).norm()] {
+            // Not every line down goes through a grain.
+            let sees = |x: f32, y: f32, is: &dyn Fn(What) -> bool| (0..49).any(|k| {
+                let eye = V(x + (k % 7 - 3) as f32 * 0.05, y + (k / 7 - 3) as f32 * 0.05, 3.);
+                w.look(eye, dir, 4.).is_some_and(|l| is(l.what))
+            });
+            assert!(sees(6.5, 9.5, &|a| matches!(a, What::Mob(m) if m == id)), "the guard, along {dir:?}");
+            assert!(sees(8.5, 7.5, &|a| matches!(a, What::Prop(p) if p == i)), "the barrel, along {dir:?}");
+        }
+    }
 
     /// From wherever one looks, and whichever way, it is the same grain as when every one of them is asked.
     #[test]

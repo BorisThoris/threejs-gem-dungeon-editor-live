@@ -4,7 +4,7 @@ use gem_core::craft::Work;
 use gem_core::data::Weapon;
 use gem_core::map::ThingKind;
 use gem_core::*;
-use gem_matter::{Stuff, bank::{ALIGHT, MEETINGS, SHINES}, temper::TAKES_FROM};
+use gem_matter::{Stuff, bank::{ALIGHT, Pair, SHINES}, temper::TAKES_FROM};
 
 const UP: f32 = -std::f32::consts::FRAC_PI_2;
 fn empty() -> World { let mut w = World::lab(5); w.mobs.clear(); at(&mut w, 9.5, 8.5); w }
@@ -62,7 +62,7 @@ fn water_makes_it_hard_and_oil_makes_it_tough() {
     assert!(temper(&water).hard() && temper(&oil).tough() && temper(&tallow).tough());
     for w in [&water, &oil, &tallow] { assert!(heat(w) == 0. && many(w, Ev::Tempered) == 1, "{}", w.notice); }
     // The handbook has heard of it.
-    for (w, s) in [(&water, Stuff::Water), (&oil, Stuff::Oil), (&tallow, Stuff::Tallow)] { let i = MEETINGS.iter().position(|m| (m.0, m.1) == (Stuff::Iron, s)).unwrap(); assert!(w.met >> i & 1 > 0, "{s:?}"); }
+    for (w, s) in [(&water, Stuff::Water), (&oil, Stuff::Oil), (&tallow, Stuff::Tallow)] { assert!(w.met.has(Pair(Stuff::Iron, s)), "{s:?}"); }
     // A bath with no row in the bank does it as well: only how fast it is counts.
     assert!(temper(&bathed(Stuff::Blood, 150.)).hard());
     let g = |w: &World| w.player.gear.bears(Weapon::Sword);
@@ -177,4 +177,23 @@ fn a_low_fire_is_trimmed_before_it_takes_a_blade() {
     w.floor.things[i].state = 0;
     w.work_bench(Work::Glow).unwrap();
     assert!(map::is_kept_fire(&w.floor.things[i]));
+}
+
+/// It does so without a flame on it, and says so in time.
+#[test]
+fn a_glowing_blade_sets_off_air_that_burns() {
+    for (hot, goes) in [(ALIGHT as f32, true), (SHINES as f32 - 5., false)] {
+        let mut w = empty();
+        for t in w.floor.things.iter_mut().filter(|t| map::is_alight(t)) { if t.kind == ThingKind::Torch { t.gone = true; } else { t.on = false; } }
+        w.lab_heat(hot);
+        let (mut told, mut went) = (None, None);
+        for k in 0..240 {
+            if k % 60 == 0 && went.is_none() { w.lab_gas(Stuff::Damp, 9.5, 8.5, 8., 0.8); }
+            step(&mut w, Input::default());
+            if told.is_none() && w.notice.contains("your blade glows") { told = Some(k); }
+            if went.is_none() && many(&w, Ev::Flash) > 0 { went = Some(k); }
+        }
+        assert_eq!((told.is_some(), went.is_some()), (goes, goes), "{hot}: told {told:?}, went {went:?}");
+        if let (Some(t), Some(f)) = (told, went) { assert!(f - t >= (tuning::gas::WARNED * 60.) as i32, "told at {t}, and off at {f}"); }
+    }
 }

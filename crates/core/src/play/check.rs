@@ -90,7 +90,7 @@ pub fn sums(w: &World) -> Vec<(&'static str, u64)> {
     let part = |name: &'static str, go: &dyn Fn(&mut Sum)| { let mut s = Sum(0xcbf2_9ce4_8422_2325); go(&mut s); (name, s.0) };
     let s = &w.sim;
     vec![
-        part("run", &|h| { let _ = write!(h, "{:?}", (w.seed, w.cycle, w.delver, w.depth, w.phase, w.phase_t, w.time, w.dwell, w.met, w.alarm, w.heat)); let _ = write!(h, "{:?}", (w.warden_says, w.toll, &w.prompt, &w.notice, w.notice_at, w.mapped, &w.lore, &w.stats, w.ended_by, &w.deeds)); }),
+        part("run", &|h| { let _ = write!(h, "{:?}", (w.seed, w.cycle, w.delver, w.depth, w.phase, w.phase_t, w.time, w.dwell, &w.met, w.alarm, w.heat)); let _ = write!(h, "{:?}", (w.warden_says, w.toll, &w.prompt, &w.notice, w.notice_at, w.mapped, &w.lore, &w.stats, w.ended_by, &w.deeds)); }),
         part("dice", &|h| { let _ = write!(h, "{:?}", s.rng); }),
         part("player", &|h| { let p = Player { gear: Default::default(), ..w.player.clone() }; let _ = write!(h, "{p:?}{:?}{}{:?}", w.player.gear.dull, w.player.gear.cracked, w.player.gear.bound); if let Some((f, b)) = &w.player.gear.plates { h.n(*f as u64); h.body(b); } }),
         part("creatures", &|h| for m in &w.mobs { let _ = write!(h, "{:?}", Mob { body: Default::default(), maw: vec![], ..m.clone() }); h.body(&m.body); for g in &m.maw { h.grain(g); } }),

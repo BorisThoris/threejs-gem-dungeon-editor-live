@@ -50,7 +50,7 @@ fn lake(f: &Floor, i: usize) -> bool { f.tiles[i] == Tile::Water && f.room_at[i]
 
 fn survey(f: &Floor, from: (f32, f32), ice: impl Fn(usize) -> bool) -> Field {
     let blocked: Vec<_> = (0..f.tiles.len()).map(|i| !dry(f, i) && !(lake(f, i) && ice(i))).collect();
-    let mut field = Field::new(f);
+    let mut field = Field::plain(f);
     if !blocked[f.idx(from.0, from.1)] { field.flood(from.0, from.1, &blocked, FAR - 1); }
     field
 }

@@ -114,15 +114,15 @@ fn the_dead_leave_the_list_and_their_pieces_stay() {
     let id = w.lab_beast(MobKind::Bonehand, AT.0, AT.1);
     // What sleeps does not tread on anything.
     w.mobs.iter_mut().find(|m| m.id == id).unwrap().set(Mode::Idle);
-    let toad = w.lab_beast(MobKind::Toad, 12.5, 8.5);
+    let moth = w.lab_beast(MobKind::Moth, 12.5, 8.5);
     let i = w.floor.add_thing(ThingKind::Spikes, AT.0, AT.1, 0).id;
     w.floor.things[i].state = 2;
-    w.mobs.iter_mut().find(|m| m.id == toad).unwrap().set(Mode::Dead);
+    w.mobs.iter_mut().find(|m| m.id == moth).unwrap().set(Mode::Dead);
     rises(&mut w, 1., |_| {});
     assert!(w.mobs.iter().any(|m| m.kind == MobKind::Bonehand && m.mode == Mode::Dead), "it is seen to fall");
     rises(&mut w, 12., |_| {});
     assert!(w.mobs.iter().all(|m| m.kind != MobKind::Bonehand) && w.loose().0 > 300, "{} lie there", w.loose().0);
-    assert!(w.mobs.iter().any(|m| m.id == toad), "what does not come apart is its own body");
+    assert!(w.mobs.iter().any(|m| m.id == moth), "what does not come apart is its own body");
 }
 
 /// While one lies there and is still on the list, the room is written down and copied. When it leaves, nobody else changes places.

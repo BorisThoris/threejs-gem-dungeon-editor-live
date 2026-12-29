@@ -110,8 +110,13 @@ fn a_fall_never_takes_the_last_heart() {
 
 /// Nobody walks into a hole: it takes a leap, a kick, or the ground going.
 #[test]
-fn an_open_hole_stops_feet_and_offers_a_way_down() {
+fn an_open_hole_stops_feet_and_offers_a_way_down() { hole_offers(false); }
+/// Once a roof has come down heights count on the whole floor, and the way down is still offered from the edge.
+#[test]
+fn an_open_hole_offers_a_way_down_where_heights_count() { hole_offers(true); }
+fn hole_offers(tall: bool) {
     let mut w = World::lab_ground(1);
+    w.floor.tall = tall;
     let (x, y) = (w.player.x, w.player.y);
     let t = slabs(&w).into_iter().min_by(|a, b| (a.1 - x).hypot(a.2 - y).total_cmp(&(b.1 - x).hypot(b.2 - y))).unwrap();
     w.lab_bomb(t.1, t.2);

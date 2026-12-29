@@ -193,6 +193,56 @@ fn drive(name: &str, script: Vec<Press>) -> (Ui, Vec<Action>) {
 }
 
 #[test]
+fn keyboard_and_pad_choose_the_two_handfuls_at_the_tally_stone() {
+    use gem_core::barter::{Barter, Stack};
+    use gem_core::share::Share;
+    use gem_matter::Stuff::{Bone, Wood};
+
+    let (atlas, _) = stage::atlas();
+    let mut sc = scene("pause");
+    let mut world = World::above(7, Delver::Courier);
+    assert!(world.joins_courtyard(1, Delver::Courier));
+    world.lab_stand(59.5, 51.5);
+    world.by(1, |w| w.lab_stand(60.5, 52.5));
+    world.lab_store(Wood, 30);
+    world.by(1, |w| w.lab_store(Bone, 23));
+    (sc.world, sc.paused, sc.device) = (Some(world), true, Device::Keyboard);
+    let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+    ui.open_barter();
+    let (w, h) = (480., 270.);
+    let mut st = sc.settings.clone();
+    let proposed = {
+        let mut go = |ui: &mut Ui, press| ui.frame(&Ctx { press, ..ctx(&sc, w, h) }, &mut st, &mut out);
+        for _ in 0..3 { go(&mut ui, Press::default()); }
+        assert!(ui.barter_open());
+        for id in [23, 34] { ui.nav.focus = id; go(&mut ui, stage::ok()); }
+        ui.nav.focus = 70;
+        go(&mut ui, stage::ok()).into_iter().find(|a| matches!(a, Action::Share(_))).expect("the keyboard selected an offer")
+    };
+    let Action::Share(share) = proposed else { unreachable!() };
+    assert_eq!(share, Share::Barter(Barter::Offer(1, Stack { stuff: Wood, grains: 2 }, Stack { stuff: Bone, grains: 11 })));
+    let world = sc.world.as_mut().unwrap();
+    assert!(world.share(share));
+    assert_eq!(world.seat(0).craft.store.of(Wood), 30, "an offer alone never moves the materials");
+    world.sit(1);
+    sc.device = Device::Pad;
+    let mut ui = Ui::new(&atlas);
+    ui.open_barter();
+    for _ in 0..3 { ui.log = Log::default(); ui.frame(&ctx(&sc, w, h), &mut st, &mut out); }
+    let labels: Vec<_> = ui.log.lines.iter().map(|l| l.2.as_str()).collect();
+    assert!(labels.contains(&"11 grains of bone") && labels.contains(&"2 grains of wood"), "{labels:?}");
+    let bad = faults("tally stone", w, h, &ui.log, &out);
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    ui.nav.focus = 80;
+    ui.frame(&Ctx { press: stage::right(), ..ctx(&sc, w, h) }, &mut st, &mut out);
+    let acts = ui.frame(&Ctx { press: stage::ok(), ..ctx(&sc, w, h) }, &mut st, &mut out);
+    let world = sc.world.as_mut().unwrap();
+    let some = acts.into_iter().any(|a| matches!(a, Action::Share(share @ Share::Barter(Barter::Answer(_, true))) if world.share(share)));
+    assert!(some, "the recipient confirmed with the pad");
+    assert_eq!((world.seat(0).craft.store.of(Bone), world.player.craft.store.of(Wood)), (11, 2));
+}
+
+#[test]
 fn a_run_can_be_started_by_keys_with_a_seed() {
     use stage::*;
     let digit = |d| Press { digit: Some(d), ..Press::default() };
@@ -429,13 +479,13 @@ fn fingers_find_their_buttons_and_only_in_play() {
             assert!(t.x >= -4. && t.y >= 0. && t.x + t.w <= w + 4. && t.y + t.h <= h + 4., "{t:?} at {w}x{h}");
             if !matches!(t.what, Touch::Stick | Touch::Look) { assert_eq!(ui.touch_at(t.x + t.w / 2., t.y + t.h / 2.), Some(t.what), "{w}x{h}"); }
         }
-        // A stick, the view, fourteen actions, the map with three beside it, four belt slots and the key drop.
-        assert_eq!(all.len(), 25);
-        assert!(all.iter().any(|t| t.what == Touch::ThrowArm));
+        let expected = [Touch::Look, Touch::Stick, Touch::Attack, Touch::Use, Touch::Offhand, Touch::Kick, Touch::Run,
+            Touch::Lamp, Touch::Bar, Touch::Heavy, Touch::Next, Touch::Quick, Touch::Power, Touch::Jump, Touch::Low, Touch::ThrowArm,
+            Touch::Map, Touch::Pause, Touch::Bag, Touch::Mark, Touch::DropKey, Touch::Slot(0), Touch::Slot(1), Touch::Slot(2), Touch::Slot(3)];
+        assert_eq!(all.len(), expected.len(), "{w}x{h}: {all:?}");
+        for what in expected { assert_eq!(all.iter().filter(|t| t.what == what).count(), 1, "{what:?} at {w}x{h}"); }
         let stick = all.iter().find(|t| t.what == Touch::Stick).unwrap();
         assert_eq!(stick.x > w / 2., left);
-        assert!(all.iter().any(|t| matches!(t.what, Touch::Guard | Touch::Heavy)));
-        assert!(all.iter().any(|t| t.what == Touch::Quick));
         // No two that are pressed lie over each other, and all of them are on the glass.
         let zone = |t: &TouchRegion| matches!(t.what, Touch::Stick | Touch::Look);
         for (i, a) in all.iter().enumerate().filter(|a| !zone(a.1)) {
@@ -544,7 +594,7 @@ fn every_page_of_the_bench_fits() {
     let mut world = World::lab(5);
     world.watch(None);
     // Every row of the bank that can come about, as the log says it.
-    let mut told: Vec<String> = (0..gem_matter::bank::MEETINGS.len()).map(gem_matter::bank::fact).collect();
+    let mut told: Vec<String> = gem_matter::bank::Pair::all().map(gem_matter::bank::fact).collect();
     told.push("Bonehand right arm 12%: cannot hold a thing".into());
     for (w, h) in SIZES { for device in [Device::Keyboard, Device::Touch] {
         sc.device = device;
@@ -620,7 +670,9 @@ fn a_blow_reads_by_its_shape() {
         ui.frame(&ctx(&sc, 640., 360.), &mut sc.settings.clone(), &mut out);
         (sc.then)(sc.world.as_mut().unwrap());
         let world = sc.world.as_ref().unwrap();
-        if let Some(kind) = kind { ui.events(world, &[Event { kind, n: 0.9, x: world.player.x + 1., y: world.player.y, mob: Some(map::MobKind::Bonehand), ..Default::default() }]); }
+        // A hit says whose it was, and only one's own is marked.
+        let cells = if kind == Some(Ev::Hit) { (world.seated() as u64 + 1) << 32 } else { 0 };
+        if let Some(kind) = kind { ui.events(world, &[Event { kind, n: 0.9, x: world.player.x + 1., y: world.player.y, cells, mob: Some(map::MobKind::Bonehand), ..Default::default() }]); }
         ui.frame(&ctx(&sc, 640., 360.), &mut sc.settings.clone(), &mut out);
         let mut at: Vec<_> = out.quads.iter().filter(|q| q.w <= 12. && q.h <= 12. && (q.x - 320.).abs() < 24. && (q.y - 180.).abs() < 24.).map(|q| (q.x as i32, q.y as i32, q.w as i32, q.h as i32)).collect();
         at.sort();
@@ -915,6 +967,34 @@ fn the_prompt_says_when_there_is_a_choice() {
             assert!(bad.is_empty(), "{}", bad.join("\n"));
         } }
     }
+}
+
+/// Whoever plays with fewer buttons reads at the crosshair that Interact bars the door ahead. Nobody else is told so.
+#[test]
+fn fewer_buttons_offer_the_door_ahead() {
+    let (atlas, _) = stage::atlas();
+    let mut sc = scene("satchel_use");
+    (sc.paused, sc.script) = (false, vec![]);
+    let mut made = World::lab(5);
+    made.lab_leaf(9., 7.);
+    made.floor.doors[0].barred = false;
+    let mut w = World::lab_on(made.floor);
+    w.mobs.clear();
+    for t in &mut w.floor.things { t.gone = true; }
+    let (x, y) = w.floor.doors[0].center();
+    w.lab_stand(x + 1.2, y);
+    w.player.kits = 1;
+    for _ in 0..4 { w.step(&Input { aim: Some(std::f32::consts::PI), ..Default::default() }); }
+    assert!(w.prompt.is_none());
+    sc.world = Some(w);
+    for (sw, sh) in SIZES { for device in [Device::Keyboard, Device::Pad, Device::Touch] { for simple in [false, true] {
+        sc.device = device;
+        let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+        ui.frame(&ctx(&sc, sw, sh), &mut Settings { simple, ..sc.settings.clone() }, &mut out);
+        assert_eq!(ui.log.lines.iter().any(|l| l.2 == "Bar the door"), simple, "{sw}x{sh} {device:?}");
+        let bad = faults("the door ahead", sw, sh, &ui.log, &out);
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    } } }
 }
 
 /// Over an open satchel what Use would do is said low, out of the way of what one chooses between: the thing in one line, and what
@@ -1295,6 +1375,167 @@ fn the_belt_can_be_emptied_into_an_open_satchel_on_the_ground() {
     assert_eq!(acts, vec![Action::Toss(0), Action::Pause(false)]);
 }
 
+/// A satchel open on the floor, seen from straight above by somebody with a pad. A mouse lies forgotten in the middle of it.
+struct PadAtSatchel { ui: Ui, out: UiFrame, sc: stage::Scene, bag: usize, size: (f32, f32) }
+impl PadAtSatchel {
+    fn new(size: (f32, f32)) -> Self {
+        let (atlas, _) = stage::atlas();
+        let mut sc = scene("hud");
+        (sc.device, sc.settings.calm, sc.paused) = (Device::Pad, true, false);
+        let world = looking_into_a_satchel(None);
+        let bag = world.open_pack().expect("the satchel is within reach");
+        sc.world = Some(world);
+        let mut ui = Ui::new(&atlas);
+        ui.open_pack(bag);
+        let mut s = Self { ui, out: UiFrame::default(), sc, bag, size };
+        for _ in 0..2 { assert!(s.press(Press::default()).is_empty()); }
+        s
+    }
+    fn press(&mut self, press: Press) -> Vec<Action> {
+        let (w, h) = self.size;
+        let world = self.sc.world.as_ref().unwrap();
+        let (a, b) = (world.satchel_spot(self.bag, 0).unwrap(), world.satchel_spot(self.bag, 11).unwrap());
+        let (x0, y0) = ((a.0 + b.0) / 2., (a.1 + b.1) / 2.);
+        let above = move |x: f32, y: f32, _: f32| (w * 0.5 + (y - y0) * h * 0.6, h * 0.45 - (x - x0) * h * 0.6);
+        let press = Press { pointer: Some((w * 0.5, h * 0.45)), ..press };
+        self.ui.log = Log::default();
+        self.ui.frame(&Ctx { press, to_screen: &above, ..ctx(&self.sc, w, h) }, &mut self.sc.settings.clone(), &mut self.out)
+            .into_iter().filter(|a| !matches!(a, Action::Sound(_))).collect()
+    }
+    fn lights(&mut self) -> &mut crate::nav::Nav { self.ui.ground.lights.as_mut().expect("a pad has a place lit") }
+    fn turn(&mut self, way: usize) {
+        assert!(self.press(Press { up: way == 0, down: way == 1, left: way == 2, right: way == 3, ..Press::default() }).is_empty());
+    }
+    /// Every place that can be lit from here, and the turns that lead to it.
+    fn ways(&mut self) -> Vec<(u32, Vec<usize>)> {
+        self.press(Press::default());
+        let from = self.lights().focus;
+        let mut found: Vec<(u32, Vec<usize>)> = vec![(from, vec![])];
+        let mut n = 0;
+        while n < found.len() {
+            let (at, way) = found[n].clone();
+            for d in 0..4 {
+                self.lights().focus = at;
+                self.turn(d);
+                let to = self.lights().focus;
+                if !found.iter().any(|f| f.0 == to) { found.push((to, way.iter().copied().chain([d]).collect())); }
+            }
+            n += 1;
+        }
+        self.lights().focus = from;
+        found
+    }
+    fn go(&mut self, to: u32) {
+        let way = self.ways().into_iter().find(|f| f.0 == to).expect("a way there").1;
+        for d in way { self.turn(d); }
+        // The picture after a turn is the first that shows it.
+        assert!(self.press(Press::default()).is_empty());
+        assert_eq!(self.lights().focus, to);
+    }
+}
+
+#[test]
+fn a_pad_moves_a_thing_from_the_belt_into_the_open_satchel() {
+    let mut s = PadAtSatchel::new((640., 360.));
+    let (accept, back) = (Press { accept: true, ..Press::default() }, Press { back: true, ..Press::default() });
+    assert_eq!(s.lights().focus, 4, "the first full pocket, past the belt");
+    s.go(0);
+    assert!(s.press(accept).is_empty(), "it is only taken up");
+    s.go(13);
+    let bag = s.bag;
+    assert_eq!(s.press(accept), [Action::Pack(bag, 0, 13, Item::Bomb)]);
+    let w = s.sc.world.as_mut().unwrap();
+    assert!(w.move_in_pack(bag, 0, 13, Item::Bomb));
+    assert!(w.player.at(0).is_none() && w.satchel_holds(bag).iter().any(|h| h.1 == 9));
+    assert!(s.press(accept).is_empty(), "taken up again");
+    assert!(s.press(back).is_empty(), "the way out first lets go of it");
+    assert_eq!(s.press(back), [Action::WearPack]);
+}
+
+#[test]
+fn a_guest_with_a_pad_asks_for_the_lit_find() {
+    use gem_core::share::Share;
+    let mut s = PadAtSatchel::new((640., 360.));
+    let bag = s.bag;
+    let w = s.sc.world.as_mut().unwrap();
+    assert_eq!(w.joins(Delver::Courier), Some(1));
+    w.sit(1);
+    w.lab_stand(7.5, 8.5);
+    assert!(w.visiting_pack(bag), "near enough to look in");
+    s.ui.inspect_pack(bag);
+    for _ in 0..2 { assert!(s.press(Press::default()).is_empty()); }
+    assert!(s.lights().all().iter().all(|a| a.0 >= 4), "nobody chooses from their own belt here");
+    s.go(5);
+    let asks = Share::Request(bag, 1, Item::Mapping);
+    assert_eq!(s.press(Press { accept: true, ..Press::default() }), [Action::Share(asks)]);
+    let w = s.sc.world.as_mut().unwrap();
+    assert!(w.share(asks));
+    w.sit(0);
+    assert!(w.share_waiting().is_some_and(|h| (h.receiver, h.place, h.item) == (1, 1, Item::Mapping)), "the owner is asked");
+}
+
+/// What is held is shown once: by the glove over a pocket, and flat over the belt.
+#[test]
+fn over_the_leather_the_glove_has_what_is_held_and_over_the_belt_it_is_a_picture() {
+    let mut s = PadAtSatchel::new((640., 360.));
+    let accept = Press { accept: true, ..Press::default() };
+    let own = Some((Item::Mapping, Some(0)));
+    let flat = |s: &PadAtSatchel| {
+        let of = s.ui.art.item(Item::Mapping, &s.sc.world.as_ref().unwrap().lore);
+        s.out.quads.iter().filter(|q| q.tex == Tex::Atlas && q.src == [of.x, of.y, of.w, of.h].map(f32::from)).count()
+    };
+    s.go(4);
+    assert_eq!(s.out.reach, Some(Reach { over: Some(0), holds: None }));
+    s.press(accept);
+    assert_eq!(s.out.reach, Some(Reach { over: Some(0), holds: own }));
+    s.go(13);
+    assert_eq!((s.out.reach, flat(&s)), (Some(Reach { over: Some(9), holds: own }), 0));
+    s.go(0);
+    assert_eq!(s.out.reach, Some(Reach { over: None, holds: own }));
+    assert!(flat(&s) > 0, "it is drawn over the belt");
+    s.press(Press { back: true, ..Press::default() });
+    s.press(Press::default());
+    s.press(accept);
+    s.go(13);
+    assert_eq!(s.out.reach, Some(Reach { over: Some(9), holds: Some((Item::Bomb, None)) }));
+}
+
+/// On a pad it is the button that accepts in a menu that takes an offer, and not the one that uses things.
+#[test]
+fn an_offer_is_answered_with_the_buttons_that_are_shown() {
+    use gem_core::share::Share;
+    let mut s = PadAtSatchel::new((640., 360.));
+    let bag = s.bag;
+    let w = s.sc.world.as_mut().unwrap();
+    assert_eq!(w.joins(Delver::Courier), Some(1));
+    w.sit(1);
+    w.lab_stand(7.5, 8.5);
+    assert!(w.share(Share::Request(bag, 1, Item::Mapping)));
+    w.sit(0);
+    assert!(w.share_waiting().is_some());
+    s.press(Press::default());
+    let lines = &s.ui.log.lines;
+    let y = |of: &str| lines.iter().find(|l| l.2 == of).unwrap_or_else(|| panic!("no {of}")).0;
+    for (button, word) in [("A", "Accept"), ("B", "Decline")] {
+        let at = y(word);
+        assert!(lines.iter().any(|l| l.2 == button && l.0.x < at.x + at.w && (l.0.mid().1 - at.mid().1).abs() < 6.), "{word} is not beside {button}");
+    }
+}
+
+#[test]
+fn every_place_in_the_open_satchel_can_be_reached_without_a_pointer() {
+    for size in SIZES {
+        let mut s = PadAtSatchel::new(size);
+        let found = s.ways();
+        let all = s.lights().all();
+        for (id, at, _) in &all { assert!(found.iter().any(|f| f.0 == *id), "{size:?}: no way to {id} at {at:?}"); }
+        for place in 0..16 { assert!(all.iter().any(|a| a.0 == place), "{size:?}: place {place} is never lit"); }
+        for word in ["Close and wear", "Leave here", "L", "B", "R", "Stow weapons"] {
+            assert!(s.ui.log.lines.iter().any(|l| l.2 == word && all.iter().any(|a| a.1.has(l.0.mid()))), "{size:?}: {word} is never lit");
+        }
+    }
+}
+
 #[test]
 fn village_work_fits_and_opens_from_pause_with_each_input() {
     use crate::ui::Screen as Page;
@@ -1483,5 +1724,89 @@ fn projects_fit_and_mark_one_site_in_the_current_yard() {
         let at = ui.nav.at(Project::ALL.len() as u32 + 1).expect("Clear mark").mid();
         tap_village_button(&mut ui, &mut settings, &mut out, &scene, at, frame);
         assert!(signs(&ui, scene.world.as_ref().unwrap()).is_empty());
+    }
+}
+
+#[test]
+fn the_tally_board_confirms_the_terms_that_were_read() {
+    use crate::{market::{Lot, MarketAction, Order, Terms}, ui::Screen};
+    let (atlas, _) = stage::atlas();
+    let mut ui = Ui::new(&atlas);
+    let sc = scene("pause");
+    let mut settings = sc.settings.clone();
+    let mut out = UiFrame::default();
+    let c = ctx(&sc, 640., 360.);
+    let terms = Terms {
+        version: 1, kind: "wanted".into(),
+        give: Lot { material: "wood".into(), grains: 15 },
+        want: Lot { material: "iron".into(), grains: 12 },
+    };
+    ui.market.available = true;
+    ui.market.orders.push(Order { id: "one".into(), mine: false, terms: terms.clone() });
+    ui.frame(&c, &mut settings, &mut out);
+    ui.open(Screen::Market);
+    ui.frame(&c, &mut settings, &mut out);
+    ui.nav.focus = 70;
+    let accept = Press { accept: true, ..Default::default() };
+    assert!(ui.frame(&Ctx { press: accept, ..c }, &mut settings, &mut out).iter().all(|a| !matches!(a, Action::Market(_))));
+    ui.market.orders[0].terms.version = 2;
+    ui.market.orders[0].terms.want.grains = 20;
+    ui.frame(&c, &mut settings, &mut out);
+    assert!(ui.log.lines.iter().any(|entry| entry.2 == "You give 12 iron and receive 15 wood"));
+    ui.nav.focus = 87;
+    assert!(ui.frame(&Ctx { press: accept, ..c }, &mut settings, &mut out).contains(&Action::Market(MarketAction::Claim { id: "one".into(), terms })));
+}
+
+#[test]
+fn the_ether_plane_takes_pointer_only_for_panels_and_crossing() {
+    use crate::channel::{PlaneHud, PlaneKind, PlaneMark, PlanePanel, PlanePicture};
+    let (atlas, _) = stage::atlas();
+    let mut ui = Ui::new(&atlas);
+    let sc = scene("hud");
+    let mut settings = sc.settings.clone();
+    let mut out = UiFrame::default();
+    let c = ctx(&sc, 640., 360.);
+    let back = Press { back: true, pause: true, ..Default::default() };
+    let picture = PlanePicture {
+        departure: None,
+        marks: vec![PlaneMark { x: 2., y: 1., kind: PlaneKind::Home, lit: true, selected: true, seed: 1 }],
+    };
+    ui.frame(&c, &mut settings, &mut out);
+    let underneath = ui.base;
+    let c = Ctx { world: None, ..c };
+    ui.channel.plane = Some(PlaneHud { picture: picture.clone(), focus: "Return to your courtyard".into(), ready: true, panel: None });
+    ui.show_channel();
+    assert!(!ui.wants_pointer());
+    ui.frame(&Ctx { device: Device::Touch, ..c }, &mut settings, &mut out);
+    assert_eq!(ui.base, underneath);
+    assert_eq!(out.plane.as_ref(), Some(&picture));
+    assert_eq!(out.screen, Screen::Channel);
+    assert!(out.pack.is_none() && out.casting.is_none());
+    for input in [Touch::Stick, Touch::Look, Touch::Use, Touch::Pause, Touch::Map] {
+        assert!(ui.touch_regions().iter().any(|r| r.what == input));
+    }
+    for panel in [PlanePanel::Directory, PlanePanel::Keeper, PlanePanel::Market] {
+        ui.plane_panel(Some(panel));
+        assert!(ui.wants_pointer());
+        ui.frame(&c, &mut settings, &mut out);
+        if panel == PlanePanel::Market {
+            assert!(ui.log.lines.iter().any(|entry| entry.2 == "The tally board is unavailable."));
+        }
+        let actions = ui.frame(&Ctx { press: back, ..c }, &mut settings, &mut out);
+        assert!(actions.iter().all(|a| !matches!(a, Action::Party(Party::ShutChannel))));
+        assert_eq!(ui.channel.plane.as_ref().and_then(|p| p.panel), None);
+        assert!(!ui.wants_pointer());
+        assert_eq!(out.plane.as_ref(), Some(&picture));
+    }
+    ui.channel.plane.as_mut().unwrap().picture.departure = Some(0.5);
+    assert!(ui.wants_pointer());
+    ui.frame(&c, &mut settings, &mut out);
+    assert_eq!(out.screen, Screen::Play);
+    ui.channel.plane.as_mut().unwrap().picture.departure = None;
+    for crossing in [false, true] {
+        ui.channel.crossing = crossing;
+        assert_eq!(ui.wants_pointer(), crossing);
+        let acts = ui.frame(&Ctx { press: back, ..c }, &mut settings, &mut out);
+        assert_eq!(acts.iter().filter(|a| **a == Action::Party(Party::ShutChannel)).count(), 1);
     }
 }

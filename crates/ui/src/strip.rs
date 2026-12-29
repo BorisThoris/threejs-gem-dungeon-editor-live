@@ -19,6 +19,14 @@ use gem_core::tuning::{BANDS, OIL_MAX};
 /// How tall the status strip is on an interface this wide. Hands and weapons should rise from its upper edge.
 pub fn strip(w: f32) -> f32 { if w < 460. { 76. } else { 36. } }
 
+/// The eye by the lantern, its word and its colour: by the light there is on the player, unless `seen`, for a guard asks after no light.
+fn watched_look(exposure: f32, seen: bool) -> (Icon, &'static str, Color) {
+    if seen { (Icon::EyeOpen, "Seen", RED) }
+    else if exposure > 0.62 { (Icon::EyeOpen, "In plain sight", ORANGE) }
+    else if exposure > 0.28 { (Icon::EyeHalf, "Half seen", TEXT) }
+    else { (Icon::EyeShut, "Hidden", DIM) }
+}
+
 /// Where each block sits: corners, except the face, which is its niche.
 struct Lay { y: f32, face: R, zoom: f32, life: (f32, f32), ether: R, bag: (f32, f32), arms: (f32, f32), belt: (f32, f32), lamp: (f32, f32) }
 fn lay(ctx: &Ctx) -> Lay {
@@ -331,8 +339,22 @@ impl Ui {
         if raising { pen.rect(r(b.x + 1., b.y + 5., (60. * p.raise).round(), 1.), WHITE); }
         // Nothing looks for anybody above ground.
         if w.is_above() { return; }
-        let (eye, word, c) = if p.exposure > 0.62 { (Icon::EyeOpen, "In plain sight", ORANGE) } else if p.exposure > 0.28 { (Icon::EyeHalf, "Half seen", TEXT) } else { (Icon::EyeShut, "Hidden", DIM) };
+        let (eye, word, c) = watched_look(p.exposure, w.eyes_on_player());
         pen.icon(eye, x - 1., y - 28.);
         pen.text(x + 14., y - 28., word, c, On::Shade);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_eye_does_not_say_hidden_under_a_guards_gaze() {
+        for light in [0., 0.4, 1.] {
+            let (eye, word, _) = watched_look(light, true);
+            assert!(eye == Icon::EyeOpen && word == "Seen", "{light}: {word}");
+        }
+        assert_eq!([0., 0.4, 1.].map(|light| watched_look(light, false).1), ["Hidden", "Half seen", "In plain sight"]);
     }
 }

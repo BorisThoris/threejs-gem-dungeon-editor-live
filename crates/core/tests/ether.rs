@@ -58,13 +58,32 @@ fn cut(share: f32, d: f32) -> World {
     still(&mut w, 0.6);
     w
 }
+/// Which way and how high to aim. Whoever is whole is met by a level ball; whoever has lost something only where there is some of them left.
+fn sights(w: &World) -> (f32, f32) {
+    use gem_matter::{V, Zone, plan};
+    let m = &w.mobs[0];
+    if m.whole() { return (w.player.face, 0.); }
+    let (mut parts, mut spare) = (vec![], [vec![], vec![]]);
+    m.stand(1., &mut parts, &mut spare);
+    let left: Vec<V> = plan(m.figure()).slots.iter().zip(&m.body.skin).filter(|(s, k)| k.held && !matches!(s.zone, Zone::Held | Zone::Loose)).map(|(s, _)| parts[s.part as usize].put(s.at)).collect();
+    if left.is_empty() { return (w.player.face, 0.); }
+    let middle = left.iter().fold(V::default(), |sum, v| sum + *v) * (1. / left.len() as f32);
+    let at = *left.iter().min_by(|a, b| (**a - middle).len().total_cmp(&(**b - middle).len())).unwrap();
+    let (dx, dy) = (at.0 - w.player.x, at.1 - w.player.y);
+    let eye = w.floor.ground_at(w.player.x, w.player.y) + w.player.eyes() - 0.1;
+    (dy.atan2(dx), (at.2 + m.z - eye).atan2(dx.hypot(dy)))
+}
+/// Pulls the trigger, and looks there until the ball is out.
+fn fires(w: &mut World, s: f32) {
+    let (a, pitch) = sights(w);
+    w.step(&Input { attack: true, aim: Some(a), pitch, ..Default::default() });
+    for _ in 0..(s * 60.) as u32 { w.step(&Input { aim: Some(a), pitch, ..Default::default() }); }
+}
 fn shoot(w: &mut World) {
-    let a = w.player.face;
     w.player.weapons.push(Weapon::Pistol);
     w.equip(Weapon::Pistol);
     w.player.ready_at = 0.;
-    w.step(&Input { attack: true, aim: Some(a), ..Default::default() });
-    still(w, 0.1);
+    fires(w, 0.1);
 }
 
 #[test]
@@ -186,6 +205,8 @@ fn the_warden_reaches_into_the_purse_and_gives_it_back_when_beaten() {
     let (x, y, a) = (w.player.x, w.player.y, w.player.face);
     let m = &mut w.mobs[0];
     (m.kind, m.hp, m.max_hp, m.x, m.y) = (MobKind::Warden, 99, 99, x + a.cos() * 2.6, y + a.sin() * 2.6);
+    // Its bones are set down with it: the feet of whoever stands go after the bones.
+    m.limp = None;
     m.set(Mode::Chase);
     m.face = a + std::f32::consts::PI;
     w.player.lives = 9;
@@ -219,10 +240,8 @@ fn a_full_floor_loses_nothing_of_worth() {
     let before = all(&w);
     turn_away(&mut w);
     (w.mobs[0].hp, w.player.ready_at) = (1, 0.);
-    let a = w.player.face;
     w.player.charges = 3;
-    w.step(&Input { attack: true, aim: Some(a), ..Default::default() });
-    still(&mut w, 0.08);
+    fires(&mut w, 0.08);
     assert_eq!(w.mobs[0].mode, Mode::Dead);
     assert!((all(&w) - before).abs() < 0.05, "{before} became {}", all(&w));
     assert!(w.grains.len() <= GRAINS_MAX);
@@ -319,6 +338,8 @@ fn what_the_warden_took_is_not_left_behind_on_the_stairs() {
         let (x, y, a) = (w.player.x, w.player.y, w.player.face);
         let m = &mut w.mobs[0];
         (m.kind, m.hp, m.max_hp, m.x, m.y) = (MobKind::Warden, 99, 99, x + a.cos() * 2.6, y + a.sin() * 2.6);
+        // Its bones are set down with it.
+        m.limp = None;
         m.set(Mode::Chase);
         (w.player.lives, w.player.max_lives, w.player.ether) = (9, 9, 50.);
         still(&mut w, 0.5);
@@ -606,6 +627,50 @@ fn what_you_look_at_starts_coming_in_half_a_second() {
     still(&mut w, 1.4);
     println!("{} of {all} left after 2 s", w.loose().0);
     assert!(w.loose().0 * 2 < all, "{} of {all} still there after 2 s", w.loose().0);
+}
+
+/// All there has ever been of a stuff on the floor.
+fn came(w: &World, s: gem_matter::Stuff) -> f32 { use flow::Why::*; w.pools.owed(s) + [Dried, Used, Set, Turned, Sunk, Broken, Lost].into_iter().map(|why| w.pools.gone(s, why)).sum::<f32>() }
+/// How many grains of it are in the air.
+fn flying(w: &World, s: gem_matter::Stuff) -> usize { w.grains.iter().filter(|g| g.stuff == s && g.mind == ether::Mind::Fly).count() }
+
+/// A full cell of what runs is a quarter of a tile each way, so a grain out of a body is so much of one and no more.
+#[test]
+fn what_runs_out_of_a_body_is_no_more_than_was_in_it() {
+    let grain = gem_matter::GRAIN * gem_matter::GRAIN * gem_matter::GRAIN * 64.;
+    for s in [gem_matter::Stuff::Water, gem_matter::Stuff::Blood] {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        // With nothing in it, so that all there is comes out of its staves.
+        let i = { let t = w.floor.add_thing(ThingKind::Barrel, 9.5, 7.5, 0); t.n = 3; t.id };
+        w.lab_made_of(i, s);
+        w.lab_chip(i);
+        // Only the grains that are in the air by now are looked at.
+        w.lost.clear();
+        w.floor.things[i].gone = true;
+        let (n, had) = (flying(&w, s), came(&w, s));
+        assert!(n > 0, "nothing came off");
+        for _ in 0..600 { if flying(&w, s) == 0 { break; } still(&mut w, 0.02); }
+        assert_eq!(flying(&w, s), 0);
+        let ran = came(&w, s) - had;
+        assert!(ran > 0. && ran <= n as f32 * grain + 1e-3, "{n} grains of {s:?} are {ran} cells of it");
+    }
+}
+
+/// What is knocked out of a pool goes by the drop, both ways.
+#[test]
+fn a_splash_out_of_a_pool_gives_back_what_it_took() {
+    use gem_matter::Stuff::Ice;
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    w.lab_pour(Ice, 9.5, 7.5);
+    let had = came(&w, Ice);
+    w.lab_strikes_ice(9.5, 7.5, 1.);
+    let (n, took) = (flying(&w, Ice), had - w.pools.all_of(Ice));
+    assert!(n > 3 && (took - n as f32 * tuning::wet::DROP).abs() < 1e-3, "{n} grains for {took}");
+    for _ in 0..600 { if flying(&w, Ice) == 0 { break; } still(&mut w, 0.02); }
+    let back = came(&w, Ice) - had;
+    assert!((back - took).abs() < 1e-2, "{took} went and {back} came back");
 }
 
 #[test]

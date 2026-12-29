@@ -2,8 +2,9 @@
 //! and chips; slowly, and it is tough. Whose iron it is, is nobody's business here: a blade's, or an arm's.
 
 use crate::same::Alike;
-use crate::bank::{ALIGHT, meet, quenches};
-use crate::{Meet, Stuff};
+use crate::bank::{ALIGHT, quenches};
+use crate::laws::cracks_in;
+use crate::Stuff;
 
 /// So hot at least, in the steps of a grain, or the bath only wets it.
 pub const TAKES_FROM: u8 = 40;
@@ -19,7 +20,7 @@ pub struct Temper(u8);
 /// that water does anything to.
 pub fn quenched(of: Stuff, heat: u8, bath: Stuff) -> Option<Temper> {
     let q = quenches(bath);
-    if q <= 0. || heat < TAKES_FROM || meet(of, Stuff::Water) != Some((Meet::Temper, true)) { return None; }
+    if q <= 0. || heat < TAKES_FROM || !cracks_in(of) { return None; }
     let k = heat.smaller(ALIGHT) as f32 / ALIGHT as f32;
     Some(Temper((q * (0.7 + 0.3 * k) * 100.).round().clamp(1., 100.) as u8))
 }

@@ -90,14 +90,22 @@ fn a_blast_throws_it_about_and_none_of_it_is_lost() {
         let s = *w.floor.crumbs.lie.iter().max_by(|a, b| untouched(&w, a.tile).total_cmp(&untouched(&w, b.tile))).unwrap();
         let (x, y) = ((s.tile as i32 % w.floor.w) as f32 + 0.5, (s.tile as i32 / w.floor.w) as f32 + 0.5);
         let sum = |w: &World| [Stuff::Gravel, Stuff::Earth].map(|k| all(w, k) + w.floor.crumbs.lie.iter().filter(|s| s.of == k).map(|s| untouched(w, s.tile)).sum::<f32>());
-        let (was, tiles) = (sum(&w), w.floor.crumbs.lie.len());
+        let (was, tiles, whole, air) = (sum(&w), w.floor.crumbs.lie.len(), struck(&w), hangs(&w));
+        let (mut seen, mut stones, used) = (left_walls(&w), 0, w.pools.gone(Stuff::Gravel, flow::Why::Used));
         w.lab_bomb(x, y);
-        for _ in 0..600 { w.player.lives = 9; w.step(&Input::default()); if w.floor.crumbs.lie.len() < tiles { break; } }
+        for _ in 0..600 { w.player.lives = 9; w.step(&Input::default()); stones += to_gravel(&w, &mut seen); if w.floor.crumbs.lie.len() < tiles { break; } }
         assert!(w.floor.crumbs.on(s.tile as usize).is_none() && w.floor.crumbs.lie.len() < tiles, "seed {seed}: it lies as it lay");
         thrown += w.grains.iter().filter(|g| rests(g.stuff).is_some()).count();
-        wait(&mut w, 4.);
-        let is = sum(&w);
-        println!("seed {seed}: {} tiles real, {was:?} was, {is:?} is, {} cells", tiles - w.floor.crumbs.lie.len(), w.pools.cells.len());
+        for _ in 0..4 * 60 { wait(&mut w, 0.02); stones += to_gravel(&w, &mut seen); }
+        // What the blast broke out of walls and paving lies there as well, but for the chips of it and what still hangs in the air.
+        let now = struck(&w);
+        let (mut is, bit) = (sum(&w), GRAIN.powi(3) * (CELLS * CELLS) as f32 / tuning::heaps::HIGH);
+        is[0] -= ((now.0 - whole.0) - (now.2 as f32 - whole.2 as f32) - (hangs(&w) - air)) * bit;
+        // So do whole stones that found no room to lie as stones, and what lay over a hole in the floor went down it.
+        let down = w.pools.gone(Stuff::Gravel, flow::Why::Used) - used;
+        assert!(down == 0. || w.ways_down().next().is_some(), "seed {seed}: {down} are gone, and there is no hole");
+        is[0] += down - stones as f32 * bit;
+        println!("seed {seed}: {} tiles real, {was:?} was, {is:?} is, {} cells, {stones} grains of whole stones, {down} down a hole", tiles - w.floor.crumbs.lie.len(), w.pools.cells.len());
         for k in 0..2 { assert!((is[k] - was[k]).abs() < 0.3 + was[k] * 0.01, "seed {seed}: {was:?} was there, {is:?} is"); }
     }
     assert!(thrown > 10, "{thrown}");
@@ -210,11 +218,35 @@ fn a_creature_kicks_it_on_only_near_the_player() {
     }
 }
 
-/// How much is out of all walls by the marks in them, and how much of that lies about, in grains: in heaps, and as chips.
+/// Dust of stone that is in the air yet, in grains.
+fn hangs(w: &World) -> f32 { let k = smoke::kind_of(Stuff::Stone).unwrap(); ((w.smoke.came[k] - w.smoke.lost[k]) * tuning::gas::DUST_GRAINS as f64) as f32 }
+/// How much is out of all walls by the marks in them, and out of the paving under and over them, and how much of that lies about, in
+/// grains: in heaps or as dust over them, and as chips. Boards and what else leaves no gravel are not asked about: they splinter.
 fn struck(w: &World) -> (f32, f32, usize) {
     let grain = GRAIN.powi(3);
-    let out = w.building.marked.iter().flat_map(|m| &m.chips).map(|c| (c.r.powi(3) * std::f32::consts::PI * 2. / 3. / grain).round()).sum();
-    (out, w.pools.all_of(Stuff::Gravel) / (grain * (CELLS * CELLS) as f32 / tuning::heaps::HIGH), w.grains.iter().filter(|g| g.stays()).count())
+    let out = w.building.marked.iter().filter(|m| crumbles(w.floor.faced(w.floor.idx(m.x as f32, m.y as f32))) == Some(Stuff::Gravel)).flat_map(|m| &m.chips).map(|c| (c.r.powi(3) * std::f32::consts::PI * 2. / 3. / grain).round()).sum::<f32>();
+    let paving = w.floor.paving_cuts().map(|(i, roof, cuts)| {
+        let (x, y) = (i as i32 % w.floor.w, i as i32 / w.floor.w);
+        let beds = if roof { w.floor.overhead(x, y) } else { w.floor.flags(x, y) };
+        cuts.iter().filter(|c| !beds.iter().any(|b| !b.beam && b.holds(c[0], c[1]) && crumbles(b.of) != Some(Stuff::Gravel))).map(|c| c[2]).sum::<i32>()
+    }).sum::<i32>() as f32;
+    (out + paving, w.pools.all_of(Stuff::Gravel) / (grain * (CELLS * CELLS) as f32 / tuning::heaps::HIGH) + hangs(w), w.grains.iter().filter(|g| g.stays() && crumbles(g.stuff) == Some(Stuff::Gravel)).count())
+}
+/// The blocks that are out of their walls, by tile and number, and how many grains of stone the blocks that lie about show.
+fn left_walls(w: &World) -> (std::collections::BTreeSet<(i32, i32, u16)>, usize) {
+    let lie = w.lost.iter().filter(|l| l.figure == gem_matter::Figure::Block).flat_map(|l| &l.body.skin).filter(|s| s.held && crumbles(s.stuff) == Some(Stuff::Gravel)).count();
+    (w.floor.walls.of.iter().flat_map(|t| t.blocks.iter().filter(|b| !b.there).map(|b| (t.x, t.y, b.key))).collect(), lie)
+}
+/// How many grains of stone came out of walls since `was` and are gravel: all of a stone that found no room to lie as one. One that did
+/// adds to the stone that lies about, and one that breaks there does not. It is asked after every step.
+fn to_gravel(w: &World, was: &mut (std::collections::BTreeSet<(i32, i32, u16)>, usize)) -> i32 {
+    let now = left_walls(w);
+    let grains = w.floor.walls.of.iter().flat_map(|t| t.blocks.iter().map(move |b| ((t.x, t.y, b.key), b)))
+        .filter(|(k, b)| crumbles(b.of) == Some(Stuff::Gravel) && now.0.contains(k) && !was.0.contains(k))
+        .map(|(_, b)| (0..3).map(|k| (b.to[k] - b.from[k]) as i32).product::<i32>()).sum();
+    let fell = now.1 > was.1;
+    *was = now;
+    if fell { 0 } else { grains }
 }
 /// In the lab before its western wall, looking at it.
 fn at_a_wall() -> (World, Option<f32>) { let mut w = World::lab(5); w.mobs.clear(); w.building.weak.clear(); (w.player.x, w.player.y) = (3.2, 8.5); (w, Some(std::f32::consts::PI)) }
@@ -236,10 +268,14 @@ fn what_is_struck_out_of_a_wall_lies_at_its_foot_and_no_more_than_that() {
     let (more, lies, chips) = struck(&w);
     println!("{more} after a bomb, {lies:.1} and {chips}");
     assert!(more > out * 5. && (more - lies - chips as f32).abs() < more * 0.02, "{more} are out, {lies} and {chips} are there");
-    // Nobody took a chip, and in the end they are of the heap.
+    // Nobody took a chip, and in the end they are of the heap. The floor that the bomb cracked gives by then, and what lay on it goes down.
+    let used = |w: &World| w.pools.gone(Stuff::Gravel, flow::Why::Used) / (GRAIN.powi(3) * (CELLS * CELLS) as f32 / tuning::heaps::HIGH);
+    let had = used(&w);
     wait(&mut w, tuning::drifts::SETTLES * 1.6);
-    let (_, all, left) = struck(&w);
-    assert!(left == 0 && (all - lies - chips as f32).abs() < 1., "{left} chips left; {all}, of {lies} and {chips}");
+    let ((_, all, left), down) = (struck(&w), used(&w) - had);
+    println!("{down:.1} of it went down a hole");
+    assert!(down == 0. || w.ways_down().next().is_some(), "{down} are gone, and there is no hole");
+    assert!(left == 0 && (all + down - lies - chips as f32).abs() < 1., "{left} chips left; {all} and {down} below, of {lies} and {chips}");
 }
 
 #[test]

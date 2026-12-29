@@ -11,7 +11,9 @@ fn above(sky: Weather, f: Figure) -> (World, f32, f32) {
     w.mobs.clear();
     w.lab_laws();
     w.sky.fix(Some(sky));
-    let (x, y) = (w.player.x + 2., w.player.y);
+    // Nothing runs or burns in the ward of the inn, so it lies on the other side of the yard.
+    let (x, y) = (w.player.x - 2., w.player.y);
+    for d in [0., 1.5] { assert!(!w.floor.courtyard_ward(x + d, y + d)); }
     w.lab_piece(f, x, y, 0.);
     for _ in 0..90 { w.step(&Input::default()); }
     (w, x, y)

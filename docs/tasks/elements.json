@@ -1,0 +1,816 @@
+[
+ {
+  "id": "elem-01",
+  "title": "A maker can ask why two stuffs react and get a law, not a hand-written line",
+  "why": "Today 50 pairs are typed in by hand (bank.rs:347 MEETINGS). A few numbers per stuff and about a dozen laws give the same 50, so a new stuff will get its reactions by itself.",
+  "size": "M",
+  "needs": [],
+  "files": [
+   "crates/matter/src/kin.rs (new)",
+   "crates/matter/src/laws.rs (new)",
+   "crates/matter/src/lib.rs",
+   "crates/matter/tests/laws.rs (new)"
+  ],
+  "steps": [
+   "Add matter/src/kin.rs: a const struct per stuff (melts, sour, yields, density, life, rots, lives_on, sets, dissolves) in one exhaustive match, built like goes.rs. Take the values from /mnt/d/agent-work/gem-dungeon/research-2026-12-28/elements-trial/elements2.rs and rows.tsv; do not repeat a number the bank row already has, read it from Stuff::written().",
+   "Add matter/src/laws.rs: port the const fns of /mnt/d/agent-work/gem-dungeon/research-2026-12-28/built.rs to `pub const fn law(a, b) -> Option<(Meet, bool)>` and name each law in an enum `Law`, so that `why(a, b)` can say which one spoke.",
+   "Add `pub const LATE: &[(Stuff, Stuff)]`: the 60 pairs of /mnt/d/agent-work/gem-dungeon/research-2026-12-28/new-rows.txt that the laws give and the bank has not. `now(a, b)` is the law without LATE. Nothing in the game reads it yet.",
+   "Export both modules in lib.rs. Leave bank.rs alone."
+  ],
+  "proof": [
+   "crates/matter/tests/laws.rs: the_laws_give_every_meeting_the_bank_has_and_no_other (all 48x48 pairs, `now` against bank::meet, both the way and which is first)",
+   "crates/matter/tests/laws.rs: what_the_laws_would_add_is_on_the_list_and_nothing_on_it_is_there_already",
+   "scripts/ether-build exec cargo test -p gem_matter --test laws -- the_laws_give_every_meeting_the_bank_has_and_no_other --exact",
+   "python3 scripts/same.py"
+  ],
+  "risk": "Changes no rule: nothing reads it until elem-10. No save, tape or balance change. The names contact.rs, nature.rs and beings::Nature are taken in core, hence kin and laws. Const loops over 48x48 may need the const-eval limit raised.",
+  "value": 5,
+  "status": "done",
+  "owner": "laws",
+  "note": "on agent-join, compiled; its tests are being run"
+ },
+ {
+  "id": "elem-02",
+  "title": "Rooms are made faster: what two stuffs do is looked up at once instead of searched for",
+  "why": "`meet` walks the list for every question (bank.rs:404), and making some rooms asks about a million times (joint.rs:85). The notes measured about 26 ns a question against under 1 ns from a table; measure again.",
+  "size": "S",
+  "needs": [],
+  "files": [
+   "crates/matter/src/bank.rs",
+   "crates/matter/src/trial.rs",
+   "crates/core/src/poison.rs"
+  ],
+  "steps": [
+   "bank.rs: build `static MET: [[Option<(Meet, bool)>; N]; N]` in a const fn from MEETINGS, and let meet() (bank.rs:404) index it when the lab has no rows of its own.",
+   "trial.rs: a trial (Rows, meetings() :22, meeting() :133) keeps a table of its own beside its list, built once when the trial is set. Keep meetings() for those that walk the list.",
+   "poison.rs:18-31: drop to_flesh, SICKENS and MENDS; sickens() and mends() ask meet() with no trial::on() branch.",
+   "Time the joint pass before and after with `--example cost`."
+  ],
+  "proof": [
+   "matter bank.rs tests: the_table_says_what_the_list_says (every pair, both ways round)",
+   "matter trial.rs tests: a_tried_meeting_is_in_the_table_and_gone_with_the_trial",
+   "scripts/ether-build exec cargo test -p gem_matter --lib the_table_says_what_the_list_says",
+   "scripts/ether-build exec cargo test -p gem_matter --lib what_two_stuffs_do_can_be_tried_too",
+   "npm run test:case -- poison only_the_living_sicken",
+   "npm run test:case -- generation the_same_seed_is_the_same_floor_everywhere"
+  ],
+  "risk": "Same answers, so floors, tapes and saves stay. The lab's thread-local swap is the trap: a table cached past a trial would leak into the next world on that thread.",
+  "value": 4,
+  "status": "done",
+  "owner": "laws",
+  "note": "on agent-join, compiled; its tests are being run"
+ },
+ {
+  "id": "elem-03",
+  "title": "What you have found out stays yours when new reactions are added, and each still pays",
+  "why": "Discovery is a bit per row number in a u128 (state.rs:201 met, fate.rs:61 tried), so an inserted row shifts them and row 129 does not fit. PAYS is an integer division (tuning.rs:1804) and becomes 0 above 100 rows.",
+  "size": "M",
+  "needs": [
+   "elem-02"
+  ],
+  "files": [
+   "crates/matter/src/bank.rs",
+   "crates/core/src/state.rs",
+   "crates/core/src/fate.rs",
+   "crates/core/src/learn.rs",
+   "crates/core/src/why.rs",
+   "crates/core/src/scrawl.rs",
+   "crates/core/src/places.rs",
+   "crates/core/src/party.rs",
+   "crates/core/src/play/check.rs",
+   "crates/core/src/tuning.rs",
+   "crates/ui/src/lessons.rs",
+   "crates/ui/src/reckoning.rs",
+   "crates/ui/src/ui.rs",
+   "crates/ui/src/pages.rs",
+   "crates/core/tests/fate.rs",
+   "crates/core/tests/learn.rs"
+  ],
+  "steps": [
+   "bank.rs: `Pair(a, b)` in the order the bank has it, with number() = a*256+b and of(number). That number is stable, because stuffs are only ever added at the end. fact() (:345) takes a Pair.",
+   "state.rs:201 met and fate.rs:61-62 tried/owed become sorted Vec<Pair>, under new field names so that the save shape is sure to change. Replace the shifts at fate.rs:76, 85, 98, 111, 289-297, learn.rs:40, 77, 103-111, places.rs:88, party.rs:167-169 and play/check.rs:93.",
+   "Ev::Tried carries pair.number() (fate.rs:299); ui.rs:150 and reckoning.rs:50 read it back. why_met (why.rs:97, 201) and Lesson::Met (lessons.rs:21, 88, 130, 193) take a Pair.",
+   "scrawl.rs:143, 160 and row_no/row_at (:199-200) use the same number, and (s, s) for a stuff by itself.",
+   "tuning.rs:1804: PAYS = PURSE as f32 / number of pairs, a fraction."
+  ],
+  "proof": [
+   "core/tests/fate.rs: every_way_two_stuffs_meet_pays_something",
+   "core/src/scrawl.rs tests: a_writing_names_the_same_two_after_a_meeting_is_added",
+   "npm run test:case -- fate trying_something_pays_once",
+   "npm run test:case -- fate a_save_is_no_way_to_be_paid_twice",
+   "npm run test:case -- learn every_meeting_is_noticed_when_it_comes_about",
+   "npm run test:case -- learn what_was_learnt_outlives_the_run",
+   "npm run test:case -- tape every_part_of_the_world_is_counted",
+   "npm run test:case -- generation the_same_seed_is_the_same_floor_everywhere"
+  ],
+  "risk": "CHANGES THE SAVE SHAPE: running saves go back to the start of their floor, unless a reader of the old shape is added as for before_mob_drive (whole.rs:84). Learnt text is kept by names (a+b) and survives. Sorted lists, no HashMap, or party play parts. party.rs has somebody else's uncommitted edits, so its lines may move. PAYS is 2 now and stays 2 at 50 pairs. A writing on a wall keeps its number in Thing.v (scrawl.rs:160), so the floor fingerprint may have to be renewed on purpose.",
+  "value": 5,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "elem-04",
+  "title": "Slag poured into water always leaves its crust, and none of either is lost",
+  "why": "flow_sets (flow.rs, about :263-287) draws both sides first and makes the crust only if there is room. With a layer left under it, or the pools full, both are spent and nothing is there.",
+  "size": "S",
+  "needs": [],
+  "files": [
+   "crates/core/src/flow.rs",
+   "crates/core/tests/flow.rs"
+  ],
+  "steps": [
+   "flow_sets: work out first whether a crust can lie here (n >= CRUSTS, no second layer left, pools.room(CRUST)). If it cannot, return 0 before pools.draw, so both stay as they were.",
+   "Let the third case through: where the lower layer is what remains, the crust lies over it, as the comment above the function already promises.",
+   "The fix commit 825a05538 did something like this but is not in this branch; read it with git show, do not cherry-pick it blind."
+  ],
+  "proof": [
+   "core/tests/flow.rs: slag_and_water_are_spent_only_where_a_crust_comes_of_it",
+   "core/tests/flow.rs: a_crust_lies_over_what_is_left_under_it",
+   "npm run test:case -- flow slag_and_water_are_spent_only_where_a_crust_comes_of_it",
+   "npm run test:case -- flow nothing_goes_missing_on_any_floor",
+   "npm run test:case -- flow a_crust_bears_a_foot",
+   "npm run test:case -- same a_kept_tape_comes_out_as_it_is_written"
+  ],
+  "risk": "Slag beside water could stay awake for ever if nothing is spent: check that the flow goes to sleep. The kept tape may come out different if it has slag in it; say so and renew it on purpose. No save shape change.",
+  "value": 3,
+  "status": "done",
+  "owner": "volumes",
+  "note": "on agent-join, compiled; its tests are being run"
+ },
+ {
+  "id": "elem-05",
+  "title": "What runs out of a cut body is as much as was in it, not twenty times as much",
+  "why": "A liquid grain that lands pours wet::DROP = 0.10 of a cell (ether.rs:1315), but one grain is BIT = 0.0046 (crumbs.rs:44). That is right for splashes, which take DROP out of a pool first, and wrong for grains cut from a body.",
+  "size": "S",
+  "needs": [],
+  "files": [
+   "crates/core/src/ether.rs",
+   "crates/core/tests/ether.rs"
+  ],
+  "steps": [
+   "Add a worth sentinel `Grain::ITSELF` beside SHAFT_DROP (ether.rs:391-404) for a liquid grain that holds its own volume. Do not use host: carve sets it at :904 for pieces that fly together. Grain must stay 48 bytes (:413).",
+   "Skin::loose (:67) marks a grain that way when its stuff flows and its worth is 0. This is the one door for grains out of bodies.",
+   "Add Grain::holds(): crumbs::BIT for ITSELF, wet::DROP for the rest. Use it at the landing (:1315). The bleeding drip in bleed() (:1797) stays Grain::dust and DROP, as leak is counted in drops.",
+   "Leave the emitters that take DROP from a pool alone: heat.rs:313, wet.rs:315, links.rs, crumbs.rs:303, drift.rs, seeps.rs, loads.rs, snow.rs, poison.rs, store.rs."
+  ],
+  "proof": [
+   "core/tests/ether.rs: what_runs_out_of_a_body_is_no_more_than_was_in_it",
+   "core/tests/ether.rs: a_splash_out_of_a_pool_gives_back_what_it_took",
+   "npm run test:case -- ether what_runs_out_of_a_body_is_no_more_than_was_in_it",
+   "npm run test:case -- ether a_ball_takes_grains_off_and_nothing_goes_missing",
+   "npm run test:case -- wet what_is_poured_is_all_there_and_spreads_round",
+   "npm run test:case -- beings full_of_bile_it_eats_the_blade_that_cuts_it",
+   "npm run test:case -- same a_kept_tape_comes_out_as_it_is_written"
+  ],
+  "risk": "Barrels are not touched: they run by props.rs:253, not by grains. In carve (:905) `worth == 0.` turns roof grains to rubble; a liquid marked ITSELF is no longer 0, so it stays liquid, as it should. Balance: smaller puddles from anything cut that was wet; sweep before and after (judge-balance). worth < 0 makes stays() true and Reel raises it to 0 (:406): check both. Tapes change. No save shape change, but a new sentinel is a value an older build does not know.",
+  "value": 4,
+  "status": "done",
+  "owner": "volumes",
+  "note": "on agent-join, compiled; its tests are being run"
+ },
+ {
+  "id": "elem-06",
+  "title": "Acid is used up by what it eats, so a puddle of bile no longer eats for ever",
+  "why": "Walls already spend bile by the grain (masonry.rs:1683-1690). bleed (ether.rs:1803), limb_eaten (limbs.rs:195), traps (traps.rs:256) and bars (cages.rs:277) eat and take nothing out of the pool.",
+  "size": "M",
+  "needs": [
+   "elem-05"
+  ],
+  "files": [
+   "crates/core/src/reacts.rs (new)",
+   "crates/core/src/lib.rs",
+   "crates/core/src/ether.rs",
+   "crates/core/src/limbs.rs",
+   "crates/core/src/traps.rs",
+   "crates/core/src/cages.rs",
+   "crates/core/tests/traps.rs",
+   "crates/core/tests/cages.rs",
+   "crates/core/tests/limbs.rs",
+   "crates/core/tests/wet.rs"
+  ],
+  "steps": [
+   "New core/src/reacts.rs with `acid_bites(x, y, by, grains) -> usize`: how many grains the pool there can still pay for, drawn with pools.drain and booked with run.went(by, spent, Why::Used). The cost of a grain is the one masonry uses (BITES / quota, masonry.rs:1658).",
+   "bleed (ether.rs:1803-1812): take at most what acid_bites allows in place of EATS.",
+   "traps.rs:256-268 and cage_weathers (cages.rs:277): the same, before the grains are dropped.",
+   "limbs.rs:165, 242, 295: standing in a pool pays through acid_bites; a splash by a creature has no pool and stays as it is."
+  ],
+  "proof": [
+   "core/tests/wet.rs: bile_is_gone_when_it_has_eaten_its_fill",
+   "core/tests/traps.rs: a_spoonful_of_bile_does_not_eat_a_whole_trap",
+   "npm run test:case -- wet bile_is_gone_when_it_has_eaten_its_fill",
+   "npm run test:case -- wet bile_eats_the_iron_off_a_guard_and_nothing_goes_missing",
+   "npm run test:case -- traps bile_eats_spikes_and_fire_and_water_make_them_brittle",
+   "npm run test:case -- cages bile_eats_iron_and_leaves_wood_alone",
+   "npm run test:case -- limbs bile_pits_it_and_there_is_flesh_beneath"
+  ],
+  "risk": "Balance: bile gets weaker as a tool against iron, on both sides. If a barrel of bile no longer opens iron bars, another way must be there: cages::whoever_is_behind_them_can_heave_them_up_and_walk_out has to hold. Tapes change. No save shape change.",
+  "value": 4,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "elem-07",
+  "title": "No acid, fire or frost can ever destroy a key, a gem or the way down",
+  "why": "I found no rule today that eats or burns a lying key, but that is luck of the pair list: flammable (ether.rs:49), may_open (masonry.rs:675) and built_to_stay (picks.rs:255) each guard their own corner. New pairs need one question and one test.",
+  "size": "S",
+  "needs": [],
+  "files": [
+   "crates/core/src/map.rs",
+   "crates/core/tests/invariants.rs"
+  ],
+  "steps": [
+   "map.rs, beside is_breakable (:318): `pub fn is_needed(k: ThingKind) -> bool` for what a floor cannot be finished without (Key, Gem, Stairs, Flag and whatever the audit in delve asks for), with a comment that says who must ask it.",
+   "Test on the whole population of floors: for every needed thing, pour each flowing stuff of the bank on its tile, light it and freeze it for some seconds, then ask that it is there and can be reached.",
+   "Prove the test bites: let it fail once on a rule that drops keys, then take that rule out."
+  ],
+  "proof": [
+   "core/tests/invariants.rs: nothing_poured_or_lit_takes_away_what_a_floor_needs",
+   "npm run test:case -- invariants nothing_poured_or_lit_takes_away_what_a_floor_needs --full",
+   "npm run test:case -- gas it_never_takes_what_a_floor_needs"
+  ],
+  "risk": "Changes no rule, so nothing moves. Time: 48 stuffs on every floor is much; use gem_asked::map and few steps. If it finds a real loss, that is a bug to mend first.",
+  "value": 4,
+  "status": "done",
+  "owner": "volumes",
+  "note": "on agent-join, compiled; its tests are being run"
+ },
+ {
+  "id": "elem-08",
+  "title": "Red-hot chips and a glowing blade set off bad air, as any flame does",
+  "why": "gas_meets_flames (smoke.rs, about :640) lists fires, torches, burning creatures, lit blades and slag, but no hot loose grain and no blade that only glows. blade_sears (heat.rs) already counts a glowing one as fire.",
+  "size": "S",
+  "needs": [],
+  "files": [
+   "crates/core/src/smoke.rs",
+   "crates/core/src/heat.rs",
+   "crates/core/tests/gas.rs",
+   "crates/core/tests/temper.rs"
+  ],
+  "steps": [
+   "gas_meets_flames: add loose grains that act as Ember (matter `acts(stuff, heat)`, as settles_hot asks), one per tile, in grain order, only while smoke.burns.",
+   "In the same list, take a blade that glows as well: gear.glows(weapon) beside blade_lit_until, with Spark::You.",
+   "settles_hot (heat.rs, about :187): blame always says Stray. Let it take the spark from whoever is acting (sim.wild or not), so that the last line is right."
+  ],
+  "proof": [
+   "core/tests/gas.rs: a_hot_chip_sets_off_air_that_burns_and_a_cold_one_does_not",
+   "core/tests/temper.rs: a_glowing_blade_sets_off_air_that_burns",
+   "npm run test:case -- gas a_hot_chip_sets_off_air_that_burns_and_a_cold_one_does_not",
+   "npm run test:case -- temper a_glowing_blade_sets_off_air_that_burns",
+   "npm run test:case -- gas the_sump_does_not_go_off_by_itself",
+   "npm run test:case -- gas coming_in_does_not_set_the_sump_off",
+   "npm run test:case -- gas there_is_time_to_go_through_the_sump_and_to_take_what_lies_there"
+  ],
+  "risk": "Balance: sparks near a sump kill sooner, and a player who comes in with a glowing blade must be warned as with a cracked lantern (smoke.warned). Cost with thousands of grains: skip at once unless smoke.burns. No save shape change.",
+  "value": 3,
+  "status": "done",
+  "owner": "acid",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "elem-09",
+  "title": "A maker finds what burns, chills, floats or corrodes in one place instead of thirty",
+  "why": "About 30 places ask what a stuff does by trying it on Water, Ember or Iron. That works only while those rows exist and hides what is meant. Named questions, each answered in one place, can follow the laws later without another hunt.",
+  "size": "M",
+  "needs": [
+   "elem-01",
+   "elem-02",
+   "elem-04",
+   "elem-06",
+   "elem-08"
+  ],
+  "files": [
+   "crates/matter/src/laws.rs",
+   "crates/matter/src/temper.rs",
+   "crates/matter/src/damp.rs",
+   "crates/core/src/heat.rs",
+   "crates/core/src/limbs.rs",
+   "crates/core/src/icehouse.rs",
+   "crates/core/src/powers.rs",
+   "crates/core/src/tries.rs",
+   "crates/core/src/craft.rs",
+   "crates/core/src/climbs.rs",
+   "crates/core/src/growth.rs",
+   "crates/core/src/ether.rs",
+   "crates/core/src/temper.rs",
+   "crates/core/src/play/fire.rs",
+   "crates/core/src/play/work.rs",
+   "crates/core/src/changes/cinder.rs",
+   "crates/core/src/codex.rs",
+   "crates/core/src/glands.rs",
+   "crates/core/src/minds.rs",
+   "crates/core/src/hoard.rs",
+   "crates/core/src/poison.rs",
+   "crates/core/src/roots.rs",
+   "crates/core/src/flow.rs",
+   "crates/core/src/torrent.rs",
+   "crates/core/src/wet.rs",
+   "crates/matter/tests/laws.rs"
+  ],
+  "steps": [
+   "laws.rs: questions `lights`, `cracks_in`, `eats_metal`, `mixes_with_water`, `floats_on`, `douses`, `smothers`, each written once, as what meet() says of that stuff with Water, Ember or Iron. Do NOT compute them from the bare numbers: Wood, Cloth, Flesh and Bone with Ember are on LATE, so the number says yes where the game says no today.",
+   "Cold shock (Water/Temper): matter temper.rs:22, heat.rs:159, limbs.rs:255, icehouse.rs:215, powers.rs:205, tries.rs:399.",
+   "Fire (Ember/Light): craft.rs:78, climbs.rs:17-20, growth.rs:46, ether.rs:1625, temper.rs:89 and :101, play/fire.rs:61, play/work.rs:154, changes/cinder.rs:91, codex.rs:327.",
+   "Acid (Iron/Eat): craft.rs:79, glands.rs:71, minds.rs:166, hoard.rs:308. Wet: poison.rs:42, limbs.rs:73, roots.rs:331, flow.rs:388, craft.rs:348, matter damp.rs:131, torrent.rs:23, wet.rs:399-401.",
+   "A site that knows both stuffs keeps meet(a, b), as smoke.rs:251, sky.rs:298, torrent.rs:57 and powers.rs:175 do. Only the ones that name a stand-in change. Do it in two commits, fire and frost first."
+  ],
+  "proof": [
+   "crates/matter/tests/laws.rs: every_question_says_what_the_trial_on_water_fire_and_iron_said (all 48 stuffs, every question)",
+   "scripts/ether-build exec cargo test -p gem_matter --test laws -- every_question_says_what_the_trial_on_water_fire_and_iron_said --exact",
+   "npm run test:case -- generation the_same_seed_is_the_same_floor_everywhere",
+   "npm run test:case -- same a_kept_tape_comes_out_as_it_is_written",
+   "npm run test:changed -- --base HEAD"
+  ],
+  "risk": "Answers must be the same for all 48, so floors and tapes stay; a moved fingerprint means a mistake. The lab swaps rows through trial.rs: the questions go through meet(), which sees the swap. torrent.rs has somebody else's uncommitted edits. Needs elem-04, 06 and 08 because of shared files.",
+  "value": 3,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "elem-10",
+  "title": "A maker who adds a stuff gets all its reactions without writing a single pair",
+  "why": "This is the flip: `meet` reads the laws, and the 50 rows stay only as a test. Until then the laws are a second opinion nobody asks.",
+  "size": "M",
+  "needs": [
+   "elem-03",
+   "elem-09"
+  ],
+  "files": [
+   "crates/matter/src/bank.rs",
+   "crates/matter/src/laws.rs",
+   "crates/matter/src/kin.rs",
+   "crates/matter/src/trial.rs",
+   "crates/matter/tests/laws.rs",
+   "crates/matter/tests/decided.rs",
+   "crates/core/examples/make/edits.rs",
+   "crates/core/tests/make.rs",
+   ".claude/skills/add-stuff/SKILL.md"
+  ],
+  "steps": [
+   "bank.rs: keep the NAME and type of MEETINGS (:347), but let a const fn in laws.rs fill it from laws::now, with the count worked out in const as well. About 40 files name it (codex, folk, growth, pools, lessons, tuning, tests) and none of them has to change.",
+   "Move the 50 written rows to crates/matter/tests/laws.rs as the held list. Fill MEETINGS in the old order for those 50 and in stuff order for what comes later, so that whoever takes the first match (hems.rs:33, looks.rs:79) answers as before.",
+   "Turn the name lists carries (:411), draws (:414), grip (:416, :435) and fumes (:462) into columns of kin.rs with the same answers.",
+   "The limit MOST = 128 (:343) no longer counts meetings, only stuffs: elem-03 took the bits away. Change that assert (:493).",
+   "examples/make/edits.rs: a new stuff gets a kin row and no meetings; a tried meeting (:309) is written to a short exception list in laws.rs. It looks for the text `pub fn carries(s: Stuff)`, `slick`, `sears` and `runs`: change those searches with the functions. Update core/tests/make.rs (:65, :88) and the add-stuff skill in the same commit."
+  ],
+  "proof": [
+   "crates/matter/tests/laws.rs: the_fifty_that_were_written_by_hand_still_hold",
+   "crates/matter/tests/laws.rs: what_carries_slips_and_draws_is_as_it_was",
+   "scripts/ether-build exec cargo test -p gem_matter --test laws -- the_fifty_that_were_written_by_hand_still_hold --exact",
+   "scripts/ether-build exec cargo test -p gem_matter --test decided -- whatever_a_stuff_does_nothing_with_is_said --exact",
+   "npm run test:case -- make a_new_stuff_does_what_the_one_it_is_like_does",
+   "npm run test:case -- learn every_meeting_is_noticed_when_it_comes_about",
+   "npm run test:case -- generation the_same_seed_is_the_same_floor_everywhere",
+   "npm run test:case -- same a_kept_tape_comes_out_as_it_is_written"
+  ],
+  "risk": "With the 50 in their old order nothing changes: whole.rs:53 shape_sum hashes the printed list, so running saves go on. In another order they would all fall back to the start of their floor, and floors could move. Lab trials of a number now change pairs as well; say so in the lab text.",
+  "value": 4,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "elem-11",
+  "title": "Hot stone cracks in water and bile pits loose chips, wherever they fall",
+  "why": "Contact is written once per place: wet_chip (ether.rs:1194) only cools, settles_hot (heat.rs) only lights or melts, and no rule lets bile touch a loose chip. One path for a landed grain closes all three.",
+  "size": "M",
+  "needs": [
+   "elem-06",
+   "elem-07",
+   "elem-09"
+  ],
+  "files": [
+   "crates/core/src/reacts.rs",
+   "crates/core/src/ether.rs",
+   "crates/core/src/heat.rs",
+   "crates/core/tests/heat.rs",
+   "crates/core/tests/wet.rs"
+  ],
+  "steps": [
+   "reacts.rs: `grain_meets(&mut self, g: &mut Grain, pool: Stuff) -> Fate` asks meet() once and does what it says: Eat (through acid_bites), Temper, Light, Melt, Quench, Smother. Eating comes first.",
+   "Call it at the landing (ether.rs:1311-1316) in place of settles_hot plus wet_chip, and for a grain that lies in a pool, some of them each beat.",
+   "Temper on a hot loose grain that is brittle: it goes to pieces, and lies as crumbs of the same stuff (crumbs::settles_as), nothing lost.",
+   "A hot grain cools in flight as well as lying (now only in Lie/Creep, ether.rs:1329), with LOOSE_COOLS.",
+   "Skip grains with worth > 0 and all that is_needed (elem-07) names."
+  ],
+  "proof": [
+   "core/tests/heat.rs: a_hot_chip_of_stone_cracks_in_water_and_a_cold_one_does_not",
+   "core/tests/wet.rs: bile_eats_a_loose_chip_of_iron_and_is_spent_by_it",
+   "core/tests/heat.rs: a_hot_chip_cools_as_it_flies",
+   "npm run test:case -- heat a_hot_chip_of_stone_cracks_in_water_and_a_cold_one_does_not",
+   "npm run test:case -- wet bile_eats_a_loose_chip_of_iron_and_is_spent_by_it",
+   "npm run test:case -- ether a_full_floor_loses_nothing_of_worth",
+   "npm run test:case -- ether the_same_blows_make_the_same_grains",
+   "scripts/ether-build exec cargo run -p gem_core --release --example cost"
+  ],
+  "risk": "Cost: thousands of grains, so ask by turns and only where a pool is. Order of grains decides who gets the last of the acid; swap_remove keeps that the same on every machine. Tapes change. No save shape change.",
+  "value": 4,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "elem-12",
+  "title": "Bile eats its way into a heap of limestone and into the floor it lies on",
+  "why": "The table says Bile eats Limestone, but on a heap or a laid floor it is never carried out (the learn test needs a wall or a creature). Pools only eat walls beside them (masonry.rs:1651 walls_dissolve).",
+  "size": "M",
+  "needs": [
+   "elem-04",
+   "elem-11"
+  ],
+  "files": [
+   "crates/core/src/reacts.rs",
+   "crates/core/src/flow.rs",
+   "crates/core/src/paving.rs",
+   "crates/core/tests/heaps.rs",
+   "crates/core/tests/picks.rs"
+  ],
+  "steps": [
+   "reacts.rs: `pools_bite()` on the same beat as walls_dissolve: for each pool that eats, in cell order, the heap under or beside it first (pools.cells under), then the laid floor below.",
+   "Heap: pools.draw both by the cost of elem-06, booked with Why::Used on both sides.",
+   "Floor: through the same paving door as a pick's bite (picks.rs:170 floor_hewn shows it), and only where masonry::may_open and picks::built_to_stay allow it.",
+   "Stop at one grain layer a beat, so that a barrel makes a hollow and not a shaft."
+  ],
+  "proof": [
+   "core/tests/heaps.rs: bile_eats_a_heap_of_limestone_and_both_are_less",
+   "core/tests/picks.rs: bile_makes_a_hollow_only_where_the_ground_may_be_opened",
+   "npm run test:case -- heaps bile_eats_a_heap_of_limestone_and_both_are_less",
+   "npm run test:case -- picks bile_makes_a_hollow_only_where_the_ground_may_be_opened",
+   "npm run test:case -- picks no_way_that_is_dug_leads_past_a_lock",
+   "npm run test:case -- picks some_ground_was_laid_to_stay",
+   "npm run test:case -- invariants every_floor_keeps_its_promises"
+  ],
+  "risk": "A run that cannot be won: a hollow must never lead past a lock or drop a key; that is what may_open is for. paving.rs has somebody else's uncommitted edits. Tapes change; a floor that is dug is already in the save.",
+  "value": 3,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "elem-13",
+  "title": "Slag sets leaves, bark, oil, coal and tallow alight wherever it touches them",
+  "why": "First family of new pairs from the laws: what fire lights, slag lights too, and dry growing things burn. 16 of the 60 on the LATE list.",
+  "size": "M",
+  "needs": [
+   "elem-07",
+   "elem-10",
+   "elem-11"
+  ],
+  "files": [
+   "crates/matter/src/laws.rs",
+   "crates/matter/src/kin.rs",
+   "crates/matter/tests/decided.rs",
+   "crates/matter/tests/laws.rs",
+   "crates/core/src/hems.rs",
+   "crates/core/tests/learn.rs",
+   "crates/core/tests/generation.rs",
+   "crates/ui/src/lessons.rs"
+  ],
+  "steps": [
+   "First, in a commit of its own: hems::hangs (hems.rs:27, used with dice at delve/dress.rs:335) and comes_of (:33) must not move when a pair is added. Give the hem a number of its own in kin.rs (how wet a stuff keeps a wall), with today's answers; the fingerprint must stay.",
+   "Take off LATE: Ember with Leaf, Petal, Bark and Glimmer; Slag with Oil, Tallow, Creeper, Fungus, Leaf, Petal, Bark, Sap, Coal, Venom and Glimmer; Damp with Slag (Flash). That is all 16. Flesh, Bone, Cloth and Wood with Ember and with Slag (8 pairs) stay on LATE, with the reason beside them: those already burn by their tinder, and a pair would make every creature flammable twice.",
+   "decided.rs: take each pair out of nothing(s) for its stuffs.",
+   "learn.rs: every_meeting_is_noticed stages each new pair by pouring; a pair it cannot stage is not let in.",
+   "Sweep the same seeds before and after (judge-balance skill) and put both tables in the commit."
+  ],
+  "proof": [
+   "core/tests/learn.rs: every_meeting_is_noticed_when_it_comes_about (now over pairs())",
+   "crates/matter/tests/laws.rs: whatever_fire_lights_slag_lights",
+   "npm run test:case -- learn every_meeting_is_noticed_when_it_comes_about",
+   "scripts/ether-build exec cargo test -p gem_matter --test laws -- whatever_fire_lights_slag_lights --exact",
+   "npm run test:case -- generation the_same_seed_is_the_same_floor_everywhere",
+   "scripts/ether-build exec cargo run -p gem_core --release --example sweep -- --runs 200 --styles plain"
+  ],
+  "risk": "Balance: more fires in Ember and Moss halls. FLOORS MAY CHANGE where a hem is chosen by a pair: renew the fingerprint on purpose, in the commit that means it. Running saves fall back (shape_sum). bank.rs:571 asks that what flows and has fuel is lit by Ember, and the other way round. PAYS per pair goes down as pairs are added.",
+  "value": 4,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "elem-14",
+  "title": "Hot brick, slate and flint crack in water, oil floats on bile, and blood puts out fire",
+  "why": "Second family: cold shock for the other stones, floating by weight, and what mixes or douses. It needs the grain contact, or most of these could never be seen.",
+  "size": "M",
+  "needs": [
+   "elem-13"
+  ],
+  "files": [
+   "crates/matter/src/laws.rs",
+   "crates/matter/tests/decided.rs",
+   "crates/matter/tests/laws.rs",
+   "crates/core/tests/learn.rs",
+   "crates/core/tests/generation.rs"
+  ],
+  "steps": [
+   "Take off LATE, one commit each: Temper with Water for Brick, Lime, Flint, Sandstone, Slate, Granite, Fireglass and Wilful, and Toughen for Wilful; Float for Oil and Tallow on Bile, Venom and Balm, Tallow on Blood, and Bile, Venom, Balm and Sap on Quicksilver; Foul among Bile, Blood and Balm; Quench for Blood and Bile, Smother for Limestone; Bile's Eat (Wilful, Lime), Set (Slag) and Slake (Quicklime). That is 31.",
+   "Keep the 5 with Gold, Gem and Lode closed for good, with the reason beside them: gems and gold are what a run is for.",
+   "learn.rs: stage Temper with a hot chip on the floor where no creature is made of the stuff.",
+   "Blood that quenches changes hems::hangs unless elem-13's number holds it: check the fingerprint after that commit by itself.",
+   "Sweep after each commit; a family that moves wins by more than chance goes back on LATE."
+  ],
+  "proof": [
+   "crates/matter/tests/laws.rs: the_lighter_lies_on_the_heavier_and_never_the_other_way",
+   "crates/matter/tests/laws.rs: nothing_touches_gold_or_a_gem_that_did_not_before",
+   "scripts/ether-build exec cargo test -p gem_matter --test laws -- the_lighter_lies_on_the_heavier_and_never_the_other_way --exact",
+   "npm run test:case -- learn every_meeting_is_noticed_when_it_comes_about",
+   "npm run test:case -- wet water_puts_out_what_oil_carries",
+   "npm run test:case -- flow oil_lies_on_water_and_burns_there",
+   "npm run test:case -- generation the_same_seed_is_the_same_floor_everywhere",
+   "scripts/ether-build exec cargo run -p gem_core --release --example sweep -- --runs 200 --styles plain"
+  ],
+  "risk": "Balance: a wounded creature that bleeds puts out small fires, and stone walls crack after a fire. Running saves fall back (shape_sum). Floors change only if hems do. With Temper on Brick, matter looks.rs:70 (`snaps`) also paints cracks on it: look at a picture.",
+  "value": 3,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "elem-15",
+  "title": "Acid leaves sand where it ate limestone, instead of eating it to nothing",
+  "why": "Today what is eaten is mostly gone. One column, `eaten to`, gives a product per stuff with no new stuff needed; `burnt to` can follow the same way at the burn sites.",
+  "size": "M",
+  "needs": [
+   "elem-12",
+   "elem-13"
+  ],
+  "files": [
+   "crates/matter/src/kin.rs",
+   "crates/core/src/reacts.rs",
+   "crates/matter/tests/products.rs (new)",
+   "crates/core/tests/heaps.rs"
+  ],
+  "steps": [
+   "kin.rs: `eaten: Option<(Stuff, f32)>`, what it leaves and how much of it. Use only stuffs that exist.",
+   "reacts.rs: grain_meets and pools_bite put that share down with pour(), after the draw, and book it with run.came.",
+   "Leave `burnt to`, Rust and dead air (the notes' two new stuffs) for later tasks: each of the two is a new stuff with its own row, picture and save change."
+  ],
+  "proof": [
+   "crates/matter/tests/products.rs (new): what_is_left_is_never_more_than_what_went",
+   "crates/matter/tests/products.rs: no_ring_of_products_comes_back_to_where_it_began",
+   "core/tests/heaps.rs: eaten_limestone_leaves_its_sand",
+   "scripts/ether-build exec cargo test -p gem_matter --test products -- no_ring_of_products_comes_back_to_where_it_began --exact",
+   "npm run test:case -- heaps eaten_limestone_leaves_its_sand",
+   "npm run test:case -- flow nothing_goes_missing_on_any_floor"
+  ],
+  "risk": "A ring of products would be a well of matter or ether; the test forbids it. Heaps left behind must not shut a way (heaps::nobody_is_held_by_a_heap). Tapes change. No save shape change. Needs elem-13 only because both change kin.rs.",
+  "value": 3,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "elem-16",
+  "title": "A slime is cut where your blade went, and shows jelly inside and not a hollow",
+  "why": "being_splits (beings.rs:200) halves the list of grains by number and always gives two whole Gobs. solid(f) (grain.rs:231) does not name Slime or Gob, so they are shells.",
+  "size": "M",
+  "needs": [],
+  "files": [
+   "crates/matter/src/grain.rs",
+   "crates/core/src/beings.rs",
+   "crates/core/tests/beings.rs"
+  ],
+  "steps": [
+   "grain.rs solid(): fill Slime and Gob. Count the grains before and after; CORE (:233) spaces the inside.",
+   "being_splits: for Cut::Blade { eye, normal }, stand the creature up (stand_with, as being_drinks does) and give each held grain to a side by the sign of (at - eye) . normal. The dagger's normal and the way of the swing replace the fixed SPLITS_APART pair.",
+   "Each side becomes the largest of Slime and Gob whose own enough() it passes with its share of jelly; a side that is too small for a Gob comes loose as grains. Worth and what was stuck in it go to the side they were on.",
+   "Fill the piece's body only up to the grains it was given, nearest its heart first; it does not grow back by being cut."
+  ],
+  "proof": [
+   "core/tests/beings.rs: a_blade_near_its_edge_takes_a_small_piece_and_through_the_middle_two_alike",
+   "core/tests/beings.rs: the_pieces_of_it_are_no_more_than_it_was",
+   "npm run test:case -- beings a_blade_near_its_edge_takes_a_small_piece_and_through_the_middle_two_alike",
+   "npm run test:case -- beings the_pieces_of_it_are_no_more_than_it_was",
+   "npm run test:case -- beings an_edge_makes_two_of_it_and_a_ball_does_not",
+   "npm run test:case -- beings they_do_the_same_twice"
+  ],
+  "risk": "INTENDED RULE CHANGE: an_edge_makes_two_of_it pins (2, 0), which now holds only for a cut near the middle; aim that test there. More grains per slime changes blows needed (beings::how_many_blows). A new blueprint changes lean(f).print, so a hurt slime in an old save comes back whole; the save shape stays. Tapes with a slime change.",
+  "value": 5,
+  "status": "done",
+  "owner": "slimes",
+  "note": "on agent-join, compiled; its tests are being run"
+ },
+ {
+  "id": "elem-17",
+  "title": "Every piece of a slime lives by its size and can be cut again until it is a puddle",
+  "why": "Gob has splits: None (beings.rs:43) and always 2 health, whatever it was made from. Pieces should have the health of their share, and one slime should pay once.",
+  "size": "M",
+  "needs": [
+   "elem-03",
+   "elem-16"
+  ],
+  "files": [
+   "crates/core/src/beings.rs",
+   "crates/core/src/mobs.rs",
+   "crates/core/src/loot.rs",
+   "crates/core/src/tuning.rs",
+   "crates/core/tests/beings.rs",
+   "crates/core/tests/save.rs"
+  ],
+  "steps": [
+   "beings.rs:43: Gob splits into Gob. No piece needs to know which slime it came from: health is its share of a whole Slime's grains times the Slime's hp, at least 1.",
+   "tuning.rs, by SPLITS_APART (:1852): a piece under half a Gob's grains is not cut again but comes loose, and with 12 Slimes and Gobs on a floor a cut only takes grains off. While a piece still reels from the cut (g.reel(0.5) in being_splits) it cannot be parted.",
+   "mobs.rs wound_with (:910-958): being_splits comes after cleave and is skipped by an early return on death. Let a cut that would kill also part it, if both sides can live.",
+   "loot.rs spoils (:157): for a Slime or Gob the chance is multiplied by its share of a whole Slime, so all pieces together pay what one slime pays. The ether in the grains is shared out already."
+  ],
+  "proof": [
+   "core/tests/beings.rs: a_piece_of_a_piece_is_smaller_and_weaker_and_the_last_is_a_puddle",
+   "core/tests/beings.rs: the_pieces_of_a_slime_leave_no_more_than_a_whole_one (many seeds)",
+   "npm run test:case -- beings a_piece_of_a_piece_is_smaller_and_weaker_and_the_last_is_a_puddle",
+   "npm run test:case -- beings the_pieces_of_a_slime_leave_no_more_than_a_whole_one",
+   "npm run test:case -- beings they_are_few_and_never_in_the_way",
+   "npm run test:case -- save nothing_is_forgotten",
+   "scripts/ether-build exec cargo run -p gem_core --release --example sweep -- --runs 200 --styles plain"
+  ],
+  "risk": "INTENDED RULE CHANGE: beings.rs asserts that a Gob's splits is none, and save.rs that a wounded slime is exactly 2 Gobs; both have to say the new rule. Balance: several at once may kill new players, so sweep. stats.kills counts each piece, as it does now with two. No save shape change. Four players cutting at once: order by seat.",
+  "value": 4,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "elem-18",
+  "title": "Pieces of a slime left alone flow back together, and drink up what they gain",
+  "why": "Cutting a slime has no cost in time now. If pieces rejoin, killing the small ones first is a choice. being_drinks takes a fixed DRINKS from a pool however much jelly it changed (beings.rs, about :327).",
+  "size": "M",
+  "needs": [
+   "elem-17"
+  ],
+  "files": [
+   "crates/core/src/beings.rs",
+   "crates/core/src/state.rs",
+   "crates/core/src/tuning.rs",
+   "crates/core/tests/beings.rs"
+  ],
+  "steps": [
+   "Two pieces of the same sap, each unhurt for 4 s and within a tile of each other, seek each other; touching for 1.5 s they become one. Both numbers in tuning.rs.",
+   "Join: put() the grains of the smaller into the free places of the larger, change Gob to Slime when it passes Slime's enough(), add health up to the share. The lower id stays, so that both machines pick the same one.",
+   "What there is no place for falls as grains. Total grains, worth and health never rise.",
+   "being_drinks: drain BIT for each grain that steep() changed in place of DRINKS, and steep no more than the pool can give."
+  ],
+  "proof": [
+   "core/tests/beings.rs: two_pieces_left_alone_are_one_again_and_no_more_than_it_was",
+   "core/tests/beings.rs: a_blow_keeps_them_apart",
+   "core/tests/beings.rs: it_takes_from_a_pool_what_it_drinks",
+   "npm run test:case -- beings two_pieces_left_alone_are_one_again_and_no_more_than_it_was",
+   "npm run test:case -- beings it_takes_from_a_pool_what_it_drinks",
+   "npm run test:case -- beings it_becomes_what_it_crosses",
+   "npm run test:case -- beings they_do_the_same_twice"
+  ],
+  "risk": "CHANGES THE SAVE SHAPE: the time since a hurt can use hurt_until, but the time of touching is a new field on Mob (state.rs:78; its pack! is at :112). Give it a reader of the old shape as mob_drive has, or running saves fall back. A pool that is too small no longer turns a slime: it_becomes_what_it_crosses may need a larger pool. Fights must end: no rejoining while anybody is within reach.",
+  "value": 3,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "elem-19",
+  "title": "A slime flows round a post in lumps, instead of sliding past it as one stiff body",
+  "why": "The last step from a figure with a wobble (matter beings.rs:206-245) to a real clump. About twelve lumps with places of their own; the stuff in them says how fast they follow.",
+  "size": "L",
+  "needs": [
+   "elem-06",
+   "elem-09",
+   "elem-18"
+  ],
+  "files": [
+   "crates/matter/src/beings.rs",
+   "crates/core/src/clump.rs (new)",
+   "crates/core/src/lib.rs",
+   "crates/core/src/state.rs",
+   "crates/core/src/beings.rs",
+   "crates/core/src/mobs.rs",
+   "crates/core/src/wall_pose.rs",
+   "crates/core/src/tuning.rs",
+   "crates/core/tests/beings.rs"
+  ],
+  "steps": [
+   "First commit, drawing only: matter beings.rs slime and gob are built of about 12 lumps, each its own part, in the same outline as now.",
+   "Second commit: core/src/clump.rs keeps a place and a speed per lump, on the pattern of tumble::Limp (state.rs:109). Each lump is drawn to its place in the figure and pushed out by walls and posts; bank::runs(sap) says how quickly.",
+   "wall_pose.rs stand_with (:739) puts the lumps' places into the pose, so blows, grains and picture all see the same body.",
+   "Asleep or out of sight it keeps the plain figure and costs nothing. Use only gem_matter::same for roots and sines.",
+   "Any flowing stuff can be its sap already (being_drinks); the stuff's own runs() now shows, tallow slow and water quick."
+  ],
+  "proof": [
+   "core/tests/beings.rs: it_goes_round_a_post_on_both_sides_and_is_one_again",
+   "core/tests/beings.rs: none_of_it_is_ever_in_a_wall",
+   "core/tests/beings.rs: thick_stuff_follows_slower",
+   "npm run test:case -- beings none_of_it_is_ever_in_a_wall",
+   "npm run test:case -- beings they_do_the_same_twice",
+   "npm run test:case -- same no_rule_asks_the_machine",
+   "scripts/ether-build exec cargo run -p gem_core --release --example cost",
+   "cargo run -p gem_dungeon --release --example capture -- shot out.png (see the look-at-game skill)"
+  ],
+  "risk": "CHANGES THE SAVE SHAPE (a new field on Mob). Most uncertain task here, and L because the first commit alone shows a player nothing new; stop after it if the cost is too high. wall_pose.rs has somebody else's uncommitted edits. Party play: lumps are part of the world and must be in the tape's count (tape::every_part_of_the_world_is_counted). New parts change the blueprint again.",
+  "value": 3
+ },
+ {
+  "id": "elem-20",
+  "title": "A toad comes apart where it is cut, like a rat, instead of only losing health",
+  "why": "parts(kind) (ether.rs:36) is a list of kinds; Toad, Moth and Bats are not on it. It should be a question to the anatomy, let in one creature at a time.",
+  "size": "M",
+  "needs": [
+   "elem-11"
+  ],
+  "files": [
+   "crates/core/src/ether.rs",
+   "crates/matter/src/anatomy.rs",
+   "crates/core/tests/anatomy.rs"
+  ],
+  "steps": [
+   "anatomy.rs: a field that says a figure's grains are its body, with today's answers for every kind; parts() (:36), knits() (:38) and burnable() (:42) ask it and keep their exceptions (Crown, folk, Wardens) as anatomy as well.",
+   "First commit: the same answers for all kinds, checked against the old list.",
+   "Second commit: Toad says yes. Give it vitals and a worth (worth(), ether.rs:44). How it leaps (mobs.rs:612) stays as it is.",
+   "Leave Moth and Bats for later: they are few grains and fly, and enough() would kill them at the first hit."
+  ],
+  "proof": [
+   "core/tests/anatomy.rs: whoever_came_apart_still_does",
+   "core/tests/anatomy.rs: a_toad_loses_what_is_cut_off_it_and_dies_of_enough",
+   "npm run test:case -- anatomy whoever_came_apart_still_does",
+   "npm run test:case -- anatomy a_toad_loses_what_is_cut_off_it_and_dies_of_enough",
+   "npm run test:case -- ether whatever_can_be_cut_can_be_finished",
+   "scripts/ether-build exec cargo run -p gem_core --release --example sweep -- --runs 200 --styles plain"
+  ],
+  "risk": "Balance: a toad now pays ether for its grains and may die in fewer blows. No new save field, but a toad's body is now written to the save. Tapes with toads change. Needs elem-11 only because both change ether.rs.",
+  "value": 3,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "elem-21",
+  "title": "An axe splits a crate and a maul stoves in a door, where a dagger only scratches them",
+  "why": "chip_with (props.rs:138, Blow weight 0 at :159) and batter (doors.rs:173) take a bite by harm alone. Floors already ask weight and edge (surface_bite, picks.rs:61).",
+  "size": "M",
+  "needs": [],
+  "files": [
+   "crates/core/src/picks.rs",
+   "crates/core/src/props.rs",
+   "crates/core/src/doors.rs",
+   "crates/core/src/strokes.rs",
+   "crates/core/src/sim.rs",
+   "crates/core/src/building.rs",
+   "crates/core/tests/bowled.rs"
+  ],
+  "steps": [
+   "picks.rs: take the `match breaks` of surface_bite (:61-75) out as `blow_bites(force, breaks) -> f32`, without the angle, and let surface_bite use it.",
+   "`suits(of)`: blow_bites of what is in hand over that of a plain sword on the same stuff, held between 0.4 and 2. The sword stays exactly as it is and no new tuning number is needed for it.",
+   "props.rs: `chip_by_hand`, beside chip_arrow, hands suits() to chip_with as bite_scale. chip has about 30 callers (falling stone, carts, darts, bombs); only the blows of a hand change over: sim.rs:1129, strokes.rs:236, picks.rs:124 and building.rs:305. Do not go by sim.force being set: shards, darts and supports set it too.",
+   "doors.rs: `batter_by_hand` in the same way, called at building.rs:316. A kick, a fist, a shot and tries.rs keep batter.",
+   "Leave Blow.weight at 0: it is an i32 of harm that only decides cracks (ether.rs:755, :796), not how heavy the weapon is.",
+   "Whatever is in hand, a locked door still answers to nothing but its key where the audit counts on that."
+  ],
+  "proof": [
+   "core/tests/bowled.rs: an_axe_is_through_a_door_before_a_dagger_is",
+   "core/tests/bowled.rs: a_sword_breaks_a_crate_as_it_always_did",
+   "npm run test:case -- bowled an_axe_is_through_a_door_before_a_dagger_is",
+   "npm run test:case -- bowled a_sword_breaks_a_crate_as_it_always_did",
+   "npm run test:case -- cages wood_gives_to_an_axe_and_sooner_than_to_a_sword",
+   "npm run test:case -- craft every_edge_is_plainly_worth_the_stop",
+   "npm run test:case -- invariants every_floor_keeps_its_promises"
+  ],
+  "risk": "Balance: a dagger player is slower through crates and doors; none may become impossible, hence the floor of 0.4. Cages have a bite of their own (cages::bite), leave it. Bots with other arms change their runs. No save shape change.",
+  "value": 4,
+  "status": "done",
+  "owner": "blows",
+  "note": "on agent-join, compiled; its tests are being run"
+ },
+ {
+  "id": "elem-22",
+  "title": "Broken stone throws up dust that hangs, hides you and settles as sand",
+  "why": "Walls break into chips and nothing hangs in the air. smoke.rs HANGS (:16) has five kinds; dust can be the sixth by the same field.",
+  "size": "M",
+  "needs": [
+   "elem-10",
+   "elem-21"
+  ],
+  "files": [
+   "crates/matter/src/bank.rs",
+   "crates/core/src/smoke.rs",
+   "crates/core/src/building.rs",
+   "crates/core/tests/gas.rs"
+  ],
+  "steps": [
+   "bank.rs: give Stone an `airs` row (its own name, hides much, chokes a little, sinks, fuel 0, short life). what_hangs_in_the_air_does_something_there asks that each is good for something.",
+   "smoke.rs:16: add it at the end of HANGS, so that KINDS is 6.",
+   "building.rs, about :282, where chips fly: a blast and a falling wall also gas_pour(:305) a share of the stone that is otherwise only seen to fly. A single pick blow gives next to nothing.",
+   "What is lost to age (smoke.rs:451, keeps) comes down as crumbs where it hung, through pour(), once there is a whole BIT of it."
+  ],
+  "proof": [
+   "core/tests/gas.rs: a_wall_that_comes_down_hides_whoever_is_behind_it_for_a_while",
+   "core/tests/gas.rs: dust_comes_down_as_what_it_was",
+   "npm run test:case -- gas a_wall_that_comes_down_hides_whoever_is_behind_it_for_a_while",
+   "npm run test:case -- gas dust_comes_down_as_what_it_was",
+   "npm run test:case -- gas whatever_the_bank_lets_hang_in_the_air_is_in_the_field",
+   "npm run test:case -- gas the_same_air_does_the_same",
+   "npm run test:case -- save a_save_is_small_and_quick"
+  ],
+  "risk": "CHANGES THE SAVE SHAPE and size: the field is tiles x KINDS, and came/lost are [f64; KINDS]. Each step costs a fifth more where air hangs. Sight lines (lightway.rs:54) also hide the player from creatures, which helps those who blow walls up. Needs elem-21 only because both change building.rs. Must not put out or feed fires: fuel 0.",
+  "value": 3,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ }
+]

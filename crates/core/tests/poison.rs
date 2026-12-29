@@ -36,11 +36,15 @@ fn a_fight_without_it_has_none_of_it() {
 fn balm_is_a_little_slick() {
     let coasts = |s: Option<Stuff>| {
         let mut w = lab();
-        if let Some(s) = s { for i in 0..9 { w.lab_pour(s, 6.5 + i as f32, 7.); } }
+        if let Some(s) = s { for i in 0..18 { w.lab_pour(s, 6.5 + i as f32 * 0.5, 7.); } }
         (w.player.x, w.player.y) = (7., 7.);
         for _ in 0..40 { w.step(&Input { mx: 1., sprint: true, aim: Some(0.), ..Default::default() }); }
         let from = w.player.x;
-        for _ in 0..80 { w.step(&Input { aim: Some(0.), ..Default::default() }); }
+        for _ in 0..80 {
+            w.step(&Input { aim: Some(0.), ..Default::default() });
+            // One dry cell on the way stops them as stone does.
+            assert_eq!(w.pools.at(w.player.x, w.player.y).map(|c| c.0), s, "underfoot at {}", w.player.x);
+        }
         w.player.x - from
     };
     let (stone, balm, oil) = (coasts(None), coasts(Some(Stuff::Balm)), coasts(Some(Stuff::Oil)));
@@ -85,7 +89,7 @@ fn only_the_living_sicken() {
         if most > 0. { ill.push(k); assert!(saw(&w, Ev::Sicken) > 0, "{k:?}"); }
     }
     use MobKind::*;
-    assert_eq!(ill, [Harrier, Rat, Cutpurse, Stoat, Olm, Smith, Lamplighter, Watcher, Mimic, Outfitter]);
+    assert_eq!(ill, [Harrier, Rat, Toad, Cutpurse, Stoat, Olm, Smith, Lamplighter, Watcher, Mimic, Outfitter]);
 }
 
 #[test]
@@ -193,7 +197,8 @@ fn who_can_see_it_goes_round_and_the_dead_do_not() {
     }
 }
 
-/// The louse, that bleeds nothing else: what it leaves is there to be stepped in, or taken up.
+/// The louse, that bleeds nothing else: what it leaves is there to be stepped in, or taken up. It is what runs in it and what its
+/// gland held, each of them once.
 #[test]
 fn a_louse_leaves_poison_where_it_is_cut_down() {
     let mut w = lab();
@@ -202,7 +207,8 @@ fn a_louse_leaves_poison_where_it_is_cut_down() {
     act(&mut w, Weapon::Sword, false, (9.5, 6.5), -0.4);
     assert!(w.mobs[0].mode == Mode::Dead);
     let n = deep(&w, Stuff::Venom);
-    assert!(n > 0.15 && n < tuning::poison::CARRIES + 0.1, "{n}");
+    let gland = gem_matter::gland(gem_matter::Figure::Louse).len() as f32 * tuning::glands::EACH;
+    assert!(n > 0.15 && n < tuning::poison::CARRIES + gland + 0.1, "{n}, and {gland} in the gland");
 }
 
 #[test]
@@ -218,7 +224,13 @@ fn it_burns_and_it_carries_a_charge() {
     let (mut w, id) = pool();
     stand(&mut w, 5.5, 6.5);
     (w.player.charges, w.player.ether) = (0, 90.);
-    act(&mut w, Weapon::Pistol, false, (9.5, 6.5), 0.);
+    // They lie there asleep, and a level shot goes over them.
+    let (mut parts, mut spare) = (vec![], [vec![], vec![]]);
+    let m = mob(&w, id);
+    m.stand(1., &mut parts, &mut spare);
+    let slots = &gem_matter::plan(m.figure()).slots;
+    let high = slots.iter().map(|s| parts[s.part as usize].put(s.at).2).sum::<f32>() / slots.len() as f32;
+    act(&mut w, Weapon::Pistol, false, (9.5, 6.5), (high + 0.1 - tuning::EYE_H).atan2(4.));
     assert!(saw(&w, Ev::Arc) > 0 && hurt(&w, id));
 }
 
@@ -264,8 +276,15 @@ fn the_blade_takes_it_up_and_gives_it_away_and_is_washed() {
     let id = beast(&mut w, MobKind::Harrier, 9.5, 6.5);
     (w.mobs[0].hp, w.mobs[0].max_hp) = (60, 60);
     w.lab_blade();
-    act(&mut w, Weapon::Sword, false, (9.5, 6.5), 0.);
-    assert!(coat(&w).is_none() && mob(&w, id).burning() && mob(&w, id).body.ill == 0.);
+    // It bleeds bile, and that puts it out again as soon as there is enough of it underfoot.
+    let mut burnt = 0;
+    (w.player.ready_at, w.player.kick_at) = (0., 0.);
+    for k in 0..41 {
+        w.step(&Input { attack: k == 0, aim: Some(0.), ..Default::default() });
+        burnt += mob(&w, id).burning() as u32;
+        assert_eq!(mob(&w, id).body.ill, 0., "after {k} steps");
+    }
+    assert!(coat(&w).is_none() && burnt > 0, "it burnt in {burnt} of the steps, and on the blade is {:?}", coat(&w));
 }
 /// It is taken up from the floor in front of a wall as anywhere else.
 #[test]
@@ -278,7 +297,7 @@ fn a_blade_is_dipped_beside_a_wall() {
     act(&mut w, Weapon::Sword, false, (wall + 0.5, 6.5), -0.85);
     assert!(coat(&w).is_some_and(|c| c.0 == Stuff::Venom));
 }
-/// One swing through a crowd gives each of them a cut's worth, and all of them together no more than was on the blade.
+/// A light cut stops at the first it meets: that one gets a cut's worth, the rest nothing, and what was for them is still on the blade.
 #[test]
 fn a_swing_through_a_crowd_gives_no_more_than_the_blade_held() {
     let mut w = coated();
@@ -294,7 +313,8 @@ fn a_swing_through_a_crowd_gives_no_more_than_the_blade_held() {
         for (m, most) in w.mobs.iter().zip(&mut most) { *most = most.max(m.body.ill); }
     }
     println!("{most:?}");
-    assert!(coat(&w).is_none() && most.iter().filter(|n| **n > 0.).count() == 3, "{most:?}");
+    assert_eq!(coat(&w), Some((Stuff::Venom, tuning::craft::COAT_LASTS - 1)), "{most:?}");
+    assert_eq!(most.iter().filter(|n| **n > 0.).count(), 1, "{most:?}");
     assert!(most.iter().all(|n| *n == 0. || *n > EACH - tuning::wet::DROP - 0.01 && *n <= EACH + 1e-4), "{most:?}");
 }
 /// Poison goes through the water it gets into, on whoever stands in it; balm takes it out, and the water stays.

@@ -49,7 +49,9 @@ impl World {
         rng.shuffle(&mut all);
         let s = &self.secrets;
         let far = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).abs().larger((a.1 - b.1).abs());
-        let Some(a) = all.into_iter().find(|a| !busy.contains(&a.room) && !self.wondrous(a.room) && s.hollows.iter().all(|h| far(h.seam, a.wall) >= APART)
+        // Where a stone turns weight aside nothing would stay lying before it.
+        let aside = |room: usize| self.floor.things.iter().any(|t| !t.gone && t.kind == ThingKind::Lode && t.room == room);
+        let Some(a) = all.into_iter().find(|a| !busy.contains(&a.room) && !self.wondrous(a.room) && !aside(a.room) && s.hollows.iter().all(|h| far(h.seam, a.wall) >= APART)
             && s.seams.iter().all(|t| { let t = &self.floor.things[t.thing]; far((t.x.floor() as i32, t.y.floor() as i32), a.wall) > 2 })) else { return };
         let likes = *rng.pick(&Likes::ALL);
         let m = Mouth { seam: a.wall, out: a.out, room: a.room, likes, like: likes.like(&mut rng), purse: PURSE, had: 0, hums: -99., spat: -99. };

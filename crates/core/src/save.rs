@@ -60,6 +60,11 @@ impl World {
     /// is capped. The rest of the start, including anything found since, must not be written anew.
     pub fn set_road(&mut self, paid: bool) {
         self.home.road = paid && self.ways.above;
+        // The account that the company keeps says the same as the signs do, or nobody could open what is saved.
+        if let Some(work) = &mut self.party.road_work {
+            let all = crate::tuning::road::WOOD;
+            if self.home.road { work.wood = all; } else if work.wood == all { (work.wood, work.finished_at) = (0, None); }
+        }
         let (payer, wood) = (self.seated(), self.player.craft.store.of(Stuff::Wood));
         if self.sim.checkpoint.is_empty() || self.home.road == (get(&self.sim.checkpoint, "road") == Some("1")) { return; }
         let mut text = std::mem::take(&mut self.sim.checkpoint);

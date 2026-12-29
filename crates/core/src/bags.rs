@@ -9,7 +9,8 @@ use gem_matter::same::Alike;
 use crate::data::Item;
 use crate::ground::{Fallen, What};
 use crate::lying::Lies;
-use crate::map::{SOLID, Thing, ThingKind, Tile};
+use crate::lost::Lost;
+use crate::map::{Floor, SOLID, Thing, ThingKind, Tile};
 use crate::nav::clear;
 use crate::state::*;
 use crate::tuning::{EYE_H, FLOORS, bags::*};
@@ -54,6 +55,52 @@ pub(crate) const LEFT: i32 = 1 << 8;
 pub(crate) const WHOSE: i32 = 1 << 5;
 /// Above the satchel flag, owner, and slot count. This leaves room below the dug-out item flag.
 pub(crate) const STRAP_BITS: u32 = 12;
+
+fn stands_open(t: &Thing, lying: &[Lies], lost: &[Lost]) -> Option<(V, R)> {
+    if t.kind != ThingKind::Satchel { return None; }
+    let (at, turn) = crate::lying::at_rest(t, Figure::Satchel, lying, lost)?;
+    if turn.go(V(0., 0., 1.)).2 < 0.95 { return None; }
+    Some((at - turn.go(crate::lying::side(Figure::Satchel).mid), turn))
+}
+
+fn place_in((foot, turn): (V, R), x: f32, y: f32) -> Option<usize> {
+    let q = turn.back(V(x - foot.0, y - foot.1, 0.));
+    let (a, b) = (q.0 / EACH + DEEP as f32 * 0.5, q.1 / EACH + WIDE as f32 * 0.5);
+    (a >= 0. && b >= 0. && a < DEEP as f32 && b < WIDE as f32).then_some(a as usize * WIDE + b as usize)
+}
+
+/// How fast what stands in a satchel flies from a blow with so much behind it.
+pub(crate) fn flung(weight: f32) -> f32 { (FLINGS.0 * weight.larger(0.).sqrt()).clamp(FLINGS.0, FLINGS.1) }
+
+fn bags_go(floor: &mut Floor, lying: &mut Vec<Lies>, lost: &mut Vec<Lost>, who: impl Fn(usize) -> bool) {
+    let bags: Vec<_> = floor.things.iter().filter(|t| t.kind == ThingKind::Satchel && !t.gone)
+        .map(|t| (t.id, who(t.state as usize), stands_open(t, lying, lost))).collect();
+    if !bags.iter().any(|b| b.1) { return; }
+    let gone: Vec<_> = floor.things.iter().filter(|t| !t.gone && match t.kind {
+        ThingKind::Satchel => who(t.state as usize),
+        ThingKind::Drop if !lost.iter().any(|l| l.goods() == Some(t.id)) => bags.iter()
+            .find(|b| b.2.and_then(|put| place_in(put, t.x, t.y)).is_some()).is_some_and(|b| b.1),
+        _ => false,
+    }).map(|t| t.id).collect();
+    for &i in &gone { floor.things[i].gone = true; }
+    lying.retain(|l| gone.binary_search(&l.thing).is_err());
+    lost.retain(|l| l.goods().is_none_or(|i| gone.binary_search(&i).is_err()));
+}
+
+/// A satchel carried down the stairs is followed by the items it held.
+pub(crate) fn keep_bag_item(kind: ThingKind, n: i32, going: &mut bool, who: impl Fn(usize) -> bool) -> bool {
+    if !(LEFT..crate::ground::DUG).contains(&n) { return true; }
+    if kind == ThingKind::Satchel { *going = who((n % LEFT / WHOSE) as usize); }
+    !*going
+}
+
+fn keep_bag_falls(who: impl Fn(usize) -> bool) -> impl FnMut(&Fallen) -> bool {
+    let mut going = false;
+    move |f| match &f.what {
+        What::Thing(kind, n) => keep_bag_item(*kind, *n, &mut going, &who),
+        _ => true,
+    }
+}
 
 impl Player {
     /// Whether there is a satchel on their back.
@@ -105,18 +152,11 @@ impl crate::Weapon {
 impl World {
     /// The middle of a satchel's bottom and how it is turned, if it stands open there.
     fn satchel_stands(&self, i: usize) -> Option<(V, R)> {
-        if self.floor.things[i].kind != ThingKind::Satchel { return None; }
-        let (_, at, turn) = self.goods_lie(i)?;
-        if turn.go(V(0., 0., 1.)).2 < 0.95 { return None; }
-        let foot = at - turn.go(crate::lying::side(Figure::Satchel).mid);
-        Some((foot, turn))
+        stands_open(&self.floor.things[i], &self.lying, &self.lost)
     }
     /// Which place of that satchel a point is over, counted from 0, row by row.
     fn satchel_place(&self, i: usize, x: f32, y: f32) -> Option<usize> {
-        let (foot, turn) = self.satchel_stands(i)?;
-        let q = turn.back(V(x - foot.0, y - foot.1, 0.));
-        let (a, b) = (q.0 / EACH + DEEP as f32 * 0.5, q.1 / EACH + WIDE as f32 * 0.5);
-        (a >= 0. && b >= 0. && a < DEEP as f32 && b < WIDE as f32).then_some(a as usize * WIDE + b as usize)
+        place_in(self.satchel_stands(i)?, x, y)
     }
     /// Where that place is.
     pub fn satchel_spot(&self, i: usize, place: usize) -> Option<(f32, f32)> {
@@ -331,6 +371,23 @@ impl World {
             }
         }
     }
+    /// What a visitor set aside goes with them, even if it is in a place that sleeps.
+    pub(crate) fn bags_go_with(&mut self, who: impl Fn(usize) -> bool + Copy) {
+        bags_go(&mut self.floor, &mut self.lying, &mut self.lost, who);
+        self.fallen.retain(keep_bag_falls(who));
+        crate::ground::keep_bag_text(&mut self.sim.fell, who);
+        for place in &mut self.asleep.0 {
+            let has = place.floor.things.iter().any(|t| t.kind == ThingKind::Satchel && !t.gone && who(t.state as usize));
+            let mut text = place.sim.fell.clone();
+            crate::ground::keep_bag_text(&mut text, who);
+            if has || text != place.sim.fell {
+                let l = std::sync::Arc::make_mut(place);
+                bags_go(&mut l.floor, &mut l.lying, &mut l.lost, who);
+                l.sim.fell = text;
+                l.text = Default::default();
+            }
+        }
+    }
     /// It stands by the next stair down, where whoever goes on comes by; or by the way in, where there is no such stair.
     pub(crate) fn satchel_waits(&mut self, all: Vec<Fallen>) {
         // Each with whose it is and how many places it has. What stood in it comes after it.
@@ -390,6 +447,36 @@ impl World {
         self.lying.retain(|l| l.thing != k);
         self.lying.push(Lies { thing: k, turn: turn.then(s.turn), h: s.h + BOTTOM, perched: false });
         self.satchel_settles(i);
+    }
+    /// A blow or a boot has come into it at a point, going that way: what stands nearest to there flies out over the far side, or
+    /// comes down in it again. The satchel stays where it is. Says whether anything went.
+    pub(crate) fn satchel_jolted(&mut self, i: usize, at: (f32, f32), face: f32, speed: f32) -> bool {
+        let off = |k: usize| { let t = &self.floor.things[k]; (t.x - at.0, t.y - at.1) };
+        // Of two as near, the one in the earlier place goes first.
+        // One that is in the air over it has gone already.
+        let mut near: Vec<(usize, f32)> = self.satchel_holds(i).into_iter().filter(|(k, _)| self.lying.iter().any(|l| l.thing == *k)).map(|(k, _)| { let (dx, dy) = off(k); (k, dx.hypotenuse(dy)) }).collect();
+        near.sort_by(|a, b| a.1.against(&b.1));
+        near.truncate(((speed * EMPTIES).round() as usize).larger(1));
+        let (s, c) = face.sine_cosine();
+        let ways: Vec<(usize, f32)> = near.into_iter().map(|(k, _)| { let (dx, dy) = off(k); (k, face + (dy * c - dx * s) * FANS) }).collect();
+        let mut any = false;
+        for (k, way) in ways {
+            if !self.goods_knocked(k, way, speed, speed * FLINGS_UP) { continue; }
+            // It flew out of a bag, and nobody threw it at anybody.
+            if let Some(s) = self.lost.iter_mut().find(|l| l.goods() == Some(k)).and_then(|l| l.shard.as_mut()) { s.spares(); }
+            if !any { self.goods_ring(k, speed); }
+            any = true;
+        }
+        any
+    }
+    /// Whoever is struck from there while their own satchel stands open within reach is knocked against it: what stands nearest to
+    /// them flies on the way that the blow went.
+    pub(crate) fn satchel_shaken(&mut self, weight: f32, fx: f32, fy: f32) {
+        let Some(i) = self.open_pack() else { return };
+        let (x, y) = (self.player.x, self.player.y);
+        // What comes from right underfoot has no way of its own.
+        let way = if (x - fx).hypotenuse(y - fy) > GRAIN { (y - fy).arctangent2(x - fx) } else { self.player.face };
+        self.satchel_jolted(i, (x, y), way, flung(weight));
     }
     /// The empty place of an open satchel that is nearest to one of them. `but` does not count: it is about to be put there.
     fn satchel_empty(&self, i: usize, near: usize, but: usize) -> Option<usize> {

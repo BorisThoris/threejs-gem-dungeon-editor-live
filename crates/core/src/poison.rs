@@ -10,25 +10,12 @@ use crate::ether::{Body, Cut, Grain, lean, parts};
 use crate::state::*;
 use crate::tuning::poison::*;
 use crate::tuning::{DT, wet::DROP};
-use gem_matter::bank::MEETINGS;
 use gem_matter::{Figure, Meet, Stuff, Zone, anatomy, meet, plan, trial};
 use std::sync::OnceLock;
 
-/// Which stuffs do that to flesh, a bit for each. The bank is read once, when this is compiled.
-const fn to_flesh(how: u8) -> u128 {
-    let (mut is, mut i) = (0u128, 0);
-    while i < MEETINGS.len() {
-        let (a, b, m) = MEETINGS[i];
-        if b as u8 == Stuff::Flesh as u8 && matches!((m, how), (Meet::Sicken, 0) | (Meet::Mend, 1)) { is |= 1 << a as u8; }
-        i += 1;
-    }
-    is
-}
-const SICKENS: u128 = to_flesh(0);
-const MENDS: u128 = to_flesh(1);
-/// Whether flesh sickens of it, and whether it closes flesh. The lab may have it otherwise for now.
-pub fn sickens(s: Stuff) -> bool { if trial::on() { meet(s, Stuff::Flesh) == Some((Meet::Sicken, true)) } else { SICKENS >> s as u8 & 1 > 0 } }
-pub fn mends(s: Stuff) -> bool { if trial::on() { meet(s, Stuff::Flesh) == Some((Meet::Mend, true)) } else { MENDS >> s as u8 & 1 > 0 } }
+/// Whether flesh sickens of it, and whether it closes flesh.
+pub fn sickens(s: Stuff) -> bool { meet(s, Stuff::Flesh) == Some((Meet::Sicken, true)) }
+pub fn mends(s: Stuff) -> bool { meet(s, Stuff::Flesh) == Some((Meet::Mend, true)) }
 
 impl Mob {
     /// Whether it lives, as far as poison and balm have to do with that, and has a body that can be ill: something runs in it
@@ -39,7 +26,7 @@ impl Mob {
         let f = self.figure();
         // Kept for good, so it is the bank's own answer, whatever the lab is trying.
         let make = || { let _bank = trial::read(None); match anatomy(f).bleeds {
-            Some(s) => !sickens(s) && meet(s, Stuff::Water) == Some((Meet::Foul, true)),
+            Some(s) => !sickens(s) && gem_matter::laws::mixes_with_water(s),
             None => { let own = plan(f).slots.iter().filter(|s| !s.worn); let (n, flesh) = own.fold((0, 0), |a, s| (a.0 + 1, a.1 + (s.stuff == Stuff::Flesh) as usize)); flesh * 4 > n }
         } };
         parts(self.kind) && match gem_matter::sheet::of(f) { Some(s) => *s.keep(5, make), None => *ALL[f as usize].get_or_init(make) }
@@ -199,7 +186,7 @@ impl World {
         let (x, y) = (self.player.x, self.player.y);
         let thick = (self.poison_at(x, y, false) / SEEN).smaller(1.);
         if thick > 0. && self.player.limbs.quick() { let n = self.sips(x, y, sickens, (STEEPS * thick * (1. + GAPES_MORE * self.open_wound()) * DT).smaller(MOST - self.player.ill)); if n > 0. { self.poison_me(n, "poison, a little at a time"); } }
-        else if self.player.ill > 0. { let p = &mut self.player; p.ill = (p.ill - WEARS * DT).larger(0.); if self.doused_at(x, y) { self.player.ill = (self.player.ill - WASHES * DT).larger(0.); } }
+        else if self.player.ill > 0. { let p = &mut self.player; p.ill = (p.ill - WEARS * DT).larger(0.); if self.soaked_at(x, y) { self.player.ill = (self.player.ill - WASHES * DT).larger(0.); } }
         if self.pools.on(x as i32, y as i32, mends) > 0. {
             // From round about first, so that they go on standing in it. No more than there is a use for. Whoever is whole and well uses up none.
             let p = &self.player;
@@ -211,6 +198,7 @@ impl World {
     }
     /// So much poison gets into the player. The one place where that is said: what it does to them hangs on it.
     pub(crate) fn poison_me(&mut self, much: f32, by: &'static str) {
+        if self.under_courtyard_ward() { return; }
         let (x, y, was) = (self.player.x, self.player.y, self.player.ill);
         self.player.ill = (was + much).smaller(MOST);
         if was <= 0. { self.came(Stuff::Venom, Stuff::Flesh, x, y); }

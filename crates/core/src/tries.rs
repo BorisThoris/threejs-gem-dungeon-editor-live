@@ -196,7 +196,7 @@ impl World {
                 let f = m.figure();
                 if m.body.skin.is_empty() { m.body = Body::of(f, true, m.body.rev); }
                 let (mut pose, mut spare) = (vec![], Default::default());
-                m.stand(1., &mut pose, &mut spare);
+                m.stand_with(&self.floor, &self.props, &self.building.leaves, self.time, 1., &mut pose, &mut spare);
                 let p = plan(f);
                 let spots: Vec<V> = p.slots.iter().map(|s| pose[s.part as usize].put(s.at)).collect();
                 go(self, p, &mut m.body, &spots);
@@ -348,7 +348,7 @@ impl World {
         if let (Some(z), Some(What::Mob(id))) = (part, what) {
             let m = self.mobs.iter().find(|m| m.id == id).expect("just seen");
             let (mut pose, mut spare) = (vec![], Default::default());
-            m.stand(1., &mut pose, &mut spare);
+            m.stand_with(&self.floor, &self.props, &self.building.leaves, self.time, 1., &mut pose, &mut spare);
             let held = plan(m.figure()).slots.iter().enumerate().filter(|(i, s)| s.zone == z && m.body.skin.get(*i).is_none_or(|k| k.held));
             let (sum, n) = held.fold((V(0., 0., 0.), 0.), |a, (_, s)| (a.0 + pose[s.part as usize].put(s.at), a.1 + 1.));
             if n == 0. { return Err("It has none of that"); }
@@ -396,7 +396,7 @@ impl World {
                             if k.heat == 0 { continue; }
                             let to = k.heat.saturating_sub(steps);
                             let boils = Stuff::Water.row().warmth.boils.unwrap_or(f32::MAX);
-                            let snaps = degrees(k.heat) > boils && degrees(to) <= boils && meet(k.stuff, Stuff::Water) == Some((Meet::Temper, true));
+                            let snaps = degrees(k.heat) > boils && degrees(to) <= boils && gem_matter::laws::cracks_in(k.stuff);
                             sharp += snaps as u32;
                             b.warms(i, to, if snaps { BRITTLE } else { k.frail });
                         }

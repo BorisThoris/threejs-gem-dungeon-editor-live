@@ -27,13 +27,17 @@ fn clean_or_slit() {
             let mut w = lab();
             let id = w.lab_beast(k, 9.5, 6.5);
             let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap();
-            (m.gone, m.h, m.face, m.hp) = (false, 0., n as f32 * 0.8, 1);
+            let face = n as f32 * 0.8;
+            (m.gone, m.h, m.face, m.hp) = (false, 0., face, 1);
             m.set(if k == MobKind::Harrier { Mode::Down } else { Mode::Wander });
             (w.player.x, w.player.y) = (8.6, 6.5);
             let i = Input { aim: Some(0.), pitch: -0.3 - (n % 8) as f32 * 0.1, ..Default::default() };
+            // Left to itself a louse is turned the same way by the time the blade is there, whichever way it was put.
+            let still = |w: &mut World| if let Some(m) = w.mobs.iter_mut().find(|m| m.id == id && m.mode == Mode::Wander) { (m.x, m.y, m.face) = (9.5, 6.5, face); };
+            still(&mut w);
             w.step(&Input { attack: true, ..i });
             let had = w.pools.all_of(s);
-            go(&mut w, &i, 1.);
+            for _ in 0..60 { still(&mut w); w.step(&i); }
             let dead = w.mobs.iter().find(|m| m.id == id).is_none_or(|m| m.mode == Mode::Dead);
             if !dead { continue; }
             // What runs in it runs out as it always did, and that is a good deal less.

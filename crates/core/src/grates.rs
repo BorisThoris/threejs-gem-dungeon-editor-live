@@ -42,7 +42,7 @@ impl World {
             for off in (-BESIDE..=BESIDE).filter(|o| o.abs() > 1) {
                 let p = (before.0 + along.1 * off as f32, before.1 + along.0 * off as f32);
                 let i = f.idx(p.0, p.1);
-                if best.as_ref().is_some_and(|b| b.0 <= off.abs()) || f.tiles[i] != Tile::Floor || f.flags[i] & SOLID != 0 || f.room_at[i] != f.room_at[f.idx(before.0, before.1)] || f.bare(i) || !self.wall_bears(p, side) { continue; }
+                if best.as_ref().is_some_and(|b| b.0 <= off.abs()) || f.tiles[i] != Tile::Floor || f.flags[i] & SOLID != 0 || f.room_at[i] != f.room_at[f.idx(before.0, before.1)] || f.bare(i) || self.secrets.burnt(f.room_at[i] as i32) || !self.wall_bears(p, side) { continue; }
                 best = Some((off.abs(), p, (x + along.0 * out * (k as f32 - 0.5 + 0.02), y + along.1 * out * (k as f32 - 0.5 + 0.02)), side));
             }
         }

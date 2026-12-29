@@ -44,7 +44,7 @@ fn site(f: &Floor) -> Option<(usize, usize, f32)> {
     }
     candidates.sort_by_key(|&(steps, stone, here, _)| (steps, stone, here));
     let mut blocked: Vec<_> = (0..f.tiles.len()).map(|i| !dry(f, i)).collect();
-    let mut path = Field::new(f);
+    let mut path = Field::plain(f);
     for (_, stone, here, face) in candidates {
         blocked[stone] = true;
         path.flood(mouth.0, mouth.1, &blocked, FAR - 1);

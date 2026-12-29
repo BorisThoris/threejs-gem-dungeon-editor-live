@@ -134,7 +134,7 @@ impl World {
 
     fn spoil_cells(&self, at: usize) -> Vec<u32> {
         let f = &self.floor;
-        let open = |&i: &usize| f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && f.door_at[i] < 0;
+        let open = |&i: &usize| f.tiles[i] == Tile::Floor && f.flags[i] & SOLID == 0 && f.door_at[i] < 0 && !f.courtyard_ward_tile(i);
         let yard = f.yard_backing(at);
         let mut sides = f.beside(at).filter(open).collect::<Vec<_>>();
         if yard {
@@ -186,6 +186,7 @@ impl World {
 
     /// Room for dry spoil in an empty cell or on more of the stuff already there.
     pub(crate) fn spoil_room(&self, at: u32) -> Option<(Option<Stuff>, f32)> {
+        if self.floor.courtyard_ward_tile(self.pools.tile_of(at)) { return None; }
         let cell = self.pools.place(at).map(|i| self.pools.cells[i]);
         if cell.is_some_and(|c| c.under.is_some() || rests(c.stuff).is_none()) { return None; }
         let occupied = cell.map_or(0., |c| c.deep + c.on);

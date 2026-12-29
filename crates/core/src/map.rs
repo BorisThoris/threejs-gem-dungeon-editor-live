@@ -68,9 +68,10 @@ pub struct Door {
     pub grate_until: f32, pub jammed: bool, pub seen: bool,
     pub hits: i32, /// The latch or the leaf has gone, and the leaf can no longer shut.
     pub broken: bool, /// Tiles from side to side.
-    pub wide: i32,
+    pub wide: i32, /// The leaf swings out of its room, for whoever opened it stood in there. Settled as it leaves the frame.
+    pub away: bool,
 }
-pack!(Door { kind, x, y, across, room, other, open, locked, barred, grate_until, jammed, seen, hits, broken, wide });
+pack!(Door { kind, x, y, across, room, other, open, locked, barred, grate_until, jammed, seen, hits, broken, wide } sided { away });
 impl Door {
     pub fn center(&self) -> (f32, f32) {
         let half = self.wide as f32 / 2.;
@@ -325,6 +326,9 @@ pub fn is_breakable(k: ThingKind) -> bool { crate::green::is_wood(k) || crate::g
     | ThingKind::Lever
     | ThingKind::Hatch | ThingKind::Cart
     | ThingKind::Elder) }
+/// What the audit asks of every floor: the gems for the toll, the key, the way down, the shopkeeper, and the nest that stolen things
+/// are carried to. A new rule that burns, eats, freezes, melts or breaks a thing has to ask this first and leave such a thing be.
+pub fn is_needed(k: ThingKind) -> bool { matches!(k, ThingKind::Gem | ThingKind::Key | ThingKind::Stairs | ThingKind::Shopkeeper | ThingKind::Nest) }
 /// Has a flame of its own to light a blade at, and to be knocked over.
 pub fn is_alight(t: &Thing) -> bool { t.kind == ThingKind::Torch || matches!(t.kind, ThingKind::Brazier | ThingKind::Cauldron) && t.on }
 /// Burns in something made for it, whoever lit it.

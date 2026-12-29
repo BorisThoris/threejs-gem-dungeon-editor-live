@@ -13,12 +13,11 @@ use crate::map::*;
 use crate::nav::clear;
 use crate::props::{stance, stand};
 use crate::rng::Rng;
-use crate::shards::{weight, whole};
+use crate::shards::{weight, weight_over, whole};
 use crate::state::*;
 use crate::tuning::cages::*;
 use crate::tuning::heat::{HEARTH, THAWS};
 use crate::tuning::{DT, wet::CELLS};
-use crate::wet::douses;
 use gem_matter::bank::AIR;
 use gem_matter::{Figure, GRAIN, Meet, Stuff, meet, plan};
 use std::collections::VecDeque;
@@ -281,7 +280,7 @@ impl World {
         let heats = w.takes > 0. && w.melts.is_none() && self.fierce(x, y).is_some();
         if !warm && !heats && eats.is_none() && melts <= 0. { return; }
         let mut p = self.unprop(i);
-        if warm && (self.doused_at(x, y) || self.pools.on(tx, ty, douses) > LEAST) { self.quench(&mut p.body, x, y, 0.6); }
+        if warm && (self.doused_at(x, y) || self.pools.on(tx, ty, |s| s == Stuff::Water) > LEAST) { self.quench(&mut p.body, x, y, 0.6); }
         if eats.is_some() || melts > 0. {
             let mut pose = std::mem::take(&mut self.sim.pose);
             stand(&self.floor.things[i], p.sunk, &mut pose);
@@ -289,7 +288,8 @@ impl World {
             let (n, from) = (slots.len(), self.rng().int(0, slots.len() as i32 - 1) as usize);
             let many = if melts > 0. { (melts * n as f32).ceil() as usize } else { GNAWS };
             let height = |k: usize| pose[slots[k].part as usize].put(slots[k].at).2;
-            let goes: Vec<usize> = (0..n).map(|k| (from + k * 7919) % n).filter(|&k| p.body.skin[k].held && p.body.skin[k].stuff == of && (melts > 0. || height(k) < GNAWS_TO)).take(many).collect();
+            let mut goes: Vec<usize> = (0..n).map(|k| (from + k * 7919) % n).filter(|&k| p.body.skin[k].held && p.body.skin[k].stuff == of && (melts > 0. || height(k) < GNAWS_TO)).take(many).collect();
+            if let Some(s) = eats.filter(|_| melts <= 0.) { goes.truncate(self.acid_bites(x, y, s, goes.len())); }
             for (k, &j) in goes.iter().enumerate() {
                 let (s, at) = (p.body.drop(&slots[j], j), pose[slots[j].part as usize].put(slots[j].at));
                 if melts > 0. || k % 3 > 0 { continue; }
@@ -344,7 +344,15 @@ impl World {
     pub(crate) fn lying(&self, tx: i32, ty: i32, from: f32, still: bool) -> f32 {
         let on = |x: f32, y: f32| (x.floor() as i32, y.floor() as i32) == (tx, ty);
         let dead = self.mobs.iter().filter(|m| !m.gone && m.mode == Mode::Dead && m.h < 0.3 && on(m.x, m.y)).map(|m| weighs(m.figure(), &m.body));
-        let lost = self.lost.iter().filter(|l| l.rests && (!still || l.limp.is_none()) && !l.shard.as_ref().is_some_and(|s| s.moored > 0 || s.tie.is_some()) && on(l.at.0, l.at.1)).map(|l| weighs(l.figure, &l.body));
+        let lost = self.lost.iter().filter(|l| l.rests && (!still || l.limp.is_none()) && !l.shard.as_ref().is_some_and(|s| s.moored > 0 || s.tie.is_some())).filter_map(|l| {
+            // Whoever lies there lies across more than one tile, and each bears what is over it.
+            if l.limp.is_some() && !l.body.skin.is_empty() {
+                let (wide, high) = plan(l.figure).size;
+                let near = |at: f32, tile: i32| (at - tile as f32 - 0.5).abs() < wide + high + 0.5;
+                return (near(l.at.0, tx) && near(l.at.1, ty)).then(|| weight_over(l.figure, &l.body, &l.parts, on));
+            }
+            on(l.at.0, l.at.1).then(|| weighs(l.figure, &l.body))
+        });
         // What is part of the floor or hangs over it does not lie there.
         let things = self.floor.things.iter().enumerate().filter(|(_, t)| !t.gone && t.kind != ThingKind::Bars && !is_hung(t.kind) && !in_floor(t.kind) && t.kind != ThingKind::Slab && on(t.x, t.y)).map(|(i, t)| match (stance(t), t.kind) {
             (Some((f, _)), _) => self.prop(i).map_or_else(|| whole(f), |q| weighs(f, &q.body)),

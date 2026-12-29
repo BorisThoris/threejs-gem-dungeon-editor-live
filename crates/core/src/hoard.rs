@@ -15,7 +15,7 @@ use crate::secrets::What;
 use crate::state::*;
 use crate::tuning::{BOMB_FUSE, hoard::*, noise};
 use gem_matter::bank::sears;
-use gem_matter::{Figure, Meet, Stuff, Zone, meet, plan};
+use gem_matter::{Figure, Stuff, Zone, laws::eats_metal, plan};
 
 /// What it is shut up in, by a thing's `n`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -147,7 +147,10 @@ impl World {
         rng.shuffle(&mut all);
         // Nothing is shut off by it but the tile it stands on.
         let whole = f.reachable(false);
-        all.into_iter().take(TRIES).find(|p| {
+        // Nor before a crack that drinks: whatever is let fall there would slip off the lid, out of its reach.
+        let mouth = self.secrets.mouth.map(|m| m.lip());
+        let drinks = |p: &(f32, f32, f32)| mouth.is_some_and(|c| (c.0 - p.0).hypotenuse(c.1 - p.1) < 1.6);
+        all.into_iter().filter(|p| !drinks(p)).take(TRIES).find(|p| {
             let mut with = f.clone();
             let i = with.idx(p.0, p.1);
             with.flags[i] |= SOLID;
@@ -305,7 +308,7 @@ impl World {
         let t = &self.floor.things[i];
         let f = Case::of(t).figure();
         let (x, y) = (t.x, t.y);
-        let bites = |s: Stuff| !sears(s) && meet(s, Stuff::Iron) == Some((Meet::Eat, true));
+        let bites = |s: Stuff| !sears(s) && eats_metal(s);
         let slots = &plan(f).slots;
         if self.pools.cells.is_empty() || !slots.iter().any(|s| s.stuff == Stuff::Iron) { return; }
         let at = crate::building::SIDES.into_iter().chain([(0, 0)]).map(|s| (x.floor() as i32 + s.0, y.floor() as i32 + s.1)).max_by(|a, b| self.pools.on(a.0, a.1, bites).against(&self.pools.on(b.0, b.1, bites)));

@@ -3,19 +3,20 @@
 //! where. Only while something has set it going does it have a body, a `Shard` like any other piece, and the thing goes
 //! where that goes; once it lies still the body is gone again and nothing is asked of it.
 //!
-//! None of it is ever lost: `Shard::keeps` holds it together, no foot-wide place that feet cannot stand on lets it in, and
-//! when the ground it lies on is shut over it, it is out beside that.
+//! But for glass, which breaks (`carried`), none of it is ever lost: `Shard::keeps` holds it together, no foot-wide place that
+//! feet cannot stand on lets it in, and when the ground it lies on is shut over it, it is out beside that.
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::data::Item;
 use crate::ether::Body;
+use crate::lost::Lost;
 use crate::lumps::{furthest, lumps};
 use crate::map::*;
 use crate::nav::clear;
 use crate::rng::Rng;
 use crate::state::*;
-use crate::tuning::{EYE_H, lying::*, shards::MOVING};
+use crate::tuning::{EYE_H, bags::FLINGS, carried::{BLASTS, SHERDS}, lying::*, shards::MOVING};
 use gem_matter::{Act, Figure, GRAIN, Part, R, V, plan, pose, yaw};
 use std::sync::OnceLock;
 
@@ -130,10 +131,9 @@ impl World {
     /// the move: then it is in `lost` like whatever else falls.
     pub fn goods_lie(&self, i: usize) -> Option<(Figure, V, R)> {
         let t = &self.floor.things[i];
-        let f = figure(t, &self.lore.tint).filter(|_| !t.gone && !self.goes(i))?;
-        // An open satchel that nobody has set down stands, as every other does.
-        let (h, turn) = self.lying.iter().find(|l| l.thing == i).map_or_else(|| if t.kind == ThingKind::Satchel { (side(f).mid.2, yaw(t.face)) } else { laid(i, f) }, |l| (l.h, l.turn));
-        Some((f, V(t.x, t.y, h), turn))
+        let f = figure(t, &self.lore.tint)?;
+        let (at, turn) = at_rest(t, f, &self.lying, &self.lost)?;
+        Some((f, at, turn))
     }
     /// Whether it is on the move.
     pub fn goes(&self, i: usize) -> bool { self.lost.iter().any(|l| l.goods() == Some(i)) }
@@ -174,7 +174,7 @@ impl World {
         figure(&self.floor.things[i], &self.lore.tint).map_or(1., heft_of)
     }
     /// It is knocked that way at that speed, and hops.
-    fn goods_knocked(&mut self, i: usize, a: f32, speed: f32, up: f32) -> bool {
+    pub(crate) fn goods_knocked(&mut self, i: usize, a: f32, speed: f32, up: f32) -> bool {
         let k = self.goods_heft(i);
         let (s, c) = a.sine_cosine();
         self.goods_go(i, V(c * speed * k, s * speed * k, up * k), V(-s, c, 0.) * (speed * ROLLS))
@@ -195,9 +195,15 @@ impl World {
             let off = |i: usize| { let t = &self.floor.things[i]; let (dx, dy) = (t.x - x, t.y - y); (dx * c + dy * s, (dy * c - dx * s).abs()) };
             self.goods_near(x, y, far + STRUCK_WITHIN).into_iter().filter(|(i, _)| { let (along, aside) = off(*i); along > 0. && aside < STRUCK_WITHIN }).max_by(|a, b| a.1.against(&b.1))
         };
-        // Nobody means their own satchel.
-        let Some((i, _)) = hit.filter(|h| !self.in_satchel(h.0)) else { return false };
-        if !clear(&self.floor, x, y, self.floor.things[i].x, self.floor.things[i].y, false) || !self.goods_knocked(i, face, KNOCKED.0, KNOCKED.1) { return false; }
+        let Some((i, _)) = hit else { return false };
+        let at = (self.floor.things[i].x, self.floor.things[i].y);
+        if !clear(&self.floor, x, y, at.0, at.1, false) { return false; }
+        // What stands in an open satchel goes with what is about it. A heavy head shakes out more than a light one.
+        if let Some(bag) = self.satchel_at(at.0, at.1) {
+            let speed = if kick { FLINGS.1 } else if self.sim.fist { FLINGS.0 } else { crate::bags::flung(self.sim.force.unwrap_or_else(|| self.wields()).weight) };
+            return self.satchel_jolted(bag, at, face, speed);
+        }
+        if !self.goods_knocked(i, face, KNOCKED.0, KNOCKED.1) { return false; }
         self.goods_ring(i, KNOCKED.0);
         true
     }
@@ -207,7 +213,7 @@ impl World {
         if self.goods_knocked(i, a, SHOT.0, SHOT.1) { self.goods_ring(i, SHOT.0); }
     }
     /// It says what it is made of.
-    fn goods_ring(&mut self, i: usize, speed: f32) {
+    pub(crate) fn goods_ring(&mut self, i: usize, speed: f32) {
         let t = &self.floor.things[i];
         let Some(f) = figure(t, &self.lore.tint) else { return };
         let mass = crate::shards::whole(f);
@@ -224,11 +230,13 @@ impl World {
         if !self.goods_go(i, v, spin) { return; }
         if let Some(l) = self.lost.iter_mut().find(|l| l.goods() == Some(i)) { (l.v, l.spin) = (v, spin); }
     }
-    /// A blast throws all that lies where it gets to.
+    /// A blast throws all that lies where it gets to, and breaks the glass that is near.
     pub(crate) fn goods_blown(&mut self, push: &crate::shove::Shove) {
         for (i, _) in self.goods_near(push.at.0, push.at.1, push.reach()) {
             let (tx, ty) = (self.floor.things[i].x, self.floor.things[i].y);
-            if let Some(p) = push.on(tx, ty) { let k = 0.3 + 0.7 * p.hard; self.goods_knocked(i, p.way.1.arctangent2(p.way.0), BLOWN.0 * k, BLOWN.1 * k); }
+            let Some(p) = push.on(tx, ty) else { continue };
+            if p.hard > BLASTS && self.flask_breaks(i, V(p.way.0, p.way.1, SHERDS.1) * SHERDS.0) { continue; }
+            let k = 0.3 + 0.7 * p.hard; self.goods_knocked(i, p.way.1.arctangent2(p.way.0), BLOWN.0 * k, BLOWN.1 * k);
         }
     }
 
@@ -238,9 +246,12 @@ impl World {
         while k < self.lost.len() {
             let Some(i) = self.lost[k].goods() else { k += 1; continue };
             let l = &self.lost[k];
-            let (at, rests, t, turn) = (l.at, l.rests, l.t, l.shard.as_ref().map_or(R::ID, |s| s.turn));
+            let (at, rests, t) = (l.at, l.rests, l.t);
+            let (turn, landed) = l.shard.as_ref().map_or((R::ID, 0.), |s| (s.turn, s.landed()));
             let gone = self.floor.things.get(i).is_none_or(|t| t.gone);
             if !gone { (self.floor.things[i].x, self.floor.things[i].y) = (at.0, at.1); }
+            // Its sherds are at the end of the list, and another is in its place.
+            if !gone && self.flask_lands(i, landed) { continue; }
             // It has been drawn where it stopped before it is taken for a thing that lies.
             if !gone && !(rests && t > 0.) { k += 1; continue; }
             let f = self.lost.swap_remove(k).figure;
@@ -300,6 +311,14 @@ impl World {
         if h > 0. { self.goods_fall(i, h, v); }
         i
     }
+}
+
+/// How a loose thing rests in a place, which may be asleep.
+pub(crate) fn at_rest(t: &Thing, f: Figure, lying: &[Lies], lost: &[Lost]) -> Option<(V, R)> {
+    if t.gone || lost.iter().any(|l| l.goods() == Some(t.id)) { return None; }
+    // An open satchel stands even if nobody has set it there.
+    let (h, turn) = lying.iter().find(|l| l.thing == t.id).map_or_else(|| if t.kind == ThingKind::Satchel { (side(f).mid.2, yaw(t.face)) } else { laid(t.id, f) }, |l| (l.h, l.turn));
+    Some((V(t.x, t.y, h), turn))
 }
 /// How high the middle of it is when it is turned like that and touches the ground.
 fn lowest(f: Figure, turn: R) -> f32 {

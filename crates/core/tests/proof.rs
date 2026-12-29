@@ -171,11 +171,12 @@ fn a_mended_door_that_is_struck_again_is_seen_to_be() {
 fn what_was_on_its_way_to_the_store_arrives_on_the_next_floor() {
     let mut w = World::new(3, data::Delver::ALL[0]);
     w.player.gems = 90;
-    let (x, y) = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs).map(|t| (t.x, t.y)).unwrap();
-    // As near as the way is open, looking at it.
-    let (px, py) = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].map(|o| (x + o.0, y + o.1)).into_iter().find(|p| w.floor.tile(p.0, p.1).open()).unwrap();
-    at(&mut w, px, py, (y - py).atan2(x - px));
+    let s = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs).unwrap().clone();
+    // From its front, looking at it: from beside it something else may be nearer to the hand.
+    let (px, py) = (s.x + s.out().0 * 0.85, s.y + s.out().1 * 0.85);
+    at(&mut w, px, py, (s.y - py).atan2(s.x - px));
     step(&mut w, Input::default());
+    assert!(w.prompt.as_ref().is_some_and(|p| p.ok && p.text.to_lowercase().contains("go down")), "{:?}", w.prompt);
     let mut g = w.grain_for_tools(Stuff::Wood);
     (g.x, g.y, g.mind) = (px + 3., py, ether::Mind::Reel);
     w.grains.push(g);

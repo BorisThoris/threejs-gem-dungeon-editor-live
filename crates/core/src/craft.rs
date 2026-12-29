@@ -16,6 +16,8 @@ use crate::state::*;
 use crate::tuning::craft::*;
 use crate::tuning::wares::HOOK_GOES;
 use gem_matter::bank::Hone;
+pub(crate) use gem_matter::laws::lights as flares;
+use gem_matter::laws::{eats_metal, mixes_with_water};
 use gem_matter::{Meet, Stuff, Zone, meet, plan};
 
 /// Handfuls of loose stuff, by `Stuff`, in grains.
@@ -74,9 +76,7 @@ fn takes(s: Stuff) -> f32 { if sickens(s) { crate::tuning::poison::COAT } else {
 /// Whether an edge of it may have something harder in it. Never the other way about: that would be a worse edge than it says.
 fn edge_filled(s: Stuff) -> bool { s.made_up().is_some_and(|o| o.row().edge > s.row().edge) }
 /// Whether a blade comes out of it wet with something worth having there.
-pub fn coats(s: Stuff) -> bool { s.row().flow.is_some() && (flares(s) || eats(s) || sickens(s)) }
-pub(crate) fn flares(s: Stuff) -> bool { meet(s, Stuff::Ember) == Some((Meet::Light, true)) }
-fn eats(s: Stuff) -> bool { meet(s, Stuff::Iron) == Some((Meet::Eat, true)) }
+pub fn coats(s: Stuff) -> bool { s.row().flow.is_some() && (flares(s) || eats_metal(s) || sickens(s)) }
 
 pub(crate) fn named(s: &str) -> Option<Stuff> { Stuff::ALL.into_iter().find(|k| format!("{k:?}") == s) }
 fn list(all: impl Iterator<Item = String>) -> String { let v: Vec<String> = all.collect(); if v.is_empty() { "none".into() } else { v.join(",") } }
@@ -292,6 +292,8 @@ impl World {
     }
     /// The blade has gone into somebody, with whatever it was dipped in. `lit`: and with fire on it.
     pub(crate) fn coat_lands(&mut self, m: &mut Mob, lit: bool) {
+        // What a blow cannot reach, the coat on the blade does not reach either.
+        if self.floor.courtyard_ward(m.x, m.y) { return; }
         if self.blade_lands(m) { return; }
         let w = self.player.weapon as usize;
         // What a blade is made of does nothing to whoever has none of it.
@@ -349,7 +351,7 @@ impl World {
         let w = self.player.weapon as usize;
         let Some(c) = self.player.gear.bound.coats[w] else { return false };
         let much = takes(c.stuff) * c.left as f32 / COAT_LASTS as f32;
-        if self.doused_at(x, y) && meet(c.stuff, Stuff::Water) == Some((Meet::Foul, true)) { self.pour(c.stuff, x, y, much); }
+        if self.soaked_at(x, y) && mixes_with_water(c.stuff) { self.pour(c.stuff, x, y, much); }
         else if self.pools.drain(x as i32, y as i32, much, |s| meet(s, c.stuff) == Some((Meet::Cure, true))) > 0. { self.came(Stuff::Balm, c.stuff, x, y); }
         else { return false; }
         self.player.gear.bound.coats[w] = None;

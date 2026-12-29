@@ -13,7 +13,7 @@ use crate::tuning::DT;
 use crate::tuning::icehouse::*;
 use crate::tuning::wet::CELLS;
 use gem_matter::bank::sears;
-use gem_matter::{Act, Meet, Part, Stuff, V, meet, plan, pose, yaw};
+use gem_matter::{Act, Part, Stuff, V, laws::cracks_in, plan, pose, yaw};
 
 /// A block that stands. `warm`: degrees; it lets go above nothing. `hit`: it has been struck, and so did not go all at once.
 #[derive(Clone, Copy)]
@@ -116,7 +116,7 @@ impl World {
     pub(crate) fn icehouse_pace(&self, id: u32) -> f32 { if self.icehouse.chills.iter().any(|c| c.who == id && c.slow > self.time) { PACE } else { 1. } }
 
     /// Finds the blocks and what lies under the ice, whoever put them there.
-    fn icehouse_look(&mut self) {
+    pub(crate) fn icehouse_look(&mut self) {
         let was = std::mem::take(&mut self.icehouse.blocks);
         let all = |k: ThingKind| self.floor.things.iter().enumerate().filter(move |(_, t)| t.kind == k && !t.gone);
         let comes = Stuff::Ice.row().warmth.comes;
@@ -133,6 +133,13 @@ impl World {
             None => 0,
         };
         self.floor.things[b.thing].n = n;
+    }
+    /// Whoever was taken off the floor is in no block of it any more.
+    pub(crate) fn icehouse_emptied(&mut self) {
+        let mobs = &self.mobs;
+        for t in self.floor.things.iter_mut().filter(|t| t.kind == ThingKind::Icefast) {
+            if !mobs.iter().any(|m| m.id as i32 + 1 == t.n) { t.n = 0; }
+        }
     }
     /// Scene import assigns fresh ids. Bind by position before anybody can hear a noise.
     pub(crate) fn icehouse_read(&mut self) {
@@ -212,7 +219,7 @@ impl World {
         // What goes brittle when it is quenched does so for this too.
         if brittle <= 0. || !crate::ether::parts(m.kind) || m.armour() <= 0. { return; }
         if m.body.skin.is_empty() { m.body = Body::of(m.figure(), true, m.body.rev); }
-        for i in 0..m.body.skin.len() { let s = m.body.skin[i]; if s.held && s.heat == 0 && meet(s.stuff, Stuff::Water) == Some((Meet::Temper, true)) { m.body.warms(i, 0, crate::tuning::heat::BRITTLE); } }
+        for i in 0..m.body.skin.len() { let s = m.body.skin[i]; if s.held && s.heat == 0 && cracks_in(s.stuff) { m.body.warms(i, 0, crate::tuning::heat::BRITTLE); } }
     }
 
     /// What the ice at a point bears: how much of the tile there is ice, and how cold that is. None where there is no ice over a tarn.

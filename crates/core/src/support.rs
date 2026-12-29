@@ -40,7 +40,7 @@ pub(crate) fn wall_load(f: &Floor, t: &Thing) -> Rest {
 /// What rests on what, on a floor as it is drawn.
 pub fn rests(f: &Floor) -> Vec<Rest> {
     f.things.iter().filter(|t| !t.gone).filter_map(|t| Some(match t.kind {
-        k if holds_roof(k) => Rest { load: Load::Roof, on: On::Thing(t.id) },
+        k if holds_roof(k) && !f.courtyard_ward(t.x, t.y) => Rest { load: Load::Roof, on: On::Thing(t.id) },
         ThingKind::Cleat | ThingKind::Rope if t.on => return None, // kind: a rope that was let go bears nothing, and only these two are let go
         ThingKind::Cleat | ThingKind::Rope => Rest { load: Load::Hangs(t.n as usize), on: On::Thing(t.id) },
         ThingKind::Boards => Rest { load: Load::Boards(f.idx(t.x, t.y)), on: On::Thing(t.id) },
@@ -149,7 +149,7 @@ impl World {
         };
         // What is held up to one side does not come down but swings, and that can be seen for long enough.
         if self.floor.things[thing].kind == ThingKind::Pendulum { self.building.rests.retain(|q| *q != r); self.blade_goes(thing); return self.rope_falls(thing); } // kind: a blade swings on when its rope goes, and does not drop where it hung
-        if self.floor.things[thing].kind == ThingKind::Grate { self.building.rests.retain(|q| *q != r); self.grate_goes(thing); return self.rope_falls(thing); }
+        if self.floor.things[thing].kind == ThingKind::Grate { self.building.rests.retain(|q| *q != r); self.grate_goes(thing); return self.rope_falls(thing); } // kind: a grate runs down its own slot, and does not drop where it hung
         let (warns, say) = match r.load { Load::Roof | Load::Bay(_) => return, Load::Hangs(_) => (DROPS_IN, ""), Load::Boards(_) => (BOARDS_IN, "The boards are going.") };
         if self.propped(x, y) || self.mason_braces(x, y) { return; }
         self.building.falls.push(Fall { thing, x, y, at: self.time + warns, load: r.load, loose: false });
@@ -205,8 +205,7 @@ impl World {
         for m in mobs.iter_mut().filter(|m| !m.gone && m.mode != Mode::Dead && (m.x - x).hypotenuse(m.y - y) < r + if m.kind == MobKind::Crown { 1.2 } else { 0. }) {
             if self.floor.sheltered(m.x, m.y, m.z) { continue; }
             let roof = damage >= crate::tuning::building::ROOF_HURTS;
-            if m.kind == MobKind::Warden { if roof { self.trap(m, false); } }
-            else if m.kind == MobKind::Crown { if roof && self.time > self.sim.buried { self.sim.buried = self.time + 2.; self.crown_buried(m); } }
+            if m.vast() { if roof { self.weighed_down(m); } }
             else if m.fightable() { self.wound(m, damage, (m.y - y).arctangent2(m.x - x), 0.2, Cut::Ball { eye: V(m.x, m.y, 2.5), dir: V(0., 0., -1.) }); }
         }
         self.sim.force = None;
@@ -214,7 +213,7 @@ impl World {
         self.mobs = mobs;
     }
     /// Somewhere something is about to come down on.
-    pub(crate) fn overhung(&self, x: f32, y: f32) -> bool { self.building.falls.iter().any(|f| (f.x - x).hypotenuse(f.y - y) < match f.load { Load::Bay(_) => 1., _ => LAMP_R }) }
+    pub(crate) fn overhung(&self, x: f32, y: f32) -> bool { self.building.falls.iter().any(|f| (f.x - x).hypotenuse(f.y - y) < match f.load { Load::Bay(_) => 1., _ => LAMP_R }) || self.coming_down(x, y) }
 }
 impl Floor {
     /// The ground on a tile gives way by so much. Whoever has a picture of the floor is told as they are of a wall that falls.

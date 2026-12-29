@@ -6,9 +6,21 @@ use gem_matter::Stuff;
 fn armed(w: &mut World, weapon: Weapon, n: u8) {
     if !w.player.weapons.contains(&weapon) { w.player.weapons.push(weapon); }
     w.player.weapon = weapon;
-    let mut m = Make::roll(123, 1, weapon);
+    // What is struck with is of iron, which carries a mark; what shoots does not ask.
+    let shoots = weapon.uses_shafts() || weapon.info().balls > 0;
+    of(w, weapon, n, |m| shoots || m.material() == Stuff::Iron);
+}
+/// The first such weapon that a smith makes, with this mark.
+fn of(w: &mut World, weapon: Weapon, n: u8, is: impl Fn(&Make) -> bool) {
+    let mut m = (123..400).map(|k| Make::roll(k, 1, weapon)).find(|m| is(m)).expect("no smith makes one");
     m.set_enchant(n);
     w.player.loot.put(weapon, m);
+}
+/// The ether that one touch of water with the mark takes. None: the mark does nothing.
+fn takes(w: &mut World) -> Option<f32> {
+    w.lab_pour(Stuff::Water, 9.5, 6.5);
+    let had = w.player.ether;
+    w.rune_hit(9.5, 6.5).then_some(had - w.player.ether)
 }
 fn bay(weapon: Weapon, n: u8) -> World {
     let mut w = World::lab(7);
@@ -218,4 +230,47 @@ fn the_tow_and_the_mark_cannot_both_spend_the_last_drop() {
     assert!(w.arm_shot().unwrap().is_none());
     assert_eq!(w.player.oil, gem_core::tuning::arms::TOW);
     assert_eq!(w.player.ether, 60.);
+}
+
+#[test]
+fn an_inscription_needs_a_way_to_the_edge() {
+    let iron = takes(&mut bay(Weapon::Sword, 1));
+    assert_eq!(iron, Some(18.), "iron from the hand to the point");
+    // On a haft only the head leads, and the mark works harder for it.
+    let mut spear = bay(Weapon::Spear, 1);
+    let line = spear.enchant_line();
+    let wood = takes(&mut spear).expect("the head of it is iron");
+    assert!(wood > 18. && line.contains(&format!("{wood} ether")), "{wood}, and it says {line}");
+    // Of stone from the hand to the point: the mark is there, and dead, and says why.
+    let mut stone = bay(Weapon::Sword, 1);
+    of(&mut stone, Weapon::Sword, 1, |m| m.material() == Stuff::Stone);
+    assert!(!stone.enchant_ready() && stone.enchant_line().contains("stone does not carry it"), "{}", stone.enchant_line());
+    assert_eq!(takes(&mut stone), None);
+    // One who has too little for the longer way pays nothing.
+    let mut short = bay(Weapon::Spear, 1);
+    short.player.ether = wood - 1.;
+    assert_eq!((takes(&mut short), short.player.ether), (None, wood - 1.));
+}
+
+#[test]
+fn a_snapped_iron_blade_still_carries_its_mark() {
+    use gem_core::snaps::Broke;
+    let mut sword = bay(Weapon::Sword, 1);
+    sword.player.gear.blades[Weapon::Sword as usize].broke = Broke::Snapped;
+    assert!(takes(&mut sword).is_some(), "{}", sword.enchant_line());
+    // The head was all there was of iron on a haft.
+    let mut spear = bay(Weapon::Spear, 1);
+    spear.player.gear.blades[Weapon::Spear as usize].broke = Broke::Headless;
+    assert_eq!(takes(&mut spear), None, "{}", spear.enchant_line());
+}
+
+#[test]
+fn a_staff_carries_its_mark_as_it_did() {
+    for weapon in [Weapon::Staff, Weapon::Bow] {
+        for s in [Stuff::Wood, Stuff::Bone, Stuff::Iron] {
+            let mut w = bay(weapon, 1);
+            of(&mut w, weapon, 1, |m| m.material() == s);
+            assert_eq!(takes(&mut w), Some(18.), "{weapon:?} of {s:?}");
+        }
+    }
 }

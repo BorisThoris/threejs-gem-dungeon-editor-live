@@ -4,6 +4,7 @@
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
+use std::cell::Cell;
 use crate::heights::HEAD;
 use crate::map::Floor;
 use crate::state::*;
@@ -49,6 +50,8 @@ impl Mounds {
     pub(crate) fn none(&self) -> bool { self.lie.is_empty() }
     fn tile(&self, i: usize) -> Option<&[f32; (SIDE * SIDE) as usize]> { self.lie.binary_search_by_key(&(i as u32), |l| l.0).ok().map(|k| &self.lie[k].1) }
     pub(crate) fn on(&self, i: usize) -> bool { self.tile(i).is_some() }
+    /// How high at its highest: between two places it is never higher than both.
+    pub(crate) fn top(&self, i: usize) -> f32 { self.tile(i).map_or(0., |h| h.iter().copied().fold(0., Alike::larger)) }
     /// How high at a point of a tile.
     pub(crate) fn over(&self, i: usize, u: f32, v: f32) -> f32 {
         let Some(h) = self.tile(i) else { return 0. };
@@ -70,6 +73,38 @@ impl Floor {
     }
 }
 
+/// The bare ground of a floor while nothing changes it. Each heaped cell asks for that of all round it, and a blast has the heaps laid
+/// anew for every tile it bites: so what holds for a whole tile is looked up once, and so is the middle of each cell.
+struct Under<'a> { f: &'a Floor, tiles: Vec<Cell<Option<Plot<'a>>>>, cells: Vec<Cell<Option<f32>>> }
+/// How high a tile is, where that is the same all over it, and what was cut out of its flags; `cuts` is None where a shaft or a bore goes down.
+#[derive(Clone, Copy)]
+struct Plot<'a> { even: Option<f32>, cuts: Option<&'a [[i32; 3]]> }
+
+impl<'a> Under<'a> {
+    fn new(f: &'a Floor, cells: usize) -> Self { Under { f, tiles: vec![Cell::new(None); f.tiles.len()], cells: vec![Cell::new(None); cells] } }
+    fn plot(&self, i: usize) -> Plot<'a> {
+        if let Some(p) = self.tiles[i].get() { return p; }
+        let f = self.f;
+        let whole = f.shaft_port(i, false).is_none() && f.walls.bore_pockets(i).is_empty();
+        let p = Plot { even: (f.steps_in(i).is_none() && !f.slopes(i)).then(|| f.ground[i]), cuts: whole.then(|| f.walls.paving_cut(i, false)) };
+        self.tiles[i].set(Some(p));
+        p
+    }
+    /// `Floor::bare_in`.
+    fn at_corner(&self, i: usize, u: f32, v: f32) -> f32 { self.plot(i).even.unwrap_or_else(|| self.f.bare_in(i, u, v)) }
+    /// `Floor::bare_at` in the middle of a cell.
+    fn at_cell(&self, at: usize, (x, y): (f32, f32)) -> f32 {
+        if let Some(z) = self.cells[at].get() { return z; }
+        let i = self.f.idx(x, y);
+        let z = match self.plot(i).cuts {
+            Some(cuts) => self.at_corner(i, x - x.floor(), y - y.floor()) - Floor::recess(cuts, &[], x, y),
+            None => self.f.bare_at(x, y),
+        };
+        self.cells[at].set(Some(z));
+        z
+    }
+}
+
 /// How high the middle of a stone lies over a heap it has come to light on.
 const BARED: f32 = 0.1;
 
@@ -82,13 +117,15 @@ impl World {
         let sum = heaped().fold(0u32, |s, c| s.wrapping_add((c.at + 1).wrapping_mul(0x9e37_79b1) ^ (c.on + c.deep).to_bits().wrapping_mul(0x85eb_ca6b)));
         if sum == self.floor.heaps.sum { return; }
         let (f, p, w) = (&self.floor, &self.pools, self.pools.w);
+        let under = Under::new(f, (w * p.h) as usize);
         // How high each lies and over what ground, in the places they have among the pools.
-        let lies: Vec<Option<(f32, f32)>> = p.cells.iter().map(|c| stands_up(c.stuff).then(|| { let (x, y) = p.spot(c.at); (high(c), f.bare_at(x, y)) })).collect();
+        let lies: Vec<Option<(f32, f32)>> = p.cells.iter().map(|c| stands_up(c.stuff).then(|| { (high(c), under.at_cell(c.at as usize, p.spot(c.at))) })).collect();
         let shut = |(x, y): (i32, i32)| { let (x, y) = (x.div_euclid(CELLS), y.div_euclid(CELLS)); x < 0 || y < 0 || x >= f.w || y >= f.h || !f.tiles[(y * f.w + x) as usize].open() };
         let about = |c: (i32, i32)| {
             if shut(c) { return About::Shut; }
-            let lies = p.place((c.1 * w + c.0) as u32).and_then(|i| lies[i]);
-            lies.map_or_else(|| About::Bare(f.bare_at((c.0 as f32 + 0.5) / CELLS as f32, (c.1 as f32 + 0.5) / CELLS as f32)), |(h, on)| About::Heaped(h, on))
+            let at = (c.1 * w + c.0) as u32;
+            let lies = p.place(at).and_then(|i| lies[i]);
+            lies.map_or_else(|| About::Bare(under.at_cell(at as usize, p.spot(at))), |(h, on)| About::Heaped(h, on))
         };
         // From west to east, whatever order they are listed in.
         let mut order: Vec<(i32, i32)> = p.cells.iter().zip(&lies).filter_map(|(c, l)| l.map(|_| (c.at as i32 % w, c.at as i32 / w))).collect();
@@ -108,7 +145,7 @@ impl World {
                 // Render and passage both add this height to the ground at the corner.
                 // A slope's cell centre can be lower and leave too little headroom at the edge.
                 let (u, v) = ((x % CELLS + a) as f32 / CELLS as f32, (y % CELLS + b) as f32 / CELLS as f32);
-                let g = f.bare_in(i, u, v);
+                let g = under.at_corner(i, u, v);
                 let most = (low - g - head - 0.001).clamp(0., TALL * HIGH);
                 to[((y % CELLS + b) * SIDE + x % CELLS + a) as usize] = corner([(-1, -1), (0, -1), (-1, 0), (0, 0)].map(|d| about((x + a + d.0, y + b + d.1))), g).unwrap_or(0.).clamp(0., most);
             }

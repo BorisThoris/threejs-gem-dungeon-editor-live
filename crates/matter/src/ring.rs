@@ -3,6 +3,9 @@
 
 use crate::Stuff;
 
+pub mod clash;
+pub use clash::{Clash, clash};
+
 /// What sort of thing rings.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Timbre { Bell, Crystal, Glass, Wood, Stone, Iron, Bone, Skin }
@@ -32,7 +35,8 @@ impl Stuff {
         use Stuff::*;
         match self {
             Bone => ring(Timbre::Bone, 640., 0.07, 0.3, 0.6).alone(14., 0.4),
-            Iron => ring(Timbre::Iron, 620., 0.34, 0.05, 1.).alone(450., 0.6),
+            // Wilful iron is iron.
+            Iron | Wilful => ring(Timbre::Iron, 620., 0.34, 0.05, 1.).alone(450., 0.6),
             Flesh => ring(Timbre::Skin, 120., 0.07, 0.1, 0.15).alone(2.5, 0.1),
             Cloth => ring(Timbre::Skin, 95., 0.05, 0.55, 0.05).alone(2., 0.15),
             Wood => ring(Timbre::Wood, 215., 0.13, 0.2, 0.5).alone(9., 0.8),

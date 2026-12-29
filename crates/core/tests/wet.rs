@@ -2,7 +2,7 @@
 
 use gem_core::map::{DoorKind, Tile};
 use gem_core::*;
-use gem_matter::Stuff;
+use gem_matter::{Stuff, bank::Pair};
 
 fn room() -> World { let mut w = World::lab(5); w.mobs.clear(); (w.player.x, w.player.y) = (3.5, 10.5); w }
 fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { w.player.lives = 9; w.step(&Input { aim: Some(0.), ..Default::default() }); w.audit().unwrap(); } }
@@ -47,6 +47,23 @@ fn water_puts_out_what_oil_carries() {
     assert!(deep(&w, Stuff::Oil) < had, "and what burnt is gone");
 }
 
+/// As water does, and without what water does besides: what is hot does not crack in it.
+#[test]
+fn blood_and_bile_put_out_a_fire_and_crack_nothing() {
+    for s in [Stuff::Water, Stuff::Blood, Stuff::Bile] {
+        let mut w = room();
+        w.lab_light(9.5, 7.5);
+        for f in &mut w.fires { f.fuel = 30.; }
+        let i = w.lab_rest(map::ThingKind::Crate, 9.5, 7.5);
+        w.lab_made_of(i, Stuff::Stone);
+        wait(&mut w, 3.);
+        assert!(burning(&w) > 0);
+        for _ in 0..4 { w.lab_pour(s, 9.5, 7.5); wait(&mut w, 0.5); }
+        assert_eq!(burning(&w), 0, "{s:?}");
+        assert_eq!(w.met.has(Pair(Stuff::Stone, Stuff::Water)), s == Stuff::Water, "{s:?}");
+    }
+}
+
 #[test]
 fn slag_and_water_make_stone() {
     let mut w = room();
@@ -66,6 +83,45 @@ fn bile_eats_the_iron_off_a_guard_and_nothing_goes_missing() {
     for _ in 0..16 { w.lab_pour(Stuff::Bile, 9.5, 7.5); w.mobs[0].set(Mode::Stagger); (w.mobs[0].x, w.mobs[0].y) = (9.5, 7.5); wait(&mut w, 0.25); }
     assert!(w.mobs[0].armour() < 0.98 && w.mobs[0].armour() > 0., "{}", w.mobs[0].armour());
     assert!((worth(&w) - had).abs() < 0.5);
+}
+
+/// Every grain it takes is paid for, so a drop of it is soon spent, and the rest of his plates stay on him.
+#[test]
+fn bile_is_gone_when_it_has_eaten_its_fill() {
+    use gem_core::{flow::Why, reacts::A_GRAIN};
+    let mut w = room();
+    w.lab_guard(9.6, 7.6, true);
+    // Nothing is written down for one that has never been touched: he is whole.
+    let whole = gem_matter::plan(w.mobs[0].figure()).slots.iter().filter(|s| s.stuff == Stuff::Iron).count();
+    let lacks = |w: &World| { let skin = &w.mobs[0].body.skin; if skin.is_empty() { 0 } else { whole - skin.iter().filter(|s| s.held && s.stuff == Stuff::Iron).count() } };
+    for _ in 0..4 { let mut g = w.grain_for_tools(Stuff::Bile); (g.x, g.y, g.h) = (9.6, 7.6, 0.05); w.grains.push(g); }
+    // What came off him climbs back, so it is the most that he lacked at any time.
+    let mut lost = 0;
+    for _ in 0..40 { w.mobs[0].set(Mode::Stagger); (w.mobs[0].x, w.mobs[0].y) = (9.6, 7.6); wait(&mut w, 0.25); lost = lost.max(lacks(&w)); }
+    let (used, poured) = (w.pools.gone(Stuff::Bile, Why::Used), 4. * tuning::wet::DROP);
+    println!("{lost} of {whole} grains of iron for {used} cells of bile");
+    assert!(lost > 0 && w.mobs[0].armour() > 0., "{lost} of {whole}");
+    assert!(used >= lost as f32 * A_GRAIN * 0.99, "{lost} grains, and only {used} was spent on them");
+    assert!(used <= poured * 1.01 && deep(&w, Stuff::Bile) < 0.01, "{used} of {poured}, and {} is left", deep(&w, Stuff::Bile));
+}
+
+#[test]
+fn bile_eats_a_loose_chip_of_iron_and_is_spent_by_it() {
+    use gem_core::{flow::Why, reacts::A_GRAIN};
+    let mut w = room();
+    for _ in 0..2 { w.lab_pour(Stuff::Bile, 9.6, 7.6); }
+    // Twelve chips of each, and one grain of iron that has ether in it.
+    for k in 0..25 {
+        let mut g = w.grain_for_tools(if k % 2 == 0 { Stuff::Iron } else { Stuff::Stone });
+        (g.x, g.y, g.h, g.worth) = (9.4 + (k % 5) as f32 * 0.1, 7.4 + (k / 5) as f32 * 0.1, 0.1, if k == 24 { 0.5 } else { -1. });
+        w.grains.push(g);
+    }
+    let of = |w: &World, s: Stuff| w.grains.iter().filter(|g| g.stuff == s && (g.x - 9.6).hypot(g.y - 7.6) < 1.).count();
+    assert_eq!((of(&w, Stuff::Iron), of(&w, Stuff::Stone)), (13, 12));
+    wait(&mut w, 1.5);
+    let used = w.pools.gone(Stuff::Bile, Why::Used);
+    assert_eq!((of(&w, Stuff::Iron), of(&w, Stuff::Stone)), (1, 12), "it eats iron and not stone, and never what is worth something");
+    assert!((used / A_GRAIN - 12.).abs() < 0.5, "twelve grains for {used}");
 }
 
 #[test]

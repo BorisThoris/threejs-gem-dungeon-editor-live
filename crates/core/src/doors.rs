@@ -18,6 +18,61 @@ pub struct Leaf { pub door: usize, pub body: Body, lit: bool }
 crate::pack::pack_on!(Leaf on floor { door, lit } body { body: hung(floor, door) });
 fn hung(f: &Floor, door: &usize) -> Option<Figure> { f.doors.get(*door).filter(|d| d.room < f.rooms.len()).map(|d| figure(f, d)) }
 
+/// The position of a doorway's moving parts in a picture.
+#[derive(Clone, Copy)]
+pub struct DoorPose { pub open: f32, pub ground: f32, pub grate: f32 }
+
+/// The accepted leaf travel in the last completed simulation step. Used only for drawing.
+#[derive(Clone, Default)]
+pub(crate) struct DoorMotion {
+    step: Option<(crate::places::Which, f32)>,
+    moved: Vec<(usize, f32, Door)>,
+}
+
+impl DoorMotion {
+    pub(crate) fn clear(&mut self) { self.step = None; self.moved.clear(); }
+
+    pub(crate) fn records(&mut self, i: usize, before: f32, door: &Door) {
+        if before != door.open { self.moved.push((i, before, door.clone())); }
+    }
+
+    pub(crate) fn ends(&mut self, which: crate::places::Which, time: f32) { self.step = Some((which, time)); }
+
+    pub(crate) fn moving<'a>(&'a self, floor: &'a Floor) -> impl Iterator<Item = (usize, (f32, f32))> + 'a {
+        self.moved.iter().filter_map(|(i, _, after)| {
+            let now = floor.doors.get(*i)?;
+            same_leaf(now, after).then(|| (*i, now.center()))
+        })
+    }
+}
+
+fn same_leaf(now: &Door, after: &Door) -> bool {
+    now.open == after.open && now.center() == after.center() && now.across == after.across
+        && now.room == after.room && now.kind == after.kind && now.broken == after.broken
+}
+
+impl World {
+    /// Where this leaf actually began its last accepted movement. A newly placed, repaired
+    /// or detached leaf without such a movement belongs at its current opening.
+    pub fn door_open_before_step(&self, i: usize) -> Option<f32> {
+        let motion = &self.sim.door_motion;
+        if self.phase != Phase::Play || motion.step != Some((self.floor.which(), self.time)) { return None; }
+        let (_, before, after) = &motion.moved[motion.moved.binary_search_by_key(&i, |entry| entry.0).ok()?];
+        let now = self.floor.doors.get(i)?;
+        same_leaf(now, after).then_some(*before)
+    }
+
+    /// The last accepted hinge travel, timed with any nearby delver paths.
+    pub fn drawn_door_open(&self, i: usize, alpha: f32) -> f32 {
+        let now = self.floor.doors[i].open;
+        if alpha >= 1. { return now; }
+        let Some(before) = self.door_open_before_step(i) else { return now; };
+        let alpha = self.door_phase_for_delvers(i, self.before_mob_motion_alpha(alpha));
+        if alpha <= 0. { return before; }
+        now - (now - before) * (1. - alpha)
+    }
+}
+
 /// What fills this doorway.
 pub fn figure(f: &Floor, d: &Door) -> Figure { if crate::gullet::living(f, d) { return Figure::DoorFlesh; } if d.kind == DoorKind::Vault { Figure::DoorVault } else { Figure::DoorTimber.look(f.rooms[d.room].biome as usize) } }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -32,6 +87,13 @@ fn motion(f: Figure) -> Motion {
     }
 }
 
+fn pin(d: &Door) -> V { if d.across { V(0., DOOR_W / 2., 0.) } else { V(-DOOR_W / 2., 0., 0.) } }
+
+pub(crate) fn swing_hinge(f: &Floor, d: &Door) -> Option<V> {
+    let (x, y) = d.center();
+    (motion(figure(f, d)) == Motion::Swing).then(|| V(x, y, f.ground_at(x, y)) + pin(d))
+}
+
 /// The leaf's origin and facing at this point in its travel.
 pub fn placement(f: &Floor, d: &Door, open: f32) -> (V, f32) {
     use std::f32::consts::FRAC_PI_2;
@@ -44,14 +106,97 @@ pub fn placement(f: &Floor, d: &Door, open: f32) -> (V, f32) {
         Motion::Swing => {
             let r = &f.rooms[d.room];
             let inward = if d.across { r.cx as f32 - x } else { r.cy as f32 - y };
-            let swung = face + FRAC_PI_2 * open * if inward < 0. { -1. } else { 1. };
-            let pin = V(0., DOOR_W / 2., 0.);
-            (at + side * pin.1 - yaw(swung).go(pin), swung)
+            let swung = face + FRAC_PI_2 * open * if (inward < 0.) != d.away { -1. } else { 1. };
+            let local_pin = V(0., DOOR_W / 2., 0.);
+            (at + pin(d) - yaw(swung).go(local_pin), swung)
         }
         Motion::Slide => (at + side * (open * DOOR_SLIDES), face),
         Motion::Lift => (at + V(0., 0., open * DOOR_LIFTS), face),
         Motion::DrawAside => (at, face),
     }
+}
+
+/// Whether its leaf swings out into the way.
+fn swings(f: &Floor, d: &Door) -> bool { d.kind == DoorKind::Door && d.room < f.rooms.len() && motion(figure(f, d)) == Motion::Swing }
+
+/// For every tile, across which of its sides a leaf stands once it is open, to whichever hand it opens: a bit for each of
+/// `heights::WAYS`. Empty where no door swings.
+pub(crate) fn leaves_across(f: &Floor) -> Vec<u8> {
+    let mut sides = vec![];
+    for d in f.doors.iter().filter(|d| swings(f, d)) { for away in [false, true] {
+        let (middle, face) = placement(f, &Door { away, ..d.clone() }, 1.);
+        let half = yaw(face).0 * 0.5;
+        let tile = |p: V| (p.0.floor() as i32, p.1.floor() as i32);
+        let (a, b) = (tile(middle - half), tile(middle + half));
+        if !f.inside(a.0, a.1) || !f.inside(b.0, b.1) { continue; }
+        if sides.is_empty() { sides.resize(f.tiles.len(), 0); }
+        for (k, way) in crate::heights::WAYS.iter().enumerate() {
+            if (b.0 - a.0, b.1 - a.1) == *way { sides[(a.1 * f.w + a.0) as usize] |= 1 << k; }
+            if (a.0 - b.0, a.1 - b.1) == *way { sides[(b.1 * f.w + b.0) as usize] |= 1 << k; }
+        }
+    } }
+    sides
+}
+
+/// Whether a straight line for somebody so wide goes through a leaf that stands open, or past its end too near to get by.
+pub(crate) fn leaf_between(f: &Floor, a: (f32, f32), b: (f32, f32), wide: f32) -> bool {
+    f.doors.iter().filter(|d| d.open > 0. && swings(f, d)).any(|d| {
+        let (middle, face) = placement(f, d, d.open);
+        let turn = yaw(face);
+        let on = |p: (f32, f32)| turn.back(V(p.0 - middle.0, p.1 - middle.1, 0.));
+        let (a, b) = (on(a), on(b));
+        a.0 * b.0 < 0. && (a.1 + (b.1 - a.1) * (a.0 / (a.0 - b.0))).abs() < DOOR_W / 2. + wide
+    })
+}
+
+/// Whether somebody there stands on the side of the doorway that its room is on, where the leaf would open onto them.
+pub(crate) fn from_its_room(f: &Floor, d: &Door, x: f32, y: f32) -> bool {
+    let (r, (cx, cy)) = (&f.rooms[d.room], d.center());
+    let (inward, off) = if d.across { (r.cx as f32 - cx, x - cx) } else { (r.cy as f32 - cy, y - cy) };
+    (inward < 0.) == (off < 0.)
+}
+
+/// Whether its leaf, swung out to that hand, shuts off the floor behind it: feet get neither through it nor round its end. A passage
+/// that turns right behind its door leaves them no more than that.
+pub(crate) fn shuts_off(f: &Floor, d: &Door, away: bool) -> bool {
+    if !swings(f, d) { return false; }
+    let ((x, y), middle) = (d.center(), placement(f, &Door { away, ..d.clone() }, 1.).0);
+    let out = if (if d.across { middle.0 - x } else { middle.1 - y }) < 0. { -1 } else { 1 };
+    // So many tiles out from the doorway, on the side the leaf came from or behind it. It ends in the middle of the second.
+    let free = |n: i32, behind: i32| {
+        let (x, y) = if d.across { (d.x + out * n, d.y + 1 + behind) } else { (d.x - behind, d.y + out * n) };
+        f.inside(x, y) && { let i = (y * f.w + x) as usize; f.tiles[i].open() && f.flags[i] & SOLID == 0 }
+    };
+    (free(1, 1) || free(2, 1)) && !(free(3, 0) && free(3, 1))
+}
+
+/// To which hand it opens for whoever pushes it: away from them, or it would come to rest against them and shut them in. Only where it
+/// would shut off the way there does it open towards them, if that is any better.
+pub(crate) fn opens_to(f: &Floor, d: &Door, pushed: Option<(f32, f32)>) -> bool {
+    let away = pushed.is_some_and(|(x, y)| from_its_room(f, d, x, y));
+    away != (shuts_off(f, d, away) && !shuts_off(f, d, !away))
+}
+
+/// A delver approaching the swing side needs room for the leaf to open ahead of their step.
+pub(crate) fn opens_ahead(f: &Floor, d: &Door, p: &Player) -> bool {
+    if d.broken || d.open == 1. { return false; }
+    let speed = if p.sprinting { crate::tuning::DASH } else { crate::tuning::WALK };
+    let reach = DOOR_W + crate::tuning::PLAYER_R + speed * ((1. - d.open) / DOOR_OPEN_SPEED + crate::tuning::DT);
+    let (x, y) = d.center();
+    if (p.x - x).abs() > reach || (p.y - y).abs() > reach || motion(figure(f, d)) != Motion::Swing { return false; }
+    let (at, face) = placement(f, d, 0.);
+    let ground = f.ground_at(x, y);
+    if p.z >= ground + DOOR_H || p.z + p.headroom() <= ground { return false; }
+    let turn = yaw(face);
+    let offset = turn.back(V(p.x, p.y, 0.) - at);
+    let swing = turn.back(placement(f, d, 1.).0 - at);
+    if offset.0 * swing.0 <= 0. { return false; }
+    let move_by = turn.back(V(p.vx, p.vy, 0.));
+    if offset.0 * move_by.0 >= 0. { return false; }
+    let across = offset.1 - offset.0 / move_by.0 * move_by.1;
+    if offset.0.abs() > reach || across.abs() >= DOOR_W / 2. { return false; }
+    let near = at + turn.go(V(offset.0.signum() * 0.65, across, 0.));
+    nav::clear(f, p.x, p.y, near.0, near.1, false)
 }
 
 /// Poses the leaf at the same place for grain damage and for drawing.
@@ -86,13 +231,21 @@ impl World {
     }
 
     /// A blow on a door. How far it goes in is for what the door is made of to say.
-    pub(crate) fn batter(&mut self, i: usize, damage: i32, angle: f32, cut: Cut) {
+    pub(crate) fn batter(&mut self, i: usize, damage: i32, angle: f32, cut: Cut) { self.batter_with(i, damage, angle, cut, 1.); }
+    /// The same of what the player has in hand, which suits that stuff well or badly.
+    pub(crate) fn batter_by_hand(&mut self, i: usize, damage: i32, angle: f32, cut: Cut) {
+        let f = figure(&self.floor, &self.floor.doors[i]);
+        let of = self.building.leaves.iter().find(|l| l.door == i).map_or_else(|| crate::groan::mostly(f), |l| l.body.mostly(f));
+        let bite_scale = self.suited(of);
+        self.batter_with(i, damage, angle, cut, bite_scale);
+    }
+    fn batter_with(&mut self, i: usize, damage: i32, angle: f32, cut: Cut, bite_scale: f32) {
         self.thaw_door(i);
         let mut l = self.leaf(i);
         let f = hang(&self.floor, &self.floor.doors[i], &mut self.sim.pose);
         let (x, y) = self.floor.doors[i].center();
         let all = l.body.skin.len() as f32;
-        let share = (damage as f32 * DOOR_BITE * all / l.body.left.max(1) as f32).smaller(1.);
+        let share = (damage as f32 * DOOR_BITE * bite_scale * all / l.body.left.max(1) as f32).smaller(1.);
         self.carve(f, &mut l.body, &Blow { share, cut, push: (angle.cosine(), angle.sine()), at: V(x, y, 0.8), iron: false, built: true, apart: false, weight: 0, who: None }, |_| false);
         self.noise(x, y, DOOR_HEARD, true);
         if (l.body.left as f32) < all * DOOR_STANDS { self.fall_in(l, angle); } else { self.building.leaves.push(l); }

@@ -472,7 +472,7 @@ mod tests {
                 }
             }
             let f = &w.floor;
-            let mut walk = crate::nav::Field::new(f);
+            let mut walk = crate::nav::Field::plain(f);
             let shut: Vec<bool> = f.tiles.iter().zip(&f.flags).map(|(t, g)| !t.open() || g & OPAQUE != 0).collect();
             walk.flood(me.0, me.1, &shut, 10);
             let mut s = Soundway::default();

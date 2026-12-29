@@ -227,7 +227,9 @@ fn where_its_teeth_are_gone_it_bites_nobody() {
     let bitten = |w: &World, dx: f32| { let mut w = w.clone(); put(&mut w, 3.5, 10.5); let g = guard(&mut w, AT.0 + dx, AT.1); pin(&mut w, 0.8, Ev::Kill); dead(&w, g) };
     assert!(bitten(&w, -0.4) && bitten(&w, 0.4));
     let mut seen = false;
-    for _ in 0..30 { blow(&mut w, DOWN); if w.floor.things[i].state == DEAD { break; } seen |= bitten(&w, -0.4) != bitten(&w, 0.4); }
+    // At the half that is nearer: a blow goes in where it is looked at, and one at the middle takes as much from both.
+    let near = -(tuning::EYE_H / 0.9).atan();
+    for _ in 0..30 { blow(&mut w, near); if w.floor.things[i].state == DEAD { break; } seen |= bitten(&w, -0.4) != bitten(&w, 0.4); }
     assert!(seen, "there is a time when one half of it is safe");
 }
 #[test]
@@ -386,6 +388,19 @@ fn bile_eats_spikes_and_fire_and_water_make_them_brittle() {
     assert!(sharp < cold, "{sharp} blows, and {cold} for one that was never hot");
 }
 
+#[test]
+fn a_spoonful_of_bile_does_not_eat_a_whole_trap() {
+    use gem_core::flow::Why;
+    let (mut w, i) = room(ThingKind::Spikes);
+    for (a, b) in [(-0.1, -0.1), (0.1, -0.1), (-0.1, 0.1), (0.1, 0.1)] { let mut g = w.grain_for_tools(Stuff::Bile); (g.x, g.y, g.h) = (AT.0 + a, AT.1 + b, 0.05); w.grains.push(g); }
+    pin(&mut w, 30., Ev::Kill);
+    let lost = body(&w, i).skin.len() - body(&w, i).left as usize;
+    let used = w.pools.gone(Stuff::Bile, Why::Used);
+    println!("{lost} grains for {used} cells of bile");
+    assert!(lost > 0 && live(&w.floor.things[i]), "{lost} are gone");
+    assert!(used > 0. && used <= 4. * tuning::wet::DROP * 1.01, "{used} was spent on them");
+}
+
 // ---------------------------------------------------------------- the dart
 /// The plate trodden on by nobody in particular, and the dart at the end of its way.
 fn loose(w: &mut World, i: usize) { let t = &mut w.floor.things[i]; (t.state, t.t) = (1, 0.); pin(w, 1., Ev::Dart); pin(w, 1., Ev::Kill); }
@@ -440,15 +455,13 @@ fn a_dart_through_a_fire_carries_it() {
 fn a_guard_pushed_onto_spikes_is_bitten() {
     let (mut w, _) = room(ThingKind::Spikes);
     w.player.face = 0.;
-    let g = guard(&mut w, 8., AT.1);
-    // As far before them as a kick sends them.
-    let x = AT.0 - w.kick_sends(w.mobs.last().unwrap());
-    { let m = w.mobs.last_mut().unwrap(); (m.x, m.px) = (x, x); }
+    let x = 6.25;
+    let g = guard(&mut w, x, AT.1);
     put(&mut w, x - 1.1, AT.1);
     { let m = w.mobs.last_mut().unwrap(); m.set(Mode::Stagger); m.timer = 0.3; }
     step(&mut w, &Input { aim: Some(0.), kick: true, ..Default::default() });
     for _ in 0..60 { step(&mut w, &Input { aim: Some(0.), ..Default::default() }); }
-    assert!(dead(&w, g), "{:?}", w.mobs.iter().map(|m| (m.x, m.y)).collect::<Vec<_>>());
+    assert!(dead(&w, g), "from {x}, to {:?}", w.mobs.iter().map(|m| (m.x, m.y)).collect::<Vec<_>>());
 }
 #[test]
 fn the_last_line_says_who_set_the_dart_off() {

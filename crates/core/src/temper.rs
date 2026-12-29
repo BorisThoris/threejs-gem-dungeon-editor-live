@@ -13,7 +13,7 @@ use crate::state::*;
 use crate::tuning::{DT, gear::NICKS, temper::*};
 use gem_matter::bank::{ALIGHT, SHINES, quenches};
 use gem_matter::temper::{TAKES_FROM, Temper, quenched};
-use gem_matter::{Meet, Stuff, meet};
+use gem_matter::{Stuff, laws::lights};
 
 /// The iron of each weapon in the order of `Weapon`: how hot it is, in the steps of a grain, and what the last bath made of it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -86,7 +86,7 @@ impl World {
         let Some(bath) = there.filter(|s| quenches(*s) > 0.) else { return false };
         let w = self.player.weapon as usize;
         // What would burn does first.
-        if self.player.gear.glows(self.player.weapon) && meet(bath, Stuff::Ember) == Some((Meet::Light, true)) { self.ignite_by(x, y, 0., Spark::You); return true; }
+        if self.player.gear.glows(self.player.weapon) && lights(bath) { self.ignite_by(x, y, 0., Spark::You); return true; }
         let Some(t) = quenched(Stuff::Iron, self.player.gear.irons.heat[w] as u8, bath) else { return false };
         self.pools.drain(x as i32, y as i32, BATH_TAKES * quenches(bath), |s| s == bath);
         self.tempered(t, bath, x, y);
@@ -98,7 +98,7 @@ impl World {
         let t = &self.floor.things[i];
         let (x, y) = (t.x, t.y);
         let Some(bath) = self.dips_hot(t) else { return };
-        if self.player.gear.glows(self.player.weapon) && meet(bath, Stuff::Ember) == Some((Meet::Light, true)) {
+        if self.player.gear.glows(self.player.weapon) && lights(bath) {
             // It takes fire where it stands, and the wood after it.
             let near = self.home(x + (self.player.x - x) * 0.6, y + (self.player.y - y) * 0.6, 0., (self.player.x, self.player.y));
             self.pour(bath, near.0, near.1, BATH_TAKES);

@@ -80,7 +80,7 @@ fn flail(m: &mut Model, act: Act, t: f32) {
     // The links furthest from the hand are the last to swing out and the last to return.
     for i in 0..7 {
         let u = (t - i as f32 * 0.016).clamp(0., 1.);
-        let pull = if matches!(act, Act::Attack | Act::Open | Act::Charge) { smooth(0.15, 0.40, u) * (1. - smooth(0.50, 0.86, u)) } else { 0. };
+        let pull = if matches!(act, Act::Attack | Act::Open | Act::Charge | Act::Reap | Act::Fell) { smooth(0.15, 0.40, u) * (1. - smooth(0.50, 0.86, u)) } else { 0. };
         let a = 1.18 + i as f32 * 0.20 - 1.65 * pull;
         let d = v(a.sine(), 0., a.cosine());
         m.turn(STEEL.up(-0.8).thin(), Shape::Ring(0.031, 0.010), at + d * 0.024, pitch(a).then(yaw(i as f32 * FRAC_PI_2)).then(roll(FRAC_PI_2)));
@@ -305,6 +305,14 @@ pub(super) const DROP: [Hold; 7] = [
     hold(v(1.25, 0.24, -0.42), v(0.77, -0.17, 0.46), v(0.3, -0.65, -0.65), -0.3, RIGHT),
 ];
 
+/// The same drop with its landing brought in from the right, on to whoever one looks at.
+pub(super) const FELL: [Hold; 7] = [
+    DROP[0], DROP[1], DROP[2],
+    hold(v(1.47, -0.34, -0.08), v(0.91, -0.31, 0.26), v(0.25, 0., -0.95), 0.15, v(0.70, 0.45, -0.6)),
+    hold(v(1.43, -0.32, -0.31), v(0.96, -0.31, -0.20), v(-0.2, 0., -1.), 0.12, v(0.67, 0.41, -0.79)),
+    DROP[5], DROP[6],
+];
+
 // Drive the narrow side of the pick into the target with the haft held upright.
 const SPIKE: [Hold; 7] = [
     DROP[0], DROP[1],
@@ -319,6 +327,7 @@ const GREATSWORD_READY: Hold = hold(v(1.34, 0.12, -0.36), v(0.76, 0.14, 0.63), v
 const LONG_READY: Hold = hold(v(1.28, 0.14, -0.26), v(0.66, 0.52, 0.48), v(0.42, 0.12, -0.90), -0.54, RIGHT);
 
 pub(super) fn held(f: Figure, act: Act, t: f32) -> Hold {
+    let act = sided(f, act);
     let long = matches!(f, ArmMaul | ArmGreatsword);
     let ready = if f == ArmGreatsword { GREATSWORD_READY } else { LONG_READY };
     if long && act == Act::Carry { return guarding(ready, t, true); }
@@ -349,12 +358,12 @@ pub(super) fn held(f: Figure, act: Act, t: f32) -> Hold {
             // Both blows leave the same draw. The heavier stroke then takes its own path.
             let draw = DRAWN * BLOW_LANDS;
             let from = swing(keys, Act::Attack, t.smaller(draw));
-            let to = charged(f, t);
+            let to = charged(f, act, t);
             let k = smooth(draw, BLOW_LANDS, t);
             hold(from.at.lerp(to.at, k), from.dir.lerp(to.dir, k), from.edge.lerp(to.edge, k),
                 lerp(from.round, to.round, k), from.elbow.lerp(to.elbow, k))
         }
-        Act::Charge => charged(f, t),
+        Act::Charge | Act::Reap | Act::Fell => charged(f, act, t),
         Act::Open => swing(keys, Act::Attack, t),
         Act::Cast if f == ArmStaff => swing(&SPEAR, Act::Attack, t),
         _ => swing(keys, act, t),

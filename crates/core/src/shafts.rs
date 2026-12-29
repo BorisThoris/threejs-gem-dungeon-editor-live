@@ -18,6 +18,8 @@ pub(crate) enum Lodged {
 crate::pack::pack_enum!(Lodged { Wall(back), Thing(id, grain), Mob(id, part, at, along) });
 
 pub(crate) const BOLT: u8 = 9;
+/// Said to whoever draws or looses with nothing to loose.
+pub(crate) const NO_SHAFTS: &str = "No shafts. Cut more or take one up.";
 
 /// A shaft in flight on its current floor, with its firing seat and last drawn position.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -58,7 +60,7 @@ fn first_surface(figure: Figure, parts: &[Part], line: Point, base: f32, body: O
     let shape = plan(figure);
     let near = shape.grain * crate::tuning::contact::COVER_GRAIN;
     shape.slots.iter().enumerate().filter_map(|(grain, slot)| {
-        if mob.is_some() && matches!(slot.zone, Zone::Held | Zone::Loose) { return None; }
+        if mob.is_some() && (slot.zone == Zone::Held || slot.zone == Zone::Loose && !slot.worn) { return None; }
         let stuff = match body.filter(|b| !b.skin.is_empty()) {
             Some(b) => b.skin.get(grain).filter(|s| s.held)?.stuff,
             None => slot.stuff,
@@ -79,7 +81,7 @@ impl World {
         let head = if crossbow { BOLT } else { p.arms.head };
         let draw = if crossbow { p.arms.draw } else { std::mem::take(&mut p.arms.draw) };
         if p.arms.shot.len() >= SHAFTS { return self.say("Too many shafts in the air."); }
-        if !gun && p.arms.arrows == 0 { return self.say("No shafts. Cut more or take one up."); }
+        if !gun && p.arms.arrows == 0 { return self.say(NO_SHAFTS); }
         if head == 4 && (!p.lamp_up || p.oil < TOW) { return self.say("Raise a burning lamp to light the tow."); }
         let bulb = if crossbow { None } else { p.arms.bulb() };
         if (gun || matches!(head, 3 | 7 | 8)) && bulb.is_none() { return self.say("Fill that bulb first."); }
@@ -234,8 +236,8 @@ impl World {
             }
             let direction = way.norm();
             for m in &self.mobs {
-                if !m.fightable() || (m.x - x).hypotenuse(m.y - y) > m.girth() + WIDE { continue; }
-                m.stand(1., &mut parts, &mut spare);
+                if !m.fightable() || (m.x - x).hypotenuse(m.y - y) > m.contact_radius() + WIDE + way.0.hypotenuse(way.1) { continue; }
+                m.stand_with(&self.floor, &self.props, &self.building.leaves, self.time, 1., &mut parts, &mut spare);
                 if let Some((u, surface)) = first_surface(m.figure(), &parts, line, m.z, Some(&m.body), Some((m.id, direction))) {
                     consider(Stop::Body(m.id), u, Some(surface));
                 }
@@ -318,7 +320,7 @@ impl World {
                         tip = q.at;
                     } else if let Some(Lodged::Mob(_, part, ..)) = lodged && !holds_part(m, part) {
                         let after = V(m.x, m.y, m.z + m.h);
-                        lodged = arrow_in_mob(m, tip + (after - before), dir, q.damage >= 3);
+                        lodged = arrow_in_mob(self, m, tip + (after - before), dir, q.damage >= 3);
                     }
                 }
                 mobs.append(&mut self.mobs); self.mobs = mobs;
@@ -387,7 +389,7 @@ impl World {
             Lodged::Mob(id, part, at, local) => self.mobs.iter().find(|m| m.id == id && !m.gone).is_some_and(|m| {
                 if !holds_part(m, part) { return false; }
                 let mut parts = vec![];
-                m.stand(1., &mut parts, &mut [vec![], vec![]]);
+                m.stand_with(&self.floor, &self.props, &self.building.leaves, self.time, 1., &mut parts, &mut [vec![], vec![]]);
                 let Some(p) = parts.get(part) else { return false };
                 let dir = p.turn.go(local);
                 let tip = p.put(at) + V(0., 0., m.z);
@@ -466,9 +468,9 @@ impl World {
 }
 
 /// Match the shaft to the surface that was actually in its path.
-fn arrow_in_mob(m: &Mob, tip: V, dir: V, hard: bool) -> Option<Lodged> {
+fn arrow_in_mob(w: &World, m: &Mob, tip: V, dir: V, hard: bool) -> Option<Lodged> {
     let mut parts = vec![];
-    m.stand(1., &mut parts, &mut [vec![], vec![]]);
+    m.stand_in(w, 1., &mut parts, &mut [vec![], vec![]]);
     let tip = tip - V(0., 0., m.z);
     let (i, slot) = closest_grain(m.figure(), &parts, tip, |i| m.body.skin.get(i).is_some_and(|s| s.held))?;
     let stuff = m.body.skin[i].stuff;

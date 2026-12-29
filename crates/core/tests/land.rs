@@ -16,6 +16,13 @@ fn walked(f: &Floor, without: &[(f32, f32)]) -> Vec<u16> {
 }
 fn stones() -> Vec<(f32, f32)> { CRACKED.iter().map(|c| (c.0 as f32 + 0.5, c.1 as f32 + 0.5)).collect() }
 
+/// The posts under the roof of the fitting arcade. Those of the inn stand in the same yard and bear nothing of it.
+fn arcade_posts(f: &Floor) -> Vec<usize> {
+    let ((west, north), (east, south)) = gem_core::courtyard_ward::INN_BOUNDS;
+    let inn = |t: &Thing| (west..east).contains(&(t.x as i32)) && (north..south).contains(&(t.y as i32));
+    f.things.iter().enumerate().filter(|(_, t)| t.kind == ThingKind::Post && t.room == Spot::Yard as usize && !inn(t)).map(|(i, _)| i).collect()
+}
+
 #[test]
 fn the_wood_leaves_a_dry_trail_to_the_fallen_branches() {
     use gem_core::heights::{Go, WAYS};
@@ -258,7 +265,8 @@ fn the_seed_lays_out_the_fitting_arcade() {
         assert_eq!((fitter.x, fitter.y), (x, y));
         assert!(f.steps(f.start)[f.idx(x, y)] < u16::MAX, "seed {seed}: no way to Marek");
         assert!(!f.under_sky(counter.0, counter.1));
-        let mut posts: Vec<_> = f.things.iter().filter(|t| t.kind == ThingKind::Post && t.room == Spot::Yard as usize).map(|t| {
+        let mut posts: Vec<_> = arcade_posts(f).into_iter().map(|i| {
+            let t = &f.things[i];
             assert_eq!(f.ceil_at(t.x, t.y), f.ceil_at(x, y));
             f.idx(t.x, t.y)
         }).collect();
@@ -307,7 +315,7 @@ fn the_arcade_roof_falls_when_its_posts_are_gone() {
     let at = w.floor.fitting_stand();
     let tile = id(&w.floor, at);
     let roof = w.floor.ceil[tile];
-    let posts: Vec<_> = w.floor.things.iter().enumerate().filter(|(_, t)| t.kind == ThingKind::Post && t.room == Spot::Yard as usize).map(|(i, _)| i).collect();
+    let posts = arcade_posts(&w.floor);
     assert_eq!(posts.len(), 4);
     for _ in 0..180 { w.step(&Input::default()); }
     assert!(w.roof_shares(at.0, at.1).iter().all(|(_, share)| *share <= 1.));
@@ -339,9 +347,8 @@ fn the_generated_arcade_passes_load_before_the_shared_span_falls() {
 
     let mut w = World::above(LAND, Delver::ALL[0]);
     (w.player.lives, w.player.max_lives) = (9, 9);
-    let mut posts: Vec<_> = w.floor.things.iter().enumerate()
-        .filter(|(_, t)| t.kind == ThingKind::Post && t.room == Spot::Yard as usize)
-        .map(|(i, t)| (t.x, t.y, i)).collect();
+    let mut posts: Vec<_> = arcade_posts(&w.floor).into_iter()
+        .map(|i| (w.floor.things[i].x, w.floor.things[i].y, i)).collect();
     posts.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
     let [(west, north, first), (east, _, second), (_, south, back), (_, _, _)] =
         posts.try_into().expect("four corner posts in the generated fitting arcade");
@@ -619,6 +626,10 @@ fn a_run_is_begun_in_a_few_strides() {
     panic!("still above at {},{}: {:?}", w.player.x, w.player.y, w.prompt);
 }
 
+/// Looks up and down a crate close by, once in two seconds. A cut above it leaves it whole, and one that goes where the last went
+/// meets nothing.
+fn down_a_crate(k: i32) -> f32 { -0.9 + 0.4 * (1f32 - (k % 120) as f32 / 60.).abs() }
+
 /// What anybody has from the first minute is enough: a blade, and patience. What breaks differs from seed to seed, and so does
 /// what is left lying in the gap.
 #[test]
@@ -634,7 +645,7 @@ fn a_blade_opens_each_way_out() {
             let way = w.player.face;
             let i = w.floor.idx(at.0, at.1);
             let mut k = 0;
-            while w.floor.flags[i] & SOLID != 0 && k < 60 * 60 { let aim = facing(&w, at); w.step(&Input { attack: k % 10 == 0, aim, pitch: -0.25, ..Default::default() }); w.events.clear(); k += 1; }
+            while w.floor.flags[i] & SOLID != 0 && k < 60 * 60 { let (aim, pitch) = (facing(&w, at), if at == STACKED[0] { down_a_crate(k) } else { -0.25 }); w.step(&Input { attack: k % 10 == 0, aim, pitch, ..Default::default() }); w.events.clear(); k += 1; }
             if k == 60 * 60 { stuck.push(format!("seed {seed}: {at:?} holds")); continue; }
             took.push(k as f32 * DT);
             let off = |w: &World| (w.player.x - beyond.0).hypot(w.player.y - beyond.1);
@@ -719,7 +730,7 @@ fn an_opened_wall_stays_open() {
     let mut w = above();
     stand(&mut w, (60.5, 56.4), STACKED[0]);
     let aim = Some(w.player.face);
-    for k in 0..240 { w.step(&Input { attack: k % 10 == 0, aim, pitch: -0.25, ..Default::default() }); }
+    for k in 0..240 { w.step(&Input { attack: k % 10 == 0, aim, pitch: down_a_crate(k), ..Default::default() }); }
     let k = stair(&w, 1);
     take(&mut w, k);
     let mut w = World::resume(w.checkpoint()).unwrap();

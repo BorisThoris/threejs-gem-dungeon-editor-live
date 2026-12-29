@@ -13,7 +13,8 @@ use crate::tuning::wet::*;
 use crate::flow::Why;
 use crate::sands::{holds, whole};
 use crate::tuning::heaps::{HEAPS_MAX, TALL};
-use gem_matter::{Meet, Stuff, bank::{AIR, ALIGHT, degrees, rests, sears, stands_up}, meet};
+use gem_matter::{Meet, Stuff, bank::{AIR, ALIGHT, degrees, rests, sears, stands_up}};
+pub use gem_matter::laws::{douses, smothers};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cell { /// Which cell: `y * width + x`, in cells.
@@ -205,6 +206,7 @@ impl World {
     pub(crate) fn pour(&mut self, stuff: Stuff, x: f32, y: f32, much: f32) { self.pour_to(stuff, x, y, much, TALL); }
     /// The same, and what heaps is nowhere higher than `most` by it.
     pub(crate) fn pour_to(&mut self, stuff: Stuff, x: f32, y: f32, much: f32, most: f32) {
+        if self.floor.courtyard_ward(x, y) { return; }
         let much = if rests(stuff).is_some() { whole(much) } else { much };
         self.pools.run.came(stuff, much);
         let much = if stuff == Stuff::Water { much - self.sand_drinks(self.pools.cell(x, y), much) } else { much };
@@ -338,7 +340,7 @@ impl World {
     /// Where a charge that comes down here would run: through every pool that touches this one and will carry it. The first cell
     /// of them, and all.
     pub(crate) fn charged(&self, x: f32, y: f32) -> Option<(u32, std::collections::BTreeSet<u32>)> {
-        if self.pools.w == 0 { return None; }
+        if self.pools.w == 0 || self.floor.courtyard_ward(x, y) { return None; }
         let (w, h) = (self.pools.w, self.pools.h);
         let strips: Vec<_> = self.floor.made.iter().filter_map(|m| self.floor.strip(m.room)).collect();
         let wet = |c: u32| strips.iter().any(|s| s.iron(c, w)) || match self.pools.place(c) { Some(i) => self.pools.cells[i].carries(), None => { let p = self.pools.spot(c); self.wades(p.0, p.1) } };
@@ -393,12 +395,15 @@ impl World {
         Stuff::ALL.into_iter().filter_map(|s| Some((s, s.row().flow.filter(|f| f.fuel > 0.)?))).map(|(s, f)| { f.fuel * (self.pools.on(tx, ty, |o| o == s) / (f.stands * (CELLS * CELLS) as f32 * 0.5)).smaller(1.) }).fold(0., Alike::larger)
     }
     /// Ankle deep in something that puts fires out.
-    pub(crate) fn doused_at(&self, x: f32, y: f32) -> bool { self.wades(x, y) || self.streams.spate.showers(self.floor.idx(x, y)) || self.pools.place(self.pools.cell(x, y)).and_then(|i| self.pools.cells[i].bare(&douses)).is_some_and(|b| b.1 > 0.15) }
+    pub(crate) fn doused_at(&self, x: f32, y: f32) -> bool { self.bath_at(x, y).is_some() }
+    /// What that is. Where there is water in it, it is water, whatever has gone through that.
+    pub(crate) fn bath_at(&self, x: f32, y: f32) -> Option<Stuff> {
+        if self.soaked_at(x, y) { return Some(Stuff::Water); }
+        self.pools.place(self.pools.cell(x, y)).and_then(|i| self.pools.cells[i].bare(&douses)).filter(|b| b.1 > 0.15).map(|b| b.0)
+    }
+    /// Ankle deep in water. That washes and rusts as well, and cools all at once.
+    pub(crate) fn soaked_at(&self, x: f32, y: f32) -> bool { self.wades(x, y) || self.streams.spate.showers(self.floor.idx(x, y)) || self.pools.bare_at(x, y, |s| s == Stuff::Water) > 0.15 }
 }
-/// Whether fire goes out under it.
-pub fn smothers(s: Stuff) -> bool { matches!(meet(s, Stuff::Ember), Some((Meet::Smother, true))) }
-/// Whether fire goes out in it.
-pub fn douses(s: Stuff) -> bool { matches!(meet(s, Stuff::Ember), Some((Meet::Quench, _))) }
 
 impl Grain {
     /// A grain of something that belongs to no creature, and is worth nothing.

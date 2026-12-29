@@ -5,6 +5,8 @@
 //!
 //! In the hand it has the last place in `Weapon`, so whatever is kept for every weapon is kept for it too. There is one at a time.
 
+pub mod wrought;
+
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::craft::{Coat, Edge};
@@ -17,6 +19,7 @@ use crate::pack::{In, Out, Pack, Shape};
 use crate::sim::angle_gap;
 use crate::snaps::{Blade, length};
 use crate::state::*;
+use crate::tuning::contact::NEARER;
 use crate::tuning::snaps::{FRAIL, STUMP};
 use crate::tuning::takes::*;
 use crate::tuning::{EYE_H, USE_REACH};
@@ -97,7 +100,9 @@ pub struct Piece { pub figure: Figure, pub body: Body, pub is: WeaponInfo, /// T
     pub like: Weapon, /// Most of what it hits with.
     pub stuff: Stuff, /// Where the hand is in the figure as it stands, and which way the thing goes from there: its flat, its thickness, its length.
     pub grip: (V, R), force: Force, /// Where each place is, from the butt at 0 to the tip at 1; below 0 it is not there.
-    at: Vec<f32>, iron: (f32, f32), fist: f32, haft: bool, /// What is in it, if it is nothing but a bag of that: see `glands`.
+    at: Vec<f32>, iron: (f32, f32), fist: f32, haft: bool, /// Its end from the hand that swings it, in the ways of the arm.
+    pub(crate) strikes: V, /// How hard it is to swing, in swords.
+    pub swings: f32, /// What is in it, if it is nothing but a bag of that: see `glands`.
     pub holds: Option<Stuff> }
 
 /// What it is follows from its body, so that is all there is to write.
@@ -129,8 +134,11 @@ impl Piece {
         let b = far(a);
         let hard = |k: usize| turns(body.skin[of[k]].stuff);
         let iron = (0..of.len()).filter(|k| hard(*k)).count() as f32 / of.len() as f32;
+        let haft = of.iter().filter(|i| fibrous(body.skin[**i].stuff)).count() * 10 > of.len();
+        // On a haft that is its wood, whatever else is at either end or beside it.
+        let side = |wood: bool| mean(&mut (0..of.len()).filter(|k| fibrous(body.skin[of[*k]].stuff) == wood).map(|k| spots[k]));
         // It is held by what is not iron. With nothing to tell by, a blade is held where it is broad, and a stick where it is thin.
-        let turned = if iron > BARE { broad(&spots, a, b) < broad(&spots, b, a) } else if iron == 0. { broad(&spots, a, b) > broad(&spots, b, a) } else { let h = mean(&mut (0..of.len()).filter(|k| hard(*k)).map(|k| spots[k])); (h - a).len() < (h - b).len() };
+        let turned = if iron > BARE { broad(&spots, a, b) < broad(&spots, b, a) } else if iron == 0. { broad(&spots, a, b) > broad(&spots, b, a) } else if haft { (side(false) - side(true)).dot(b - a) < 0. } else { let h = mean(&mut (0..of.len()).filter(|k| hard(*k)).map(|k| spots[k])); (h - a).len() < (h - b).len() };
         let (butt, tip) = if turned { (b, a) } else { (a, b) };
         let (d, long) = ((tip - butt).norm(), (tip - butt).len().larger(0.01));
         let mut at = vec![-1.; p.slots.len()];
@@ -140,7 +148,6 @@ impl Piece {
         head.sort_by(Same::against);
         let pick = |k: f32| head.get(((head.len() as f32 - 1.) * k).larger(0.) as usize).copied().unwrap_or(1.);
         let ends = (pick(0.03), pick(1.));
-        let haft = of.iter().filter(|i| fibrous(body.skin[**i].stuff)).count() * 10 > of.len();
         // What was made to be hung has no end to hold it by, and is carried by its middle.
         let fist = if holds.is_some() { crate::tuning::glands::STALK } else if hangs(figure) { of.iter().map(|i| at[*i]).sum::<f32>() / of.len() as f32 } else if iron > BARE { (PALM / long).smaller(0.3) } else if haft { ends.0 * HAFT_AT } else { ends.0 * HILT_AT };
         // Its flat is the way it stands out furthest from its length.
@@ -149,11 +156,17 @@ impl Piece {
         let wide = spots.iter().map(|s| off(*s) - if haft { V::default() } else { mid }).max_by(|a, b| a.len().against(&b.len())).filter(|w| w.len() > 1e-3).unwrap_or(d.cross(V(0., 1., 0.)));
         let grip = (butt + d * (fist * long) + if haft { V::default() } else { mid }, gem_matter::aim(d, wide));
 
+        // It strikes with the end that is seen in the fist: the mean of what is furthest along it, as for an arm.
+        let shown: Vec<V> = spots.iter().map(|s| grip.1.back(*s - grip.0) * NEARER).collect();
+        let furthest = shown.iter().map(|v| v.2).fold(0., Alike::larger);
+        let strikes = mean(&mut shown.iter().copied().filter(|v| v.2 > furthest - crate::tuning::contact::END));
+
         let mass = |i: usize| body.skin[i].stuff.weighs() / Stuff::Iron.weighs() * (p.grain / gem_matter::GRAIN).raised(2);
         let swings: f32 = of.iter().map(|i| mass(*i) * ((at[*i] - fist) * long + WRIST).raised(2)).sum::<f32>() / SWORD_SWINGS;
         let held = |i: usize| body.skin.get(i).filter(|s| s.held).map(|s| s.stuff);
         let end = force(p, held, true).unwrap_or(Force::BLUNT);
-        let thrust = haft && iron > 0. && end.point > POINTED && long > POLE;
+        let thrust = haft && iron > 0. && end.point > POINTED && long > POLE && broad(&spots, tip, butt) < long * NARROW;
+        let hook = gem_matter::arms::Shape::of(p, &parts, held, grip, WRIST).is_some_and(|s| s.hook);
         let k = if thrust { end } else { force(p, held, false).unwrap_or(Force::BLUNT) };
         let mut n = [0f32; Stuff::ALL.len()];
         for i in &of { if iron == 0. || turns(body.skin[*i].stuff) { n[body.skin[*i].stuff as usize] += mass(*i); } }
@@ -164,7 +177,8 @@ impl Piece {
             Figure::Sinker => ("A weight on its wheel", "It draws a bow, if it hangs beside one."),
             Figure::Snowball => ("A snowball", "Pressed hard. It will not keep in the warm."),
             _ if holds.is_some() => ("A full gland", "It is warm, and stretched tight. It would not stand being thrown."),
-            _ => words(iron, haft, ends, long, k, thrust),
+            Figure::Wrought => wrought::called(words(iron, haft, ends, long, k, thrust, hook), k, of.iter().filter(|i| at[**i] > KNOB).map(|i| body.skin[*i].stuff)),
+            _ => words(iron, haft, ends, long, k, thrust, hook),
         };
         let pace = swings.larger(LIGHTEST).power_of(PACE);
         let is = WeaponInfo {
@@ -174,7 +188,7 @@ impl Piece {
             reach: ARM + (1. - fist) * long, arc: if thrust { Weapon::Spear.info().arc } else if like == Weapon::Axe { Weapon::Axe.info().arc } else { Weapon::Sword.info().arc },
             windup: Weapon::Sword.info().windup * pace, recovery: Weapon::Sword.info().recovery * pace,
         };
-        Some(Piece { figure, body, is, like, stuff, grip, force: k, at, iron: ends, fist, haft, holds })
+        Some(Piece { figure, body, is, like, stuff, grip, force: k, at, iron: ends, fist, haft, strikes, swings, holds })
     }
     /// Which place of a fire along it every slot is at: along its iron, or along the far half of what has none.
     pub(crate) fn along(&self) -> Vec<u8> {
@@ -185,6 +199,13 @@ impl Piece {
     /// Whether it goes end first.
     pub fn thrusts(&self) -> bool { self.like == Weapon::Spear }
     pub fn force(&self) -> Force { self.force }
+    /// Whether it is so heavy that a second hand on it helps.
+    pub fn wants_both_hands(&self) -> bool { self.swings > BOTH_HANDS }
+    /// The share of its time that a blow takes with both hands on it. It gets no quicker than what one hand still manages.
+    pub(crate) fn eased(&self) -> f32 {
+        if !self.wants_both_hands() { return 1.; }
+        ((self.swings * HELPED).larger(BOTH_HANDS) / self.swings).power_of(PACE)
+    }
     /// What all of it weighs, in grains of stone, and what it strikes with.
     pub(crate) fn weighs(&self) -> (f32, Stuff) { (self.body.skin.iter().filter(|s| s.held).map(|s| s.stuff.weighs()).sum(), self.stuff) }
     /// Whether there is wood in it to burn through.
@@ -207,11 +228,12 @@ impl Piece {
     }
 }
 /// What it is called, by what it looks like: nobody asks whose it was.
-fn words(iron: f32, haft: bool, head: (f32, f32), long: f32, k: Force, thrust: bool) -> (&'static str, &'static str) {
+fn words(iron: f32, haft: bool, head: (f32, f32), long: f32, k: Force, thrust: bool, hook: bool) -> (&'static str, &'static str) {
     match () {
         _ if iron == 0. && !haft => ("A bare hilt", "There is no blade to it. It is better than a fist."),
         _ if iron == 0. && long > POLE => ("A bare shaft", "Long, light, and it has no head."),
         _ if iron == 0. => ("A stick", "It is quick, and that is all."),
+        _ if thrust && hook => ("A bill", "Long, and thrust like a spear. There is a hook on it as well."),
         _ if thrust => ("A spear", "It was somebody else's. Long reach, narrow thrust."),
         _ if k.blunt > HAMMERS && k.weight < HEAVY => ("A broken haft", "There is a little iron at the end of it."),
         _ if k.blunt > HAMMERS && haft => ("A maul", "Slow and heavy. It does not cut, and iron feels it."),
@@ -375,16 +397,18 @@ impl World {
             (piece, wear)
         };
         let sent = self.sends(piece.figure, 2);
+        let (v, spin) = crate::lost::hurled::leaves(&piece, sent.v);
         let (s, c) = self.player.face.sine_cosine();
-        let turn = R(V(0., 0., 1.), V(s, -c, 0.), V(c, s, 0.));
-        let parts = lying(piece.figure, piece.grip, turn);
+        // It points the way it goes, with its flat upright.
+        let (side, on) = (V(s, -c, 0.), v.norm());
+        let parts = lying(piece.figure, piece.grip, R(side.cross(on), side, on));
         let (x, y) = sent.at;
         let at = (self.player.x, self.player.y);
-        let seat = self.seated();
+        let (seat, thrower) = (self.seated(), self.party.feet());
         let k = self.lost.len();
-        self.throws_piece(piece.figure, piece.body, parts, V(x, y, sent.h), (sent.v.0, sent.v.1), Some(Wear { laid: true, ..wear }));
+        self.throws_piece(piece.figure, piece.body, parts, V(x, y, sent.h), (v.0, v.1), Some(Wear { laid: true, ..wear }));
         let release = self.lost.get_mut(k).and_then(|l| {
-            (l.v, l.spin) = (sent.v, sent.spin);
+            (l.v, l.spin, l.owner) = (v, spin, thrower);
             hand.filter(|_| w != Weapon::Found).map(|hand| crate::wield::WeaponLay { seat, hand, weapon: w, loose: l.id })
         });
         if let Some(release) = release { self.events.push(release.thrown(at)); }

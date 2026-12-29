@@ -58,12 +58,33 @@ fn the_edge_is_where_the_wound_is() {
         let on = |v: V| (v.1 / v.0 * tuning::contact::SEEN, v.2 / v.0 * tuning::contact::SEEN);
         let edge: Vec<(f32, f32)> = (2..=9).map(|k| on(at + turn.go(V(0., 0., k as f32 * 0.1)))).collect();
         let ((s, c), (up, flat)) = ((p.face + p.swing.lean.0).sin_cos(), (pitch + p.swing.lean.1).sin_cos());
-        let eye = V(p.x, p.y, tuning::EYE_H - 0.1);
+        let eye = V(p.x, p.y, p.eyes());
         let seen = |v: V| { let d = v - eye; let x = d.dot(V(c * flat, s * flat, up)); (d.dot(V(-s, c, 0.)) / x, d.dot(V(-c * up, -s * up, flat)) / x) };
         let near = gone(&w.mobs[0]).iter().map(|v| { let q = seen(*v); edge.iter().map(|e| (e.0 - q.0).hypot(e.1 - q.1)).fold(f32::MAX, f32::min) }).fold(f32::MAX, f32::min);
         println!("clad {clad}, {far} off at {pitch}: {near:.3} from the edge, at {u:.3}");
         assert!(near < 0.08, "clad {clad}, {far} off at {pitch}: the nearest place that went is {near} from the edge");
     } }
+}
+/// The point goes in on the line one looks along, from where the camera stands, whether one stands up or bends low.
+#[test]
+fn the_eye_that_aims_is_the_eye_that_sees() {
+    for low in [false, true] {
+        let mut w = before(1.2, 0., guard(false));
+        (w.mobs[0].hp, w.mobs[0].max_hp) = (90, 90);
+        w.player.weapons.push(Weapon::Spear);
+        assert!(w.equip_in(gem_core::wield::Hand::Right, Weapon::Spear).is_empty());
+        wait_for_grip(&mut w);
+        if low { (w.player.motion.low, w.player.motion.bend) = (true, 1.); }
+        let eyes = w.player.eyes();
+        assert_eq!(eyes < tuning::EYE_H, low);
+        // At the same chest from either height.
+        let pitch = ((1. - eyes) / 1.2).atan();
+        strikes(&mut w, pitch, |w| w.events.iter().any(|e| e.kind == Ev::Hit));
+        let g = gone(&w.mobs[0]);
+        assert!(!g.is_empty(), "nothing went, low {low}");
+        let over = g.iter().map(|v| v.2 - (eyes + pitch.tan() * (w.player.x - v.0))).sum::<f32>() / g.len() as f32;
+        assert!(over.abs() < 0.05, "low {low}: the hole is {over} over the line of sight");
+    }
 }
 #[test]
 fn whoever_is_struck_stops_with_the_blade_and_nothing_else_does() {
@@ -195,6 +216,35 @@ fn a_point_must_be_lowered_to_strike_a_rat() {
     }
 }
 
+/// One light thrust at a guard who stands so far off and so many degrees to the right of the sight: whether it struck.
+fn thrust_strikes(weapon: Weapon, far: f32, right: f32) -> bool {
+    let mut w = before(far, -right.to_radians(), guard(false));
+    w.player.weapons.push(weapon);
+    assert!(w.equip_in(gem_core::wield::Hand::Right, weapon).is_empty());
+    wait_for_grip(&mut w);
+    w.events.clear();
+    let mut hit = false;
+    strikes(&mut w, -0.1, |w| { hit |= w.events.iter().any(|e| e.kind == Ev::Hit); hit });
+    hit
+}
+
+/// The greatsword lands to the left of the sight. Until then it is drawn across whoever stands to the right of it.
+#[test]
+fn a_point_strikes_whoever_it_passes_through_on_its_way_out() {
+    assert!(thrust_strikes(Weapon::Greatsword, 1.7, 0.), "where it lands");
+    assert!(thrust_strikes(Weapon::Greatsword, 1.7, 20.), "and where it went through");
+    assert!(!thrust_strikes(Weapon::Greatsword, 1.7, 60.), "but nobody it was never near");
+}
+
+#[test]
+fn a_point_strikes_nobody_beyond_its_length() {
+    for weapon in [Weapon::Spear, Weapon::Greatsword, Weapon::Knife] {
+        for right in [-20., -10., 0., 10., 20.] {
+            assert!(!thrust_strikes(weapon, weapon.info().reach + 0.8, right), "{weapon:?} at {right} degrees");
+        }
+    }
+}
+
 #[test]
 fn the_point_can_clear_the_crate_and_stops_at_the_first_guard() {
     use gem_core::map::ThingKind;
@@ -254,7 +304,7 @@ fn the_guard_deflects_only_a_timed_attack_in_front() {
             if !early { for _ in 0..5 { w.step(&Input { aim, ..Input::default() }); } }
             let guard = &mut w.mobs[0];
             guard.set(Mode::Windup);
-            guard.t = 9.;
+            (guard.t, guard.since) = (9., 9.);
             w.step(&Input { aim, ..Input::default() });
             let caught = !early && !away;
             assert_eq!(w.player.lives == hearts, caught, "{hand:?}: early {early}, away {away}");
@@ -293,7 +343,8 @@ fn holding_the_other_button_commits_once_unless_a_shield_is_ready() {
 fn the_drawn_blow_survives_an_exact_save() {
     let mut w = before(1.3, 0., guard(false));
     let aim = Some(w.player.face);
-    for _ in 0..24 { w.step(&Input { combat: true, attack: true, aim, ..Input::default() }); }
+    // The last of the hold steps to the right, and so the cut comes from there.
+    for n in 0..24 { w.step(&Input { combat: true, attack: true, aim, my: if n == 23 { -1. } else { 0. }, ..Input::default() }); }
     assert_eq!(w.player.act, Act::Charge);
     w.events.clear();
     let mut copy = World::save_unpack(&w.save_pack()).0.expect("the charge is in the save");
@@ -301,7 +352,10 @@ fn the_drawn_blow_survives_an_exact_save() {
         let input = Input { aim, ..Input::default() };
         w.step(&input);
         copy.step(&input);
-        if n == 0 { assert!(w.player.arms.charged() && copy.player.arms.charged()); }
+        if n == 0 {
+            assert!(w.player.arms.charged() && copy.player.arms.charged());
+            for w in [&w, &copy] { assert_eq!(w.player.blow_motion(Weapon::Sword), gem_matter::Act::Reap); }
+        }
         w.events.clear();
         copy.events.clear();
     }
@@ -330,6 +384,97 @@ fn charges(w: &mut World, pitch: f32) {
     assert_eq!(w.player.act, Act::Charge);
     w.step(&Input { aim, pitch, ..Input::default() });
     assert!(w.player.arms.charged());
+}
+
+/// Holds the blow of that hand to its full weight and lets it go. At the end of the hold one steps so far ahead and to the right, and looks so
+/// far round and up from where it was drawn.
+fn draws(w: &mut World, hand: gem_core::wield::Hand, aims: bool, (ahead, right): (f32, f32), (round, up): (f32, f32)) -> gem_matter::Act {
+    let main = hand == gem_core::wield::Hand::Right;
+    let face = w.player.face;
+    let (s, c) = face.sin_cos();
+    let hold = Input { combat: main, attack: main, offhand: !main, offhand_draw: !main, aim: aims.then_some(face), ..Input::default() };
+    w.step(&hold);
+    assert_eq!(w.player.act, Act::Charge, "{hand:?}");
+    while w.player.act_t < w.player.charge_time() { w.step(&hold); }
+    let aim = aims.then_some(face + round);
+    w.step(&Input { mx: ahead * c - right * s, my: ahead * s + right * c, aim, pitch: up, ..hold });
+    w.step(&Input { aim, pitch: up, ..Input::default() });
+    assert!(w.player.arms.charged() && w.player.weapon_hand() == hand);
+    w.player.blow_motion(w.player.weapon)
+}
+/// Somebody with that weapon in that hand and nobody before them.
+fn armed(weapon: Weapon, hand: gem_core::wield::Hand) -> World {
+    let mut w = before(1.3, 0., |_| {});
+    if !w.player.weapons.contains(&weapon) { w.player.weapons.push(weapon); }
+    assert!(w.equip_in(hand, weapon).is_empty());
+    for _ in 0..45 { w.step(&Input::default()); }
+    w
+}
+
+#[test]
+fn a_step_to_the_side_chooses_the_side_of_a_charged_cut() {
+    use gem_core::wield::Hand::{Left, Right};
+    use gem_matter::Act::{Charge, Fell, Reap, Stir};
+    // From the left, from the right and from above, as the player sees it. The left hand is the right one mirrored.
+    for (weapon, hand, from) in [(Weapon::Sword, Right, [Charge, Reap, Fell]), (Weapon::Sword, Left, [Reap, Charge, Fell]), (Weapon::Maul, Right, [Stir, Reap, Fell])] {
+        for (step, motion) in [((0., -1.), from[0]), ((0., 1.), from[1]), ((0.7, 0.7), from[1]), ((1., 0.), from[2]), ((0., 0.), Charge), ((-1., 0.), Charge)] {
+            let mut w = armed(weapon, hand);
+            assert_eq!(draws(&mut w, hand, true, step, (0., 0.)), motion, "{weapon:?} {hand:?} {step:?}");
+        }
+    }
+    // Whoever stands on the side it comes from is met first.
+    for (right, side) in [(-1., 6.4), (1., 5.6)] {
+        let mut w = before(1.4, 0., |w| {
+            w.lab_guard(9.5, 6.4, false);
+            w.lab_guard(9.8, 5.6, false);
+            for m in &mut w.mobs { m.set(Mode::Stagger); m.timer = 9.; m.face = 0.; }
+        });
+        let aim = Some(w.player.face);
+        for _ in 0..45 { w.step(&Input { aim, ..Input::default() }); }
+        w.events.clear();
+        draws(&mut w, Right, true, (0., right), (0., -0.25));
+        for _ in 0..60 {
+            if w.events.iter().any(|e| e.kind == Ev::Swing) { break; }
+            w.step(&Input { aim, pitch: -0.25, ..Input::default() });
+        }
+        let first = w.events.iter().find(|e| e.kind == Ev::Hit).expect("somebody is struck");
+        assert!((first.y - 6.) * (side - 6.) > 0., "stepping {right} meets {} first", first.y);
+    }
+}
+
+#[test]
+fn a_step_chooses_the_side_with_no_aim_given_too() {
+    use gem_core::wield::Hand::Right;
+    use gem_matter::Act::{Charge, Fell, Reap};
+    for (step, motion) in [((0., -1.), Charge), ((0., 1.), Reap), ((1., 0.), Fell)] {
+        let mut w = armed(Weapon::Sword, Right);
+        assert_eq!(draws(&mut w, Right, false, step, (0., 0.)), motion, "{step:?}");
+    }
+}
+
+#[test]
+fn a_turn_of_the_mouse_wins_over_the_step() {
+    use gem_core::wield::Hand::Right;
+    use gem_matter::Act::{Charge, Fell, Reap};
+    let ahead = (1., 0.);
+    for (step, turn, motion) in [(ahead, (-0.3, 0.), Charge), (ahead, (0.3, 0.), Reap), ((0., 1.), (-0.3, 0.), Charge), ((0., 1.), (0., 0.4), Fell),
+        // Too little of a turn to say anything, and a look down, which says nothing.
+        (ahead, (0.05, 0.), Fell), ((0., 1.), (0., -0.4), Reap)] {
+        let mut w = armed(Weapon::Sword, Right);
+        assert_eq!(draws(&mut w, Right, true, step, turn), motion, "{step:?} {turn:?}");
+    }
+}
+
+#[test]
+fn a_click_is_the_same_blow_wherever_one_steps() {
+    use gem_core::arsenal::Side;
+    for (mx, my) in [(0., 0.), (-1., 0.), (0., 1.), (0., -1.)] {
+        let mut w = armed(Weapon::Sword, gem_core::wield::Hand::Right);
+        let aim = Some(w.player.face);
+        for n in 0..4 { w.step(&Input { combat: n < 3, attack: n < 3, mx, my, aim, ..Input::default() }); }
+        assert_eq!(w.player.act, Act::Attack);
+        assert_eq!((w.player.blow_motion(Weapon::Sword), w.player.arms.drawn.side), (gem_matter::Act::Attack, Side::Own), "{mx} {my}");
+    }
 }
 
 #[test]
@@ -472,22 +617,25 @@ fn a_forged_or_committed_edge_only_chips_a_crate_it_reaches() {
 
 #[test]
 fn the_charged_edge_can_reach_a_farther_guard_first() {
-    let (first, last) = (6.4, 5.6);
     let mut w = before(1.4, 0., |w| {
-        w.lab_guard(9.5, first, false);
-        w.lab_guard(9.8, last, false);
+        w.lab_guard(9.5, 6.4, false);
+        w.lab_guard(9.8, 5.6, false);
         for m in &mut w.mobs { m.set(Mode::Stagger); m.timer = 9.; m.face = 0.; }
     });
     let (aim, pitch) = (Some(w.player.face), -0.25);
     for _ in 0..45 { w.step(&Input { aim, pitch, ..Input::default() }); }
+    // The guards have made room for one another before the swing.
+    let [farther, nearer] = [0, 1].map(|i| (w.mobs[i].x, w.mobs[i].y));
+    let reach = |(x, y): (f32, f32)| (x - w.player.x).hypot(y - w.player.y);
+    assert!(reach(farther) > reach(nearer));
     w.events.clear();
     charges(&mut w, pitch);
     for _ in 0..60 {
         w.step(&Input { aim, pitch, ..Input::default() });
         if w.events.iter().any(|e| e.kind == Ev::Swing) { break; }
     }
-    let order: Vec<_> = w.events.iter().filter(|e| e.kind == Ev::Hit).map(|e| e.y).collect();
-    assert_eq!(order, [first, last], "the right hand's charged cut goes across the farther guard first");
+    let order: Vec<_> = w.events.iter().filter(|e| e.kind == Ev::Hit).map(|e| (e.x, e.y)).collect();
+    assert_eq!(order, [farther, nearer], "the right hand's charged cut goes across the farther guard first");
 }
 
 /// Ready the last cut of a chain in empty air, so the first cuts never touch its target.
@@ -562,6 +710,8 @@ fn the_full_turn_can_meet_a_crate_behind_the_player() {
         let mut w = before_link(weapon, 3, Hand::Right);
         let id = w.floor.add_thing(ThingKind::Crate, w.player.x + 1.4, 6., 0).id;
         linked_cut(&mut w, Hand::Right, 0., 3);
+        // The weight of a maul goes on into the crate and sends it off, and then nothing is left there to stop it.
+        if weapon == Weapon::Maul { assert!(w.floor.things[id].gone, "the turn sends the rear crate off"); continue; }
         assert!(w.prop(id).is_some() && w.player.swing.met > 0., "{weapon:?}: the turn meets the rear crate and recoils ({:?})", w.player.swing);
     }
 }
@@ -633,4 +783,56 @@ fn the_spin_pivots_and_steps_through_a_mirrored_arc() {
         }
         assert!((arcs[0].0 + arcs[1].0).abs() < 0.05 && (arcs[0].1 + arcs[1].1).abs() < 0.02, "{weapon:?} {arcs:?}");
     }
+}
+
+/// The arm goes along with an edge, so it lands a little past the length of the weapon. Whoever it goes over there is struck.
+#[test]
+fn an_edge_lands_on_whoever_the_arm_brings_it_to() {
+    for (weapon, charged) in [(Weapon::Sword, false), (Weapon::Sword, true), (Weapon::Flail, false)] {
+        let struck = |far: f32| {
+            let mut w = before(far, 0., guard(false));
+            w.player.weapon = weapon;
+            if !w.player.weapons.contains(&weapon) { w.player.weapons.push(weapon); }
+            wait_for_grip(&mut w);
+            let hp = w.mobs[0].hp;
+            if charged { charges(&mut w, -0.1); }
+            strikes_on(&mut w, !charged, -0.1);
+            w.mobs[0].hp < hp
+        };
+        let reach = weapon.info().reach;
+        // Further off than the old measure to the middle of a body, and within what its grains allow.
+        assert!(struck(reach + 0.4), "{weapon:?}, charged {charged}, goes over somebody and leaves them whole");
+        assert!(!struck(reach + 1.2), "{weapon:?}, charged {charged}, strikes somebody it is too short for");
+    }
+}
+/// From above, a maul meets the tall one behind before the small one in front. Whoever it strikes alone, it strikes with somebody behind them.
+#[test]
+fn whoever_only_the_arm_reaches_is_no_shield_for_whoever_is_nearer() {
+    for weapon in [Weapon::Maul, Weapon::Sword, Weapon::Greatsword] {
+        let struck = |far: f32, behind: bool| {
+            let mut w = before(far, 0., |w| { w.lab_beast(MobKind::Gob, 9.5, 6.); if behind { w.lab_guard(8.7, 6., false); } });
+            w.player.weapon = weapon;
+            if !w.player.weapons.contains(&weapon) { w.player.weapons.push(weapon); }
+            wait_for_grip(&mut w);
+            let (id, hp) = (w.mobs[0].id, w.mobs[0].hp);
+            for n in 0..60 {
+                for m in &mut w.mobs { if m.mode != Mode::Dead { (m.mode, m.timer, m.face) = (Mode::Idle, 1., 0.); } }
+                w.step(&Input { attack: n == 0, aim: Some(w.player.face), pitch: -0.35, ..Input::default() });
+            }
+            w.mobs.iter().find(|m| m.id == id).is_none_or(|m| m.hp < hp)
+        };
+        let mut alone = 0;
+        // From where the one behind is further off than the weapon is long.
+        let least = weapon.info().reach - 0.4;
+        for far in (0..=10).map(|n| least + n as f32 * 0.05) {
+            if !struck(far, false) { continue; }
+            alone += 1;
+            assert!(struck(far, true), "{weapon:?} at {far:.2} passes over the one in front for the one behind");
+        }
+        assert!(alone > 3, "{weapon:?} strikes a small one at only {alone} distances");
+    }
+}
+fn strikes_on(w: &mut World, press: bool, pitch: f32) {
+    let aim = Some(w.player.face);
+    for n in 0..60 { w.step(&Input { attack: press && n == 0, aim, pitch, ..Input::default() }); }
 }

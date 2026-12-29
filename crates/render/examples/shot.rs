@@ -2,7 +2,8 @@
 //!
 //!   cargo run --release -p gem_render --example shot -- <out-dir> <scene>... [--size 1920x1080] [--seed 7] [--bench]
 //!
-//! Scenes are listed in `stage`. Refuses to draw on anything but a hardware adapter.
+//! Scenes are listed in `stage`. `door-tick`, `delver-corner`, `creature-current`, `creature-flight` and `creature-recoil` take pictures within one physics step.
+//! Refuses to draw on anything but the RTX 3090.
 
 use gem_core::map::{MobKind, RoomKind, ThingKind};
 use gem_core::*;
@@ -10,6 +11,13 @@ use gem_render::Renderer;
 use gem_ui::{Settings, UiFrame};
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
+
+#[path = "../tests/fixtures/creature_current.rs"]
+mod creature_current_fixture;
+#[path = "../tests/fixtures/creature_flight.rs"]
+mod creature_flight_fixture;
+#[path = "../tests/fixtures/creature_recoil.rs"]
+mod creature_recoil_fixture;
 
 /// Native wgpu futures are ready at once, or as soon as the driver answers.
 fn wait<T>(f: impl Future<Output = T>) -> T {
@@ -178,6 +186,156 @@ fn stage(name: &str, seed: u32) -> Option<World> {
     Some(w)
 }
 
+fn door_tick(r: &mut Renderer, out: &std::path::Path, seed: u32) {
+    use gem_core::doors::placement;
+    use gem_core::map::{Biome, OPAQUE};
+    use gem_core::tuning::DT;
+    use gem_matter::{V, yaw};
+
+    let mut setup = World::lab(seed);
+    setup.floor.rooms[0].biome = Biome::Timber;
+    setup.lab_leaf(9., 7.);
+    let door = &mut setup.floor.doors[0];
+    (door.barred, door.open) = (false, 0.66);
+    for (x, y) in door.tiles() {
+        setup.floor.flags[(y * setup.floor.w + x) as usize] &= !OPAQUE;
+    }
+    let mut w = World::lab_on(setup.floor);
+    w.mobs.clear();
+    let door = &w.floor.doors[0];
+    let (cx, cy) = door.center();
+    let from = door.open;
+    let (panel, face) = placement(&w.floor, door, from);
+    let edge = panel + yaw(face).go(V(0., -0.95, 0.));
+    // The guard is outside the opening trigger, near the free end as the leaf closes.
+    let id = w.lab_guard(edge.0 - 0.72, edge.1 + 0.2, false);
+    w.lab_shield(Some(id));
+    let guard = &mut w.mobs[0];
+    guard.set(Mode::Idle);
+    (guard.face, guard.since, guard.stuck) = (-0.65, 1., 9.);
+
+    let (x, y) = (cx - 0.9, cy - 3.2);
+    let view = View { yaw: (cy + 0.1 - y).atan2(cx - 0.85 - x), pitch: -0.12 };
+    let p = &mut w.player;
+    (p.x, p.y, p.px, p.py, p.face, p.stood) = (x, y, x, y, view.yaw, (x, y));
+    let ui = UiFrame::default();
+    let settings = Settings { calm: true, flashes: false, bob: false, ..Default::default() };
+    // Settle the camera and prime the renderer's left bracket without advancing the simulation.
+    for _ in 0..25 { r.frame(Some(&w), view, 1., 1. / 15., &[], &ui, &settings).expect("the bracket before the tick"); }
+    let time = w.time;
+    w.step(&Input::default());
+    let to = w.floor.doors[0].open;
+    assert!((w.time - time - DT).abs() < 1e-6, "the fixture advances one simulation tick");
+    assert!((0. ..from).contains(&to), "the Timber leaf closes during the tick: {from} -> {to}");
+    assert_eq!(w.door_open_before_step(0), Some(from), "the picture uses the accepted tick");
+    assert!(w.mobs[0].guards(), "the guard still holds the shield raised");
+
+    std::fs::create_dir_all(out).expect("the capture directory");
+    for (phase, alpha) in [("00", 0.), ("50", 0.5), ("100", 1.)] {
+        r.frame(Some(&w), view, alpha, 0., &[], &ui, &settings).expect("a sub-tick picture");
+        save(&out.join(format!("door-tick-{phase}.png")), r.read_pixels());
+    }
+    println!("door-tick: leaf {from:.4} -> {to:.4}, phases 0, 0.5, 1 | {}", r.info());
+}
+
+fn delver_corner(r: &mut Renderer, out: &std::path::Path) {
+    use gem_core::map::{Floor, OPAQUE, SOLID, TENDED, Tile};
+    use gem_core::nav::bumps_at;
+    use gem_core::tuning::{DT, FOOTING, PLAYER_R};
+
+    // The pinned blocked corner from delver_path_tests, with its masonry and light ready to draw.
+    let mut floor = Floor::lab(5);
+    let obstacle = floor.idx(6.5, 6.5);
+    floor.tiles[obstacle] = Tile::Wall;
+    floor.flags[obstacle] = SOLID | OPAQUE;
+    floor.walls.plots = gem_core::bond::plots(&floor);
+    let lamp = floor.add_thing(ThingKind::Brazier, 8.5, 8.5, 0);
+    (lamp.on, lamp.state) = (true, TENDED);
+    let blocked: Vec<_> = floor.flags.iter().map(|g| g & SOLID != 0).collect();
+    let mut w = World::lab_on(floor);
+    w.mobs.clear();
+
+    let (from, elbow, to) = ((7.21, 7.35), (7.35, 7.35), (7.35, 7.21));
+    let view = View { yaw: -3. * std::f32::consts::FRAC_PI_4, pitch: -0.9 };
+    let p = &mut w.player;
+    (p.x, p.y, p.px, p.py, p.face, p.stood) = (from.0, from.1, from.0, from.1, view.yaw, from);
+    let speed = 0.14 / (DT * (1. - FOOTING * DT));
+    (p.vx, p.vy) = (speed, -speed);
+
+    let ui = UiFrame::default();
+    let settings = Settings { calm: true, flashes: false, bob: false, fov: 100., ..Default::default() };
+    for _ in 0..25 { r.frame(Some(&w), view, 1., 1. / 15., &[], &ui, &settings).expect("the corner before the tick"); }
+    let time = w.time;
+    w.step(&Input::default());
+    assert!((w.time - time - DT).abs() < 1e-6, "the fixture advances one simulation tick");
+    let stops = |(x, y)| bumps_at(&w.floor, (x, y, w.player.z), PLAYER_R, w.player.headroom(), &blocked);
+    let chord = ((from.0 + to.0) * 0.5, (from.1 + to.1) * 0.5);
+    assert!(stops(chord), "the old interpolation cuts through the blocked corner at {chord:?}");
+
+    std::fs::create_dir_all(out).expect("the capture directory");
+    for (phase, alpha, expected) in [("00", 0., from), ("50", 0.5, elbow), ("100", 1., to)] {
+        let at = w.drawn_delver_xy(w.seated(), alpha);
+        assert!((at.0 - expected.0).hypot(at.1 - expected.1) < 1e-5 && !stops(at), "at alpha {alpha}, drew {at:?} instead of the clear {expected:?}");
+        r.frame(Some(&w), view, alpha, 0., &[], &ui, &settings).expect("a sub-tick corner picture");
+        save(&out.join(format!("delver-corner-{phase}.png")), r.read_pixels());
+    }
+    println!("delver-corner: {from:?} through {elbow:?} to {to:?}, phases 0, 0.5, 1 | {}", r.info());
+}
+
+fn creature_current(r: &mut Renderer, out: &std::path::Path) {
+    let (mut world, view) = creature_current_fixture::stage();
+    let ui = UiFrame::default();
+    let settings = Settings { calm: true, flashes: false, bob: false, ..Default::default() };
+    for _ in 0..25 {
+        r.frame(Some(&world), view, 1., 1. / 15., &[], &ui, &settings).expect("the creature before the tick");
+    }
+    let path = creature_current_fixture::advance(&mut world);
+    creature_current_fixture::check(&world, path);
+
+    std::fs::create_dir_all(out).expect("the capture directory");
+    for (phase, alpha) in [("00", 0.), ("25", 0.25), ("50", 0.5), ("75", 0.75), ("100", 1.)] {
+        r.frame(Some(&world), view, alpha, 0., &[], &ui, &settings).expect("a sub-tick creature picture");
+        save(&out.join(format!("creature-current-{phase}.png")), r.read_pixels());
+    }
+    println!("creature-current: {:?} through {:?} to {:?} | {}", path[0], path[1], path[2], r.info());
+}
+
+fn creature_flight(r: &mut Renderer, out: &std::path::Path) {
+    let (mut world, view) = creature_flight_fixture::stage(false);
+    let ui = UiFrame::default();
+    let settings = Settings { calm: true, flashes: false, bob: false, ..Default::default() };
+    for _ in 0..25 {
+        r.frame(Some(&world), view, 1., 1. / 15., &[], &ui, &settings).expect("the creatures before the tick");
+    }
+    let path = creature_flight_fixture::advance(&mut world, false);
+    let [before, after] = creature_flight_fixture::check(&world, false, path);
+
+    std::fs::create_dir_all(out).expect("the capture directory");
+    for (phase, alpha) in [("start", 0.), ("approach", before), ("push", after), ("end", 1.)] {
+        r.frame(Some(&world), view, alpha, 0., &[], &ui, &settings).expect("a sub-tick knockback picture");
+        save(&out.join(format!("creature-flight-{phase}.png")), r.read_pixels());
+    }
+    println!("creature-flight: approach at {before:.4} and push at {after:.4} | {}", r.info());
+}
+
+fn creature_recoil(r: &mut Renderer, out: &std::path::Path) {
+    let (mut world, view) = creature_recoil_fixture::stage();
+    let ui = UiFrame::default();
+    let settings = Settings { calm: true, flashes: false, bob: false, ..Default::default() };
+    for _ in 0..25 {
+        r.frame(Some(&world), view, 1., 1. / 15., &[], &ui, &settings).expect("the guard before the tick");
+    }
+    let path = creature_recoil_fixture::advance(&mut world);
+    let [flight, recoil] = creature_recoil_fixture::check(&world, path);
+
+    std::fs::create_dir_all(out).expect("the capture directory");
+    for (phase, alpha) in [("start", 0.), ("flight", flight), ("recoil", recoil), ("end", 1.)] {
+        r.frame(Some(&world), view, alpha, 0., &[], &ui, &settings).expect("a sub-tick recoil picture");
+        save(&out.join(format!("creature-recoil-{phase}.png")), r.read_pixels());
+    }
+    println!("creature-recoil: flight at {flight:.4} and recoil at {recoil:.4} | {}", r.info());
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let value = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
@@ -190,12 +348,40 @@ fn main() {
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
     desc.backends = backend;
     if bench { desc.flags = wgpu::InstanceFlags::empty(); }
+    if cfg!(target_os = "linux") && backend == wgpu::Backends::VULKAN {
+        desc.flags |= wgpu::InstanceFlags::ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER;
+    }
     let instance = wgpu::Instance::new(desc);
     let mut r = wait(Renderer::new(&instance, None, w, h, (1, 1, &[255; 4]))).unwrap();
     assert!(r.info().contains("RTX 3090"), "only the RTX 3090 may draw this: {}", r.info());
     let (ui, settings) = (UiFrame::default(), Settings::default());
     let scenes: Vec<&String> = args[1..].iter().take_while(|a| !a.starts_with("--")).collect();
     for name in scenes {
+        if name == "door-tick" {
+            r = r.afresh(w, h);
+            door_tick(&mut r, &out, seed);
+            continue;
+        }
+        if name == "delver-corner" {
+            r = r.afresh(w, h);
+            delver_corner(&mut r, &out);
+            continue;
+        }
+        if name == "creature-current" {
+            r = r.afresh(w, h);
+            creature_current(&mut r, &out);
+            continue;
+        }
+        if name == "creature-flight" {
+            r = r.afresh(w, h);
+            creature_flight(&mut r, &out);
+            continue;
+        }
+        if name == "creature-recoil" {
+            r = r.afresh(w, h);
+            creature_recoil(&mut r, &out);
+            continue;
+        }
         let mut world = stage(name, seed);
         let pitch = value("--pitch").map_or(0., |s| s.parse().unwrap());
         let view = world.as_ref().map_or(View::default(), |w| View { yaw: w.player.face, pitch });

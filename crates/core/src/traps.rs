@@ -255,7 +255,8 @@ impl World {
         let place = |k: usize| parts[slots[k].part as usize].put(slots[k].at);
         let food = |k: usize| { let (q, s) = (place(k), self.prop(i).map_or(Some(slots[k].stuff), |p| p.body.skin[k].held.then_some(p.body.skin[k].stuff))?); let by = self.pools.at(q.0, q.1)?.0; (meet(by, s) == Some((Meet::Eat, true))).then_some((k, by, s)) };
         let start = turn as usize * 31;
-        let eaten: Vec<(usize, Stuff, Stuff)> = (0..n.min(600)).filter_map(|k| food((start + k * 7919) % n)).take(EATS).collect();
+        let mut eaten: Vec<(usize, Stuff, Stuff)> = (0..n.min(600)).filter_map(|k| food((start + k * 7919) % n)).take(EATS).collect();
+        eaten.retain(|e| self.acid_bites(x, y, e.1, 1) > 0);
         if let Some((_, by, s)) = eaten.first().copied() {
             let mut p = self.unprop(i);
             let to = self.within(x, y);

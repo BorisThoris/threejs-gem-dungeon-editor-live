@@ -144,15 +144,17 @@ fn what_holds_the_bed_can_be_killed() {
     assert!(alive.0 == 0 && burnt.0 > 1 && soured.0 > 1);
 }
 
-/// Where nobody does anything no wall is any other after some minutes, and nothing of one is written down.
+/// Where nobody does anything no wall is any other after some minutes, and nothing is written down but those that were torn from the start.
 #[test]
 fn a_floor_left_alone_keeps_its_walls() {
     for seed in [3, 7, 11] {
         let mut w = World::new(seed, Delver::ALL[0]);
         w.mobs.clear();
+        let lies = |w: &World| w.floor.walls.of.iter().map(|t| (t.x, t.y, t.blocks.iter().map(|b| (b.key, b.there, b.sound().to_bits())).collect::<Vec<_>>())).collect::<Vec<_>>();
+        let was = lies(&w);
         wait(&mut w, 120.);
         println!("seed {seed}: {} kept, {} cells with traces", kept(&w), w.traces.cells.len());
-        assert_eq!(kept(&w), 0, "{seed}");
+        assert!(lies(&w) == was, "seed {seed}: {} walls kept, {} before, or a stone of one is another", kept(&w), was.len());
     }
 }
 

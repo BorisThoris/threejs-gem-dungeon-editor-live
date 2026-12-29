@@ -94,7 +94,8 @@ fn a_solid_stops_only_its_sector() {
     let mut w = bay(Greatsword);
     tap(&mut w); tap(&mut w); tap(&mut w);
     until(&mut w,3);
-    w.floor.add_thing(ThingKind::Crate,9.5,7.5,0);
+    // As high as the blade goes: a turn at this height passes over a crate.
+    w.floor.add_thing(ThingKind::Pillar,9.5,7.5,0);
     guard(&mut w,9.5,6.7); guard(&mut w,8.3,8.5); guard(&mut w,10.7,8.5);
     let hp = w.mobs[0].hp;
     land(&mut w);
@@ -126,7 +127,8 @@ fn a_wall_ends_the_chain() {
 #[test]
 fn one_inscription_for_the_entire_circle() {
     let mut w = bay(Greatsword);
-    let mut m = Make::roll(52,1,Greatsword);
+    // Of iron: gem carries no mark to the edge.
+    let mut m = (52..).map(|k| Make::roll(k,1,Greatsword)).find(|m| m.material() == gem_matter::Stuff::Iron).unwrap();
     m.set_enchant(1);
     w.player.loot.put(Greatsword,m);
     w.player.ether = 80.;

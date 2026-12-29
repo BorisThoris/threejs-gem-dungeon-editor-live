@@ -171,6 +171,7 @@ impl World {
     /// What goes off at a point pushes `reach` far where nothing is in its way.
     pub fn shove(&self, x: f32, y: f32, reach: f32) -> Shove {
         let f = &self.floor;
+        if f.courtyard_ward(x, y) { return Shove { at: (x, y), w: f.w, reach, felt: vec![] }; }
         let mid = |i: i32| ((i % f.w) as f32 + 0.5, (i / f.w) as f32 + 0.5);
         let mut felt = vec![Felt { tile: f.idx(x, y) as i32, from: (x, y), before: 0., left: 1., far: 0., ends: false }];
         // The nearest first. There are never more than a few dozen, so they are simply looked through.
@@ -184,6 +185,7 @@ impl World {
             for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                 let to = me.tile + dx + dy * f.w;
                 if to < 0 || to as usize >= f.flags.len() { continue; }
+                if f.courtyard_ward_tile(to as usize) { continue; }
                 let (p, here) = (mid(to), mid(me.tile));
                 let ends = !self.airy(to as usize);
                 let straight = ends || crate::nav::clear(f, me.from.0, me.from.1, p.0, p.1, false);

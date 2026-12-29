@@ -203,7 +203,8 @@ fn nobody_is_carried_off_against_their_will() {
             if !w.wades(x, y) { continue; }
             // But for right where a river comes down on their head: from there it throws them out.
             if w.streams.falls.iter().any(|l| l.weighs() > gem_core::tuning::stream::BEATS && { let (a, b) = l.lands(); (a - x).abs() < 1.1 && (b - y).abs() < 1.6 }) { continue; }
-            (w.player.x, w.player.y) = (x, y);
+            // At rest: what speed they had from the last place would carry them here.
+            w.lab_stand(x, y);
             for _ in 0..20 { w.step(&Input { mx: -r.dir.0, my: -r.dir.1, ..Default::default() }); }
             let gone = (w.player.x - x) * r.dir.0 + (w.player.y - y) * r.dir.1;
             assert!(gone < 0.05, "{gone} down at {x},{y}, where it runs {}", r.speed);

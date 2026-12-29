@@ -1,7 +1,7 @@
 //! Options: one list, one line of plain words about whatever is lit.
 
 use crate::draw::*;
-use crate::hud::{bar, keycap, pad_button, pad_glyph, pad_width};
+use crate::hud::{MOUSE, bar, keycap, pad_button, pad_glyph, pad_width};
 use crate::icons::Icon;
 use crate::nav::Id;
 use crate::sheet::Nine;
@@ -15,25 +15,27 @@ const ROW: f32 = 17.;
 impl Bind {
     /// What the options call it.
     pub fn name(self) -> &'static str {
-        ["Walk forward", "Walk back", "Walk left", "Walk right", "Run", "Interact", "Attack or use held item", "Kick", "Raise or lower the lantern", "Bar a door", "Mark this room", "Drop a key, or your plates", "Open inventory", "Belt, first", "Belt, second", "Belt, third", "Belt, fourth", "Next weapon", "Work ether: tap to use, hold to change", "Heavy move", "Quick action", "Use left hand", "Throw held weapon", "Jump or grab rope", "Crouch or slide", "Guard: tap to parry, hold for a special", "Throw belt item: hold for force", "Draw or stow left weapon", "Draw or stow back weapon", "Draw or stow right weapon", "Stow weapons"][self as usize]
+        ["Walk forward", "Walk back", "Walk left", "Walk right", "Run", "Interact: hold for big weapons", "Right hand: attack, or use item", "Kick", "Raise or lower the lantern", "Bar a door", "Mark this room", "Drop: a key, or gear in use", "Satchel: open, or hold to put on", "Belt, first", "Belt, second", "Belt, third", "Belt, fourth", "Next weapon", "Work ether: hold to change power", "Heavy move: also draws a bow", "Quick action: see Arms and runes", "Left hand: attack", "Throw held weapon", "Jump or grab rope", "Crouch or slide", "Guard: parry, or hold for special", "Throw belt item: hold for force", "Draw or stow left weapon", "Draw or stow back weapon", "Draw or stow right weapon", "Stow weapons"][self as usize]
     }
+    /// The same in a sentence, without what is said of how it is used.
+    pub fn called(self) -> &'static str { self.name().split(':').next().unwrap_or_default() }
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Row { Head(&'static str), Slide(Id), Switch(Id), Scale, Wounds, Quality, Key(usize), Reset, Sharp, Prefer, Rate, Words }
-const ROWS: [Row; 63] = [
+enum Row { Head(&'static str), Slide(Id), Switch(Id), Scale, Wounds, Quality, Key(usize), Reset, Sharp, Prefer, Rate, Mouse(usize), Words }
+const ROWS: [Row; 66] = [
     Row::Head("Sound"), Row::Slide(0), Row::Slide(1), Row::Words, Row::Switch(2),
     Row::Head("Sight"), Row::Switch(14), Row::Slide(10), Row::Switch(11), Row::Switch(15), Row::Switch(3), Row::Switch(4), Row::Switch(5), Row::Scale, Row::Switch(7),
     Row::Sharp, Row::Quality, Row::Prefer, Row::Rate,
-    Row::Head("Hands"), Row::Slide(12), Row::Switch(13), Row::Switch(8), Row::Switch(9), Row::Switch(24), Row::Slide(25),
+    Row::Head("Hands"), Row::Slide(12), Row::Switch(13), Row::Switch(8), Row::Switch(9), Row::Switch(24), Row::Slide(25), Row::Switch(26),
     Row::Head("Harm"), Row::Wounds,
-    Row::Head("Keys"), Row::Key(0), Row::Key(1), Row::Key(2), Row::Key(3), Row::Key(4), Row::Key(5), Row::Key(6), Row::Key(Bind::Guard as usize), Row::Key(7), Row::Key(8), Row::Key(9), Row::Key(10), Row::Key(11), Row::Key(12), Row::Key(13), Row::Key(14), Row::Key(15), Row::Key(16), Row::Key(17), Row::Key(18), Row::Key(19), Row::Key(20), Row::Key(21), Row::Key(22), Row::Key(23), Row::Key(24), Row::Key(Bind::ThrowItem as usize),
+    Row::Head("Keys"), Row::Mouse(0), Row::Mouse(1), Row::Key(0), Row::Key(1), Row::Key(2), Row::Key(3), Row::Key(4), Row::Key(5), Row::Key(6), Row::Key(Bind::Guard as usize), Row::Key(7), Row::Key(8), Row::Key(9), Row::Key(10), Row::Key(11), Row::Key(12), Row::Key(13), Row::Key(14), Row::Key(15), Row::Key(16), Row::Key(17), Row::Key(18), Row::Key(19), Row::Key(20), Row::Key(21), Row::Key(22), Row::Key(23), Row::Key(24), Row::Key(Bind::ThrowItem as usize),
     Row::Key(Bind::LeftWeapon as usize), Row::Key(Bind::BackWeapon as usize), Row::Key(Bind::RightWeapon as usize), Row::Key(Bind::Sheath as usize),
     Row::Switch(22), Row::Switch(23),
     Row::Reset,
 ];
 /// Name, and what it does, by id.
-const WORDS: [(&str, &str); 26] = [
+const WORDS: [(&str, &str); 27] = [
     ("Volume", "Everything you hear."),
     ("Music", "What plays under the dark."),
     ("Captions", "Writes out the sounds that matter, and where they came from."),
@@ -57,10 +59,19 @@ const WORDS: [(&str, &str); 26] = [
     ("Prefer", "What Automatic keeps to. Smooth: all the screen can show. Sharp: every pixel."),
     ("Frame rate", "Screen is even and never torn. A number is a limit. Unlimited may tear and runs hot."),
     ("Bow draw is a switch", "Use Heavy once to draw, again to loose. Off means hold."),
-    ("Help with aim", "Off keeps pad and touch on the point you chose, even near a foe."),
+    ("Help with aim", "On bends the aim of pad and touch a little towards a foe. Off leaves it where you point."),
     ("Left-handed touch", "Put combat on the left and movement on the right."),
     ("Stick dead zone", "Raise it to stop drift or lower it for smaller stick movements."),
+    ("Fewer buttons", "Interact also bars the door you face. Next weapon ends on empty hands. The old ones still work."),
 ];
+/// What the smaller set of buttons does without. Those buttons go on working, and only their rows are not shown.
+const SPARED: [Bind; 2] = [Bind::Bar, Bind::Sheath];
+fn spared(row: &Row) -> bool { matches!(row, Row::Key(i) if SPARED.contains(&Bind::ALL[*i])) }
+
+/// What a button of the mouse is called, and what it does. These two lines only tell: neither can be changed.
+fn mouse_words(i: usize) -> (&'static str, &'static str) {
+    (["Left mouse button", "Right mouse button"][i], MOUSE[i].1.called())
+}
 
 /// Where a key ends, from the right: they stand in a column, but clear of the button beside them.
 fn beside(p: crate::hud::PadButton) -> f32 { (pad_width(p) + 5.).max(24.) }
@@ -78,7 +89,8 @@ impl Ui {
         let view = r(room.x, room.y, room.w - 6., room.h - 3.);
         let height = |row: &Row| match row { Row::Head(_) => 20., Row::Reset => bh + 11., _ => row_h };
         // In a browser the page says when to draw.
-        let rows = || ROWS.iter().filter(|r| ctx.can_exit || **r != Row::Rate);
+        let simple = s.simple;
+        let rows = || ROWS.iter().filter(|r| (ctx.can_exit || **r != Row::Rate) && !(simple && spared(r)));
         let full: f32 = rows().map(height).sum::<f32>() + 4.;
         let off = self.scrolled(ctx, view, full);
         pen.clip = Some(view.moved(0., pen.dy));
@@ -98,6 +110,12 @@ impl Ui {
             };
             match *row {
                 Row::Head(name) => if shown { pen.line(at.moved(4., 3.), Al::Left, name, GOLD, On::Shade); let w = pen.width(name); pen.rect(r(at.x + w + 12., at.y + 13., at.w - w - 18., 1.), fade(GOLD, 0.3)); },
+                Row::Mouse(i) => if shown {
+                    let (name, does) = mouse_words(i);
+                    pen.line(r(at.x + 14., at.y, right.x - at.x - 16., at.h), Al::Left, name, TEXT, On::Shade);
+                    pen.icon(MOUSE[i].0, right.right() - 9., right.y + 3.);
+                    pen.line(r(right.x, right.y, right.w - 14., right.h), Al::Right, does, DIM, On::Shade);
+                },
                 Row::Slide(id) => {
                     let hit = begin(self, pen, id, WORDS[id as usize].0, true);
                     let track = r(right.x, right.y + 5., right.w - 30., 7.);
@@ -121,7 +139,7 @@ impl Ui {
                 }
                 Row::Switch(id) => {
                     let hit = begin(self, pen, id, WORDS[id as usize].0, true);
-                    let v = match id { 2 => &mut s.captions, 3 => &mut s.shake, 4 => &mut s.flashes, 5 => &mut s.high_contrast, 7 => &mut s.fullscreen, 8 => &mut s.toggle_sprint, 11 => &mut s.bob, 14 => &mut s.calm, 15 => &mut s.marks, 13 => &mut s.invert_y, 22 => &mut s.toggle_heavy, 23 => &mut s.assist, 24 => &mut s.left_touch, _ => &mut s.touch_controls };
+                    let v = match id { 2 => &mut s.captions, 3 => &mut s.shake, 4 => &mut s.flashes, 5 => &mut s.high_contrast, 7 => &mut s.fullscreen, 8 => &mut s.toggle_sprint, 11 => &mut s.bob, 14 => &mut s.calm, 15 => &mut s.marks, 13 => &mut s.invert_y, 22 => &mut s.toggle_heavy, 23 => &mut s.assist, 24 => &mut s.left_touch, 26 => &mut s.simple, _ => &mut s.touch_controls };
                     if hit.go || (hit.by > 0 && !*v) || (hit.by < 0 && *v) { *v = !*v; self.nav.sounds.push(1); }
                     let v = *v;
                     if hit.on { about.push_str(WORDS[id as usize].1); }
@@ -187,7 +205,7 @@ impl Ui {
                     let hit = begin(self, pen, KEYS + i as Id, b.name(), false);
                     if self.accept(hit, true) { self.listen = Some(i); self.swapped.clear(); }
                     let waiting = self.listen == Some(i);
-                    if hit.on { about.push_str(if waiting { if ctx.device == Device::Pad { "Press the key you want. Your way back keeps the old one." } else { "Press the key you want. Esc keeps the old one." } } else { "Pick this, then press a key. A key already in use trades places." }); }
+                    if hit.on { about.push_str(if waiting { if ctx.device == Device::Pad { "Press the key you want. Your way back keeps the old one." } else { "Press the key you want. Esc keeps the old one." } } else if ctx.device == Device::Pad { "Only the key changes. The buttons of a pad stay as they are." } else { "Pick this, then press a key. A key already in use trades places." }); }
                     if !shown { continue; }
                     let p = pad_button(b);
                     let px = right.right() - pad_width(p);
@@ -221,7 +239,7 @@ impl Ui {
             let old = s.keys[i];
             if let Some(j) = s.keys.iter().position(|&o| o == k && k != 0).filter(|&j| j != i) {
                 s.keys[j] = old;
-                self.swapped = format!("{} now has {}.", Bind::ALL[j].name(), (ctx.key_name)(old));
+                self.swapped = format!("{} now has {}.", Bind::ALL[j].called(), (ctx.key_name)(old));
             }
             s.keys[i] = k;
             self.nav.sounds.push(1);
@@ -233,3 +251,16 @@ impl Ui {
 #[cfg(test)]
 #[test]
 fn a_key_stands_clear_of_the_button_beside_it() { for b in Bind::ALL { assert!(beside(pad_button(b)) >= pad_width(pad_button(b)) + 5., "{b:?}"); } }
+#[cfg(test)]
+#[test]
+fn the_mouse_buttons_are_listed_with_the_keys() {
+    let keys = ROWS.iter().position(|r| *r == Row::Head("Keys")).unwrap();
+    assert!(ROWS[keys + 1] == Row::Mouse(0) && ROWS[keys + 2] == Row::Mouse(1) && matches!(ROWS[keys + 3], Row::Key(_)));
+    assert_eq!([0, 1].map(|i| (MOUSE[i].0, mouse_words(i))), [(Icon::MouseL, ("Left mouse button", "Right hand")), (Icon::MouseR, ("Right mouse button", "Guard"))]);
+}
+#[cfg(test)]
+#[test]
+fn fewer_buttons_hide_the_two_rows_they_spare() {
+    let hidden: Vec<Bind> = ROWS.iter().filter(|r| spared(r)).map(|r| if let Row::Key(i) = r { Bind::ALL[*i] } else { unreachable!() }).collect();
+    assert_eq!(hidden, SPARED);
+}

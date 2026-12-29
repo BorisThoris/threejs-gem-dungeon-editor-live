@@ -48,6 +48,8 @@ impl Loot {
         true
     }
     pub(crate) fn take(&mut self, w: Weapon) -> Option<Make> { self.fitted[w as usize].take() }
+    /// Another stands in for the make of `w`, or the first is put back.
+    pub(crate) fn lends(&mut self, w: Weapon, made: &mut Option<Make>) { std::mem::swap(&mut self.fitted[w as usize], made); }
     pub(crate) fn unpack_find(&mut self, w: Weapon, mark: u32) -> Option<Make> {
         if !self.choose(w, mark) { return None; }
         let q = self.offer.take()?;
@@ -92,6 +94,7 @@ impl Player {
     pub fn handling(&self) -> Stats { self.shown(self.weapon).map_or_else(Stats::default, |m| m.in_hand(self.weapon, self)) }
     pub fn working_arm(&self) -> WeaponInfo {
         let mut i = *self.holds();
+        if let Some(k) = self.found().filter(|_| self.helping_hand()) { i.windup *= k.eased(); i.recovery *= k.eased(); }
         let swing = crate::tuning::arms::follow(self.weapon, self.arms.beat);
         if let Some((_, start, end, reach, arc, damage, _)) = swing {
             (i.windup, i.recovery, i.reach, i.arc, i.damage) = (start, end, reach, arc, damage);
@@ -282,7 +285,9 @@ mod tests {
             let m = Make::roll(230, 3, a);
             w.drop_make(m,9.5,8.5);
             let id = w.lost.last().unwrap().id;
-            for _ in 0..100 { w.step(&Input::default()); }
+            // What is long goes over before it lies, and has so long for that.
+            let most = ((crate::tuning::hurled::SETTLES + 1.) / crate::tuning::DT) as usize;
+            for n in 0..most { if n >= 100 && w.lost.iter().any(|l| l.id == id && l.rests) { break; } w.step(&Input::default()); }
             w.audit().unwrap();
             let l = w.lost.iter().find(|l| l.id == id).unwrap();
             assert!(l.rests, "{a:?}");

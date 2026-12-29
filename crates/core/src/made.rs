@@ -147,7 +147,7 @@ impl Floor {
                 for x in left + 1..left + wide {
                     let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
                     let distance = (px - ax).hypotenuse(py - ay);
-                    if distance > 4. || (px - center).abs() < 2. || self.room_of(px, py) != Spot::Yard as i32 || !self.under_sky(px, py) { continue; }
+                    if distance > 4. || (px - center).abs() < 2. || self.room_of(px, py) != Spot::Yard as i32 || !self.under_sky(px, py) || self.courtyard_ward(px, py) { continue; }
                     if self.things.iter().any(|t| !t.gone && (px - t.x).hypotenuse(py - t.y) < 1.15)
                         || heaps.iter().any(|pile| (px - pile.x).hypotenuse(py - pile.y) < 2.5) { continue; }
                     let score = distance + 2.4 * dice(self.seed ^ (n as u32 + 101), x, y);

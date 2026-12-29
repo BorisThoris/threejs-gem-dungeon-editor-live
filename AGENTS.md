@@ -47,6 +47,11 @@ Run `npm run build:policy` after changing build tooling. Keep verification manua
 
 Read the [Ether world master prompt](docs/ETHER-WORLD-MASTER-PROMPT.md) before changing world generation, terrain structure, or material interactions that cross systems.
 
+## What is to be done
+
+`npm run tasks -- next` names the best open tasks that touch none of the files somebody is working on. `show ID` is the whole brief, `take ID --owner NAME` holds it,
+`done ID` closes it. The tasks are `docs/tasks/*.json`. `npm run test:compare` runs the same tests in two checkouts and says only what differs.
+
 ## Skills
 
 What is done here again and again is written down step by step, with what goes wrong, in `.claude/skills/<name>/SKILL.md`. Claude and
@@ -56,6 +61,7 @@ Codex list them by themselves (Codex through the link `.agents/skills`); anybody
 - `look-at-game`: seeing something without a window, before and after, and reporting in pictures.
 - `add-stuff`, `add-furniture`, `add-creature`, `add-room`: putting something new in, and what the compiler does not ask for.
 - `why-in-lab`: finding out why something happened, or did not.
+- `weapon-feel`: measuring, filming and changing what a weapon does, all of them side by side. `npm run rig` asks everything at once.
 - `judge-balance`: whether the game is still fair and fast enough after a change.
 - `merge-branch`: joining a long-lived branch, and what goes wrong without a word.
 - `check-web`: proving that the web version builds and plays, and how big it is.

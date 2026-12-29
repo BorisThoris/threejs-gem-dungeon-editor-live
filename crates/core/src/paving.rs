@@ -714,6 +714,10 @@ impl Floor {
     pub(crate) fn paving_recess(&self, tile: usize, x: f32, y: f32, roof: bool) -> f32 {
         let cuts = self.walls.paving_cut(tile, roof);
         let pierced = if roof { self.walls.roof_grain_cut(tile) } else { &[] };
+        Self::recess(cuts, pierced, x, y)
+    }
+    /// The same for whoever has the cuts of that tile to hand.
+    pub(crate) fn recess(cuts: &[[i32; 3]], pierced: &[[i32; 3]], x: f32, y: f32) -> f32 {
         if cuts.is_empty() && pierced.is_empty() { return 0.; }
         let (u, v) = ((x * TILE as f32).floor() as i32, (y * TILE as f32).floor() as i32);
         let mut depth = Self::paving_depth(cuts, u, v);
@@ -812,7 +816,7 @@ impl crate::World {
     pub(crate) fn chip_roof_shot(&mut self, hit: crate::pieces::RoofHit, way: gem_matter::V, damage: i32) -> bool {
         use crate::ether::{Grain, Mind};
         use gem_matter::GRAIN;
-        if damage <= 0 { return false; }
+        if damage <= 0 || self.floor.courtyard_ward_tile(hit.tile) { return false; }
         let [u, v, h] = hit.grain;
         let [x, y, z] = [(u as f32 + 0.5) * GRAIN, (v as f32 + 0.5) * GRAIN,
             self.floor.roof_was(hit.tile) + (h as f32 + 0.5) * GRAIN];
@@ -925,6 +929,7 @@ impl crate::World {
         let f = &self.floor;
         if !f.inside(x, y) { return removed; }
         let i = (y * f.w + x) as usize;
+        if f.courtyard_ward_tile(i) { return removed; }
         let yard = !roof && f.yard_paving(i);
         let loose = !roof && f.heaps.on(i);
         if f.steps_in(i).is_some() || f.lining_at(i).is_some()

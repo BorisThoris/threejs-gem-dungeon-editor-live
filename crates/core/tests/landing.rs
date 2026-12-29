@@ -38,10 +38,13 @@ fn before(w: &mut World, i: usize) {
     step(w, Input::default());
 }
 fn uses(w: &mut World, k: ThingKind) { let i = at(w, k); before(w, i); assert!(w.prompt.as_ref().is_some_and(|p| p.ok), "{k:?}: {:?}", w.prompt); step(w, Input { use_: true, ..Default::default() }); step(w, Input::default()); }
+/// Walks through the middle of the lower door, from inside: whoever stands in the doorway holds the leaf.
 fn leaves(w: &mut World) {
-    let (x, y) = w.floor.doors[w.landing.below].center();
-    put(w, x, y);
-    for _ in 0..60 { step(w, Input::default()); if !w.landing_waits() { return; } }
+    let d = &w.floor.doors[w.landing.below];
+    let ((x, y), across, from) = (d.center(), d.across, w.floor.start);
+    let (dx, dy) = if across { ((from.0 - x).signum(), 0.) } else { (0., (from.1 - y).signum()) };
+    put(w, x + dx * 1.6, y + dy * 1.6);
+    for _ in 0..60 { step(w, Input { mx: -dx, my: -dy, ..Default::default() }); if !w.landing_waits() { return; } }
     panic!("seed {}: the door does not open", w.seed);
 }
 

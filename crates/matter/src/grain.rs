@@ -157,8 +157,10 @@ async fn sculpted_at(f: Figure, limbs: bool) -> Blueprint {
         let gi = group as usize;
         let g = &m.groups[gi];
         let list = [group];
+        // The heads that can go on one haft stand in the same place: none of them hides grains of another.
+        if f == Figure::Wrought { faces.fill(V::default()); }
         // Who can cover or shade it at all.
-        let near: Vec<u16> = all.iter().copied().filter(|&o| (!limbs || zone(o) == zone(group)) && (balls[o as usize].0 - balls[gi].0).len() < balls[o as usize].1 + balls[gi].1 + 0.45).collect();
+        let near: Vec<u16> = all.iter().copied().filter(|&o| (!limbs || zone(o) == zone(group)) && (f != Figure::Wrought || o == group) && (balls[o as usize].0 - balls[gi].0).len() < balls[o as usize].1 + balls[gi].1 + 0.45).collect();
         // What it wears throws no shade on it: it may be gone.
         let bare: Vec<u16> = near.iter().copied().filter(|&o| !m.worn(o)).collect();
         let solid = stuff_of(m.prims[g.from].mat.ramp).unwrap_or(Stuff::Ash);
@@ -217,18 +219,19 @@ async fn sculpted_at(f: Figure, limbs: bool) -> Blueprint {
     let wide = spots.iter().fold((0f32, 0f32), |a, p| (a.0.larger(p.1.abs()), a.1.larger(p.2)));
     breath().await;
     let bigs: Vec<f32> = slots.iter().map(|s| s.big).collect();
-    let near = neighbours(&spots, &plate, gap, &bigs).await;
+    let near = if f == Figure::Wrought { crate::wrought::tied(&spots, &slots, gap).await } else { neighbours(&spots, &plate, gap, &bigs).await };
     let turned: Vec<crate::R> = m.prims.iter().flat_map(|p| std::iter::repeat_n(p.r, parts_of(&p.shape))).collect();
     let faces: Vec<V> = slots.iter().map(|s| turned[s.part as usize].go(s.normal)).collect();
     let of: Vec<Option<u16>> = slots.iter().map(|s| (!s.core).then_some(s.part)).collect();
-    let thin = if near_eye { crate::thin::all(&of) } else { crate::thin::thin(&spots, &faces, &of, gap).await };
+    let thin = if near_eye || f == Figure::Wrought { crate::thin::all(&of) } else { crate::thin::thin(&spots, &faces, &of, gap).await };
     // It is kept for good, so it keeps no room to grow in.
     slots.shrink_to_fit();
     Blueprint { plan: Plan { slots, parts, size: (wide.0 * 2. * k, wide.1 * k), grain, flame, near, thin, of: vec![], sections: vec![] }, rest }
 }
 
 /// The same all the way through: broken, it shows more of itself and not that it was a shell.
-pub fn solid(f: Figure) -> bool { matches!(f, Figure::Pillar | Figure::Statue | Figure::Post | Figure::Slab | Figure::Oak | Figure::Oak1 | Figure::Oak2 | Figure::Pine | Figure::Pine1 | Figure::Birch | Figure::Birch1 | Figure::Stump | Figure::Log | Figure::Block | Figure::Boulder | Figure::Fallen | Figure::Lode | Figure::Gland | Figure::Roundstone) || crate::roots::is_run(f) }
+pub fn solid(f: Figure) -> bool { matches!(f, Figure::Pillar | Figure::Statue | Figure::Post | Figure::Slab | Figure::Oak | Figure::Oak1 | Figure::Oak2 | Figure::Pine | Figure::Pine1 | Figure::Birch | Figure::Birch1 | Figure::Stump | Figure::Log | Figure::Block | Figure::Boulder | Figure::Fallen | Figure::Lode | Figure::Gland | Figure::Roundstone
+    | Figure::Slime | Figure::Gob) || crate::roots::is_run(f) }
 /// How much further apart the grains inside are than those on the face: near enough to be neighbours.
 const CORE: f32 = 1.68;
 /// Grains inside what is solid, in even rows shifted by half, coloured as stone is where nobody has touched it.

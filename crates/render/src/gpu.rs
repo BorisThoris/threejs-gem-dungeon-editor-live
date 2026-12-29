@@ -40,7 +40,7 @@ pub const PICTURE: TextureFormat = TextureFormat::Rgba8Unorm;
 
 macro_rules! wgsl { ($($f:literal),+) => { concat!($(include_str!(concat!("shaders/", $f, ".wgsl")), "\n"),+) } }
 /// Name, source, and the entry points a pipeline uses; the tests translate the same list to GLSL.
-pub const SHADERS: [(&str, &str); 19] = [
+pub const SHADERS: [(&str, &str); 20] = [
     ("level", wgsl!("common", "weather", "level", "land", "rock", "dug")), ("light", wgsl!("common", "high_floor", "reach", "light")), ("compose", wgsl!("common", "roof", "compose")),
     ("fx", wgsl!("common", "high_floor", "reach", "fx")), ("bloom", wgsl!("common", "bloom")), ("final", wgsl!("common", "final")), ("ui", wgsl!("common", "ui")), ("hand", wgsl!("common", "hand")), ("window", wgsl!("common", "window")), ("grain", wgsl!("common", "grain")),
     ("grass", wgsl!("common", "grass")), ("air", wgsl!("common", "high_floor", "reach", "air")), ("hole", wgsl!("common", "hole")),
@@ -49,10 +49,11 @@ pub const SHADERS: [(&str, &str); 19] = [
     ("light low", wgsl!("common", "level_floor", "reach", "light")), ("fx low", wgsl!("common", "level_floor", "reach", "fx")),
     ("air low", wgsl!("common", "level_floor", "reach", "air")),
     ("stream", wgsl!("common", "stream")),
+    ("ether plane", wgsl!("common", "ether_plane")),
 ];
 /// From here on they are made late (`Gpu::late`): what puts the picture together where there is a sky, which is long, and then all
 /// that walks to a lamp (`reach.wgsl`), for floors without great heights: `Gpu::low`; and water that runs.
-const ABOVE: usize = SHADERS.len() - 5;
+const ABOVE: usize = SHADERS.len() - 6;
 /// The programs that not every floor is drawn with, and that of the hands, which are not there at the title (`Renderer::prepare`).
 /// What draws open country is one of them, and what draws caves, though their text is that of "level".
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -60,17 +61,18 @@ pub enum Late { ComposeAbove, LightLow, FxLow, AirLow, Land, Hand, Cave, /// Run
     Stream, Fall, Soak, Pour, Heave, /// Puts the picture together where there is no sky.
     Compose, /// The ground over a room, and what falls out of it.
     Dug, /// Ribs and bosses of stone.
-    Box }
+    Box, /// What is between two shores.
+    Plane }
 impl Late {
-    pub const ALL: [Late; 15] = [Late::ComposeAbove, Late::LightLow, Late::FxLow, Late::AirLow, Late::Land, Late::Hand, Late::Cave, Late::Stream, Late::Fall, Late::Soak, Late::Pour, Late::Heave, Late::Compose, Late::Dug, Late::Box];
-    /// `Dug` is asked for by whoever knows that there is ground over a room. Whether a floor with a sky over it, with great heights, with a cave, with a stream, or with ribs of stone, is drawn with this one once it is there.
-    pub fn wanted(self, sky: bool, high: bool, dug: bool, runs: bool, ribs: bool) -> bool { match self { Late::Box => ribs, Late::Hand => true, Late::Stream | Late::Fall | Late::Soak | Late::Pour | Late::Heave => runs, Late::ComposeAbove | Late::Land => sky, Late::Cave => dug, Late::Dug => false, Late::Compose => !sky, _ => !high } }
+    pub const ALL: [Late; 16] = [Late::ComposeAbove, Late::LightLow, Late::FxLow, Late::AirLow, Late::Land, Late::Hand, Late::Cave, Late::Stream, Late::Fall, Late::Soak, Late::Pour, Late::Heave, Late::Compose, Late::Dug, Late::Box, Late::Plane];
+    /// `Dug` is asked for by whoever knows that there is ground over a room, and `Plane` by a crossing. Whether a floor with a sky over it, with great heights, with a cave, with a stream, or with ribs of stone, is drawn with this one once it is there.
+    pub fn wanted(self, sky: bool, high: bool, dug: bool, runs: bool, ribs: bool) -> bool { match self { Late::Box => ribs, Late::Hand => true, Late::Stream | Late::Fall | Late::Soak | Late::Pour | Late::Heave => runs, Late::ComposeAbove | Late::Land => sky, Late::Cave => dug, Late::Dug | Late::Plane => false, Late::Compose => !sky, _ => !high } }
     /// Whether it is made while the title stands, if the yard comes next: what is long enough to be worth standing still for there.
     pub fn on_title(self) -> bool { matches!(self, Late::ComposeAbove | Late::Land) }
     /// What walks to a lamp on floors without great heights only. Nobody waits for it: see `Gpu::low`.
     pub fn low(self) -> bool { matches!(self, Late::LightLow | Late::FxLow | Late::AirLow) }
     /// The place of its text in `SHADERS`.
-    pub fn place(self) -> usize { match self { Late::Land | Late::Cave | Late::Dug | Late::Box => 0, Late::Hand => HAND, Late::Compose => 2, Late::Stream | Late::Fall | Late::Soak | Late::Pour | Late::Heave => SHADERS.len() - 1, _ => ABOVE + self as usize } }
+    pub fn place(self) -> usize { match self { Late::Land | Late::Cave | Late::Dug | Late::Box => 0, Late::Hand => HAND, Late::Compose => 2, Late::Stream | Late::Fall | Late::Soak | Late::Pour | Late::Heave => SHADERS.len() - 2, Late::Plane => SHADERS.len() - 1, _ => ABOVE + self as usize } }
 }
 
 /// Likewise one of those that pour ether, which look after themselves.
@@ -349,7 +351,7 @@ impl Gpu {
                 Late::Cave => laying(d, layout, m, "fs_cave"),
                 Late::Dug => laying(d, layout, m, "fs_dug"),
                 Late::Box => laying(d, layout, m, "fs_box"),
-                Late::ComposeAbove | Late::Compose => composing(d, layout, SHADERS[which.place()].0, m, self.hdr),
+                Late::ComposeAbove | Late::Compose | Late::Plane => composing(d, layout, SHADERS[which.place()].0, m, self.hdr),
                 Late::LightLow => lamps(d, layout, "light", m, self.hdr),
                 Late::FxLow => effects(d, layout, m, self.hdr),
                 Late::AirLow => lamps(d, layout, "air lamp", m, self.hdr),

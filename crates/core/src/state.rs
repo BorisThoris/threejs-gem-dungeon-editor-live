@@ -69,8 +69,8 @@ pub struct Player {
 }
 pack!(Player {
     x, y, px, py, vx, vy, z, pz, vz, stood, face, moving, sprinting, act, act_t, ready_at, kick_at, sent_by_friend, weapon, weapons, lives, max_lives, safe_until, gems, keys, kits, charges, ether,
-    blade_lit_until, oil, lamp_up, raise, sees, gear, items, gaps, slots, known, relics, swift_until, mire_until, gloom_until, ill, mends, room, exposure, owed, starved, craft, wounds, limbs, arms, loot, swing, wield,
-} item_use { using } traversal { motion });
+    blade_lit_until, oil, lamp_up, raise, sees, gear, items, gaps, slots, known, relics, swift_until, mire_until, gloom_until, ill, mends, room, exposure, owed, craft, wounds, limbs, arms, loot, swing, wield,
+} item_use { using } traversal { motion } gifts { starved });
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Mode { #[default] Idle, Wander, Seek, Chase, Windup, Attack, Stagger, Flee, Sleep, Rise, Away, Down, Kneel, Dead, Carry }
@@ -106,13 +106,19 @@ pub struct Mob {
     pub lungs: crate::smoke::Lungs,
     /// How far a push still takes it, in tiles; and how it holds itself after a blow, until it is up again. See `tumble`.
     pub slips: (f32, f32), /// How fast it flies, tiles a second, off its feet. See `kick`.
-    pub flung: (f32, f32), pub limp: Option<Box<crate::tumble::Limp>>, /// For how long a blow still sticks in it.
+    pub flung: (f32, f32),
+    /// Speed earned by the last deliberate step after room and crowd constraints, in tiles a second.
+    pub drive: (f32, f32), pub limp: Option<Box<crate::tumble::Limp>>, /// For how long a blow still sticks in it.
     pub stuck: f32,
+    /// The other piece of what it was, if it makes for one.
+    pub rejoin: crate::beings::rejoin::Rejoin,
+    /// The lumps it is made of, while they are not where the figure has them.
+    pub clump: Option<Box<crate::clump::Clump>>,
 }
 pack!(Mob {
     id, kind, x, y, px, py, h, z, pz, vz, stood, face, mode, t, hp, max_hp, moving, hurt_until, room, gone, v, clad, was, since, tx, ty, timer, wounds, flag, wits,
     maw, fed, soul, shield, lungs, slips, flung, limp, stuck,
-} body { body: Some(if *clad { gem_matter::Figure::Ironhand } else { crate::ether::figure(*kind) }) });
+} body { body: Some(if *clad { gem_matter::Figure::Ironhand } else { crate::ether::figure(*kind) }) } mob_drive { drive } mob_rejoin { rejoin } mob_clump { clump });
 
 /// One burning tile. Heat 0..1 is how tall the flame stands.
 #[derive(Clone, Copy, Debug, Default)]
@@ -198,8 +204,8 @@ pub struct World {
     pub building: crate::building::Building, pub pools: crate::wet::Pools, pub caldera: crate::caldera::Rock, pub icehouse: crate::icehouse::Ice, pub flesh: crate::gullet::Flesh, pub drift: crate::adrift::Drift, pub props: Vec<crate::props::Prop>, pub lost: Vec<crate::lost::Lost>, /// Loose things that have been moved, and how they lie.
     pub lying: Vec<crate::lying::Lies>, /// What a push has sent off whole, and what is still in it.
     pub bowled: Vec<crate::bowled::Bowled>, /// What is held back behind gates.
-    pub stores: Vec<crate::store::Store>, /// Rows of `gem_matter::MEETINGS` that have come about where the player could see it, a bit each.
-    pub met: u128, /// What stuffs and creatures have done in front of the player.
+    pub stores: Vec<crate::store::Store>, /// Which two stuffs have met where the player could see it.
+    pub met: gem_matter::bank::Pairs, /// What stuffs and creatures have done in front of the player.
     pub codex: crate::codex::Seen, /// What went down before the player did, and lies on the floor below.
     pub fallen: Vec<crate::ground::Fallen>, /// What grows, in cells like the pools'.
     pub growth: crate::wet::Pools, /// What creeps over the walls.
@@ -294,6 +300,16 @@ pub struct Event { pub kind: Ev, pub x: f32, pub y: f32, pub n: f32,
     /// for `Smash`, one more than the `Figure` that broke, and its n two more than what that was of), and whose they were.
     pub h: f32, pub cells: u64, pub mob: Option<MobKind> }
 impl Event {
+    /// A delver took shape at a courtyard stone on this step of the party.
+    pub fn crossed(step: u32, seat: usize, x: f32, y: f32) -> Self {
+        Self { kind: Ev::Crossed, x, y, h: 0.9, cells: (u64::from(step) << 32) | seat as u64, ..Default::default() }
+    }
+
+    /// The step and seat of a courtyard crossing, together as it was witnessed.
+    pub fn crossing(self) -> Option<(u32, usize)> {
+        (self.kind == Ev::Crossed).then_some(((self.cells >> 32) as u32, self.cells as u32 as usize))
+    }
+
     /// The seat and hand whose shield stopped the blow. Seat zero keeps the original hand markers.
     pub fn shield_block(self) -> Option<(usize, crate::wield::Hand)> {
         if self.kind != Ev::Blocked || self.mob.is_some() { return None; }
@@ -310,7 +326,24 @@ impl Event {
     pub fn parry(self) -> Option<(usize, crate::wield::Hand, Weapon)> {
         if self.kind != Ev::Parried { return None; }
         let weapon = Weapon::from_index((self.cells & 255) as usize)?;
-        Some(((self.cells >> 9) as usize, crate::wield::Hand::ALL[(self.cells >> 8 & 1) as usize], weapon))
+        Some(((self.cells >> 9 & 127) as usize, crate::wield::Hand::ALL[(self.cells >> 8 & 1) as usize], weapon))
+    }
+
+    const DARK: u64 = 1 << 16;
+
+    /// The two that met in a parry make no spark between them.
+    pub(crate) fn stays_dark(&mut self) { self.cells |= Self::DARK; }
+    pub fn parry_sparks(self) -> bool { self.kind == Ev::Parried && self.cells & Self::DARK == 0 }
+
+    /// A power that found something to work on, in whose seat, and whether a staff did it. Seat zero keeps the original marks.
+    pub(crate) fn worked(seat: usize, staff: bool, verb: usize, x: f32, y: f32) -> Self {
+        Self { kind: Ev::Worked, x, y, h: 0.4, n: verb as f32, cells: (seat as u64) << 1 | staff as u64, ..Default::default() }
+    }
+
+    /// The seat whose bare hand worked a power, and which. The strokes of a staff are not among them.
+    pub fn bare_power(self) -> Option<(usize, crate::powers::Verb)> {
+        if self.kind != Ev::Worked || self.cells & 1 != 0 { return None; }
+        Some(((self.cells >> 1) as usize, *crate::powers::Verb::ALL.get(self.n as usize)?))
     }
 
     const SHIELDED_HIT: u64 = 1 << 25;
@@ -453,7 +486,7 @@ pub enum Ev {
     Ratchet,
     /// A slime.
     Slosh,
-    /// Two stuffs have been brought together for the first time in this run. n: which of `MEETINGS`.
+    /// Two stuffs have been brought together for the first time in this run. n: which, as `Pair::number`.
     Tried,
     /// Thin ground cracks. n: how much of it is gone, 0 to 1. And then it goes; and somebody who went with it lands.
     GroundCracks,
@@ -574,11 +607,13 @@ pub enum Ev {
     IronHums,
     /// A carried torch or shield passes to the other hand.
     SupportPass,
+    /// A courtyard stone gathers a delver from Ether. cells: the party step and seat.
+    Crossed,
 }
 
 impl Ev {
     /// The number of event kinds, for tables indexed by the event.
-    pub const COUNT: usize = Self::SupportPass as usize + 1;
+    pub const COUNT: usize = Self::Crossed as usize + 1;
 }
 
 /// One step's worth of intent, filled in by the shell. The booleans past `sprint` are true for one step per press.

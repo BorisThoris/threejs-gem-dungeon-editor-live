@@ -164,7 +164,9 @@ mod tests {
         for seed in gem_asked::among(1..12) { for depth in 1..=6 {
             let f = Floor::generate(seed, depth, Default::default());
             let all = Stair::all(&f);
-            assert!(!all.is_empty(), "{seed} {depth}");
+            // The Crown's floor has none until it falls.
+            assert_eq!(all.len(), f.things.iter().filter(|t| t.kind == ThingKind::Stairs && !t.gone).count(), "{seed} {depth}");
+            assert!(!all.is_empty() || depth == gem_core::tuning::FLOORS + 1, "{seed} {depth}");
             for s in all {
                 let mut to = vec![];
                 s.build(0., 0, &mut to);

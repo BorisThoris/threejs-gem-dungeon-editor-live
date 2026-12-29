@@ -111,7 +111,7 @@ impl World {
         self.faces_char(x, y, r, by);
         for (c, d, p) in round(&self.traces, x, y, r) {
             let to = 300. * (1. - d / r) + 90. * (whim(c) - 0.5);
-            if to > self.traces.much[Trace::Char as usize][c] as f32 && self.floor.tile(p.0, p.1).open() && clear(&self.floor, x, y, p.0, p.1, false) {
+            if to > self.traces.much[Trace::Char as usize][c] as f32 && self.floor.tile(p.0, p.1).open() && !self.floor.courtyard_ward(p.0, p.1) && clear(&self.floor, x, y, p.0, p.1, false) {
                 self.traces.grow(Trace::Char, c, to, by);
                 self.traces.much[Trace::Damp as usize][c] = 0; }
         }

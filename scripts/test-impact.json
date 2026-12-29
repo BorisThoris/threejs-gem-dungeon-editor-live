@@ -19,6 +19,18 @@
     "paths": ["crates/core/src/road.rs", "crates/core/src/home.rs", "crates/game/src/game/road.rs"],
     "checks": ["land/the_crates_pay_for_the_road_even_after_the_gap_is_open", "land/either_lamp_marks_the_road_once_and_only_for_wood", "folk/the_road_signs_stay_up_but_the_wood_is_gone", "folk/the_road_is_remembered_on_either_machine_and_on_tape", "folk/only_the_one_who_paid_for_the_road_loses_wood"]
   },
+  "courtyard-inn": {
+    "paths": ["crates/core/src/courtyard_ward.rs", "crates/core/src/frame.rs", "crates/core/src/support.rs", "crates/core/src/picks.rs", "crates/core/src/whole.rs", "crates/core/src/sky.rs", "crates/core/src/snow.rs", "crates/core/src/roofs.rs"],
+    "checks": ["yard/the_inn_shelters_the_tally_and_keeps_the_crossing_clear", "yard/an_old_courtyard_gains_the_inn_after_its_own_things"]
+  },
+  "courtyard-barter": {
+    "paths": ["crates/core/src/barter.rs", "crates/core/src/share.rs", "crates/core/src/party/whole.rs"],
+    "checks": ["yard/the_two_handfuls_move_once_in_the_trade_the_recipient_reads", "yard/a_full_pouch_a_closed_visit_or_a_late_answer_leaves_both_handfuls_where_they_were"]
+  },
+  "courtyard-ward": {
+    "paths": ["crates/core/src/courtyard_ward.rs", "crates/core/src/flow.rs", "crates/core/src/smoke.rs", "crates/core/src/shove.rs", "crates/core/src/kick.rs", "crates/core/src/props.rs"],
+    "checks": ["yard/a_blast_cannot_break_the_courtyard_ward_but_the_yard_still_breaks", "yard/the_courtyard_ward_keeps_out_kicks_fire_spills_and_fumes"]
+  },
   "saves": {
     "paths": ["crates/core/src/save*.rs", "crates/core/src/pack*.rs", "crates/core/src/pack/*.rs", "crates/core/src/stays.rs", "crates/core/src/ways.rs"],
     "checks": ["save/what_hangs_in_the_air_is_kept", "fuzz/a_save_makes_nobody_who_could_not_be", "playthrough/a_checkpoint_brings_back_the_same_floor", "folk/specialists_keep_paid_work_and_hand_out_one_item_per_order", "garden/the_herb_bed_waits_while_the_yard_sleeps_and_brews_one_potion"]
@@ -107,6 +119,50 @@
     "paths": ["crates/matter/sheets/*.txt", "crates/core/src/beings*.rs", "crates/core/src/bench/*.rs"],
     "checks": ["sheets/a_wrong_sheet_changes_nothing_and_says_which_line", "sheets/fire_is_done_with_a_wick_sooner_than_with_bones"]
   },
+  "creature-footing": {
+    "paths": ["crates/core/src/stance.rs", "crates/core/src/minds.rs", "crates/core/src/mobs.rs", "crates/core/src/tumble.rs", "crates/core/src/tread.rs", "crates/core/tests/anatomy.rs", "crates/core/tests/minds.rs"],
+    "checks": ["anatomy/a_leg_less_is_a_limp_and_two_a_crawl", "anatomy/a_body_braces_on_the_grains_it_still_has", "minds/a_crawling_guard_has_to_turn_before_it_can_lunge", "minds/a_guard_cannot_finish_the_swing_of_a_hand_it_lost", "minds/losing_the_wings_in_a_dive_turns_it_into_a_fall", "tumble/somebody_who_is_falling_is_saved_as_they_fall"]
+  },
+  "creature-flight": {
+    "paths": ["crates/core/src/flight.rs", "crates/core/tests/flight.rs"],
+    "checks": ["flight/the_harriers_body_cannot_dive_through_a_wall", "flight/the_harrier_enters_below_the_ceiling", "flight/a_blast_drops_the_harrier_through_the_air_before_it_touches_down"]
+  },
+  "creature-thrust": {
+    "paths": ["crates/core/src/current_motion.rs", "crates/core/src/crowd_current.rs", "crates/core/src/mob_slide.rs", "crates/core/src/runes.rs", "crates/core/tests/runes.rs"],
+    "checks": ["runes/a_planted_thrust_pushes_a_peer_until_the_wall_takes_its_weight", "runes/a_planted_thrust_stops_at_the_stoats_nose"]
+  },
+  "creature-drive": {
+    "paths": ["crates/core/src/mobs.rs", "crates/core/src/kick.rs", "crates/core/src/tumble.rs", "crates/core/src/whole.rs", "crates/core/tests/kick.rs"],
+    "checks": ["kick/a_guard_running_into_the_boot_hits_harder_at_the_same_place", "kick/a_guard_pinned_at_the_wall_pushes_the_guard_in_front_back", "kick/a_rushing_guard_pushes_the_rat_it_catches_up_to"]
+  },
+  "kick-closing": {
+    "paths": ["crates/core/src/kick.rs", "crates/core/tests/kick.rs", "crates/core/tests/shields.rs"],
+    "checks": ["kick/a_kick_spends_only_the_speed_that_closes_on_its_target", "kick/a_kick_cannot_pass_a_retreating_guard_and_hit_the_wall_behind", "shields/an_iron_boot_needs_closing_speed_to_break_the_boards", "party/a_friend_takes_only_the_kicks_closing_speed"]
+  },
+  "kick-footing": {
+    "paths": ["crates/core/src/kick_footing.rs", "crates/core/src/kick.rs", "crates/core/src/falls.rs", "crates/core/src/flight_clock.rs", "crates/core/tests/kick.rs", "crates/core/tests/traps.rs"],
+    "checks": ["kick/the_same_guard_cannot_brace_with_the_deck_gone", "kick/the_guard_spends_its_footing_without_changing_the_kickers_recoil", "kick/the_foot_that_is_gone_cannot_brace_the_guard_to_that_side", "traps/a_guard_pushed_onto_spikes_is_bitten"]
+  },
+  "kick-shield": {
+    "paths": ["crates/core/src/kick_pose.rs", "crates/core/src/kick.rs", "crates/core/src/shields.rs", "crates/core/tests/shields.rs"],
+    "checks": ["shields/a_kick_drives_it_aside", "shields/a_kick_below_the_shield_leaves_it_raised", "shields/a_level_kick_can_pass_through_an_opening_in_a_raised_shield", "shields/a_hard_kick_damages_the_surface_it_reaches"]
+  },
+  "creature-knockback": {
+    "paths": ["crates/core/src/kick.rs", "crates/core/src/flight_clock.rs", "crates/core/src/current_motion.rs", "crates/core/src/crowd_current.rs", "crates/core/src/mob_slide.rs", "crates/core/tests/kick.rs"],
+    "checks": ["kick/a_thrown_stoat_meets_the_wall_at_its_nose", "kick/a_thrown_stoat_keeps_sliding_along_the_wall_it_grazes", "kick/a_stoat_hitting_stone_does_not_push_the_barrel_beside_it", "kick/a_thrown_rat_hits_the_rat_in_front_of_the_wall_first", "kick/a_wall_hurts_whoever_is_kicked_against_it", "kick/a_thrown_rat_can_pass_under_a_guard", "kick/a_rat_struck_midstep_moves_only_for_the_time_left", "kick/two_thrown_rats_meet_between_their_starting_places"]
+  },
+  "creature-recoil": {
+    "paths": ["crates/core/src/mob_path.rs", "crates/core/src/current_motion.rs", "crates/core/src/tumble.rs", "crates/core/tests/tumble.rs"],
+    "checks": ["tumble/a_rat_stepping_back_pushes_a_free_rat_but_cannot_crush_a_pinned_one"]
+  },
+  "creature-vertical-contact": {
+    "paths": ["crates/core/src/falls.rs", "crates/core/src/mob_slide.rs", "crates/core/src/mob_path.rs", "crates/core/src/wall_pose.rs", "crates/core/tests/falls.rs"],
+    "checks": ["falls/a_falling_guard_lands_on_a_raised_leaf_until_it_is_removed", "falls/a_falling_rat_can_clear_a_cut_through_a_crate", "falls/a_rising_rat_meets_the_ceiling_with_its_head"]
+  },
+  "creature-contact": {
+    "paths": ["crates/core/src/crowd.rs", "crates/core/src/crowd_turns.rs", "crates/core/src/crowd_mixed.rs", "crates/core/src/crowd_support.rs", "crates/core/src/delver_contact.rs", "crates/core/src/falls.rs", "crates/core/tests/falls.rs", "crates/core/src/masonry.rs", "crates/core/src/wall_pose.rs", "crates/core/src/blows/melee.rs", "crates/core/src/shields.rs", "crates/render/src/scene.rs", "crates/core/tests/kick.rs", "crates/core/tests/tumble.rs"],
+    "checks": ["tumble/a_swing_gives_at_the_wall", "tumble/the_room_stops_a_limb_at_the_door_leaf_as_it_swings", "tumble/the_room_holds_back_the_bones_of_a_living_guard", "minds/the_guard_can_only_wound_where_its_pick_goes", "minds/another_body_can_stop_a_guard_pick_once", "falls/a_falling_rat_lands_on_a_guard_then_falls_when_the_guard_leaves", "falls/a_falling_rat_can_land_on_a_body_that_has_come_to_rest", "falls/a_delver_can_land_on_a_guard_then_leap_from_its_pose", "falls/a_rat_can_land_on_the_delver_beneath_it_in_a_party", "falls/a_deck_stops_a_delver_above_a_creature", "kick/a_thrown_rat_can_pass_under_a_guard", "kick/a_rushing_guard_pushes_the_rat_it_catches_up_to", "kick/a_guard_pinned_at_the_wall_pushes_the_guard_in_front_back"]
+  },
   "kick": {
     "paths": ["crates/core/src/kick.rs", "crates/core/src/shards.rs", "crates/core/src/blow.rs", "crates/core/src/seen.rs", "crates/core/src/sim.rs", "crates/core/src/state.rs", "crates/core/src/tuning.rs", "crates/matter/src/hands.rs", "crates/render/src/camera.rs", "crates/render/src/fx.rs", "crates/render/src/hands.rs", "crates/audio/src/lib.rs", "crates/audio/src/mixer.rs", "crates/audio/src/patches.rs", "crates/audio/src/touch.rs"],
     "checks": ["kick/the_lighter_flies_and_the_heavier_sends_the_kicker_back", "kick/the_boot_winds_up_then_only_contacts_what_it_meets", "kick/someone_sent_flying_cannot_keep_winding_up_a_blow", "bowled/a_door_is_burst_by_kicks_and_the_kicker_is_thrown_back_by_one_that_holds", "party/a_friend_can_kick_you_off_the_gallery_but_the_fall_leaves_one_heart"]
@@ -121,7 +177,7 @@
   },
   "gun-handling": {
     "paths": ["crates/matter/src/guns.rs", "crates/matter/src/hands.rs", "crates/core/src/ball_line.rs", "crates/core/tests/wield.rs"],
-    "checks": ["arsenal/every_gun_fires_when_it_is_loaded_and_says_why_when_it_is_not", "arsenal/the_bailiff_pays_when_the_chamber_closes", "wield/a_gun_reports_the_muzzle_of_either_hand"]
+    "checks": ["arsenal/every_gun_fires_when_it_is_loaded_and_says_why_when_it_is_not", "arsenal/the_bailiff_pays_when_the_chamber_closes", "wield/a_gun_reports_the_muzzle_of_either_hand", "guns/powder_passes_over_the_heap_but_hits_what_is_in_it"]
   },
   "melee-contact": {
     "paths": ["crates/core/src/contact.rs", "crates/core/src/strokes.rs", "crates/core/src/arsenal.rs", "crates/core/src/sim.rs", "crates/core/src/wield.rs", "crates/core/tests/contact.rs", "crates/matter/src/hands.rs", "crates/matter/src/hands/tools.rs"],

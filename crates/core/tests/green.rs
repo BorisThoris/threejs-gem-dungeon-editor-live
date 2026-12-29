@@ -9,9 +9,10 @@ const FAIR: Weather = Weather { hour: 12., cloud: 0.1, rain: 0., snow: 0., mist:
 fn run(w: &mut World, secs: f32, i: Input) { for _ in 0..(secs * 60.) as u32 { w.step(&i); w.audit().unwrap(); } }
 fn grass(w: &World) -> f32 { (0..w.floor.h).flat_map(|y| (0..w.floor.w).map(move |x| (x, y))).map(|(x, y)| w.tuft(x as f32 + 0.5, y as f32 + 0.5).high).sum() }
 /// A tree with the player two steps south of it, looking at it, and as much open ground behind it as asked: by more rock it would lean on that.
+/// The ground a step to each side is open for as far as is asked at the least, for a tree does not come down in a straight line.
 fn before_a_tree(seed: u32, room: std::ops::Range<i32>) -> (World, usize) {
     let mut w = World::lab_grove(seed, FAIR);
-    let i = (0..w.floor.things.len()).find(|i| { let t = &w.floor.things[*i]; is_tree(t.kind) && t.y < 40. && room.contains(&(1..9).take_while(|k| w.floor.tile(t.x, t.y - *k as f32).open()).fold(0, |a, _| a + 1)) && gem_core::nav::clear(&w.floor, t.x, t.y + 0.8, t.x, t.y + 1.2, true) }).unwrap();
+    let i = (0..w.floor.things.len()).find(|i| { let t = &w.floor.things[*i]; is_tree(t.kind) && t.y < 40. && room.contains(&(1..9).take_while(|k| w.floor.tile(t.x, t.y - *k as f32).open()).fold(0, |a, _| a + 1)) && (1..=room.start).all(|k| [-1., 1.].iter().all(|side| w.floor.tile(t.x + side, t.y - k as f32).open())) && gem_core::nav::clear(&w.floor, t.x, t.y + 0.8, t.x, t.y + 1.2, true) }).unwrap();
     let (x, y) = (w.floor.things[i].x, w.floor.things[i].y);
     (w.player.x, w.player.y, w.player.face) = (x, y + 1.2, -std::f32::consts::FRAC_PI_2);
     (w, i)
@@ -103,10 +104,12 @@ fn a_slope_draws_a_falling_tree_down_it() {
         let up = w.floor.idx(x + 1., y);
         w.floor.ground[up] += rise;
         w.player.weapon = Weapon::ALL[0];
+        // At one height of the trunk, whatever height the eyes are at.
+        let pitch = ((1.25 - gem_core::tuning::EYE_H) / 1.2).atan();
         for _ in 0..60 {
             if trunk(&w).is_some_and(|t| t.0 >= 500) { break; }
-            w.step(&Input { attack: true, aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() });
-            run(&mut w, 1.2, Input::default());
+            w.step(&Input { attack: true, aim: Some(-std::f32::consts::FRAC_PI_2), pitch, ..Default::default() });
+            run(&mut w, 1.2, Input { pitch, ..Default::default() });
             (w.player.x, w.player.y, w.player.face) = (x, y + 1.2, -std::f32::consts::FRAC_PI_2);
         }
         run(&mut w, 6., Input::default());

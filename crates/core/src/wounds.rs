@@ -128,7 +128,7 @@ impl World {
     /// nothing wears off while it is still being added to.
     pub(crate) fn ails(&mut self, a: Ail, much: f32) {
         let k = self.bitten();
-        if k == 0. || self.phase != Phase::Play || much.is_nan() || much <= 0. { return; }
+        if k == 0. || self.phase != Phase::Play || self.under_courtyard_ward() || much.is_nan() || much <= 0. { return; }
         let had = self.player.wounds.of(a);
         let worse = if a == Ail::Burn && had > 0. { TENDER } else { 1. };
         let gear = &self.player.gear;
@@ -231,7 +231,7 @@ impl World {
     pub(crate) fn treatment(&self) -> Option<(Treatment, Prompt)> {
         let (p, w) = (&self.player, &self.player.wounds);
         let what = match w.binds()? { Ail::Arm => "arm", Ail::Leg => "leg", _ => "wound" };
-        let hung = self.floor.things.iter().filter(|t| !t.gone && (t.kind == ThingKind::Banner || t.kind == ThingKind::Bones && !t.on)).filter_map(|t| {
+        let hung = self.floor.things.iter().filter(|t| !t.gone && (t.kind == ThingKind::Banner || t.kind == ThingKind::Bones && !t.on) && !self.floor.courtyard_ward(t.x, t.y)).filter_map(|t| {
             let d = (t.x - p.x).hypotenuse(t.y - p.y);
             let ahead = d < 0.55 || crate::sim::angle_gap((t.y - p.y).arctangent2(t.x - p.x), p.face) < 1.1;
             (d < USE_REACH && ahead).then_some((d, t))

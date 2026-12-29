@@ -29,14 +29,18 @@ pub enum Ask { Exit, Settings, Sound(u8), Deed(Deed), /// Of the runs of two mac
     Score { day: u32, gems: i32, tape: String }, /// Go down into it: only the shell knows what day it is.
     Today, /// Into the lab with something a stranger made.
     Visit(usize), /// Of the party, for whoever knows the way to friends.
+    Market(gem_ui::market::MarketAction),
     Party(gem_ui::Party), /// Something for whoever is at the keyboard to copy.
     Print(String) }
 
 #[cfg(not(target_arch = "wasm32"))]
 mod party;
 mod road;
+mod channel;
 #[cfg(not(target_arch = "wasm32"))]
 pub use party::Together;
+#[cfg(not(target_arch = "wasm32"))]
+use party::LeftCourtyard;
 
 pub struct Game {
     #[cfg(feature = "diagnostics")] pub(crate) evidence: crate::diagnostics::Evidence,
@@ -44,6 +48,8 @@ pub struct Game {
     #[cfg(not(target_arch = "wasm32"))] pub party: Option<Box<Together>>,
     #[cfg(not(target_arch = "wasm32"))] parting: Option<(Box<dyn gem_link::Line>, f64, f64)>,
     #[cfg(not(target_arch = "wasm32"))] pub(crate) trace: Option<Box<crate::trace::Trace>>,
+    #[cfg(not(target_arch = "wasm32"))] crossing_home: Option<LeftCourtyard>,
+    plane: Option<Box<channel::Plane>>,
     pub world: Option<World>, pub ui: Ui, pub out: UiFrame, pub settings: Settings, pub records: Records, pub paused: bool,
     /// Everything that happened in this frame's steps.
     pub events: Vec<Event>, /// What is only heard, out of a hole.
@@ -72,6 +78,8 @@ pub struct Game {
     primary_down: bool,
     item_press: bool,
     opening_pack: bool,
+    /// In a party, the step by which everybody has had the press that opens the satchel.
+    #[cfg(not(target_arch = "wasm32"))] pack_by: Option<u32>,
     /// The run set aside for a visit to the practice yard.
     pub(crate) waiting: Option<Box<Game>>,
 }
@@ -79,12 +87,18 @@ pub struct Game {
 impl Game {
     pub fn new(atlas: &gem_art::Atlas, store: Store) -> Game { Self::from_ui(Ui::new(atlas), store) }
     fn from_ui(mut ui: Ui, store: Store) -> Game {
+        ui.channel.memento = store.get("courtyard-memento").trim().chars().take(78).collect();
         let saved = store.get("settings");
-        let mut settings = settings_from(&saved);
+        let (mut settings, moved) = settings_and_moved(&saved);
         // Somebody who has asked their machine to hold still has asked us too.
         #[cfg(target_arch = "wasm32")]
         if saved.is_empty() { settings.calm = web_sys::window().and_then(|w| w.match_media("(prefers-reduced-motion: reduce)").ok().flatten()).is_some_and(|m| m.matches()); }
         crate::keys::fill(&mut settings.keys);
+        // Once they are written as they are now, nothing has moved any more, and it is not said again.
+        if !moved.is_empty() {
+            ui.say(&moved.into_iter().map(|m| m.says()).collect::<Vec<_>>().join(" "));
+            store.put("settings", &settings_text(&settings));
+        }
         let saved = store.get("run");
         let kept = World::resume(&saved);
         if let Some(w) = &kept { ui.kept = format!("{}, {} {}", w.place().0, w.player.lives, if w.player.lives == 1 { "life" } else { "lives" }); }
@@ -113,7 +127,8 @@ impl Game {
         Game {
             #[cfg(feature = "diagnostics")] evidence: Default::default(),
             #[cfg(not(target_arch = "wasm32"))] party: None, #[cfg(not(target_arch = "wasm32"))] parting: None,
-            world: None, ui, out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], far: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
+            #[cfg(not(target_arch = "wasm32"))] crossing_home: None, #[cfg(not(target_arch = "wasm32"))] pack_by: None,
+            plane: None, world: None, ui, out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], far: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
             #[cfg(not(target_arch = "wasm32"))]
             trace: None,
             home, store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, writes: None, exact: false, hub: false, breaks: false, signs: 0, begins: None, dives: 0, taken: 0, lab: false, tools: Tools::default(),
@@ -292,7 +307,17 @@ impl Game {
         (self.due, self.since, self.below, self.writes) = (false, 0., !w.is_above(), w.save_begins());
     }
 
-    pub fn playing(&self) -> bool { self.world.is_some() && !self.paused && !self.ui.wants_pointer() }
+    pub fn playing(&self) -> bool {
+        if self.in_channel() { return !self.ui.wants_pointer(); }
+        self.world.is_some() && !self.paused && !self.ui.wants_pointer()
+    }
+
+    /// What the smaller set of buttons has to know of the world: whether Use would bar a door now, and whether the next weapon, or the
+    /// one before, is no weapon but empty hands.
+    pub fn fewer(&self) -> (bool, [bool; 2]) {
+        let Some(w) = self.world.as_ref().filter(|_| self.settings.simple && self.playing()) else { return Default::default() };
+        (!self.ui.channel.near && w.bars_ahead().is_some(), [false, true].map(|back| w.at_last_weapon(back)))
+    }
 
     pub fn frame(&mut self, dt: f32, hands: &Hands) {
         #[cfg(feature = "diagnostics")] self.evidence.begin();
@@ -302,6 +327,13 @@ impl Game {
         self.asks.clear();
         #[cfg(not(target_arch = "wasm32"))]
         self.party_lingers(dt);
+        let neutral;
+        let (dt, hands) = if self.in_channel() {
+            if self.frame_channel(dt, hands) { return; }
+            // A crossing can finish on the shared step the plane just advanced. Draw the new shore without a second step.
+            neutral = Hands { input: Input::default(), look: (0., 0.), press: Press::default(), ..*hands };
+            (0., &neutral)
+        } else { (dt, hands) };
         // The inspector writes to a world that has to stay what the others have.
         if self.lab || !self.untraced() { self.use_tools(); }
         let since = (self.tools.shown && self.tools.timed && self.may_look()).then(web_time::Instant::now);
@@ -309,16 +341,38 @@ impl Game {
         let worn = self.world.as_ref().is_some_and(|w| w.player.wears_satchel());
         let mut frame_hands = *hands;
         let packing_before = self.ui.packing();
-        if !packing_before && hands.input.use_ && !self.paused && self.world.as_ref().is_some_and(World::looking_at_locker) {
+        if !packing_before && frame_hands.input.use_ && self.playing() && !self.lab && gem_core::party::SEVERAL
+            && self.world.as_ref().is_some_and(|w| w.looking_at_barter_counter(self.view.yaw)) {
+            self.ui.open_barter();
+            self.paused = true;
+            self.pending = Input::default();
+            frame_hands.input.use_ = false;
+            frame_hands.press.accept = false;
+        }
+        self.ui.channel.near = !self.lab && self.world.as_ref().is_some_and(|w| {
+            let (x, y) = gem_core::courtyard_ward::COURTYARD_SOCKET;
+            let (dx, dy) = (x - w.player.x, y - w.player.y);
+            let distance = dx.hypot(dy);
+            w.at_courtyard_socket() && !w.looking_at_locker() && !w.looking_at_barter_counter(self.view.yaw)
+                && (dx * self.view.yaw.cos() + dy * self.view.yaw.sin() > 0.65 * distance || distance < 0.15)
+        });
+        if !packing_before && frame_hands.input.use_ && self.playing() && self.ui.channel.near {
+            self.ui.channel.note.clear();
+            self.open_channel(true);
+            frame_hands.input.use_ = false;
+            frame_hands.press.accept = false;
+            if self.frame_channel(dt, &frame_hands) { return; }
+        }
+        if !packing_before && frame_hands.input.use_ && !self.paused && self.world.as_ref().is_some_and(World::looking_at_locker) {
             self.ui.open_locker();
             self.paused = true;
             frame_hands.input.use_ = false;
         }
-        if let Some(h) = self.world.as_ref().and_then(World::share_waiting) && (hands.press.accept || hands.press.back) {
+        if !self.ui.barter_open() && let Some(h) = self.world.as_ref().and_then(World::share_waiting) && (hands.press.accept || hands.press.back) {
             self.act(Action::Share(gem_core::share::Share::Answer(h.id, !hands.press.back)));
             frame_hands.input.use_ = false;
             (frame_hands.press.accept, frame_hands.press.back, frame_hands.press.pause) = (false, false, false);
-        } else if !packing_before && hands.input.use_ && !self.paused && let Some(i) = self.world.as_ref().and_then(World::guest_pack) {
+        } else if !packing_before && frame_hands.input.use_ && !self.paused && let Some(i) = self.world.as_ref().and_then(World::guest_pack) {
             self.ui.inspect_pack(i);
             frame_hands.input.use_ = false;
         }
@@ -329,19 +383,19 @@ impl Game {
             self.act(Action::Share(gem_core::share::Share::Offer(seat, place, item)));
             (frame_hands.input.slot, frame_hands.input.toss, frame_hands.press.belt_select) = (0, false, None);
         }
-        let solo = true;
-        #[cfg(not(target_arch = "wasm32"))]
-        let solo = solo && self.party.is_none();
-        if solo && self.bot.is_none() && self.playing() && !self.ui.packing() && hands.device != Device::Pad && hands.press.inventory
-            && !hands.press.pause && let Some(w) = self.world.as_ref().filter(|w| w.phase == Phase::Play && w.player.stands() && w.player.act != Act::Dead)
+        if self.bot.is_none() && self.playing() && !self.ui.packing() && hands.press.inventory
+            && !hands.press.pause && let Some(w) = self.world.as_ref().filter(|w| w.phase == Phase::Play && w.player.stands() && w.player.act != Act::Dead
+                // Beside the outfitter in the yard a pad's button opens the pages, where the outfits are.
+                && (hands.device != Device::Pad || w.depth > 0 || !w.outfitter()))
         {
             if let Some(i) = w.open_pack() {
                 self.ui.open_pack(i);
                 frame_hands.press.inventory = false;
                 self.ui.ready = None;
             } else if worn {
+                // A second tap on the way there would put it straight on again.
+                frame_hands.input = Input { bag: !self.opening_pack, ..Default::default() };
                 self.opening_pack = true;
-                frame_hands.input = Input { bag: true, ..Default::default() };
                 frame_hands.look = (0., 0.);
                 frame_hands.press = Press::default();
                 self.ui.ready = None;
@@ -370,12 +424,15 @@ impl Game {
             self.step(dt.min(0.1), &Hands { input, press: Press::default(), look: (0., 0.), ..*hands });
         } else { self.step(dt.min(0.1), hands); }
         if packing && !worn && self.world.as_ref().is_some_and(|w| w.player.wears_satchel()) { self.ui.putting_on_pack(); }
-        if worn && self.bot.is_none() && hands.device != Device::Pad && let Some(i) = self.world.as_ref().and_then(World::open_pack) {
+        if worn && self.bot.is_none() && let Some(i) = self.world.as_ref().and_then(World::open_pack) {
             self.ui.open_pack(i);
         }
-        let fallback_pack = self.opening_pack && !self.pending.bag && !self.ui.packing() && !self.paused
+        let given = self.pack_given();
+        let fallback_pack = self.opening_pack && given && !self.ui.packing() && !self.paused
             && self.world.as_ref().is_some_and(|w| w.phase == Phase::Play);
-        if !self.pending.bag || self.paused || self.ui.packing() { self.opening_pack = false; }
+        if given || self.paused || self.ui.packing() { self.opening_pack = false; }
+        // Whoever is struck looks up from the satchel, their own or another's, and has their hands free. It stays where it stands.
+        if self.ui.packing() && self.events.iter().any(|e| matches!(e.kind, Ev::Hurt | Ev::Plated)) { self.ui.leave_pack(); }
         if self.waiting.is_some() && self.world.as_ref().is_none_or(|w| w.phase != Phase::Play) {
             self.visit_yard();
             return;
@@ -413,6 +470,19 @@ impl Game {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(t) = &mut self.trace { t.game(self.held, self.owed, self.alpha, self.events.len()); }
         if let Some(t) = since { self.tools.work += (t.elapsed().as_secs_f32() * 1000. - self.tools.work) * 0.05; }
+    }
+
+    /// Whether the press that opens the satchel has had its step. In a party that comes a little after it was handed over, and until
+    /// then nobody knows whether there is room for the satchel.
+    fn pack_given(&mut self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))] {
+            let by = self.pack_by.take();
+            if self.opening_pack && !self.pending.bag && let Some(p) = &self.party {
+                let by = by.unwrap_or(p.session.at() + p.session.delay() + 1);
+                if p.session.at() < by { self.pack_by = Some(by); return false; }
+            }
+        }
+        !self.pending.bag
     }
 
     fn ready_item(&mut self, slot: usize) {
@@ -561,7 +631,9 @@ impl Game {
             let held = playing && self.bot.is_none() && !(self.lab && clock.shown && clock.hand);
             *p = still_down(p, &hands.press, held);
             for e in &w.events {
-                self.held = self.held.max(match e.kind { Ev::Kill | Ev::Hurt => 0.07, Ev::Hit if e.n > 0. => 0.035, Ev::Boom | Ev::BossDead => 0.09, _ => 0. });
+                // Creatures bite each other all over the floor, and what nobody sees holds nothing.
+                let felt = matches!(e.kind, Ev::Kill | Ev::Hit) && floor == w.floor.place && felt(w, e);
+                self.held = self.held.max(match e.kind { Ev::Hurt => 0.07, Ev::Kill if felt => 0.07, Ev::Hit if felt && e.n > 0. => 0.035, Ev::Boom | Ev::BossDead => 0.09, _ => 0. });
             }
             self.far.extend(w.heard_through());
             self.events.append(&mut w.events);
@@ -649,6 +721,7 @@ impl Game {
             (Action::Told(line), _) => if !self.lab { self.records.learnt.told.push(line); self.store.put("records", &self.records.to_text()); },
             (Action::Sound(n), _) => self.asks.push(Ask::Sound(n)),
             (Action::Party(p), _) => self.asks.push(Ask::Party(p)),
+            (Action::Market(a), _) => self.asks.push(Ask::Market(a)),
             (Action::Today, _) => self.asks.push(Ask::Today),
             (Action::Visit(n), _) => self.asks.push(Ask::Visit(n)),
             (Action::Which { here }, _) => self.asks.push(Ask::Which { here }),
@@ -765,7 +838,11 @@ impl Game {
     pub(crate) fn lost_focus(&mut self) { self.pending = Input::default(); self.ui.ready = None; self.primary_down = false; self.item_press = false; self.opening_pack = false; }
 
     /// Leaving the program mid-run, or only looking away, keeps the run as it stands. The page may never be heard of again.
-    pub fn leave(&mut self) { if !self.keeps_all() || self.due || self.since > 0. || self.writes.is_some() { self.save(); } }
+    pub fn leave(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.hosts_courtyard() { self.write_courtyard(); return; }
+        if !self.keeps_all() || self.due || self.since > 0. || self.writes.is_some() { self.save(); }
+    }
 }
 
 fn any_seed() -> u32 {
@@ -807,7 +884,7 @@ fn between(a: &Action) -> Option<Between> {
         Action::Work(Work::Heat) => Between::Heat,
         // It is one step's intent like any other, and on the tape as that.
         Action::WearPack | Action::Toss(_) | Action::Bench(_) | Action::Practice => return None,
-        Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) | Action::Which { .. } | Action::Today | Action::Visit(_) | Action::Party(_) => return None,
+        Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) | Action::Which { .. } | Action::Today | Action::Visit(_) | Action::Party(_) | Action::Market(_) => return None,
     })
 }
 
@@ -831,6 +908,13 @@ fn pressed(w: &World, view: &View, p: &Input, hands: &Hands, playing: bool, help
 fn still_down(p: &Input, press: &Press, held: bool) -> Input {
     Input { mx: p.mx, my: p.my, aim: p.aim, pitch: p.pitch, sprint: p.sprint, use_held: p.use_held && held, attack: press.blow && held, combat: press.combat && held, offhand: press.offhand && held, offhand_draw: p.offhand_draw && press.offhand && held, heavy: press.heavy && held, power: press.power && held, ..Input::default() }
 }
+/// Whether a blow on somebody else lands at hand or in plain view of the player.
+fn felt(w: &World, e: &Event) -> bool {
+    let p = &w.player;
+    (e.x - p.x).hypot(e.y - p.y) < AT_HAND || gem_core::nav::clear(&w.floor, p.x, p.y, e.x, e.y, false)
+}
+/// So near, in tiles, a blow is felt whatever ledge or post is between.
+const AT_HAND: f32 = 3.;
 /// What is said just now, to be heard.
 impl Game {
     pub fn speech(&self) -> Option<gem_audio::speech::Speech> {
@@ -875,10 +959,13 @@ fn found_from(t: &str) -> Option<(u32, usize, f32)> {
 }
 fn settings_text(s: &Settings) -> String {
     let b = |v: bool| v as u8;
-    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} heads={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} sharp={} prefer={} rate={} heavy={} quick={} assist={} pad_deadzone={} left_touch={} kick={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.over_heads), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality, s.sharp, s.prefer, s.rate, b(s.toggle_heavy), s.quick, b(s.assist), s.pad_deadzone, b(s.left_touch), crate::keys::VERSION,
+    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} heads={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} sharp={} prefer={} rate={} heavy={} quick={} assist={} pad_deadzone={} left_touch={} simple={} kick={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.over_heads), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality, s.sharp, s.prefer, s.rate, b(s.toggle_heavy), s.quick, b(s.assist), s.pad_deadzone, b(s.left_touch), b(s.simple), crate::keys::VERSION,
         s.keys.map(|k| k.to_string()).join(","))
 }
-pub(crate) fn settings_from(t: &str) -> Settings {
+#[cfg(any(test, not(target_arch = "wasm32")))]
+pub(crate) fn settings_from(t: &str) -> Settings { settings_and_moved(t).0 }
+/// The same, and which of the player's keys are others than they were when that was written.
+fn settings_and_moved(t: &str) -> (Settings, Vec<crate::keys::Moved>) {
     let mut s = Settings::default();
     let (mut sharp, mut kicks) = (None, 0);
     for (k, v) in t.split(' ').filter_map(|p| p.trim().split_once('=')) {
@@ -894,16 +981,16 @@ pub(crate) fn settings_from(t: &str) -> Settings {
             "kick" => kicks = v.parse().unwrap_or(0),
             "prefer" => s.prefer = n.unwrap_or(0.).clamp(0., (gem_ui::PREFER.len() - 1) as f32) as u32, "rate" => s.rate = n.unwrap_or(0.).clamp(0., (gem_ui::RATE.len() - 1) as f32) as u32,
             "heavy" => s.toggle_heavy = on, "assist" => s.assist = on,
-            "left_touch" => s.left_touch = on, "pad_deadzone" => s.pad_deadzone = n.unwrap_or(s.pad_deadzone).clamp(0., 0.50),
+            "left_touch" => s.left_touch = on, "simple" => s.simple = on, "pad_deadzone" => s.pad_deadzone = n.unwrap_or(s.pad_deadzone).clamp(0., 0.50),
             "quick" => s.quick = v.parse().ok().filter(|k| matches!(k, 1..=6 | 8..=19)).unwrap_or(5),
             "keys" => for (to, k) in s.keys.iter_mut().zip(v.split(',')) { *to = k.parse().unwrap_or(0); },
             _ => {}
         }
     }
-    crate::keys::moved(&mut s.keys, kicks);
+    let moved = crate::keys::moved(&mut s.keys, kicks);
     // Whoever chose to have less drawn before there was a choice of this keeps the picture that was chosen.
     s.sharp = sharp.unwrap_or(if s.quality > 1 { 4 } else { 0 });
-    s
+    (s, moved)
 }
 
 #[cfg(test)]
@@ -911,9 +998,10 @@ mod tests {
     use super::*;
     #[test]
     fn settings_survive_the_trip() {
-        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, subtitles: false, over_heads: false, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, calm: true, marks: false, wounds: gem_core::wounds::Bites::Full, quality: 2, sharp: 3, prefer: 1, rate: 4, toggle_heavy: true, quick: 15, assist: false, left_touch: true, pad_deadzone: 0.08, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
+        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, subtitles: false, over_heads: false, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, calm: true, marks: false, wounds: gem_core::wounds::Bites::Full, quality: 2, sharp: 3, prefer: 1, rate: 4, toggle_heavy: true, quick: 15, assist: false, left_touch: true, simple: true, pad_deadzone: 0.08, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
         assert_eq!(settings_from(&settings_text(&s)), s);
         assert_eq!(settings_from("rubbish volume=NaN scale=900 quality=77 sharp=88 wounds=dire keys=x"), Settings { ui_scale: 2, quality: gem_ui::QUALITY.len() as u32 - 1, sharp: gem_ui::SHARP.len() as u32 - 1, ..Settings::default() });
+        assert!(!settings_from("set1 volume=0.8").simple, "nobody loses the buttons they know");
         assert_eq!(settings_from("set1 volume=0.8").quality, 0, "what was kept before there was a choice is left to the renderer");
         // Less than the full picture was chosen when there was nothing sharper than Retro. The full one means as good as can be.
         assert_eq!([1, 2, 3].map(|q| settings_from(&format!("set1 quality={q}")).sharp), [0, 4, 4]);
@@ -1199,6 +1287,68 @@ mod tests {
     }
 
     #[test]
+    fn a_pad_opens_the_satchel_that_stands_on_the_floor() {
+        for (how, input, press) in [("a tap on Back", Input::default(), Press { inventory: true, ..Press::default() }),
+            ("L3 held in", Input { bag: true, ..Input::default() }, Press::default())]
+        {
+            let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+            let mut w = World::lab(5);
+            w.mobs.clear();
+            let p = &mut w.player;
+            (p.x, p.y, p.px, p.py) = (6.5, 7.5, 6.5, 7.5);
+            (p.items, p.gaps, p.slots) = (vec![Item::Healing, Item::Bomb], 0, 16);
+            g.world = Some(w);
+            g.view = View { yaw: 0., pitch: 0. };
+            let frame = |g: &mut Game, input, press| g.frame(1. / 60., &Hands { press, device: Device::Pad, ..hands(input, (0., 0.)) });
+            frame(&mut g, Input::default(), Press::default());
+            frame(&mut g, input, press);
+            for _ in 0..(gem_ui::SET_DOWN * 60.).ceil() as usize + 1 {
+                assert!(g.ui.packing() && !g.paused && g.out.pack.is_some(), "{how}");
+                frame(&mut g, Input::default(), Press::default());
+            }
+            assert!(!g.world.as_ref().unwrap().player.wears_satchel(), "{how}");
+            frame(&mut g, Input::default(), Press { back: true, ..Press::default() });
+            frame(&mut g, Input::default(), Press::default());
+            assert!(!g.ui.packing() && !g.paused && g.world.as_ref().unwrap().player.wears_satchel(), "{how}");
+        }
+    }
+
+    #[test]
+    fn being_struck_shuts_the_open_satchel_and_leaves_it_there() {
+        let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        let p = &mut w.player;
+        (p.x, p.y, p.px, p.py) = (6.5, 7.5, 6.5, 7.5);
+        (p.items, p.gaps, p.slots) = (vec![Item::Healing, Item::Bomb], 0, 16);
+        g.world = Some(w);
+        g.view = View { yaw: 0., pitch: 0. };
+        let frame = |g: &mut Game, press| g.frame(1. / 60., &Hands { press, ..hands(Input::default(), (0., 0.)) });
+        frame(&mut g, Press::default());
+        frame(&mut g, Press { inventory: true, ..Press::default() });
+        for _ in 0..30 { frame(&mut g, Press::default()); }
+        assert!(g.ui.packing() && !g.paused);
+        let w = g.world.as_mut().unwrap();
+        let id = w.lab_guard(6.5, 8.5, false);
+        let m = w.mobs.iter_mut().find(|m| m.id == id).unwrap();
+        m.face = -std::f32::consts::FRAC_PI_2;
+        m.set(gem_core::Mode::Windup);
+        let mut struck = false;
+        for _ in 0..120 {
+            frame(&mut g, Press::default());
+            struck = g.events.iter().any(|e| e.kind == Ev::Hurt);
+            assert_eq!(g.ui.packing(), !struck, "it is open until the blow lands");
+            if struck { break; }
+        }
+        assert!(struck, "it never hit");
+        g.world.as_mut().unwrap().mobs.clear();
+        for _ in 0..30 { frame(&mut g, Press::default()); }
+        assert!(g.playing() && !g.ui.packing() && g.out.pack.is_none(), "the hands are free");
+        let w = g.world.as_ref().unwrap();
+        assert!(!w.player.wears_satchel() && w.open_pack().is_some(), "it stands where it was set down");
+    }
+
+    #[test]
     fn forward_is_where_you_look() {
         let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
         g.start(Delver::ALL[0], Some(7));
@@ -1250,8 +1400,9 @@ mod tests {
                 200 => g.act(Action::Swap(0, 1)),
                 300 => { g.act(Action::Pause(true)); g.act(Action::Equip(Weapon::Pistol)); }
                 310 => { g.act(Action::UseItem(1)); g.act(Action::Pause(false)); }
-                330 => { g.act(Action::Pause(true)); g.act(Action::Toss(0)); g.act(Action::Pause(false)); }
-                333 => assert!(g.world.as_ref().unwrap().lost.iter().any(|l| l.goods().is_some()), "it is out of the window and in the air"),
+                // The hands have put away what was used, and are free to throw.
+                335 => { assert!(g.world.as_ref().unwrap().player.using.is_none()); g.act(Action::Pause(true)); g.act(Action::Toss(0)); g.act(Action::Pause(false)); }
+                338 => assert!(g.world.as_ref().unwrap().lost.iter().any(|l| l.goods().is_some()), "it is out of the window and in the air"),
                 _ => {}
             }
         }
@@ -1363,6 +1514,23 @@ mod tests {
     impl Drop for Away { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
     fn play(g: &mut Game, frames: u32) { for _ in 0..frames { g.frame(1. / 60., &hands(Input::default(), (0., 0.))); } }
     fn same(a: &Game, b: &Game) { assert_eq!(a.world.as_ref().unwrap().save_differs(b.world.as_ref().expect("there is a run to go on with")), None); }
+
+    #[test]
+    fn moved_keys_are_told_once() {
+        use gem_ui::Bind;
+        let away = Away::new("moved-keys");
+        let new = away.open();
+        assert!(!new.ui.says("is now"), "nothing has moved for somebody new");
+        let mut old = Settings { volume: 0.25, keys: new.settings.keys, ..Settings::default() };
+        old.keys[Bind::Kick as usize] = crate::keys::code(winit::keyboard::KeyCode::KeyK).unwrap();
+        new.store.put("settings", &settings_text(&old).replace(&format!("kick={}", crate::keys::VERSION), "kick=6"));
+        let told = away.open();
+        assert!(told.world.is_none() && told.ui.says("Kick is now F. It was K."));
+        let again = away.open();
+        assert!(!again.ui.says("is now"));
+        assert_eq!(again.settings, told.settings);
+        assert_eq!((again.settings.volume, crate::keys::name(again.settings.keys[Bind::Kick as usize]).as_str()), (0.25, "F"));
+    }
 
     /// So many pictures, and what has happened by then is written down.
     const WRITTEN: u32 = 25;
@@ -1962,6 +2130,25 @@ mod tests {
                 g.held = held;
                 let n: i32 = (0..rate * 2).map(|_| steps(&mut g, 1. / rate as f32, Input::default())).sum();
                 assert!((n - (120 - frames as i32)).abs() <= 1, "held for {held} at {rate} a second: {n} steps in two seconds");
+            }
+        }
+    }
+    /// One creature that bites another behind a wall does not stop the picture; the same bite beside the player does.
+    #[test]
+    fn a_blow_that_nobody_sees_holds_nothing() {
+        for kind in [Ev::Hit, Ev::Kill] {
+            for seen in [true, false] {
+                let mut g = alone();
+                // The lab hears of what its panel does before a step, and so it would take this away.
+                g.lab = false;
+                let w = g.world.as_mut().unwrap();
+                let (px, py, f) = (w.player.x, w.player.y, &w.floor);
+                let hidden = (0..f.tiles.len()).map(|i| ((i as i32 % f.w) as f32 + 0.5, (i as i32 / f.w) as f32 + 0.5))
+                    .find(|q| (q.0 - px).hypot(q.1 - py) > AT_HAND && !gem_core::nav::clear(f, px, py, q.0, q.1, false)).expect("a place behind a wall");
+                let (x, y) = if seen { (px + 1., py) } else { hidden };
+                w.events.push(Event { kind, x, y, n: 1., ..Event::default() });
+                assert_eq!(steps(&mut g, DT, Input::default()), 1);
+                assert_eq!(g.held > 0., seen, "{kind:?} at {x}, {y}");
             }
         }
     }

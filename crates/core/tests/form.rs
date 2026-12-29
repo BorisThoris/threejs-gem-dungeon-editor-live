@@ -145,8 +145,9 @@ fn no_rule_asks_how_a_wall_leans() {
             let p = e.unwrap().path();
             if p.file_stem().unwrap() == "form" { continue; }
             if p.is_dir() { look(&p, seen); continue; }
-            // Where earth came through is no secret to them.
-            let text = std::fs::read_to_string(&p).unwrap().replace("form::torn(", "");
+            // Where earth came through is no secret to them, nor how deep and how high it did.
+            let known = ["form::torn(", "form::Torn>", "form::Torn]", "tuning::form::TORN;", "tuning::form::{TORN, TORN_DEEP, TORN_LESS};"];
+            let text = known.iter().fold(std::fs::read_to_string(&p).unwrap(), |text, k| text.replace(k, ""));
             assert!(!text.contains("form::") && !text.contains("Form::of"), "{} reads the form of the walls", p.display());
             *seen += 1;
         }

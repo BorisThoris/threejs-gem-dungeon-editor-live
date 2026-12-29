@@ -22,7 +22,8 @@ fn every_meeting_is_noticed_when_it_comes_about() {
             }
             let hold = |w: &mut World| for m in &mut w.mobs { m.set(Mode::Stagger); (m.timer, m.hp, m.max_hp, m.x, m.y) = (9., 900, 900, 9.5, 6.5); };
             w.lab_light(9.5, 6.5);
-            for _ in 0..12 { hold(&mut w); wait(&mut w, &mut l, 0.25); }
+            // What takes warmth slowly stands in it for longer, and the fire lasts until there is water.
+            for _ in 0..(1.5 / a.row().warmth.takes).max(12.) as u32 { for f in &mut w.fires { f.fuel = f.fuel.max(2.); } hold(&mut w); wait(&mut w, &mut l, 0.25); }
             assert!(!l.met.contains(&(a, b)), "before there is any: {l:?}");
             for _ in 0..8 { hold(&mut w); w.lab_pour(b, 9.5, 6.5); wait(&mut w, &mut l, 0.25); }
             assert!(l.met.contains(&(a, b)), "{a:?} and {b:?}: {l:?}");
@@ -48,12 +49,19 @@ fn every_meeting_is_noticed_when_it_comes_about() {
             assert!(l.met.contains(&(a, b)), "{a:?} and {b:?}: {l:?}");
             continue;
         }
-        w.lab_pour(a, 9.5, 6.5);
+        // Loose chips of what takes a while to catch would be gathered up before they burn: these are worth nothing to anybody.
+        let lays = |w: &mut World| {
+            w.lab_pour(a, 9.5, 6.5);
+            if (b, how) == (Stuff::Ember, Meet::Light) { for g in w.grains.iter_mut().filter(|g| g.stuff == a) { g.worth = -1.; } }
+        };
+        lays(&mut w);
         wait(&mut w, &mut l, 0.5);
         assert!(l.stuffs.contains(&a) && l.met.is_empty(), "{a:?} by itself: {l:?}");
         match (b, how) {
             (Stuff::Ember, Meet::Quench) => { w.lab_light(9.5, 5.5); w.lab_light(9.5, 6.5); }
             (Stuff::Ember, _) => w.lab_light(9.5, 6.5),
+            // What is worth something is not eaten, and a heap of it cannot be poured: chips of it lie there.
+            (Stuff::Lime, Meet::Eat) => for k in 0..12 { let mut g = w.grain_for_tools(b); (g.x, g.y, g.h, g.worth) = (9.4 + k as f32 * 0.015, 6.5, 0.1, -1.); w.grains.push(g); },
             (Stuff::Iron, _) => { w.lab_guard(9.5, 6.5, true); w.mobs[0].set(Mode::Stagger); }
             // Flesh is not poured either: somebody lives in it, and lacks some, and what they lack lies about.
             (Stuff::Flesh, Meet::Sicken | Meet::Mend) => { w.lab_pour(b, 9.5, 5.5); w.lab_beast(map::MobKind::Harrier, 9.5, 6.5); let m = &mut w.mobs[0]; m.gone = false; m.set(Mode::Stagger); (m.hp, m.max_hp) = (900, 900); m.strip(&[gem_matter::Zone::ArmL]); }
@@ -63,7 +71,7 @@ fn every_meeting_is_noticed_when_it_comes_about() {
         }
         // It takes a fire a while to get through ice.
         if how == Meet::Melt { wait(&mut w, &mut l, 15.); }
-        for _ in 0..8 { wait(&mut w, &mut l, 0.25); w.lab_pour(a, 9.5, 6.5); for m in &mut w.mobs { m.set(Mode::Stagger); (m.x, m.y) = (9.5, 6.5); } }
+        for _ in 0..8 { wait(&mut w, &mut l, 0.25); lays(&mut w); for m in &mut w.mobs { m.set(Mode::Stagger); (m.x, m.y) = (9.5, 6.5); } }
         assert!(l.met.contains(&(a, b)), "{a:?} and {b:?}: {l:?}");
         assert!(l.stuffs.contains(&b));
     }

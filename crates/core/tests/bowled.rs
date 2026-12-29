@@ -4,7 +4,7 @@
 use gem_core::map::*;
 use gem_core::state::*;
 use gem_core::tuning::DT;
-use gem_core::World;
+use gem_core::{Weapon, World};
 use gem_matter::Stuff;
 
 const UP: f32 = -std::f32::consts::FRAC_PI_2;
@@ -158,4 +158,77 @@ fn a_door_is_burst_by_kicks_and_the_kicker_is_thrown_back_by_one_that_holds() {
     }
     println!("{n} kicks");
     assert!((2..9).contains(&n), "{n} kicks");
+}
+
+// ------------------------------------------------------------ and struck, by what is in hand
+/// One light blow with that at a whole crate, and how many grains it took. What is broken by it has lost all it had.
+fn off_a_crate(arm: Weapon) -> f32 {
+    let (mut w, i) = with(ThingKind::Crate, 0, 1.);
+    w.player.weapon = arm;
+    for n in 0..70 { w.step(&Input { aim: Some(UP), pitch: -0.72, attack: n == 0, ..Default::default() }); }
+    if w.floor.things[i].gone { return f32::MAX; }
+    w.prop(i).map_or(0., |p| (p.body.skin.len() - p.body.left as usize) as f32)
+}
+/// The sword is what the others are measured by: it takes twice what one point of harm takes that nobody's hand is behind.
+#[test]
+fn a_sword_breaks_a_crate_as_it_always_did() {
+    let (mut w, i) = with(ThingKind::Crate, 0, 1.);
+    w.lab_chip(i);
+    let one = w.prop(i).map_or(0., |p| (p.body.skin.len() - p.body.left as usize) as f32);
+    let [sword, maul, knife] = [Weapon::Sword, Weapon::Maul, Weapon::Knife].map(off_a_crate);
+    println!("one point of harm {one}, the sword {sword}, the maul {maul}, the knife {knife}");
+    assert!(one > 0. && (sword / one - 2.).abs() < 0.3, "{sword} of {one}");
+    assert!(maul > sword * 1.25, "as much harm, and more weight behind it: {maul} of {sword}");
+    assert!(knife > 0. && knife * 2.5 < sword, "a scratch, but a scratch it is: {knife} of {sword}");
+}
+
+/// Whether one light blow with that sends the thing before the player off its feet.
+fn sent_by(arm: Weapon, kind: ThingKind) -> (bool, bool) {
+    let (mut w, i) = with(kind, 0, 1.);
+    w.player.weapon = arm;
+    let mut off = false;
+    for n in 0..70 { w.step(&Input { aim: Some(UP), pitch: -0.72, attack: n == 0, ..Default::default() }); off |= !w.bowled.is_empty(); }
+    (off, w.floor.things[i].gone)
+}
+#[test]
+fn a_maul_sends_a_crate_and_a_knife_does_not() {
+    assert_eq!(sent_by(Weapon::Maul, ThingKind::Crate), (true, true), "the weight of it goes on into the crate");
+    assert_eq!(sent_by(Weapon::Knife, ThingKind::Crate), (false, false), "a point goes in and pushes nothing");
+    assert!(!sent_by(Weapon::Axe, ThingKind::Crate).0, "and an edge cleaves it where it stands");
+}
+#[test]
+fn what_holds_the_roof_is_not_pushed_by_a_maul() {
+    assert_eq!(sent_by(Weapon::Maul, ThingKind::Pillar), (false, false));
+    // Wood breaks by the weight of it, and a post does so where it stands.
+    assert!(!sent_by(Weapon::Maul, ThingKind::Post).0);
+}
+
+/// A timber door with planks across it, so that it stays shut, and somebody before it with that in hand.
+fn at_a_door(arm: Weapon) -> (World, usize, (f32, f32)) {
+    let mut w = World::lab_door(3, Biome::Timber);
+    let (x, y, a) = (w.player.x, w.player.y, w.player.face);
+    let far = |d: &Door| { let c = d.center(); (c.0 - x).hypot(c.1 - y) };
+    let i = (0..w.floor.doors.len()).min_by(|a, b| far(&w.floor.doors[*a]).total_cmp(&far(&w.floor.doors[*b]))).unwrap();
+    w.lab_bar(i, true, 0.);
+    w.player.weapon = arm;
+    (w, i, (x + a.cos() * 0.6, y + a.sin() * 0.6))
+}
+/// One light blow, from the same place every time. Says what is left of the door, in grains, or nothing once it has fallen in.
+fn strikes(w: &mut World, i: usize, at: (f32, f32)) -> Option<u32> {
+    let aim = Some(w.player.face);
+    w.lab_stand(at.0, at.1);
+    for n in 0..80 { w.step(&Input { aim, attack: n == 0, ..Default::default() }); }
+    if w.floor.doors[i].broken { return None; }
+    Some(w.building.leaves.iter().find(|l| l.door == i).expect("it was struck").body.left)
+}
+
+#[test]
+fn an_axe_is_through_a_door_before_a_dagger_is() {
+    let blows = |arm: Weapon| { let (mut w, i, at) = at_a_door(arm); (1..=90).find(|_| strikes(&mut w, i, at).is_none()) };
+    let (axe, knife) = (blows(Weapon::Axe).expect("an axe is for wood"), blows(Weapon::Knife).expect("and a dagger does it in the end"));
+    let off = |arm: Weapon| { let (mut w, i, at) = at_a_door(arm); let left = strikes(&mut w, i, at).expect("one blow is not enough"); w.building.leaves.iter().find(|l| l.door == i).unwrap().body.skin.len() as f32 - left as f32 };
+    let (sword, maul, dagger) = (off(Weapon::Sword), off(Weapon::Maul), off(Weapon::Knife));
+    println!("through: axe {axe}, knife {knife}; one blow: sword {sword}, maul {maul}, knife {dagger}");
+    assert!(axe < knife, "{axe} and {knife}");
+    assert!(maul > sword * 1.25 && dagger * 2.5 < sword, "the weight of the one and the want of it: {maul}, {sword}, {dagger}");
 }

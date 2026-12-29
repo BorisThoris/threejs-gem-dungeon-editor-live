@@ -7,7 +7,8 @@ use crate::lost::Lost;
 use crate::map::{OPAQUE, SOLID, Tile};
 use crate::state::World;
 use crate::tuning::heaps::UNITS;
-use crate::tuning::shards::{MOST, MOVING};
+use crate::tuning::ether::GRAINS_MAX;
+use crate::tuning::shards::{MOST, MOVING, SETTLES_EVERY};
 use gem_matter::same::{Alike, Same};
 use gem_matter::{Figure, GRAIN, Part, Plan, Stuff, V, plan};
 
@@ -27,6 +28,11 @@ impl TrimPick {
 }
 
 impl World {
+    /// Whether there would be more pieces than there may be with so many `more`: `lost` and those the world has. Laid roofing does not
+    /// crumble to make room, so until some has settled it does not break, and more of it comes down slowly.
+    pub(crate) fn pieces_crowd(&self, lost: &[Lost], more: usize) -> bool {
+        lost.iter().chain(&self.lost).filter(|l| l.shard.as_ref().is_some_and(|s| !s.keeps())).count() + more > MOST
+    }
     /// Small pieces give way to the budget first. Laid grains keep their body until they have somewhere to settle.
     pub(crate) fn shards_trim(&mut self) {
         let (mut moving, mut total) = (0, 0);
@@ -38,7 +44,7 @@ impl World {
         }
         if moving <= MOVING && total <= MOST { return; }
 
-        let settling = total > MOST && self.sim.beat.is_multiple_of(30);
+        let settling = total > MOST && self.sim.beat.is_multiple_of(SETTLES_EVERY);
         let (mut roofs, mut moving_pieces, mut resting_pieces) = (Vec::new(), Vec::new(), Vec::new());
         for (original, l) in self.lost.iter().enumerate() {
             let Some(s) = l.shard.as_ref().filter(|s| !s.keeps()) else { continue };
@@ -71,7 +77,8 @@ impl World {
             let index = positions[pick.original];
             let roof = pieces[index].figure == Figure::RoofTile;
             // A refused transfer only loses its place in this pass.
-            if roof && !self.settle_roof(&pieces[index]) { continue; }
+            // On a full floor a whole piece goes for a few splinters, and they may have all the room that is left for loose grains.
+            if roof && !self.settle_roof(&pieces[index], GRAINS_MAX.saturating_sub(self.grains.len())) { continue; }
             let piece = pieces.swap_remove(index);
             let last = originals.pop().expect("a piece to remove");
             if index < originals.len() {
@@ -114,8 +121,8 @@ impl World {
         self.heap_comes(at, stuff, much, 0.) == much
     }
 
-    /// Keeps the entire piece if any of its grains would have nowhere to lie.
-    pub(super) fn settle_roof(&mut self, l: &Lost) -> bool {
+    /// Keeps the entire piece if any of its grains would have nowhere to lie, or if more than `spare` of them would be splinters.
+    pub(super) fn settle_roof(&mut self, l: &Lost, spare: usize) -> bool {
         let Some(shard) = &l.shard else { return false };
         if !l.rests || !shard.goes_free() || shard.due.is_some() { return false; }
         let (x, y, z) = (l.at.0, l.at.1, l.at.2);
@@ -129,7 +136,6 @@ impl World {
         let p = plan(Figure::RoofTile);
         let mut counted = [0; Stuff::ALL.len()];
         let mut splinters = Vec::new();
-        let spare = self.splinter_room() as usize;
         for i in held(&l.body) {
             let skin = &l.body.skin[i];
             if skin.worth != 0. || skin.heat > 0 { return false; }

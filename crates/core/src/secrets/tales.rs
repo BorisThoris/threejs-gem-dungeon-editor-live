@@ -109,8 +109,8 @@ impl World {
     }
 
     fn tell_bled(&mut self, room: usize, rng: &mut Rng) -> bool {
-        // Whoever is in there and has blood to lose; or nobody any more.
-        let who = self.mobs.iter().position(|m| m.room == room as i32 && crate::ether::parts(m.kind) && anatomy(m.figure()).bleeds == Some(Stuff::Blood));
+        // Whoever is in there, has blood to lose and came on foot; or nobody any more.
+        let who = self.mobs.iter().position(|m| m.room == room as i32 && m.walks() && crate::ether::parts(m.kind) && anatomy(m.figure()).bleeds == Some(Stuff::Blood));
         let bare = self.bare_floor(room);
         if bare.is_empty() { return false; }
         let at = who.map_or_else(|| *rng.pick(&bare), |i| (self.mobs[i].x, self.mobs[i].y));

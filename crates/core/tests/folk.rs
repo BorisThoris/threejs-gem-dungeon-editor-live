@@ -76,6 +76,13 @@ fn iron_goes_back_on_the_edge_as_iron() {
 #[test]
 fn a_fatal_blow_ends_the_smiths_day_and_is_remembered() {
     let mut w = above();
+    // In the evening she stands by her door. By day the ward about the crossing stones covers her at work.
+    w.sky.fix(Some(gem_core::sky::Weather { hour: 21., warm: 12., ..Default::default() }));
+    let at = PEOPLE[0].at(21.).at;
+    assert!(!w.floor.courtyard_ward(at.0, at.1));
+    let m = w.mobs.iter_mut().find(|m| m.kind == MobKind::Smith).unwrap();
+    (m.x, m.y) = at;
+    idle(&mut w, 2);
     before(&mut w, MobKind::Smith);
     for k in 0..60 * 20 {
         let m = of(&w, MobKind::Smith);

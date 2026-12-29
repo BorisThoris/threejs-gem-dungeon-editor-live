@@ -98,7 +98,7 @@ pub struct Known {
 fn names(v: &[Odd]) -> String { v.iter().map(|o| o.row().name).collect::<Vec<_>>().join("+") }
 fn named(s: &str) -> Vec<Odd> { let mut v = vec![]; for o in s.split('+').filter_map(Odd::named) { if !v.contains(&o) { v.push(o); } } v }
 crate::pack::pack_all!(Odd);
-crate::pack::pack!(Known { met, last, dry, bare });
+crate::pack::pack!(Known { met, last, dry } gifts { bare });
 impl Known {
     /// In one word.
     pub fn to_text(&self) -> String { format!("{}/{}/{}{}", names(&self.met), names(&self.last), self.dry, if self.bare > 0 { format!("/{}", self.bare) } else { String::new() }) }
@@ -184,9 +184,9 @@ pub struct Odds {
     stands_in: Option<Lay>,
 }
 #[cfg(not(test))]
-crate::pack::pack!(Odds { known, draw, on, here, found, gift });
+crate::pack::pack!(Odds { known, draw, on, here, found } gifts { gift });
 #[cfg(test)]
-crate::pack::pack!(Odds { known, draw, on, here, found, gift } anew { stands_in: None });
+crate::pack::pack!(Odds { known, draw, on, here, found } gifts { gift } anew { stands_in: None });
 impl Odds {
     pub fn begun(seed: u32, known: Option<Known>) -> Odds { Odds::begun_of(seed, known, &Odd::ready()) }
     fn begun_of(seed: u32, mut known: Option<Known>, ready: &[Odd]) -> Odds {

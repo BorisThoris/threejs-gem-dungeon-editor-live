@@ -34,6 +34,8 @@ fn go(w: &mut World, i: Input, s: f32) {
 }
 fn hit(w: &mut World, pitch: f32) { go(w, Input { attack: true, pitch, ..Default::default() }, 1.6); }
 fn use_it(w: &mut World) { go(w, Input { use_: true, ..Default::default() }, 0.3); }
+/// How far down whoever stands there looks to strike the lid, over the lock.
+fn lid(w: &World) -> f32 { ((0.43 - tuning::EYE_H) / (w.player.y - AT.1)).atan() }
 fn open(w: &World, i: usize) -> bool { w.floor.things[i].on }
 
 #[test]
@@ -57,6 +59,7 @@ fn they_stand_where_somebody_put_them_and_there_are_few() {
             assert!(reach[w.floor.idx(t.x + o.0, t.y + o.1)] && !w.floor.tile(t.x - o.0, t.y - o.1).open(), "{at}");
             assert!(c.holds.len() >= 2 && c.holds.iter().all(|h| !matches!(h, What::Item(k) if Item::from_index(*k as usize).unwrap().info().cruel)), "{at}");
             assert!(!w.secrets.hollows.iter().any(|h| (h.crack().0 - t.x).hypot(h.crack().1 - t.y) < 1.), "{at}: in front of a crack");
+            assert!(!w.secrets.mouth.is_some_and(|m| (m.lip().0 - t.x).hypot(m.lip().1 - t.y) < 1.5), "{at}: in front of a mouth");
             if c.whose == Whose::Thief { assert!(w.grains.iter().any(|g| g.stuff == Stuff::Gold), "{at}: nothing was dropped"); }
         }
     }
@@ -137,11 +140,12 @@ fn the_lock_comes_off_and_all_is_whole() {
 fn a_broken_box_breaks_glass_and_was_heard_to_hold_it() {
     let (mut w, i) = before(Whose::Pedlar, vec![is(Item::Healing), is(Item::Mapping), What::Gem]);
     let (drops, gems) = (count(&w, ThingKind::Drop), count(&w, ThingKind::Gem));
-    hit(&mut w, 0.);
+    let down = lid(&w);
+    hit(&mut w, down);
     assert!(!w.floor.things[i].gone, "no time to hear anything");
     assert!(w.hoard[0].known && w.notice.contains("glass"), "{}", w.notice);
     let mut n = 1;
-    while !w.floor.things[i].gone && n < 20 { hit(&mut w, 0.); n += 1; }
+    while !w.floor.things[i].gone && n < 20 { let down = lid(&w); hit(&mut w, down); n += 1; }
     println!("{n} blows on the lid");
     assert!(w.floor.things[i].gone && w.hoard.is_empty());
     // Paper and stones come through it.

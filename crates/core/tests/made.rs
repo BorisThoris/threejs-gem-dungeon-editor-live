@@ -144,6 +144,8 @@ fn act(w: &mut World, weapon: Weapon, kick: bool, at: (f32, f32), pitch: f32) {
     w.step(&Input { attack: !kick, kick, aim, pitch, ..Default::default() });
     for _ in 0..40 { w.step(&Input { aim, pitch, ..Default::default() }); }
 }
+/// How far down to look for the near side of something `r` from its middle to there, `d` off, 0.4 above the floor. A level blow goes over what is low.
+fn down(d: f32, r: f32) -> f32 { ((0.4 - tuning::EYE_H) / (d - r)).atan() }
 fn ether_shot(w: &mut World, at: (f32, f32), pitch: f32) { w.player.charges = 0; w.player.ether = 90.; act(w, Weapon::Pistol, false, at, pitch); }
 fn at(w: &World, i: usize) -> (f32, f32) { (w.floor.things[i].x, w.floor.things[i].y) }
 /// Pushes something over towards somewhere, from the far side of it as near as there is room. False if there is none.
@@ -203,13 +205,15 @@ fn the_tub_in_the_oil_store_puts_out_what_burns_beside_it() {
     let (mut w, _) = room(Made::Oilstore);
     let tub = thing(&w, ThingKind::Tub);
     let t = at(&w, tub);
-    let p = before(&w, t, 1.1, |_, _, _| true).unwrap();
+    // A swing that starts in a wall is caught there: whoever strikes has room about them.
+    let open = |w: &World, x: f32, y: f32| w.floor.tile(x, y).open() && w.floor.flags[w.floor.idx(x, y)] & SOLID == 0;
+    let p = before(&w, t, 1.1, |w, x, y| (0..8).map(|k| k as f32 * std::f32::consts::FRAC_PI_4).all(|a| open(w, x + a.cos() * tuning::contact::SWING_ROOM, y + a.sin() * tuning::contact::SWING_ROOM))).unwrap();
     let f = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].map(|d| (t.0 + d.0, t.1 + d.1)).into_iter().find(|f| (f.0 - p.0).hypot(f.1 - p.1) > 1. && w.floor.flags[w.floor.idx(f.0, f.1)] & SOLID == 0).unwrap();
     stand(&mut w, p.0, p.1);
     w.lab_light(f.0, f.1);
     let lit = |w: &World| w.fires.iter().any(|o| (o.x, o.y) == (f.0 as i32, f.1 as i32));
     assert!(lit(&w));
-    for _ in 0..4 { if !w.floor.things[tub].gone { act(&mut w, Weapon::Sword, false, t, 0.); } }
+    for _ in 0..4 { if !w.floor.things[tub].gone { act(&mut w, Weapon::Sword, false, t, down(1.1, 0.43)); } }
     assert!(w.floor.things[tub].gone && deep(&w, Stuff::Water) > 15. && !lit(&w), "{} {:?}", deep(&w, Stuff::Water), w.fires);
 }
 
@@ -242,7 +246,7 @@ fn the_tub_in_the_smithy_is_enough_to_put_the_forge_out() {
         let t = at(&w, tub);
         let p = before(&w, t, 1.1, |w, x, y| !w.pools.at(x, y).is_some_and(|c| bank::sears(c.0))).unwrap();
         stand(&mut w, p.0, p.1);
-        for _ in 0..6 { if !w.floor.things[tub].gone { w.player.lives = 9; act(&mut w, Weapon::Sword, false, t, 0.); } }
+        for _ in 0..6 { if !w.floor.things[tub].gone { w.player.lives = 9; act(&mut w, Weapon::Sword, false, t, down(1.1, 0.43)); } }
         wait(&mut w, 2.);
         let f = at(&w, forge);
         out.push((!w.floor.things[forge].on, (f.0 - t.0).hypot(f.1 - t.1)));
@@ -283,7 +287,7 @@ fn a_sac_goes_off_over_whoever_is_near_and_not_over_who_shot_it() {
         let p = before(&w, l, d, |_, _, _| true).unwrap();
         stand(&mut w, p.0, p.1);
         let mine = w.player.lives;
-        for _ in 0..12 { if !w.floor.things[sac].gone { w.player.charges = 6; act(&mut w, weapon, false, l, 0.); } }
+        for _ in 0..12 { if !w.floor.things[sac].gone { w.player.charges = 6; act(&mut w, weapon, false, l, down(d, 0.2)); } }
         assert!(w.floor.things[sac].gone);
         assert_eq!(w.player.lives < mine, hurts, "{weapon:?}");
     }

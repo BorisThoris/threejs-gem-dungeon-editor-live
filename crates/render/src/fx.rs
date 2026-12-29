@@ -10,7 +10,7 @@ use crate::ether::flung;
 use gem_core::flakes::Flakes;
 use gem_core::map::Floor;
 use gem_core::{Ev, Event, Weapon, tuning::growth::{CAP_SWELLS, SPORES}};
-use gem_matter::Stuff as Stuffs;
+use gem_matter::{Stuff as Stuffs, Zone, arms, breaks::Breaks, plan};
 use std::f32::consts::{PI, TAU};
 
 /// One shape for `fx.wgsl`.
@@ -38,15 +38,41 @@ pub struct Flash { pub x: f32, pub y: f32, pub h: f32, pub r: f32, pub rgb: [f32
 
 const POOL: usize = 3000;
 
+/// How much of a swing the view goes along with at most, and the weight in kilograms at which it goes along with half of that.
+const FOLLOWS: (f32, f32) = (1.55, 2.);
+/// By the weight of the weapon: a knife hardly moves the eyes and a maul takes them with it.
+fn follows(kg: f32) -> f32 { FOLLOWS.0 * kg * kg / (kg * kg + FOLLOWS.1 * FOLLOWS.1) }
+
+/// The blunt weight of a blow, in swords, from which it plants whoever deals it, and the weight that does so entirely.
+const PLANTS: (f32, f32) = (2., 7.);
+/// Then the view stands still for so many seconds, gives up this share of its kick, and shakes for so many times as long.
+const STILL: f32 = 0.1;
+const STAYS: f32 = 0.5;
+const LINGERS: f32 = 2.;
+/// Seconds after a swing in which what is struck was struck by that.
+const SWUNG: f32 = 0.6;
+/// How far a weapon plants whoever lands it, 0 for an edge or a point to 1.
+fn plants(w: Weapon) -> f32 {
+    if w.info().balls > 0 { return 0.; }
+    let p = plan(w.arm());
+    let Some(f) = arms::force(p, |i| (p.slots[i].zone == Zone::Held).then(|| p.slots[i].stuff), false) else { return 0. };
+    if f.blunt > f.edge + f.point { ((f.heft() - PLANTS.0) / (PLANTS.1 - PLANTS.0)).clamp(0., 1.) } else { 0. }
+}
+/// A heavy blow that has landed and is not felt yet, and how slowly the shaking dies while it is.
+#[derive(Clone, Copy)]
+struct Planted { still: f32, shake: f32, slow: f32 }
+const FREE: Planted = Planted { still: 0., shake: 0., slow: 1. };
+
 pub struct Fx {
     bits: Vec<Bit>, rings: Vec<Ring>, fittings: Vec<fitting::Fitting>, pub flashes: Vec<Flash>, seed: u32, /// Height of the ground where the event being drawn happened.
     base: f32,
     pub trauma: f32, pub glare: f32, pub hurt: f32, /// A thing picked up: a breath of gold.
     pub gain: f32, /// Until the next breath that shows.
-    breathes: f32,
+    breathes: f32, /// What the player swung last, and for how many seconds that still counts.
+    swung: Option<(Weapon, f32)>, planted: Planted,
 }
 impl Default for Fx {
-    fn default() -> Self { Fx { bits: Vec::with_capacity(POOL), rings: Vec::with_capacity(64), fittings: Vec::with_capacity(4), flashes: Vec::with_capacity(16), seed: 0x9e3779b9, base: 0., gain: 0., trauma: 0., glare: 0., hurt: 0., breathes: 0. } }
+    fn default() -> Self { Fx { bits: Vec::with_capacity(POOL), rings: Vec::with_capacity(64), fittings: Vec::with_capacity(4), flashes: Vec::with_capacity(16), seed: 0x9e3779b9, base: 0., gain: 0., trauma: 0., glare: 0., hurt: 0., breathes: 0., swung: None, planted: FREE } }
 }
 
 /// What a burst is made of.
@@ -67,6 +93,8 @@ impl Fx {
     /// What the eyes themselves still feel stays with them when they go from one place to another; the sparks stay where they are.
     pub fn feels_as(&mut self, o: &mut Fx) {
         for (a, b) in [(&mut self.trauma, &mut o.trauma), (&mut self.glare, &mut o.glare), (&mut self.hurt, &mut o.hurt), (&mut self.gain, &mut o.gain), (&mut self.breathes, &mut o.breathes)] { std::mem::swap(a, b); }
+        std::mem::swap(&mut self.swung, &mut o.swung);
+        std::mem::swap(&mut self.planted, &mut o.planted);
     }
     pub fn clear(&mut self) { self.bits.clear(); self.rings.clear(); self.flashes.clear(); self.fittings.clear(); }
 
@@ -100,6 +128,12 @@ impl Fx {
     fn ring(&mut self, x: f32, y: f32, from: f32, to: f32, life: f32, rgb: [u8; 3], gain: f32) { if self.rings.len() < 64 { self.rings.push(Ring { x, y, h: self.base + 0.03, from, to, age: 0., life, rgb, gain }); } }
     fn flash(&mut self, x: f32, y: f32, h: f32, r: f32, rgb: [f32; 3], life: f32) { if self.flashes.len() < 16 { self.flashes.push(Flash { x, y, h: h + self.base, r, rgb, age: 0., life }); } }
     fn shake(&mut self, t: f32) { self.trauma = (self.trauma + t).min(1.); }
+    /// The shake of a blow of the player's own. An edge goes through and is felt at once; what is heavy and blunt stops first.
+    fn lands(&mut self, t: f32, plant: f32) {
+        if plant <= 0. { return self.shake(t); }
+        let p = &mut self.planted;
+        *p = Planted { still: p.still.max(STILL * plant), shake: (p.shake + t).min(1.), slow: p.slow.max(1. + (LINGERS - 1.) * plant) };
+    }
 
     /// `cam` as it stood last frame: what the player does to themselves happens in front of their eyes.
     pub fn event(&mut self, e: &Event, f: &Floor, seat: Option<usize>, cam: &mut Camera) {
@@ -128,15 +162,15 @@ impl Fx {
                 self.fittings.retain(|f| f.seat != e.cells as usize);
                 self.fittings.push(fitting::Fitting { seat: e.cells as usize, kit: e.n as u8, x: e.x, y: e.y, age: 0. });
             }
+            Ev::Crossed => {
+                let to = if cam.calm { 0.31 } else { 0.62 };
+                self.ring(e.x, e.y, 0.31, to, 0.7, [238, 188, 108], 0.7);
+            }
             Ev::Swing if own => {
                 // Let the view follow the weight of the weapon only for the player moving it.
-                let k: f32 = match Weapon::from_index(n as usize) {
-                    Some(Weapon::Maul) => 1.1,
-                    Some(Weapon::Axe) => 1.,
-                    Some(Weapon::Greatsword) => 0.85,
-                    Some(Weapon::Knife) => 0.3,
-                    _ => 0.5,
-                };
+                let weapon = Weapon::from_index(n as usize).unwrap_or(Weapon::Found);
+                self.swung = Some((weapon, SWUNG));
+                let k = follows(weapon.carry_kg());
                 let k = if cam.calm { k.min(0.5) } else if e.charged_swing() { 1.3 * k } else { k };
                 cam.recoil(-0.5 * k); cam.knock -= 0.12 * k;
             }
@@ -160,14 +194,18 @@ impl Fx {
                 } else { cam.recoil(0.16); }
             }
             Ev::Hit if own && e.cells & gem_core::blow::Met::HEARD_AS_KICK == 0 => {
-                let force = gem_core::blow::Met::of(e.cells).map_or(0.5, |m| m.force);
+                let met = gem_core::blow::Met::of(e.cells);
+                let force = met.map_or(0.5, |m| m.force);
                 let calm = if cam.calm { 0.4 } else { 1. };
+                // A fist gives when it lands, whatever was swung before it.
+                let firm = met.is_some_and(|m| m.by.breaks() != Breaks::Gives);
+                let plant = self.swung.filter(|_| firm).map_or(0., |(w, _)| plants(w));
                 if e.shielded_impact() {
                     self.shake(calm * (0.03 + 0.09 * force));
                     cam.recoil(calm * (0.08 + 0.17 * force));
                 } else {
-                    self.shake(calm * (0.06 + 0.26 * force));
-                    cam.recoil(calm * (0.12 + 0.5 * force));
+                    self.lands(calm * (0.06 + 0.26 * force), plant);
+                    cam.recoil(calm * (0.12 + 0.5 * force) * (1. - STAYS * plant));
                 }
             }
             Ev::BarHit => { self.shake(0.22); cam.recoil(0.35); }
@@ -194,7 +232,7 @@ impl Fx {
             // What flies off alight lights the place, as much of it as there is.
             Ev::Off => if let Some((r, c, life)) = Flakes::of(e.cells).and_then(|f| flung::light(&f)) { self.flash(e.x, e.y, e.h, r, c, life); }
             Ev::Parried => {
-                if !own { self.burst(PARRY_SPARK, if cam.calm { 3 } else { 8 }, x, y, e.h, 2.2, 1.25); }
+                if !own && e.parry_sparks() { self.burst(PARRY_SPARK, if cam.calm { 3 } else { 8 }, x, y, e.h, 2.2, 1.25); }
                 if own && !cam.calm { self.shake(0.17); cam.recoil(-0.35); cam.knock += n * 0.14; }
             }
             Ev::Clang => if n > 0.35 { self.shake(0.1 * n.min(1.)); }
@@ -280,7 +318,12 @@ impl Fx {
 
     pub fn step(&mut self, dt: f32, f: &Floor, time: f32) {
         self.fittings.retain_mut(|f| { f.age += dt; f.age < fitting::SHOW_FOR });
-        self.trauma = (self.trauma - dt * 1.7).max(0.);
+        self.swung = self.swung.map(|(w, left)| (w, left - dt)).filter(|s| s.1 > 0.);
+        self.trauma = (self.trauma - dt * 1.7 / self.planted.slow).max(0.);
+        if self.planted.shake > 0. {
+            self.planted.still -= dt;
+            if self.planted.still <= 0. { let t = std::mem::take(&mut self.planted.shake); self.shake(t); }
+        } else if self.trauma == 0. { self.planted = FREE; }
         self.glare = (self.glare - dt * 5.).max(0.);
         self.hurt = (self.hurt - dt * 1.6).max(0.);
         self.gain = (self.gain - dt * 3.).max(0.);
@@ -426,6 +469,47 @@ mod tests {
         assert!(light > 0. && heavy > light);
         assert!(turn(Weapon::Maul, true, false) > heavy);
         assert!(turn(Weapon::Maul, true, true) < heavy);
+    }
+
+    #[test]
+    fn a_heavier_weapon_moves_the_view_more_and_calm_limits_it() {
+        let w = gem_core::World::lab(5);
+        let turn = |weapon: Weapon, calm| {
+            let mut cam = Camera::default();
+            cam.calm = calm;
+            let event = Event { kind: Ev::Swing, n: weapon as usize as f32, cells: 1 << 2, ..Event::default() };
+            Fx::default().event(&event, &w.floor, Some(0), &mut cam);
+            -cam.knock / 0.12
+        };
+        let all = [Weapon::Knife, Weapon::Sword, Weapon::Axe, Weapon::Pick, Weapon::Greatsword, Weapon::Maul];
+        for two in all.windows(2) {
+            assert!(turn(two[0], false) < turn(two[1], false), "{:?} moves the view by {}, {:?} by {}", two[0], turn(two[0], false), two[1], turn(two[1], false));
+        }
+        for (weapon, was) in [(Weapon::Knife, 0.3), (Weapon::Sword, 0.5), (Weapon::Axe, 1.)] {
+            assert!((turn(weapon, false) - was).abs() < 0.15, "{weapon:?} {}", turn(weapon, false));
+        }
+        for weapon in all { assert!(turn(weapon, true) <= 0.5 + 1e-4 && turn(weapon, true) <= turn(weapon, false), "{weapon:?} in a calm view"); }
+    }
+
+    #[test]
+    fn a_maul_stops_the_view_before_it_shakes_and_a_sword_goes_through() {
+        let w = gem_core::World::lab(5);
+        let met = gem_core::blow::Met { on: Stuffs::Flesh, by: Stuffs::Iron, force: 0.8 }.pack();
+        // The shake at once, at its most, and how many frames there is any.
+        let lands = |weapon: Weapon, calm| {
+            let (mut fx, mut cam) = (Fx::default(), Camera::default());
+            cam.calm = calm;
+            fx.event(&Event { kind: Ev::Swing, n: weapon as usize as f32, cells: 1 << 2, ..Event::default() }, &w.floor, Some(0), &mut cam);
+            fx.event(&Event { kind: Ev::Hit, cells: (1 << 32) | met, ..Event::default() }, &w.floor, Some(0), &mut cam);
+            let (at_once, mut most, mut frames) = (fx.trauma, fx.trauma, 0);
+            for _ in 0..120 { fx.step(1. / 60., &w.floor, 0.); most = most.max(fx.trauma); frames += (fx.trauma > 0.) as i32; }
+            (at_once, most, frames)
+        };
+        let (maul, sword) = (lands(Weapon::Maul, false), lands(Weapon::Sword, false));
+        assert!(maul.0 == 0. && maul.1 > 0., "the view stands still first: {maul:?}");
+        assert!(sword.0 > 0. && sword.0 == sword.1, "an edge is felt at once: {sword:?}");
+        assert!(maul.2 > sword.2, "a maul is felt for longer: {maul:?} {sword:?}");
+        assert!(lands(Weapon::Maul, true).1 < maul.1 && lands(Weapon::Sword, true).1 < sword.1);
     }
 
     #[test]

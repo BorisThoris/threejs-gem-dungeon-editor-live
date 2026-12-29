@@ -68,8 +68,11 @@ mod wonders;
 mod throwing_star;
 pub mod moves;
 pub mod works;
+pub mod wrought;
 pub mod goes;
 pub mod pendulum;
+pub mod kin;
+pub mod laws;
 
 pub use anatomy::{Can, able, anatomy, chills, has, wields};
 pub use anatomy::{bulky, gland};
@@ -356,13 +359,15 @@ figures! {
     ShelterScreen
     Brushwood
     Creel
+    /// Every head and every haft at once: see `wrought::Recipe`.
+    Wrought
 }
 /// The dimensions fix the saved address layout of detached roof grains.
 pub const ROOF_TILE_SIDE: usize = 24;
 pub const ROOF_TILE_LAYERS: usize = 12;
 impl Figure {
     /// A piece that can be lifted by itself, even when it has lost its head.
-    pub fn is_tool(self) -> bool { use Figure::*; matches!(self, WSword | WSpear | WAxe | WPick | WMaul | WGreatsword | WBill | WKnife | WStaff | WFlail | WBow | WCrossbow) }
+    pub fn is_tool(self) -> bool { use Figure::*; matches!(self, WSword | WSpear | WAxe | WPick | WMaul | WGreatsword | WBill | WKnife | WStaff | WFlail | WBow | WCrossbow | Wrought) }
     /// The `n`th look after this one: `Figure::Bones0.look(2)`, `Figure::DoorTimber.look(biome)`.
     pub fn look(self, n: usize) -> Figure { Figure::ALL[self as usize + n] }
 }
@@ -378,7 +383,8 @@ pub enum Act { #[default] Idle, Walk, Attack, Stagger, Dead, /// A heap that has
     Stir, Fly, /// Chest, lid up; spikes, out of the floor.
     Open, /// Whoever goes down, with a boot.
     Kick, /// A held blow released with commitment.
-    Charge }
+    Charge, /// The same from the other side, right to left, and from above.
+    Reap, Fell }
 
 /// Puts a figure together as it is at one moment. The same shapes in the same order, whatever it is doing.
 pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
@@ -466,6 +472,7 @@ pub fn figure(m: &mut sdf::Model, f: Figure, act: Act, t: f32) {
         Coffer | Strongbox | Tomb => cases::build(m, f, act, t),
         Bell | Skull | Rib | Stars => wonders::build(m, f, act, t),
         ThrowingStar => throwing_star::build(m),
+        Wrought => wrought::lies(m),
         Stump | Log | Brushwood => green::build(m, f),
         // Grown, and not put together: `tree::blueprint`.
         Oak | Pine | Birch | Oak1 | Oak2 | Pine1 | Birch1 | Bush => {}
@@ -583,7 +590,7 @@ pub fn span(f: Figure, act: Act) -> (f32, bool) {
         (Cast, ArmMaul | ArmGreatsword | ArmBill | ArmKnife | ArmPick | ArmStaff | ArmFlail | ArmBow | ArmBailiff | ArmSurveyor | ArmRam | ArmCaster) => (0.75, false),
         (Cast, ArmLantern) => (0.3, false),
         (Cast, ArmShield) => (0.3, false),
-        (Charge, _) => (0.65, false),
+        (Charge | Reap | Fell, _) => (0.65, false),
         (Attack, _) => (if matches!(f, Bonehand | Ironhand | Husk) { 0.6 } else { 0.5 }, false),
         (Kick, _) => (0.55, false),
         (Rise | Open, _) => (if act == Rise { 0.5 } else { 0.25 }, false),
@@ -644,7 +651,8 @@ mod tests {
 
     #[test]
     fn a_body_is_one_piece_with_a_heart() {
-        for &f in Figure::ALL {
+        // Of one's own body only the limbs are seen, and those of whoever plays. A slab of a roof falls by its own rules and hangs on no heart.
+        for &f in Figure::ALL.iter().filter(|f| !matches!(f, Figure::OwnLimbs | Figure::RoofTile)) {
             let p = plan(f);
             assert!(p.slots.iter().any(|s| s.zone == Zone::Heart), "{f:?} has no heart");
             assert_eq!(p.near.len(), p.slots.len());
@@ -683,7 +691,7 @@ mod tests {
             let half = begun().as_ref().map(|b| b.0);
             if goes % 50 == 0 && let Some(f) = half { plan(f); }
         }
-        for &f in Figure::ALL {
+        for &f in Figure::ALL.iter().filter(|f| **f != Figure::OwnLimbs) {
             assert!(is_made(f));
             assert!(told(&slow::now(grain::blueprint(f))) == told(made(f)), "{f:?} came out different");
         }

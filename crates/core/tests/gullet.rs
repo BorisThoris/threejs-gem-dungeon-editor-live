@@ -22,6 +22,8 @@ fn room(seed: u32) -> World {
 fn still(a: f32) -> Input { Input { aim: Some(a), ..Default::default() } }
 fn go(w: &mut World, i: &Input, s: f32) { for _ in 0..(s * 60.) as u32 { w.step(i); w.audit().unwrap(); } }
 fn stand(w: &mut World, x: f32, y: f32) { let z = w.floor.ground_at(x, y); let p = &mut w.player; (p.x, p.y, p.px, p.py) = (x, y, x, y); (p.z, p.pz, p.vz, p.stood) = (z, z, 0., (x, y)); }
+/// Whether there is room for a wide swing there: nothing solid within half a tile.
+fn swings(w: &World, x: f32, y: f32) -> bool { [(-0.49, -0.49), (0.49, -0.49), (-0.49, 0.49), (0.49, 0.49)].iter().all(|o| { let i = w.floor.idx(x + o.0, y + o.1); w.floor.tiles[i].open() && w.floor.flags[i] & SOLID == 0 }) }
 fn heart(w: &World) -> usize { w.floor.things.iter().position(|t| t.kind == ThingKind::Gland).unwrap() }
 fn rinds(w: &World) -> Vec<usize> { (0..w.floor.things.len()).filter(|&i| w.floor.things[i].kind == ThingKind::Rind).collect() }
 fn left(w: &World, i: usize) -> f32 { if w.floor.things[i].gone { 0. } else { w.prop(i).map_or(1., |p| p.body.left as f32 / p.body.skin.len() as f32) } }
@@ -40,6 +42,8 @@ fn a_rind(w: &World) -> usize {
 }
 /// One blow, and the time to get over it.
 fn hit(w: &mut World, a: f32) { w.step(&Input { attack: true, ..still(a) }); go(w, &still(a), 0.7); }
+/// The same at the middle of what is left of a thing: a level edge goes over the heart.
+fn hit_at(w: &mut World, i: usize) { let (aim, pitch) = w.lab_sight(i); let look = Input { pitch, ..still(aim) }; w.step(&Input { attack: true, ..look }); go(w, &look, 0.7); }
 /// Which door it is, and a place on each side: in the room, and out of it.
 fn door(w: &World) -> (usize, (f32, f32), (f32, f32)) {
     let i = w.floor.doors.iter().position(|d| living(&w.floor, d)).unwrap();
@@ -279,9 +283,9 @@ fn the_heart_stops_and_all_of_it_does() {
         let was = w.lights.iter().filter(|l| l.kind == LightKind::Heart).count();
         let (x, y) = (w.floor.things[h].x, w.floor.things[h].y);
         // From whichever side there is room.
-        let a = (0..16).map(|k| k as f32 * std::f32::consts::FRAC_PI_8).find(|a| { let (px, py) = (x - a.cos() * 1.25, y - a.sin() * 1.25); w.floor.flags[w.floor.idx(px, py)] & SOLID == 0 && gem_core::nav::clear(&w.floor, px, py, x - a.cos() * 0.8, y - a.sin() * 0.8, false) }).unwrap();
+        let a = (0..16).map(|k| k as f32 * std::f32::consts::FRAC_PI_8).find(|a| { let (px, py) = (x - a.cos() * 1.25, y - a.sin() * 1.25); swings(&w, px, py) && gem_core::nav::clear(&w.floor, px, py, x - a.cos() * 0.8, y - a.sin() * 0.8, false) }).unwrap();
         let mut n = 0;
-        while !w.floor.things[h].gone { stand(&mut w, x - a.cos() * 1.25, y - a.sin() * 1.25); w.player.lives = 9; hit(&mut w, a); n += 1; assert!(n < 25, "seed {seed}: {}", left(&w, h)); }
+        while !w.floor.things[h].gone { stand(&mut w, x - a.cos() * 1.25, y - a.sin() * 1.25); w.player.lives = 9; hit_at(&mut w, h); n += 1; assert!(n < 25, "seed {seed}: {}", left(&w, h)); }
         assert!(n >= 4, "seed {seed}: {n} blows");
         go(&mut w, &still(a), 0.1);
         assert!(saw(&w, Ev::Slack), "seed {seed}");
@@ -343,14 +347,15 @@ fn the_heart_is_not_had_for_nothing() {
         let mut w = room(seed);
         let h = heart(&w);
         let (x, y) = (w.floor.things[h].x, w.floor.things[h].y);
-        let Some(a) = (0..32).map(|k| k as f32 * 0.19635).find(|a| (2..=10).all(|j| { let d = from * j as f32 / 10.; d < 0.6 || w.floor.flags[w.floor.idx(x - a.cos() * d, y - a.sin() * d)] & SOLID == 0 })) else { continue };
+        let Some(a) = (0..32).map(|k| k as f32 * 0.19635).find(|a| (from > 2. || swings(&w, x - a.cos() * from, y - a.sin() * from)) && (2..=10).all(|j| { let d = from * j as f32 / 10.; d < 0.6 || w.floor.flags[w.floor.idx(x - a.cos() * d, y - a.sin() * d)] & SOLID == 0 })) else { continue };
         stand(&mut w, x - a.cos() * from, y - a.sin() * from);
         w.equip(what);
         go(&mut w, &still(a), 0.8);
         let (mut n, mut t) = (0, 0.);
         while !w.floor.things[h].gone && w.player.lives > 1 && t < 40. {
             w.player.charges = 12;
-            w.step(&Input { attack: true, pitch: if from > 2. { -0.12 } else { -0.3 }, ..still(a) });
+            let pitch = if from > 2. { -0.12 } else { w.lab_sight(h).1 };
+            w.step(&Input { attack: true, pitch, ..still(a) });
             n += (w.events.drain(..).filter(|e| matches!(e.kind, Ev::Flinch)).count() > 0) as i32;
             t += 1. / 60.;
         }
@@ -368,11 +373,14 @@ fn it_does_not_blame_whoever_walks_by() {
         let i = a_rind(&w);
         let a = before(&mut w, i);
         hit(&mut w, a);
-        // The next wound is made with somebody else nearer to it.
+        // The next wound is made with somebody else nearer to it. A blade stops in whoever stands in its way, and so it is a shot that goes past them.
+        w.equip(Weapon::Pistol);
+        w.player.charges = 12;
+        go(&mut w, &still(a), 0.8);
         let t = &w.floor.things[i];
         let o = t.out();
-        // Between the two: a swing takes the wall beside it as well.
-        let (x, y) = (t.x + o.0 * 0.45, t.y + o.1 * 0.45);
+        // By the wall, and a step aside from the line of the shot.
+        let (x, y) = (t.x + o.0 * 0.45 - o.1 * 0.6, t.y + o.1 * 0.45 + o.0 * 0.6);
         let k = w.lab_guard(x, y, true);
         for m in w.mobs.iter_mut().filter(|m| m.id == k) { m.mode = Mode::Stagger; }
         w.step(&Input { attack: true, ..still(a) });

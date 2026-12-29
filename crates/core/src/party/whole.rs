@@ -16,7 +16,17 @@ pack!(Seat { player, delver, prompt, notice, notice_at, fate, haven, under, air,
 pack!(Aside { place, after, lamps });
 pack!(After { mob, seat, till });
 
-const HEAD: &str = "party3";
+const HEAD: &str = "party9";
+/// The same, from before a run could hold one of a kind.
+const UNGIFTED: &str = "party8";
+/// And from before a slime was made of lumps and a body knew the side it goes round by.
+const UNCLUMPED: &str = "party7";
+/// And from before a staff gathered.
+const UNGATHERED: &str = "party6";
+/// And from before dust hung in the air.
+const DUSTLESS: &str = "party5";
+/// And from when two that meet were known by their place in the table.
+const PLACED: &str = "party4";
 
 impl World {
     /// The party as it stands, in one line of text. Asked between two steps.
@@ -35,7 +45,7 @@ impl World {
         w.put(&mut o);
         let rest = w.others_all();
         let awake: Vec<PlaceId> = w.links().awake().collect();
-        let Party { mut out, seated: _, gone, after, aside, stair: _, said: _, lamps, got, turn: _, came, hands, share_mark, road_work } = take(&mut w.party);
+        let Party { mut out, seated: _, gone, after, aside, stair: _, said: _, lamps, got, turn: _, came, hands, share_mark, road_work, barter } = take(&mut w.party);
         if let Some(s) = out.first_mut() { **s = Seat::default(); }
         out.len().put(&mut o);
         for s in &out { s.put(&mut o); }
@@ -45,20 +55,23 @@ impl World {
         rest.len().put(&mut o);
         for l in &rest { l.put(&mut o); }
 
-        if !hands.is_empty() || share_mark != 0 || road_work.is_some() { (hands, share_mark).put(&mut o); }
-        if let Some(work) = road_work { work.put(&mut o); }
+        let more = road_work.is_some() || barter.written();
+        if !hands.is_empty() || share_mark != 0 || more { (hands, share_mark).put(&mut o); }
+        if more { (road_work, barter).put(&mut o); }
         o.0
     }
     /// And back: it goes on to the bit as the one it was written from. None for anything else than such a line.
     pub fn party_again(text: &str) -> Option<World> {
         let mut words = text.trim_end().splitn(3, ' ');
         let (head, of, all) = (words.next()?, words.next()?, words.next()?);
-        if head != HEAD || of != format!("{:016x}", sum(&[all])) { return None; }
-        World::party_unpack(&miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?)
+        if ![HEAD, UNGIFTED, UNCLUMPED, UNGATHERED, DUSTLESS, PLACED].contains(&head) || of != format!("{:016x}", sum(&[all])) { return None; }
+        World::party_unpack_version(&miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?, head == PLACED, head == PLACED || head == DUSTLESS, ![HEAD, UNGIFTED, UNCLUMPED].contains(&head), ![HEAD, UNGIFTED].contains(&head), head != HEAD)
     }
     /// Whoever leads a party can send anything, with the right sum under it: what comes of it can be played, or is None.
-    pub fn party_unpack(packed: &[u8]) -> Option<World> {
+    pub fn party_unpack(packed: &[u8]) -> Option<World> { World::party_unpack_version(packed, false, false, false, false, false) }
+    fn party_unpack_version(packed: &[u8], placed: bool, dustless: bool, no_gathers: bool, no_clump: bool, no_gifts: bool) -> Option<World> {
         let mut i = In::new(packed);
+        (i.before_pairs, i.before_mob_rejoin, i.before_dust, i.before_gathers, i.before_clump, i.before_gifts) = (placed, placed, dustless, no_gathers, no_clump, no_gifts);
         let lives = i32::get(&mut i)?;
         let mut w = World::get(&mut i)?;
         let n = usize::get(&mut i).filter(|n| *n <= PARTY_MAX && *n != 1)?;
@@ -69,9 +82,10 @@ impl World {
         let mut rest = vec![];
         for _ in 0..usize::get(&mut i).filter(|n| *n < 1000)? { rest.push(crate::places::Lifted::get(&mut i)?); }
         let (hands, share_mark): (Vec<crate::share::HandOff>, u32) = if i.left.is_empty() { Default::default() } else { Pack::get(&mut i)? };
-        let road_work = if i.left.is_empty() { None } else { Some(crate::road::RoadWork::get(&mut i)?) };
-        if hands.len() > PARTY_MAX || hands.iter().any(|h| h.giver >= n || h.receiver >= n || h.giver == h.receiver || !h.until.is_finite())
+        let (road_work, barter): (Option<crate::road::RoadWork>, crate::barter::Barters) = if i.left.is_empty() { Default::default() } else { Pack::get(&mut i)? };
+        if !barter.sane(n) || hands.len() > PARTY_MAX || hands.iter().any(|h| h.giver >= n || h.receiver >= n || h.giver == h.receiver || !h.until.is_finite())
             || !i.left.is_empty() || i.other { return None; }
+        if placed { for f in rest.iter_mut().map(|l| &mut l.floor).chain([&mut w.floor]) { crate::scrawl::reads_places(f); } }
         w.floor.count_things();
         if let Some(text) = crate::save::get(w.checkpoint(), "locker") { w.home.lockers = crate::locker::Lockers::read(text)?; }
         w.save_sane()?;
@@ -89,7 +103,7 @@ impl World {
         if !w.links().awake().eq(awake.iter().copied()) { return None; }
         let is = |p: PlaceId| p == w.floor.place || awake.contains(&p);
         if !out.iter().skip(1).all(|s| is(s.place)) || !aside.iter().all(|a| is(a.place) && a.after.iter().all(|a| (a.seat as usize) < n) && a.lamps.iter().all(|l| (l.1 as usize) < n)) { return None; }
-        w.party = Party { out, gone, after, aside, lamps, got, came, hands, share_mark, road_work, ..Default::default() };
+        w.party = Party { out, gone, after, aside, lamps, got, came, hands, share_mark, road_work, barter, ..Default::default() };
         if !w.party.after.iter().all(|a| (a.seat as usize) < n) || !w.party.lamps.iter().all(|l| l.0 < w.lights.len() && (l.1 as usize) < n) { return None; }
         for k in 1..n {
             w.sit(k);

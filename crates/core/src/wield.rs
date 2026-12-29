@@ -310,6 +310,8 @@ pub struct Wield {
     support: [Support; 2],
     pressed: [bool; 2],
     lowered: [bool; 2],
+    /// The hand whose blow comes next, and until when it may. While a blow is held back it is the hand that is drawn beside it, and since when.
+    /// Below zero that hand is drawn back the whole way.
     waiting: Option<(Hand, f32)>,
 }
 crate::pack::pack!(Wield { spare, active, spare_ready, spare_loads_until, support, pressed, lowered, waiting });
@@ -324,6 +326,8 @@ impl Weapon {
 impl Wield {
     /// An attack still waiting for its hand can be put away before the hand takes something else.
     pub(crate) fn clear_attack(&mut self) { self.waiting = None; }
+    /// Whether another hand is still to strike after this one.
+    pub(crate) fn owes_blow(&self) -> bool { self.waiting.is_some() }
     pub(crate) fn fist_pressed(&mut self, hand: Hand, down: bool) -> bool {
         let was = std::mem::replace(&mut self.pressed[hand.index()], down);
         down && !was
@@ -376,6 +380,34 @@ impl Player {
 
     pub fn weapon_hand(&self) -> Hand { self.wield.active.hand }
 
+    /// Whether each hand has a weapon of its own to strike with. A shield, a light, a staff or a gun is none.
+    pub(crate) fn pair_of_blades(&self) -> bool {
+        Hand::ALL.into_iter().all(|hand| self.visible_weapon_in(hand).is_some_and(|w| w.supports_parry() && !w.needs_both_hands()
+            && crate::tuning::arms::follow(w, 2).is_some()))
+    }
+
+    /// Draws the other hand back beside the one that leads. Let go early, it stays as far as it came and strikes when its turn comes.
+    pub(crate) fn draws_beside(&mut self, held: bool, time: f32) {
+        let Some(next) = self.wield.spare else { return };
+        let hand = self.weapon_hand().other();
+        let begins = time.larger(self.wield.spare_ready);
+        let since = self.wield.waiting.filter(|(h, _)| *h == hand).map_or(begins, |(_, since)| since);
+        let lead = std::mem::replace(&mut self.weapon, next);
+        let full = self.charge_time();
+        self.weapon = lead;
+        let since = if since < 0. { since } else if !held { begins } else if time - since >= full { -since } else { since };
+        self.wield.waiting = Some((hand, since));
+    }
+
+    /// The hand that leads lets go. The other one waits until that blow is over, however long its weapon takes.
+    pub(crate) fn follows_lead(&mut self, time: f32) {
+        use crate::tuning::arms::{BUFFER, CHARGE_RETURN, CHARGE_SET, CHARGE_WIND};
+        let w = self.working_arm();
+        let lasts = w.windup * CHARGE_WIND + CHARGE_SET + w.recovery * CHARGE_RETURN * self.gear.recovery(self.weapon);
+        let until = time + lasts + BUFFER;
+        self.wield.waiting = self.wield.waiting.map(|(hand, since)| (hand, if since < 0. { -until } else { until }));
+    }
+
     fn change_weapon_hand(&mut self, hand: Hand, weapon: Weapon) {
         self.wield.spare = self.weapon_in(self.weapon_hand());
         self.weapon = weapon;
@@ -416,6 +448,12 @@ impl Player {
         self.visible_weapon_in(self.weapon_hand()).is_some_and(Weapon::needs_both_hands)
     }
 
+    /// Whether the other hand is empty, and can go to what is heavy for one.
+    pub(crate) fn helping_hand(&self) -> bool {
+        let off = self.weapon_hand().other();
+        self.held_clear(off) && self.gear.shield_in(off).is_none() && !(self.lamp_up && off == self.lamp_hand())
+    }
+
     /// The weapon is lowered to let its support hand carry a light or raise the shield.
     pub fn rests_two_handed_weapon(&self) -> bool {
         if !self.has_two_handed_weapon() || self.arms.draw > 0. || self.arms.load > 0.
@@ -434,7 +472,7 @@ impl Player {
     pub(crate) fn wield_sane(&self) -> bool {
         self.wield.spare.is_none_or(|w| (self.wield.active.empty || w != self.weapon) && self.weapons.contains(&w))
             && [self.wield.spare_ready, self.wield.spare_loads_until].iter().all(|v| v.is_finite() && *v >= 0.)
-            && self.wield.waiting.is_none_or(|(_, t)| t.is_finite() && t >= 0.)
+            && self.wield.waiting.is_none_or(|(_, t)| t.is_finite())
             && self.wield.active.quick.iter().enumerate().all(|(k, w)| w.is_none_or(|w| self.weapons.contains(&w) && !self.wield.active.quick[..k].contains(&Some(w))))
     }
 
@@ -818,7 +856,7 @@ impl World {
         let p = &mut self.player;
         if bare || matches!(p.act, Act::Parry | Act::Charge) { return input; }
         if input.kick || input.next || input.prev || matches!(p.act, Act::Hurt | Act::Dead) { p.wield.waiting = None; }
-        let queued = p.wield.waiting.take().filter(|(hand, until)| self.time <= *until && p.visible_weapon_in(*hand).is_some());
+        let queued = p.wield.waiting.take().filter(|(hand, until)| self.time <= until.abs() && p.visible_weapon_in(*hand).is_some());
         let hand = if input.attack { Hand::Right } else if input.offhand { Hand::Left }
             else if let Some((hand, _)) = queued { hand } else { return input };
         if p.weapon_hand() == hand {
@@ -845,6 +883,11 @@ impl World {
         }
 
         let needs_draw = p.weapon.needs_both_hands() || next.needs_both_hands();
+        let whole = queued.is_some_and(|(h, until)| h == hand && until < 0.);
+        // A chain goes on in the other hand, unless a wall has stopped it or the pause was too long.
+        let left_off = p.ready_at;
+        let goes_on = p.pair_of_blades() && !p.arms.rang && self.time <= left_off + crate::tuning::arms::LINK;
+        let beat = if goes_on { p.arms.beat } else { 0 };
         p.change_weapon_hand(hand, next);
         let counter = p.arms.counter;
         p.arms.clear_grip();
@@ -855,6 +898,17 @@ impl World {
             return Input { attack: false, ..input };
         }
         p.arms.counter = counter;
+        if beat > 0 {
+            // The time to go on in runs from the last blow, whichever hand it was.
+            p.arms.beat = beat;
+            p.ready_at = p.ready_at.larger(left_off.smaller(self.time));
+        }
+        if whole {
+            // It was drawn beside the first one, and is let go from there unless its button is still down.
+            (p.act, p.act_t) = (Act::Charge, p.charge_time());
+            p.arms.drawn = crate::arsenal::Drawn { face: input.aim.unwrap_or(p.face), pitch: input.pitch, ..Default::default() };
+            return input;
+        }
         Input { attack: true, ..input }
     }
 }

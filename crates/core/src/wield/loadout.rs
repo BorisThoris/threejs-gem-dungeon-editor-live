@@ -115,14 +115,29 @@ impl World {
         else { Err("Finish what your hands are doing first.") }
     }
 
+    /// Where all that is in the hands would go, or why it cannot.
+    fn parks_all(&self) -> Result<Parking, &'static str> {
+        self.loadout_check()?;
+        let mut park = Parking::for_player(&self.player);
+        for side in Hand::ALL {
+            if let Some(weapon) = self.player.weapon_in(side) { park.park(self, side, weapon, true)?; }
+        }
+        Ok(park)
+    }
+
+    /// Whether the weapon in hand is the last of the row, or the first for whoever goes `back` through it, and all that is held can be put
+    /// away. With fewer buttons the hands are emptied there, before the row begins again.
+    pub fn at_last_weapon(&self, back: bool) -> bool {
+        let (p, grounded) = (&self.player, self.arm_on_floor());
+        let mut row = p.weapons.iter().copied().filter(|&w| Some(w) != grounded);
+        let end = if back { row.next() } else { row.next_back() };
+        end.is_some() && end == p.visible_weapon_in(p.weapon_hand()) && self.parks_all().is_ok()
+    }
+
     /// Put both weapons away as one operation. All remain part of the kit.
     pub fn sheath_loadout(&mut self) -> String {
         let change = (|| {
-            self.loadout_check()?;
-            let mut park = Parking::for_player(&self.player);
-            for side in Hand::ALL {
-                if let Some(weapon) = self.player.weapon_in(side) { park.park(self, side, weapon, true)?; }
-            }
+            let park = self.parks_all()?;
             let (takes, _) = park.apply(self, None);
             self.empty_weapon_hand();
             if self.player.fist_hand().is_none() {

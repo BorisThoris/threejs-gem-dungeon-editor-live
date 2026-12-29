@@ -1,0 +1,698 @@
+[
+ {
+  "id": "hit-01",
+  "title": "At any field of view the blade is drawn over the spot where it really strikes",
+  "why": "The picture scales the arm by the player's lens, the rules by a fixed 1.34375. They agree only at 90 degrees across on 16:9, and the hand also sways during the blow.",
+  "size": "M",
+  "needs": [],
+  "files": [
+   "crates/render/src/hands.rs",
+   "crates/render/src/grains.rs"
+  ],
+  "steps": [
+   "Fit::of (render/src/hands.rs:170) and Fit::put (:176): keep them for a weapon at rest. Add a fit for the live part of a blow with scale = tuning::contact::SEEN (tuning.rs:4302) and by = (0, 0), the same reckoning as contact::seen (core/src/contact.rs:62).",
+   "Blend from the resting fit to that one before 2/7 of the stroke, hold it to 4/7 and ease back by 5/7, the way follow_point does (hands.rs:183). Melee only: guns, bows and bare hands keep Fit::of.",
+   "Fade the walk, breath and mouse sway in `drift` (hands.rs:562) to nothing over the same span, for both hands (:661 and :807).",
+   "Hand the blended fit to Grains::held_mesh and held_frame (render/src/grains.rs:120 and :460) so that the mesh, the flame and the grains use one fit. The other callers (hands/item.rs, floor.rs, pass.rs) stay as they are.",
+   "Fit the picture to the rules, never the rules to the window: two players with different windows must have the same fight."
+  ],
+  "proof": [
+   "crates/render/src/hands.rs: a_blade_is_drawn_where_it_meets_somebody_at_every_field_of_view; scripts/ether-build exec cargo test -p gem_render --lib a_blade_is_drawn_where_it_meets_somebody_at_every_field_of_view (70, 90 and 110 degrees, 16:9 and 21:9, both hands)",
+   "crates/render/src/hands.rs: a_hand_does_not_sway_while_its_blow_lands; scripts/ether-build exec cargo test -p gem_render --lib a_hand_does_not_sway_while_its_blow_lands",
+   "Pictures by the look-at-game skill at 70 and 110 degrees, before and after."
+  ],
+  "risk": "Picture only: no rules, saves or tapes. On a wide view the arm must not show a cut end at the edge of the screen; look at each weapon at rest and in the blow. The board's magic-04 changes hands.rs too. Kept tapes that change are made again by the merge lane, not here.",
+  "value": 5,
+  "status": "done",
+  "owner": "blades",
+  "note": "on agent-join, compiled; its tests are being run"
+ },
+ {
+  "id": "hit-02",
+  "title": "The wind-up stays at the side of the view and no longer passes over the enemy",
+  "why": "By the notes, 45% of the bodies that a blade is seen to cross without harm are crossed while it is still drawn back, before the blow is live.",
+  "size": "M",
+  "needs": [],
+  "files": [
+   "crates/matter/src/hands.rs",
+   "crates/matter/src/hands/tools.rs"
+  ],
+  "steps": [
+   "The live span begins at 2/7 (contact::FROM, core/src/contact.rs:52), which is key 2 of the seven. Leave keys 2, 3 and 4 as they are, so that the rules strike exactly where they did.",
+   "Change only key 1 and the way from it to key 2, for SWORD, AXE and SPEAR (matter/src/hands.rs:185, :194, :210), CHARGED_CUT and CHARGED_POINT (:220, :230) and DROP (hands/tools.rs:298). The head goes out past the shoulder or under the view's middle.",
+   "If a straight way from key 1 to key 2 still crosses the middle, bend it in `swing` (hands.rs:299) for i == 1 only.",
+   "Long weapons have their own ease from the ready pose (tools.rs:366): check maul and greatsword by themselves."
+  ],
+  "proof": [
+   "crates/matter/src/hands.rs: a_weapon_drawn_back_keeps_out_of_the_middle_of_the_view; scripts/ether-build exec cargo test -p gem_matter --lib a_weapon_drawn_back_keeps_out_of_the_middle_of_the_view (all melee arms, Attack, Open, Charge and Stir, from 0 to 2/7; new test module)",
+   "crates/matter/src/hands.rs: drawing_back_otherwise_moves_no_blow; scripts/ether-build exec cargo test -p gem_matter --lib drawing_back_otherwise_moves_no_blow (grips from 2/7 on equal the numbers of before; the wheel, Act::Dive, is live from 0.25 by TURN_SPAN and stays as it is)",
+   "Then the lead's weapon rig, which is not in this tree: seen-Maul, seen-Greatsword, seen-Pick, seen-Bill, column `early` in swings.tsv."
+  ],
+  "risk": "Poses decide where a blow strikes, so any change from 2/7 on moves rules and tapes: the second test guards that. If key 2 itself hangs over the middle, stop and report; moving it is a rule change. Third person uses the same poses. Kept tapes that change are made again by the merge lane, not here.",
+  "value": 5,
+  "status": "done",
+  "owner": "blades",
+  "note": "on agent-join, compiled; its tests are being run"
+ },
+ {
+  "id": "hit-03",
+  "title": "The blade goes into what it strikes instead of being painted over everything",
+  "why": "Hand and weapon are drawn at a fiftieth of their depth, so they lie over every body, near or far. The eye gets no hint of how far the tip reaches.",
+  "size": "M",
+  "needs": [
+   "hit-01"
+  ],
+  "files": [
+   "crates/render/src/weapon_mesh.rs",
+   "crates/render/src/shaders/weapon_mesh.wgsl",
+   "crates/render/src/grains.rs"
+  ],
+  "steps": [
+   "weapon_mesh.rs:47 gives every vertex depth 0.02, and shaders/weapon_mesh.wgsl:24 multiplies the depth by it. Loose weapons use 1 (test at weapon_mesh.rs:392).",
+   "For a melee weapon between 2/7 and 4/7 of its blow, give each vertex the distance the rules use: ARM + (reach + GIVES - ARM) * v, with v its place along the blade (contact.rs, `long` in swept_spots, :387). To appear at distance z2 instead of z, the factor is (1 - near / z2) / (1 - near / z).",
+   "Hand, sleeve and guard stay at 0.02, and the change runs in smoothly along the first part of the blade. Outside the live span everything is as now.",
+   "Pass reach and share of the blow through Grains::held_mesh (grains.rs:459). If the grain path draws a weapon without a mesh, it needs the same number."
+  ],
+  "proof": [
+   "crates/render/src/weapon_mesh.rs: a_blade_in_its_blow_is_as_deep_as_its_reach_and_the_hand_is_not; scripts/ether-build exec cargo test -p gem_render --lib a_blade_in_its_blow_is_as_deep_as_its_reach_and_the_hand_is_not",
+   "crates/render/src/weapon_mesh.rs: a_weapon_at_rest_is_never_hidden_by_a_wall; scripts/ether-build exec cargo test -p gem_render --lib a_weapon_at_rest_is_never_hidden_by_a_wall",
+   "Film by the look-at-game skill: sword and maul on a guard at 1.0, 1.8 and 2.6 tiles, and against a wall."
+  ],
+  "risk": "Picture only. A blade may vanish into a wall at close quarters: clamp it to World::weapon_clearance. Run npm run check:wgsl; WebGL 2 needs the same picture, so look at check-web.",
+  "value": 4,
+  "status": "done",
+  "note": "on agent-join; compiled, its tests are still to be run"
+ },
+ {
+  "id": "hit-04",
+  "title": "Aim at a head or a rat and the blow goes in at that very height",
+  "why": "The camera stands at eyes(), the rules look from 0.1 lower, and the list of what a stroke can reach from a third height that ignores crouching. Up close that is a visible miss.",
+  "size": "S",
+  "needs": [],
+  "files": [
+   "crates/core/src/contact.rs",
+   "crates/core/src/ether.rs",
+   "crates/core/src/strokes.rs",
+   "crates/core/src/building.rs",
+   "crates/core/tests/contact.rs",
+   "crates/core/tests/building.rs"
+  ],
+  "steps": [
+   "The camera's eye is p.eyes() (render/src/camera.rs:131). Make World::sight_eye() in contact.rs and use it in eye_on (contact.rs:347), aimed_at (ether.rs:683), reaches (strokes.rs:53, now EYE_H without crouch) and hew (building.rs:320, h = EYE_H - 0.1).",
+   "Only hand weapons. aimed_at is also asked for shots (sim.rs:1196), whose line starts 0.1 lower: keep the old eye there when the weapon has balls. Leave shafts.rs, ropes.rs, heat.rs and mobs.rs:248 alone; the last is how others see the player.",
+   "tests/contact.rs the_edge_is_where_the_wound_is reckons with EYE_H - 0.1 itself and so cannot see the fault. Give it the camera's height. a_maul_takes_grains_out_of_a_sound_wall in tests/building.rs does the same."
+  ],
+  "proof": [
+   "crates/core/tests/contact.rs: the_eye_that_aims_is_the_eye_that_sees; npm run test:case -- contact the_eye_that_aims_is_the_eye_that_sees (standing and crouched)",
+   "crates/core/tests/contact.rs: the_edge_is_where_the_wound_is; npm run test:case -- contact the_edge_is_where_the_wound_is (changed on purpose)",
+   "crates/core/tests/building.rs: a_maul_takes_grains_out_of_a_sound_wall; npm run test:case -- building a_maul_takes_grains_out_of_a_sound_wall"
+  ],
+  "risk": "elem-05 (ether.rs) and elem-21 (strokes.rs, building.rs) touch the same files: one after the other. Rules change a little for every melee blow: kept tapes same.tape and same-land.tape may need to be made again, on purpose, in the same commit. No save shape. Same on every machine, so party play holds.",
+  "value": 5,
+  "status": "done",
+  "owner": "aimed",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "hit-05",
+  "title": "A spear, bill or staff strikes the body you see it pass through",
+  "why": "This is the widest gap left: in the rig 22.5% of spear blows go over a body in reach and miss, staff 9.6%, bill 6.9%, greatsword 6.5%, where 3% is allowed.",
+  "size": "M",
+  "needs": [
+   "hit-04"
+  ],
+  "files": [
+   "crates/core/src/contact.rs",
+   "crates/core/tests/contact.rs"
+  ],
+  "steps": [
+   "First split the misses by cause from weapon-rig/now/swings.tsv: columns early, late, side. Much of the spear's share is early, which hit-02 cures. For staff and bill the cause is not established; write down what it is before changing a rule.",
+   "thrust_point (contact.rs:288) tests one line, the one at LANDS, though the point travels from 2/7 to 4/7. Sample Thrust::tip(u) (:218) over that span as path() does for a sweep, and take the first grain met.",
+   "sighted_thrust (:310) goes on pulling the point to the sight up close. follows_point (:300) keeps the pose on the touch that was found.",
+   "For staff and bill, whose light blow uses spear keys but sweeps, compare the line of `path` (:74) with the drawn one; mend the end it takes for `rank` if that is the fault.",
+   "Do not add reach: a thrust must not strike further than thrust_point's `to` does now."
+  ],
+  "proof": [
+   "crates/core/tests/contact.rs: a_point_strikes_whoever_it_passes_through_on_its_way_out; npm run test:case -- contact a_point_strikes_whoever_it_passes_through_on_its_way_out",
+   "crates/core/tests/contact.rs: a_point_strikes_nobody_beyond_its_length; npm run test:case -- contact a_point_strikes_nobody_beyond_its_length",
+   "crates/core/tests/arsenal.rs: a_spear_clicked_on_at_its_length_strikes_every_time; npm run test:case -- arsenal a_spear_clicked_on_at_its_length_strikes_every_time",
+   "Then the lead's weapon rig, which is not in this tree: seen-Spear, seen-Staff, seen-Bill, seen-Greatsword at 3% or less."
+  ],
+  "risk": "Balance: spear and greatsword hit a little more often, so run judge-balance with those two. Tapes with a spear change. More posing per thrust: keep it to bodies near enough and measure 25 guards at once. No save shape. Kept tapes that change are made again by the merge lane, not here.",
+  "value": 4,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "spark-01",
+  "title": "Two stuffs that meet hard decide between them whether there is a spark",
+  "why": "Four places decide on sparks today and none asks both sides. One law in the material system serves blades, parries and later traps and falls.",
+  "size": "M",
+  "needs": [],
+  "files": [
+   "crates/matter/src/ring/clash.rs (new)",
+   "crates/matter/src/ring.rs",
+   "crates/matter/src/bank.rs"
+  ],
+  "steps": [
+   "New matter/src/ring/clash.rs, a module of ring.rs that it hands on, so lib.rs stays alone: clash(by, on, force, across) -> Clash { born, of, grains, gleams }. No world, no dice, only gem_matter::same.",
+   "One new number per stuff in bank.rs, beside sparks (:470): whether its filings burn. Iron and wilful iron yes; gold, bone, wood, stone no.",
+   "A spark is born if one side's filings burn and the other is hard enough (ring().hard >= 0.9) and at least as good at an edge. Iron on iron and iron on flint are hot, iron on plain stone too cool to light oil once it has fallen.",
+   "Suggested heats at birth, on the 0 to 1 scale of Grain.heat: flint 0.78, metal on metal 0.76, stone 0.28, times 0.8 to 1 by force and by how much it grazes. Never 0.784 or more, or the grain burns by itself. A loose grain does not cool in the air, only once it lies (ether.rs:1331), and lights what it falls on from 0.3 up (:1311): so stone has to be born under 0.3. These are judgements to be tuned in spark-02.",
+   "ring.rs: wilful iron has no row and rings like stone. Give it iron's."
+  ],
+  "proof": [
+   "crates/matter/src/ring/clash.rs: a_spark_needs_filings_that_burn_and_something_that_bites; scripts/ether-build exec cargo test -p gem_matter --lib a_spark_needs_filings_that_burn_and_something_that_bites (every pair of stuffs)",
+   "crates/matter/src/ring/clash.rs: it_does_not_matter_which_of_two_struck_the_other; scripts/ether-build exec cargo test -p gem_matter --lib it_does_not_matter_which_of_two_struck_the_other",
+   "crates/matter/src/ring/clash.rs: a_harder_blow_never_makes_a_cooler_spark; scripts/ether-build exec cargo test -p gem_matter --lib a_harder_blow_never_makes_a_cooler_spark"
+  ],
+  "risk": "Changes nothing in play by itself. bank.rs rows are read by the lab and the handbook: run the matter tests decided and zero. Drawn from stuff-code.md, which was not one of this board's notes; elements.json holds no such task. elem-02 and elem-03 change bank.rs too.",
+  "value": 3,
+  "status": "done",
+  "owner": "sparks",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "spark-02",
+  "title": "Iron on iron throws real sparks that light spilt oil, in a blow and in a parry",
+  "why": "Today only the Flint Pommel or a flint wall lights anything. The filings that fly off armour are only drawn, and a parry of wood throws the same sparks as one of steel.",
+  "size": "M",
+  "needs": [
+   "spark-01",
+   "hit-04"
+  ],
+  "files": [
+   "crates/core/src/ether.rs",
+   "crates/core/src/flakes.rs",
+   "crates/core/src/picks.rs",
+   "crates/core/src/blows/melee.rs",
+   "crates/core/tests/wares.rs"
+  ],
+  "steps": [
+   "flakes.rs: beside strikes_fire (:97) add clash_at(by, on, at, way, force). It draws the filings as now and frees up to four real hot Grain::dust, which fall at the foot of the blow. Directions from a hash of tick and place, never self.rng().",
+   "Call it for plates and hard bodies in carve (ether.rs:868 and :918). settles_hot (heat.rs:187) already lets a hot grain touch off what lies there.",
+   "`by` is what is bound over the edge, else blade_is(). struck_stuff (picks.rs:286) counts gold as iron because it asks for metal: let it ask clash too.",
+   "A parry: where delver_blow has deflects say yes (blows/melee.rs:313), ask clash with the player's edge and `stuff`, which is at hand there. guard.rs stays alone. Two irons spark; wood or bone knocks and stays dark. Put what met into the event only if there is room in `cells`, which holds seat, hand and weapon.",
+   "A spark lights only what a dropped flame would light on the floor, never directly a door, a bridge or a chest. The fire counts as nobody's (Spark::Stray): sim.sparks keeps only tiles that burn, so blame would need a new saved list. Cooling in the air is not part of this."
+  ],
+  "proof": [
+   "crates/core/tests/wares.rs: iron_on_iron_lights_oil_and_bone_on_iron_does_not; npm run test:case -- wares iron_on_iron_lights_oil_and_bone_on_iron_does_not",
+   "crates/core/tests/wares.rs: two_blades_that_meet_over_oil_light_it_and_two_sticks_do_not; npm run test:case -- wares two_blades_that_meet_over_oil_light_it_and_two_sticks_do_not",
+   "crates/core/tests/wares.rs: a_thousand_sparks_on_a_dry_floor_start_no_fire; npm run test:case -- wares a_thousand_sparks_on_a_dry_floor_start_no_fire",
+   "crates/core/tests/rocks.rs: iron_on_flint_lights_what_lies_at_its_foot; npm run test:case -- rocks iron_on_flint_lights_what_lies_at_its_foot",
+   "Then the lead's weapon rig, which is not in this tree: iron-iron yes, cold-Bone, cold-Wood and iron-stone still nothing."
+  ],
+  "risk": "Turns round half of the test the_pommel_lights_what_will_burn_where_iron_is_struck (tests/wares.rs:85), hence the question. More fires: run judge-balance for deaths by own fire. Every blow on plate frees grains, so tapes change. No save shape. In a party the fire hurts everybody. Kept tapes that change are made again by the merge lane, not here.",
+  "value": 5,
+  "choice": "Iron on iron would light oil without the Flint Pommel, which a test forbids today. Is that wanted? The pommel would still work on stone and with any weapon.",
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "heavy-01",
+  "title": "A maul sends crates and barrels flying, bursts plain doors and dents walls",
+  "why": "A boot moves furniture and doors by weight and speed. A maul only chips them (elem-21 makes that bite go by weight), though push_thing, door_bears and kick_open are all there.",
+  "size": "M",
+  "needs": [
+   "knife-01",
+   "elem-21"
+  ],
+  "files": [
+   "crates/core/src/strokes.rs",
+   "crates/core/src/strokes/heaves.rs (new)",
+   "crates/core/src/building.rs",
+   "crates/core/src/arms_costs.rs",
+   "crates/core/tests/bowled.rs",
+   "crates/core/tests/building.rs"
+  ],
+  "steps": [
+   "New strokes/heaves.rs: blow_momentum(m) = v * B * m / (B + m), with B the weapon's weight plus a share of player_heft(), v from reach, arc and windup capped at 0.32 s, all times Force::blunt. A long windup must not make a slower head, as it does in blow.rs:met.",
+   "Prop branch of weapon_stroke (strokes.rs:236): after the chip (chip_by_hand once elem-21 is in), if the thing still stands and the blow is mostly blunt, call push_thing(i, a, much, high) (bowled.rs:58), as fists.rs:126 does. Skip what holds a roof: a push on a pillar goes through KNOCK_OF, which is untried at this weight.",
+   "Door branch of hew (building.rs:316): if the push is over door_bears(i) (doors.rs:185), kick_open(i, face, high) (:191), which wants a plain hinged door; else the batter that is there (batter_by_hand from elem-21). Locked and vault doors never get here (doors.rs:154).",
+   "Walls (building.rs:338): force.heft() counts only where the wall is already cracked. Let it count in sound masonry too, up to CHIP_MOST. In the rig a charged maul and a charged knife take 3720 grains alike; find out first where they become equal.",
+   "Dust: one Flakes of How::Raised through World::off at the struck place, as much as the push is great. Numbers go into arms_costs.rs."
+  ],
+  "proof": [
+   "crates/core/tests/bowled.rs: a_maul_sends_a_crate_and_a_knife_does_not; npm run test:case -- bowled a_maul_sends_a_crate_and_a_knife_does_not",
+   "crates/core/tests/bowled.rs: what_holds_the_roof_is_not_pushed_by_a_maul; npm run test:case -- bowled what_holds_the_roof_is_not_pushed_by_a_maul",
+   "crates/core/tests/building.rs: a_charged_maul_bursts_a_plain_door_and_not_a_locked_one; npm run test:case -- building a_charged_maul_bursts_a_plain_door_and_not_a_locked_one",
+   "crates/core/tests/building.rs: a_maul_takes_more_out_of_a_wall_than_a_knife; npm run test:case -- building a_maul_takes_more_out_of_a_wall_than_a_knife",
+   "crates/core/tests/masonry.rs: no_wall_that_opens_is_a_way_past_anything; npm run test:case -- masonry no_wall_that_opens_is_a_way_past_anything",
+   "Then the lead's weapon rig, which is not in this tree: maul-wall."
+  ],
+  "risk": "A run must stay winnable: nothing needed may be knocked away and no locked way opened. push_thing keeps the courtyard_ward guard; keep it for doors and walls too. No new dice, no save shape. Bots do not charge, so balance runs will hardly show it. It waits for elem-21 because it builds on the same lines (strokes.rs:236, building.rs:316), and for knife-01 only because both change strokes.rs. elem-22 changes building.rs too.",
+  "value": 5,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "heavy-02",
+  "title": "A heavy blow throws a guard back into the others, and a dead one goes the way of it",
+  "why": "A kick throws a living guard, a maul hardly does. On a kill the limit on the throw holds only one way, so the pull of a flail or bill slips past it.",
+  "size": "M",
+  "needs": [
+   "heavy-01",
+   "throw-01"
+  ],
+  "files": [
+   "crates/core/src/strokes.rs",
+   "crates/core/src/strokes/heaves.rs",
+   "crates/core/src/tumble.rs",
+   "crates/core/src/tuning.rs",
+   "crates/core/tests/tumble.rs"
+  ],
+  "steps": [
+   "Body branch of weapon_stroke (strokes.rs:262): for a mostly blunt blow take the speed from blow_momentum and pass it on as World::sends_off does (kick.rs:381), after wound_melee. Make flung_after_wound (:393) pub(crate) if needed; it takes footing, the ward and reeling into account.",
+   "Whoever is flung already shares its speed with the body it meets (hits_flung_peer, kick.rs:446), and both may stagger or be hurt by it. Read that far before promising that the second one falls. That is the carry-over: a light body goes into the next one, a heavy one stops the maul.",
+   "Keep the special cases for the third beat (step at :271) from adding to it: one push for one blow.",
+   "fells (tumble.rs:802): (SENT * push * light).smaller(CARRIES) limits only pushes that are above nought. Clamp both signs, and let the limit rise from CARRIES (2.2) to a new HURLS (about 8) by the blunt share of the force.",
+   "Measure in tiles beforehand and after: now a kick sends a guard in plate 1.11 and a charged maul 1.25."
+  ],
+  "proof": [
+   "crates/core/tests/tumble.rs: a_maul_throws_the_dead_further_than_a_sword_does; npm run test:case -- tumble a_maul_throws_the_dead_further_than_a_sword_does",
+   "crates/core/tests/tumble.rs: no_pull_carries_the_dead_faster_than_a_push; npm run test:case -- tumble no_pull_carries_the_dead_faster_than_a_push",
+   "crates/core/tests/tumble.rs: a_guard_thrown_by_a_maul_shoves_the_one_behind; npm run test:case -- tumble a_guard_thrown_by_a_maul_shoves_the_one_behind",
+   "crates/core/tests/tumble.rs: a_kicked_guard_keeps_its_feet_on_the_floor; npm run test:case -- tumble a_kicked_guard_keeps_its_feet_on_the_floor",
+   "Then the lead's weapon rig, which is not in this tree: maul-shove."
+  ],
+  "risk": "Balance: a maul buys room, and can throw people into pits, spikes and fire. Tapes with kills change. Nobody may be thrown into a wall or a ward. It waits for throw-01 only because both change tuning.rs. kick.rs is touched only if its helper has to be made visible; then list it. No save shape. Kept tapes that change are made again by the merge lane, not here.",
+  "value": 5,
+  "status": "done",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "heavy-03",
+  "title": "You hear and feel the weight of each weapon when it swings and when it lands",
+  "why": "Sound and shake go by a list of names: maul, axe and pick share one swing, and anything off the floor sounds like a sword.",
+  "size": "S",
+  "needs": [],
+  "files": [
+   "crates/render/src/fx.rs",
+   "crates/audio/src/patches.rs",
+   "crates/audio/tests/sound.rs"
+  ],
+  "steps": [
+   "patches.rs:219: give the maul a swing of its own, lower and longer than the axe's, with no ring of iron before it meets anything. The pick is lighter than both.",
+   "fx.rs:137: replace the five names by one curve over the weapon's weight, which stays near today's numbers for sword, axe and knife.",
+   "fx.rs:166, Ev::Hit: the shake goes by Met.force only. A mostly blunt, heavy blow holds the view still for a moment longer and comes back slower; an edge goes through without that. Read what struck from Met.by and the weapon in hand.",
+   "Calm keeps its lower limits."
+  ],
+  "proof": [
+   "crates/audio/tests/sound.rs: a_maul_swings_lower_and_longer_than_an_axe; scripts/ether-build exec cargo test -p gem_audio a_maul_swings_lower_and_longer_than_an_axe",
+   "crates/render/src/fx.rs: a_heavier_weapon_moves_the_view_more_and_calm_limits_it; scripts/ether-build exec cargo test -p gem_render --lib a_heavier_weapon_moves_the_view_more_and_calm_limits_it"
+  ],
+  "risk": "Picture and sound only: no rules, saves or tapes. The board's magic-01 changes patches.rs and tests/sound.rs too. Play nothing aloud on this machine; render to a file. Kept tapes that change are made again by the merge lane, not here.",
+  "value": 3,
+  "status": "done",
+  "owner": "asked",
+  "note": "on agent-join, compiled; its tests are being run"
+ },
+ {
+  "id": "cut-01",
+  "title": "A hammer squashes a slime and does not cut it in two",
+  "why": "In the rig a maul parts a slime just as a sword does. Where a blade parts it is elem-16's work; this is the other half: whether what struck has an edge at all.",
+  "size": "S",
+  "needs": [
+   "elem-16"
+  ],
+  "files": [
+   "crates/core/src/beings.rs",
+   "crates/core/tests/beings.rs"
+  ],
+  "steps": [
+   "being_splits (beings.rs:200) lets any Cut::Blade through, and a maul's sweep is one too. Ask the force of the blow (World::wields, blows.rs:54, or sim.force while it is set): only a blow with more edge than blunt parts anything.",
+   "A blunt blow takes its grains as from any body and pushes it. It must still be possible to kill a slime with a hammer: check that it dies when its lives are gone and leaves no halves.",
+   "A stone or brick edge bound to a sword makes a hammer of it (blows.rs:62), and then it does not part either.",
+   "Go by `splits` in its nature, never by the slime's name."
+  ],
+  "proof": [
+   "crates/core/tests/beings.rs: a_hammer_makes_no_two_of_it; npm run test:case -- beings a_hammer_makes_no_two_of_it",
+   "crates/core/tests/beings.rs: a_sword_edged_with_stone_makes_no_two_of_it; npm run test:case -- beings a_sword_edged_with_stone_makes_no_two_of_it",
+   "crates/core/tests/beings.rs: a_slime_can_be_killed_with_a_hammer; npm run test:case -- beings a_slime_can_be_killed_with_a_hammer",
+   "Then the lead's weapon rig, which is not in this tree: blunt."
+  ],
+  "risk": "Balance: a hammer meets one slime and not two halves, so it is the easier way. Tapes with slimes and blunt arms change. No save shape. quiet-02 and elem-17 change beings.rs too. Kept tapes that change are made again by the merge lane, not here.",
+  "value": 3,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "cap-01",
+  "title": "A flail strikes like a ball of iron, and any weapon can be asked what its shape does",
+  "why": "The shape reader takes the flail's round ball for a point, and it knows no hook and no balance. That is why the rules still ask for weapons by name.",
+  "size": "S",
+  "needs": [],
+  "files": [
+   "crates/matter/src/arms.rs"
+  ],
+  "steps": [
+   "force (matter/src/arms.rs:26) reads the heaviest part. `tip` (:52) calls it a point if an end is narrow, which the end of a ball is. Ask also that it is long for its width before it counts.",
+   "Add Shape, worked out once from the same grains and grip: length past the hand, how much of the weight sits in the last third, whether something stands out sideways near the end (a hook), whether the haft is fibrous, and the swing weight as Piece::of reckons it (core/src/takes.rs, `swings`).",
+   "Print them for the ten melee arms in the test and hold them against today's name lists, so that cap-02 knows which names each measure can take over."
+  ],
+  "proof": [
+   "crates/matter/src/arms.rs: a_ball_is_no_point_and_a_spear_is; scripts/ether-build exec cargo test -p gem_matter --lib a_ball_is_no_point_and_a_spear_is",
+   "crates/matter/src/arms.rs: what_has_a_hook_is_a_bill_or_a_pick_and_no_sword; scripts/ether-build exec cargo test -p gem_matter --lib what_has_a_hook_is_a_bill_or_a_pick_and_no_sword",
+   "crates/matter/src/arms.rs: shape_says_what_a_weapon_does; scripts/ether-build exec cargo test -p gem_matter --lib shape_says_what_a_weapon_does"
+  ],
+  "risk": "The flail does less to gaps in plate and more to bone: a rule change, though bots do not use it. Creatures' weapons go through the same function: check that ironhand, husk and warden keep their force. No save shape.",
+  "value": 3,
+  "status": "done",
+  "owner": "asked",
+  "note": "on agent-join, compiled; its tests are being run"
+ },
+ {
+  "id": "cap-02",
+  "title": "A bill hooks a shield aside, and a found hammer behaves like a hammer",
+  "why": "Strokes go by some fifteen lists of weapon names, so what is picked up off the floor gets none of it. The shove against a shield never happens at all.",
+  "size": "M",
+  "needs": [
+   "cap-01",
+   "heavy-02"
+  ],
+  "files": [
+   "crates/core/src/strokes/can.rs (new)",
+   "crates/core/src/strokes.rs",
+   "crates/core/src/shields.rs",
+   "crates/core/tests/blows.rs"
+  ],
+  "steps": [
+   "New strokes/can.rs, a module of strokes.rs, so arsenal.rs stays alone: Player::arm_can() -> hooks, crushes, cleaves, holds in stone, keeps at a distance; from Shape and Force of what is in hand, found pieces and broken blades included.",
+   "Replace the lists in strokes.rs: turn_piece :29, reaches :71, high :167, cleaves :179, blunt :185, brace :187, close :214, head_holds :218, tug_chain :226, pull :258, counter :286. One list per commit. Windups and other authored numbers in arms_costs.rs stay.",
+   "shield_shoves (shields.rs:23) returns unless player.guards(), and guards_with (:188) is false while attacking, so strokes.rs:263 never does anything. Let the caller say that a weapon does it, and drive the shield aside with drives_aside (:332, private now).",
+   "First a test that writes down what each named weapon can do today; it has to stay true to the last list. Where a measure disagrees with a name, say so in the commit and let the test decide."
+  ],
+  "proof": [
+   "crates/core/tests/blows.rs: each_named_weapon_can_do_what_it_could; npm run test:case -- blows each_named_weapon_can_do_what_it_could",
+   "crates/core/tests/blows.rs: a_bill_hooks_a_shield_aside_and_a_sword_does_not; npm run test:case -- blows a_bill_hooks_a_shield_aside_and_a_sword_does_not",
+   "crates/core/tests/blows.rs: a_hammer_off_the_floor_crushes_like_one; npm run test:case -- blows a_hammer_off_the_floor_crushes_like_one",
+   "crates/core/tests/shields.rs: a_kick_drives_it_aside; npm run test:case -- shields a_kick_drives_it_aside"
+  ],
+  "risk": "Balance: bill and maul get their shove for the first time. Tapes should hold but for found weapons. No save shape.",
+  "value": 4,
+  "status": "done",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "throw-01",
+  "title": "A weapon that you throw strikes whoever it meets, by its weight and which end leads",
+  "why": "Throwing works and hurts nobody: 0 of 10 in the rig. In flight a weapon asks only for walls. It also comes to rest standing on its end.",
+  "size": "M",
+  "needs": [],
+  "files": [
+   "crates/core/src/lost.rs",
+   "crates/core/src/lost/hurled.rs (new)",
+   "crates/core/src/takes.rs",
+   "crates/core/src/tuning.rs",
+   "crates/core/tests/tossing.rs"
+  ],
+  "steps": [
+   "New lost/hurled.rs, called from lost_step (lost.rs:50) between the old and the new place: the first body met by line_meets_body (contact.rs:327), with walls in between ruled out as star_strikes does (shards.rs:1444). Wardens, the Crown and stone ones may be struck too.",
+   "Harm from weight times speed squared, and from Piece::force: point if the leading end is one, edge in part when it tumbles, else blunt. A bar table leg does 1, a spear thrown well about as much as its thrust. Put sim.force in place around the wound, as for the star.",
+   "throw_held_arm (takes.rs:356): speed from the piece's weight in place of the 2 handed to `sends` (:377); a spear flies point first without spin, everything else turns about its middle.",
+   "Who threw it: throws_piece sets owner to u32::MAX. Set the thrower's player id, as a star does, and u32::MAX again once it has struck or lies. wound_from_seat (mobs.rs:892) then thanks the right player.",
+   "Rest (lost.rs:84): let long weapons topple as bulky things do, so that they lie flat."
+  ],
+  "proof": [
+   "crates/core/tests/tossing.rs: every_weapon_that_is_thrown_hurts_whoever_it_meets; npm run test:case -- tossing every_weapon_that_is_thrown_hurts_whoever_it_meets (gem_asked::all over the melee and fire arms)",
+   "crates/core/tests/tossing.rs: a_thrown_weapon_strikes_once_and_lies_down_flat; npm run test:case -- tossing a_thrown_weapon_strikes_once_and_lies_down_flat",
+   "crates/core/tests/tossing.rs: a_heavier_weapon_flies_slower_and_strikes_harder; npm run test:case -- tossing a_heavier_weapon_flies_slower_and_strikes_harder",
+   "crates/core/tests/takes.rs: two_players_reaching_for_one_laid_spear_only_recover_one; npm run test:case -- takes two_players_reaching_for_one_laid_spear_only_recover_one",
+   "Then the lead's weapon rig, which is not in this tree: throws."
+  ],
+  "risk": "Balance: a way to do harm from afar, paid for by empty hands. Nothing may be thrown where it cannot be fetched if it is needed; weapons are not. A foe that takes up a thrown weapon loses its wear and make (grasp, salvage.rs:119): left as it is. No save shape: owner is there. The board's bag-03 changes tuning.rs too.",
+  "value": 5,
+  "status": "done",
+  "owner": "thrown",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "dir-01",
+  "title": "Sword and maul gain a clean cut from the left, from the right and from above",
+  "why": "The charged blow has one way to go. Most poses exist; what is missing is a second side and a real overhead for the sword, and the rules' own line for each.",
+  "size": "M",
+  "needs": [
+   "hit-02",
+   "hit-05"
+  ],
+  "files": [
+   "crates/matter/src/lib.rs",
+   "crates/matter/src/hands.rs",
+   "crates/matter/src/hands/tools.rs",
+   "crates/core/src/contact.rs",
+   "crates/core/src/pack.rs"
+  ],
+  "steps": [
+   "Two new poses at the end of gem_matter::Act (lib.rs:373): Reap, a charged cut from right to left, and Fell, from above. From left to right is Act::Charge as it is now.",
+   "Reap: SWORD's keys (hands.rs:185) drawn back as far as CHARGED_CUT (:220). Fell: tools::DROP (tools.rs:298), with the sword's own ready pose at both ends. For the maul the overhead is DROP itself and the sides are level swings from the shoulder. `charged` (hands.rs:238) picks the keys.",
+   "Keep each wind-up out of the middle of the view, by the rule of hit-02.",
+   "contact.rs: `path` (:74) keeps five slots per figure; make it seven. sweeps() and stroke_span take the new poses as they take Charge.",
+   "Nothing in play chooses the new poses yet. The lab or a test does."
+  ],
+  "proof": [
+   "crates/matter/src/hands.rs: each_side_goes_to_the_other_and_the_overhead_comes_down; scripts/ether-build exec cargo test -p gem_matter --lib each_side_goes_to_the_other_and_the_overhead_comes_down (sword and maul)",
+   "crates/core/src/contact.rs: a_cut_from_above_meets_the_head_first_and_one_from_the_side_the_arm; scripts/ether-build exec cargo test -p gem_core --lib a_cut_from_above_meets_the_head_first_and_one_from_the_side_the_arm (new test module)",
+   "Film by the look-at-game skill of the six blows, both hands."
+  ],
+  "risk": "Not chosen by any input yet, so no tapes and no saves. The compiler will not name every place: look up each Act::Charge and Do::Charge in crates and decide there. `swing` (hands.rs:320) gives the pose at rest for an act it does not know, and tools.rs:83 and :348 have lists of their own. Act is packed by its number: add both at the end of the list in core/src/pack.rs (Pack for Act) and leave its shape text alone, as Charge did, so no save shape changes. A left hand mirrors the picture: left stays left for the player.",
+  "value": 4,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "dir-02",
+  "title": "Hold the attack and your step or your mouse chooses the side the blow comes from",
+  "why": "This makes a charged blow a choice: from above over a crate or onto a head, from the side into two at once.",
+  "size": "M",
+  "needs": [
+   "dir-01",
+   "hit-01"
+  ],
+  "files": [
+   "crates/core/src/guard.rs",
+   "crates/core/src/arsenal.rs",
+   "crates/core/src/tape.rs",
+   "crates/render/src/hands.rs",
+   "crates/render/src/company/melee.rs",
+   "crates/core/tests/contact.rs"
+  ],
+  "steps": [
+   "combat_input (guard.rs:84), when Act::Charge begins: remember face and pitch. Read the step while it is held, not in the first tick: with no aim given, sim.rs:817 turns the face to the way one walks, and every step would be forward. During a charge the player is busy and the face stays. Then mx and my turned by face: step left: from the left. Step right: from the right. Forward: from above. Standing or backward: the blow of today.",
+   "While it is held (:39): a clear turn of input.aim or input.pitch since the charge began wins over the step. Try 8 degrees to a side and 12 up as thresholds. Fix it at release (:45). Use input.pitch, not sim.pitch.",
+   "blow_motion (arsenal.rs:63) returns Reap, Charge or Fell while charged. Only sword and maul at first; the others go on as they are.",
+   "charge_pose (render/src/hands.rs:148) draws the weapon back to the chosen side, also for others in third person (company/melee.rs) and through the lists of Do::Charge in hands.rs (:655, :662, :672), so a wrong reading is seen before it is let go.",
+   "A plain click stays as it is, with its draw from self.rng() at sim.rs:1054. Taking that draw away would move every later throw of the dice.",
+   "Arms (arsenal.rs:32) needs the side and the two angles it began from. Count them in tape.rs."
+  ],
+  "proof": [
+   "crates/core/tests/contact.rs: a_step_to_the_side_chooses_the_side_of_a_charged_cut; npm run test:case -- contact a_step_to_the_side_chooses_the_side_of_a_charged_cut",
+   "crates/core/tests/contact.rs: a_step_chooses_the_side_with_no_aim_given_too; npm run test:case -- contact a_step_chooses_the_side_with_no_aim_given_too",
+   "crates/core/tests/contact.rs: a_turn_of_the_mouse_wins_over_the_step; npm run test:case -- contact a_turn_of_the_mouse_wins_over_the_step",
+   "crates/core/tests/contact.rs: a_click_is_the_same_blow_wherever_one_steps; npm run test:case -- contact a_click_is_the_same_blow_wherever_one_steps",
+   "crates/core/tests/contact.rs: the_drawn_blow_survives_an_exact_save; npm run test:case -- contact the_drawn_blow_survives_an_exact_save",
+   "crates/core/tests/tape.rs: every_part_of_the_world_is_counted; npm run test:case -- tape every_part_of_the_world_is_counted"
+  ],
+  "risk": "SAVE SHAPE: new fields in Arms. An exact save of an older build then gives the start of its floor; bundle it with other shape changes. Only inputs that already travel are read, so party play holds. Aim assist and a player who merely looks round can seem like a gesture: tune by play. Bots do not charge, so tapes hold.",
+  "value": 5,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "dir-03",
+  "title": "With a weapon in each hand, blows go from hand to hand without losing the chain",
+  "why": "Changing hands drops the count of the chain today, and pressing the other button calls a charge off. So a second weapon is a spare, not a pair.",
+  "size": "M",
+  "needs": [
+   "dir-02"
+  ],
+  "files": [
+   "crates/core/src/wield.rs",
+   "crates/core/src/guard.rs",
+   "crates/core/tests/wield.rs"
+  ],
+  "steps": [
+   "In choose_weapon_hand (wield.rs:800) and the change of hand below it (clear_grip, arsenal.rs:158), keep beat and link time when the other hand holds a melee weapon and the click comes within LINK. The next beat then belongs to that hand.",
+   "The side follows the hand if nothing else chose it: right hand from the right, left hand from the left.",
+   "Both buttons held: each hand draws, and letting go sends the lead hand and the other one after it, not in the same instant. That replaces the cancel at guard.rs:37 for two melee weapons only; a shield, a light or a gun in the other hand still cancels.",
+   "Each weapon keeps its own recovery (tests/wield.rs: a_weapon_keeps_its_own_recovery_when_the_hands_trade_weapons).",
+   "In a party the left hand's charge has to survive a frame of no input: see gives() in link/src/session.rs:245, which resends only combat and attack. Whether that loses offhand is not established. Test it before mending it."
+  ],
+  "proof": [
+   "crates/core/tests/wield.rs: a_cut_with_each_hand_goes_on_with_the_chain; npm run test:case -- wield a_cut_with_each_hand_goes_on_with_the_chain",
+   "crates/core/tests/wield.rs: both_hands_drawn_strike_one_after_the_other; npm run test:case -- wield both_hands_drawn_strike_one_after_the_other",
+   "crates/core/tests/wield.rs: a_left_draw_is_cancelled_by_a_right_attack_without_sending_the_knife; npm run test:case -- wield a_left_draw_is_cancelled_by_a_right_attack_without_sending_the_knife (then only for a hand that is no weapon)",
+   "crates/core/tests/combos.rs: a_hold_a_pause_a_kick_or_a_change_of_grip_cannot_start_a_spin; npm run test:case -- combos a_hold_a_pause_a_kick_or_a_change_of_grip_cannot_start_a_spin"
+  ],
+  "risk": "Breaks a pinned rule on purpose, hence the question. Balance: two light weapons may do more than one heavy one, so the second blow costs full recovery. If the link needs mending, that is a task of its own. The save shape should hold.",
+  "value": 3,
+  "choice": "Today the other attack button calls a charge off, and a test holds that. May it charge the second weapon when both hands hold one?",
+  "status": "done",
+  "note": "on agent-join; compiled, its tests are still to be run"
+ },
+ {
+  "id": "knife-01",
+  "title": "A knife in the back from a crouch is quiet, and may be a drawn blow",
+  "why": "Every blow that lands is heard for 7 tiles, a knife into cloth like a hammer on plate. And a held stab, the natural one from behind, gets no bonus.",
+  "size": "S",
+  "needs": [
+   "hit-04"
+  ],
+  "files": [
+   "crates/core/src/strokes.rs",
+   "crates/core/src/sim.rs",
+   "crates/core/src/mobs.rs"
+  ],
+  "steps": [
+   "One helper for how far a blow is heard: from what was met (Stuff::ring().hard) and how hard (Met.force), between the weapon's own noise and noise::HIT. Use it at strokes.rs:316 and sim.rs:1146 in place of HIT. Hard things stay at HIT.",
+   "Light swings are all at noise::SWING, 5 tiles (sim.rs:1052), while strokes use the weapon's own number (strokes.rs:169). Use the weapon's own for both, unless it is louder than SWING.",
+   "sneak_bonus (mobs.rs:863) returns nought for p.arms.heavy(), which holds for a charge too. Let a charged blow that leads with its point have the bonus; the special stays out.",
+   "Leave alone that watches_player (mobs.rs:254) does not ask how well lit the player is, though the Warden does (:392). Light for all guards is a change of balance and belongs after the board's quiet-01."
+  ],
+  "proof": [
+   "crates/core/src/mobs.rs, sneak_tests: a_drawn_stab_from_behind_counts_as_unseen; scripts/ether-build exec cargo test -p gem_core --lib a_drawn_stab_from_behind_counts_as_unseen",
+   "crates/core/src/mobs.rs, sneak_tests: a_knife_in_cloth_wakes_nobody_in_the_next_room_and_a_maul_on_plate_does; scripts/ether-build exec cargo test -p gem_core --lib a_knife_in_cloth_wakes_nobody_in_the_next_room_and_a_maul_on_plate_does",
+   "crates/core/tests/minds.rs: the_blind_go_by_what_they_hear; npm run test:case -- minds the_blind_go_by_what_they_hear"
+  ],
+  "risk": "Balance: fewer guards come running to every fight, for all weapons; compare floors cleared and deaths with judge-balance. Tapes change. The board's quiet-01, quiet-02 and quiet-03 change mobs.rs too. No save shape, no new dice. Kept tapes that change are made again by the merge lane, not here.",
+  "value": 4,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "proc-01",
+  "title": "A weapon off the floor strikes along its own length, in one hand or in two",
+  "why": "What you pick up is drawn as itself but strikes along the line of a stock sword, axe or spear. Every weapon to be made up later needs this first.",
+  "size": "M",
+  "needs": [
+   "dir-01",
+   "throw-01"
+  ],
+  "files": [
+   "crates/core/src/contact.rs",
+   "crates/core/src/takes.rs",
+   "crates/core/tests/takes.rs"
+  ],
+  "steps": [
+   "sweeps() (contact.rs:280) gives gear.like(w).arm(), and `path` (:74) then takes the end from that stock figure. For a found piece take the end from its own grains: Piece has grip, at, fist and is.reach (takes.rs:118).",
+   "path is cached per figure and act and has room for no single piece. Keep the seven grips from the stock pose, and work out only `end` for the piece when it is taken up.",
+   "thrust_shape (:195) returns None for Found. Give it the same end when the piece thrusts.",
+   "Mind that the picture draws a piece 1.3 times as large (NEARER, render/src/hands.rs:163). The rules' line has to be the drawn one, so read the same factor from one place in core.",
+   "Two hands: Piece says how many it needs, from its swing weight. By the rig the maul comes to 14 swords, greatsword 6.3, bill 7.4, spear 3.5; so begin at about 5 and check with those. Slow it by PACE as now if only one hand is free."
+  ],
+  "proof": [
+   "crates/core/tests/takes.rs: what_is_taken_up_strikes_where_it_is_seen; npm run test:case -- takes what_is_taken_up_strikes_where_it_is_seen",
+   "crates/core/tests/takes.rs: a_longer_piece_meets_a_guard_that_a_shorter_one_misses; npm run test:case -- takes a_longer_piece_meets_a_guard_that_a_shorter_one_misses",
+   "crates/core/tests/takes.rs: it_strikes_as_far_and_as_often_as_it_is_long_and_heavy; npm run test:case -- takes it_strikes_as_far_and_as_often_as_it_is_long_and_heavy",
+   "crates/core/tests/takes.rs: a_save_brings_it_back; npm run test:case -- takes a_save_brings_it_back"
+  ],
+  "risk": "Bots do pick things up and read a table row for them, so tapes and balance move a little. Work the end out again on loading instead of saving it, and the shape holds. In a party every machine does the same sum: only gem_matter::same. Kept tapes that change are made again by the merge lane, not here.",
+  "value": 4,
+  "status": "done",
+  "note": "on agent-join; compiled, its tests are still to be run"
+ },
+ {
+  "id": "proc-02",
+  "title": "Weapons put together from parts: any head on any haft, long or cut short",
+  "why": "Figures are fixed when the game is built, and many tables are sized by them. One figure that holds every part, of which a body keeps only some, gives new weapons without touching that.",
+  "size": "L",
+  "needs": [
+   "proc-01"
+  ],
+  "files": [
+   "crates/matter/src/lib.rs",
+   "crates/matter/src/wrought.rs (new)",
+   "crates/core/src/takes.rs",
+   "crates/core/src/pack.rs",
+   "crates/core/tests/takes.rs"
+  ],
+  "steps": [
+   "One new Figure::Wrought at the end of the list, drawn in matter/src/wrought.rs: a long haft, and on it blade, axe bit, hammer block, spike, hook and ball, each a part of its own. A body already keeps grains one by one and can leave the rest empty, as a broken weapon does.",
+   "First, before anything is drawn finely: a rough plan with two heads in the same place. Check that Body::loose, the joints and Piece::of (takes.rs:118) heed only grains that are there. If joints between two heads that never occur together get in the way, stop here and report.",
+   "Recipe { head, haft length, stuff of each, pommel } -> Body. Shorter is fewer grains. Then the head has to meet the haft where it ends: draw it at three heights, not at one.",
+   "Piece::of then gives weight, reach, force and name without a new rule. `words` (takes.rs:210) calls bills and staves spears and knives swords: let it ask Shape from cap-01.",
+   "It cannot do every shape. True bodies of any shape would have to teach all tables sized by Figure::ALL about figures made while playing; leave that until this one falls short."
+  ],
+  "proof": [
+   "crates/core/tests/takes.rs: any_head_on_any_haft_makes_a_weapon_that_holds_together; npm run test:case -- takes any_head_on_any_haft_makes_a_weapon_that_holds_together (gem_asked::all over the recipes)",
+   "crates/core/tests/takes.rs: a_short_haft_makes_a_quicker_weapon; npm run test:case -- takes a_short_haft_makes_a_quicker_weapon",
+   "crates/core/tests/takes.rs: a_wrought_weapon_is_the_same_after_a_save; npm run test:case -- takes a_wrought_weapon_is_the_same_after_a_save",
+   "Pictures by the look-at-game skill: one sheet of twelve recipes."
+  ],
+  "risk": "SAVE SHAPE: the packed list of figures ends at Figure::OwnLimbs (core/src/pack.rs, pack_all!), and saves are told apart by how many figures there are. A new one last has to go through that; show with tests/save.rs that older saves still open. The scheme is this board's proposal and not tried: the first step decides. Watch the size of the plan, as every Figure is laid out for the renderer and the web download. L, because the drawing and the rules cannot be shipped apart.",
+  "value": 3,
+  "status": "done",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "proc-03",
+  "title": "Now and then a floor holds a weapon nobody has seen before",
+  "why": "With parts to choose from, a seed can make a weapon out of what the place is made of, and it will do what its shape says.",
+  "size": "M",
+  "needs": [
+   "proc-02",
+   "knife-01",
+   "heavy-02"
+  ],
+  "files": [
+   "crates/core/src/takes.rs",
+   "crates/core/src/takes/wrought.rs (new)",
+   "crates/core/src/sim.rs",
+   "crates/core/src/tuning.rs",
+   "crates/core/tests/takes.rs",
+   "crates/core/tests/generation.rs"
+  ],
+  "steps": [
+   "New takes/wrought.rs: roll(seed, depth, place) -> Recipe with its own dice, Rng::named(seed, \"wrought\"), as Make::roll does (make.rs:56). Stuffs from the place it lies in: bone in a crypt, stone in a mine.",
+   "Throw away what is no use: too heavy to lift, no force to speak of, or falling apart by `firm`. Try again a fixed number of times, then take a plain one.",
+   "Lay at most one on a floor, beside picks_lay (called at sim.rs:346), through a sibling of lies_found (takes.rs:746) that takes a body.",
+   "A name from its shape and stuffs, such as Bone hook. The line about it says what it does best, from Force."
+  ],
+  "proof": [
+   "crates/core/tests/takes.rs: what_a_seed_makes_is_always_fit_to_use; npm run test:case -- takes what_a_seed_makes_is_always_fit_to_use (gem_asked::seeds)",
+   "crates/core/tests/takes.rs: no_wrought_weapon_beats_every_other_at_everything; npm run test:case -- takes no_wrought_weapon_beats_every_other_at_everything",
+   "crates/core/tests/generation.rs: another_weapon_on_a_floor_moves_nothing_else; npm run test:case -- generation another_weapon_on_a_floor_moves_nothing_else"
+  ],
+  "risk": "It waits for knife-01 (sim.rs) and heavy-02 (tuning.rs) only because of those files. Dice of its own, or every floor changes; the pinned floor fingerprint in tests/generation.rs changes only by the added thing. Balance: compare harm per second of a thousand recipes with the named weapons. No new save fields if the body says it all.",
+  "value": 3,
+  "status": "done",
+  "note": "on agent-join; compiled, its tests are still to be run"
+ },
+ {
+  "id": "proc-04",
+  "title": "An inscription runs along the metal of a weapon, and wood or a break stops it",
+  "why": "An inscription is a number on the weapon and works alike in iron and in wood. As a charge through the grains it would follow from what the weapon is made of.",
+  "size": "S",
+  "needs": [],
+  "files": [
+   "crates/core/src/enchant.rs",
+   "crates/core/src/snaps.rs",
+   "crates/core/tests/enchant.rs"
+  ],
+  "steps": [
+   "snaps.rs has runs_up (:79), which follows what leads from the hand along the weapon, and hand_leads. Make from it World::rune_way(): how much of the way from the grip to the place that strikes is metal or something else that leads.",
+   "auto_impact (enchant.rs:32) asks holds_whole. Replace that by rune_way: all the way at the old price, part of it dearer, none and it does not work.",
+   "A snapped blade then still works on what is left of its metal. A weapon in a charged pool and one that is inscribed now follow one law.",
+   "enchant_line (:52) says why: The wood does not carry it.",
+   "Staff and bow are wood, and are made for this. Count an inlay as a metal thread along their length, or they lose what they have now."
+  ],
+  "proof": [
+   "crates/core/tests/enchant.rs: an_inscription_needs_a_way_to_the_edge; npm run test:case -- enchant an_inscription_needs_a_way_to_the_edge",
+   "crates/core/tests/enchant.rs: a_snapped_iron_blade_still_carries_its_mark; npm run test:case -- enchant a_snapped_iron_blade_still_carries_its_mark",
+   "crates/core/tests/enchant.rs: a_staff_carries_its_mark_as_it_did; npm run test:case -- enchant a_staff_carries_its_mark_as_it_did",
+   "crates/core/tests/enchant.rs: a_sword_works_without_a_staff_only_on_material_contact; npm run test:case -- enchant a_sword_works_without_a_staff_only_on_material_contact"
+  ],
+  "risk": "Balance: weapons rolled in wood, bone or stone get dearer to use. Tapes with inscribed weapons change. The kept saves with staves must still load. No save shape: rune stays the number it is. Kept tapes that change are made again by the merge lane, not here.",
+  "value": 3,
+  "choice": "May an inscription cost more, or fail, on a weapon that is not metal all the way? Staves and bows would count as inlaid and keep theirs.",
+  "status": "done",
+  "owner": "sparks",
+  "note": "on agent-join; its tests are being run"
+ }
+]

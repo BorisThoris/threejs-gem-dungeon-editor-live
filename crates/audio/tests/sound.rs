@@ -19,19 +19,44 @@ fn sound(b: &[f32]) { assert!(b.iter().all(|x| x.is_finite() && x.abs() <= CEILI
 
 #[test]
 fn every_event_is_heard_and_then_over() {
-    for ev in patches::every() {
+    // A weapon that is laid down is heard as the loose thing that it then is.
+    let once = patches::every().filter(|e| *e != Ev::WeaponLay).map(|e| (e, 1.));
+    for (ev, n) in once.chain((0..6).map(|v| (Ev::Worked, v as f32))) {
         let mut a = Audio::new(SR, 3);
         a.apply(Cmd::Scene(Scene { alarm: 3., ..scene() }));
         hear(&mut a, 0.5);
-        a.apply(Cmd::Play { ev, n: 1., at: HERE });
+        a.apply(Cmd::Play { ev, n, at: HERE });
         let b = hear(&mut a, 2.);
         sound(&b);
-        assert!(peak(&b) > 0.008, "{ev:?} is silent ({})", peak(&b));
-        assert!(peak(&b) < CEILING * 0.999, "{ev:?} leans on the limiter");
+        assert!(peak(&b) > 0.008, "{ev:?} {n} is silent ({})", peak(&b));
+        assert!(peak(&b) < CEILING * 0.999, "{ev:?} {n} leans on the limiter");
         hear(&mut a, 10.);
-        assert_eq!(a.sounding().0, 0, "{ev:?} never ends");
-        assert!(peak(&hear(&mut a, 0.5)) < 1e-3, "{ev:?} leaves something behind");
+        assert_eq!(a.sounding().0, 0, "{ev:?} {n} never ends");
+        assert!(peak(&hear(&mut a, 0.5)) < 1e-3, "{ev:?} {n} leaves something behind");
     }
+}
+
+/// With the eyes shut one can tell which power has worked: any two of them differ well in how long or in how bright they are.
+#[test]
+fn six_powers_make_six_sounds() {
+    let took = |n: usize| {
+        let mut a = Audio::new(SR, 3);
+        a.apply(Cmd::Scene(scene()));
+        hear(&mut a, 0.5);
+        a.apply(Cmd::Play { ev: Ev::Worked, n: n as f32, at: HERE });
+        let m: Vec<f32> = hear(&mut a, 2.).chunks(2).map(|f| f[0] + f[1]).collect();
+        // Seconds until nearly all of it has been heard, and how fast it swings on the whole, in Hz.
+        let all: f32 = m.iter().map(|x| x * x).sum();
+        let mut sum = 0.;
+        let long = m.iter().take_while(|x| { sum += *x * *x; sum < all * 0.95 }).count() as f32 / SR;
+        let turns: f32 = m.windows(2).map(|w| (w[1] - w[0]) * (w[1] - w[0])).sum();
+        (long, (turns / all).sqrt() * SR / std::f32::consts::TAU)
+    };
+    let all: Vec<(f32, f32)> = (0..gem_core::powers::Verb::ALL.len()).map(took).collect();
+    let apart = |a: f32, b: f32| (a / b).max(b / a);
+    for (i, a) in all.iter().enumerate() { for (j, b) in all.iter().enumerate().skip(i + 1) {
+        assert!(apart(a.0, b.0) > 1.3 || apart(a.1, b.1) > 1.3, "{i} and {j} sound alike: seconds and Hz {all:?}");
+    } }
 }
 
 #[test]
@@ -365,6 +390,30 @@ fn a_fuller_purse_sounds_higher() {
     };
     let (low, high) = (pitch(0.), pitch(1.));
     assert!(high as f32 > low as f32 * 1.5, "{low} {high}");
+}
+
+/// A maul comes round slowly, and a pick is lighter in the hand than an axe.
+#[test]
+fn a_maul_swings_lower_and_longer_than_an_axe() {
+    // Seconds until most of it has been heard, how fast it swings on the whole in Hz, and how loud it is.
+    let swung = |weapon: gem_core::Weapon| {
+        let mut a = Audio::new(SR, 3);
+        a.apply(Cmd::Scene(scene()));
+        hear(&mut a, 0.5);
+        a.apply(Cmd::Play { ev: Ev::Swing, n: weapon as usize as f32, at: HERE });
+        let b = hear(&mut a, 2.);
+        sound(&b);
+        assert!(peak(&b) > 0.008 && peak(&b) < CEILING * 0.999, "{weapon:?} peaks at {}", peak(&b));
+        let m: Vec<f32> = b.chunks(2).map(|f| f[0] + f[1]).collect();
+        let all: f32 = m.iter().map(|x| x * x).sum();
+        let mut sum = 0.;
+        let long = m.iter().take_while(|x| { sum += *x * *x; sum < all * 0.8 }).count() as f32 / SR;
+        let turns: f32 = m.windows(2).map(|w| (w[1] - w[0]) * (w[1] - w[0])).sum();
+        (long, (turns / all).sqrt() * SR / std::f32::consts::TAU, rms(&b))
+    };
+    let (maul, axe, pick) = (swung(gem_core::Weapon::Maul), swung(gem_core::Weapon::Axe), swung(gem_core::Weapon::Pick));
+    assert!(maul.0 > axe.0 * 1.3 && maul.1 < axe.1 * 0.8, "seconds, Hz and loudness: maul {maul:?}, axe {axe:?}");
+    assert!(pick.1 > axe.1 && pick.2 < axe.2 && pick.2 < maul.2, "pick {pick:?}, axe {axe:?}, maul {maul:?}");
 }
 
 #[test]

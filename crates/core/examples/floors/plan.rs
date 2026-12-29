@@ -206,6 +206,15 @@ pub const THINGS: &[(ThingKind, Look)] = { use ThingKind::*; &[
     (Pipe, small("xx.....|xxxxx..|xxxxx..|....x..|....x..|.......|.......", IRON[4])),
     (Chime, small("...x...|..xxx..|..xxx..|..xxx..|.xxxxx.|...x...|.......", IRON[4])),
     (Lever, small(".....xx|....xx.|...x...|...x...|..x....|.xxxxx.|.xxxxx.", RED[4])),
+    (Vent, small(".x...x.|..x.x..|.x...x.|..xxx..|.xoooxx|.xoooxx|..xxx..", STONE[4])),
+    (Bulge, small("..xxx..|.xx+xx.|xx+o+xx|x+ooo+x|xx+o+xx|.xx+xx.|..xxx..", FIRE[1])),
+    (Shard, small(".....x.|....xx.|...x+x.|..x+x..|.x+x...|.xx....|.......", FIRE[0])),
+    (Icefast, big("..xxxx.|.x+..xx|x+....x|x..o..x|x..o..x|xx...xx|.xxxxx.", BLUE[4])),
+    (Sunk, small("xxxxxxx|x.....x|.......|..xxx..|..x+x..|..xxx..|.......", BLUE[2])),
+    (Gland, big("..x.x..|.xxxxx.|xx+xxxx|xxxxoxx|.xxxox.|..xxx..|...x...", RED[4])),
+    (Rind, small("xx.xx.x|x.xx.xx|xx.xx.x|x.xx.xx|xx.xx.x|x.xx.xx|xx.xx.x", RED[2])),
+    (Lode, big("...x...|..xxx..|.xxoxx.|.xooox.|xxxoxxx|.xxoxx.|..xxx..", VIOLET[4])),
+    (Cage, big("..xxx..|.x.x.x.|x..x..x|x..x..x|x..x..x|x..x..x|xxxxxxx", IRON[5])),
 ] };
 const fn mob(k: MobKind, l: char, c: u32) -> (MobKind, Look) { (k, Look { letter: Some(l), ..big(ROUND_ART, c) }) }
 /// Every kind of creature, each with a letter of its own.
@@ -241,6 +250,7 @@ pub const MOBS: &[(MobKind, Look)] = { use MobKind::*; &[
     mob(Mimic, '1', WOOD[5]),
     mob(Draft, 'Q', LINEN[4]),
     mob(Wick, '0', FIRE[4]),
+    mob(Outfitter, '5', LEATHER[5]),
 ] };
 const DOORS: &[(DoorKind, Rgb)] = &[(DoorKind::Door, [190, 124, 56]), (DoorKind::Vault, [240, 210, 60]), (DoorKind::Crack, [170, 110, 255]), (DoorKind::Arch, [150, 146, 160])];
 const WEAK: Rgb = [255, 120, 30];

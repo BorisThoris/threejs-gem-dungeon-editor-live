@@ -85,7 +85,7 @@ impl Frame {
         let mut at = vec![NONE; f.tiles.len()];
         let mut bays: Vec<Bay> = vec![];
         for i in 0..f.tiles.len() {
-            if f.room_at[i] != room || !f.tiles[i].open() || f.door_at[i] >= 0 || f.ceil[i] >= crate::land::SKY { continue; }
+            if f.room_at[i] != room || !f.tiles[i].open() || f.door_at[i] >= 0 || f.ceil[i] >= crate::land::SKY || f.courtyard_ward_tile(i) { continue; }
             if country && f.walls.at((i % w) as i32, (i / w) as i32).is_some() { continue; }
             at[i] = bays.len() as u32;
             bays.push(Bay { tile: i, near: [NONE; 4], joins: [JOINT; 4], heft: BAY, laid: [0; Lies::KINDS], bends: 0, bears: BAY, shaken: 0., over: 0., gone: fallen.contains(&i) });
@@ -577,7 +577,8 @@ mod tests {
         let land = World::above(crate::land::LAND, crate::Delver::ALL[0]);
         let ridge = (0..land.floor.tiles.len()).find(|&i| {
             let f = &land.floor;
-            f.tiles[i] == Tile::Floor && f.room_at[i] == crate::land::Spot::Yard as i16
+            // The ward keeps the roof of the inn whole.
+            f.tiles[i] == Tile::Floor && f.room_at[i] == crate::land::Spot::Yard as i16 && !f.courtyard_ward_tile(i)
                 && f.over[i] - f.ceil[i] > gem_matter::ROOF_TILE_LAYERS as f32 * GRAIN
                 && f.roof_grains(tile_xy(f, i).0, tile_xy(f, i).1).is_some_and(|g| !g.is_empty())
         }).expect("the thick generated courtyard ridge");

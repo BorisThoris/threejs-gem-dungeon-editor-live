@@ -18,7 +18,7 @@ fn a_maul_takes_grains_out_of_a_sound_wall() {
     w.lab_stand(px, py);
     w.player.weapons.push(Weapon::Maul);
     w.equip(Weapon::Maul);
-    let h = w.floor.ground_at(px, py) + gem_core::tuning::EYE_H - 0.1;
+    let h = w.floor.ground_at(px, py) + gem_core::tuning::EYE_H;
     let struck = [px, y as f32 + 1. - GRAIN * 0.5, h];
     let beside = [px, struck[1], h + GRAIN * 8.];
     let of = w.floor.stands_at(struck).unwrap().0.of;
@@ -189,12 +189,15 @@ fn a_wall_keeps_its_marks() {
     let deep = |w: &World| w.building.marked.iter().flat_map(|m| &m.chips).map(|c| c.r.powi(3)).sum::<f32>();
     let (rev, one) = (w.building.rev, deep(&w));
     assert!(one > m.chips[0].r.powi(3));
+    let open = |w: &World| w.floor.tiles.iter().map(|t| t.open()).collect::<Vec<_>>();
+    let was = open(&w);
     let bomb = w.floor.add_thing(ThingKind::Bomb, 2.6, 5.5, 0);
     (bomb.on, bomb.t) = (true, 0.05);
     go(&mut w, &Input::default(), 30.);
     assert!(w.building.rev > rev && deep(&w) > one * 5., "a bomb takes more than a blade");
     assert!(w.building.marked.iter().any(|m| (m.x, m.y) == (1, 8)), "and half a minute later it is all still there");
-    assert!(w.floor.opened.is_empty(), "but a sound wall stands");
+    // The floor under the blast is dug out, and that is a change to the map as well. No wall gives way, and no roof.
+    assert!(open(&w) == was && w.building.fallen.is_empty(), "but a sound wall stands");
 }
 
 #[test]
@@ -272,6 +275,8 @@ fn nothing_stands_before_a_cracked_wall() {
 fn nothing_else_ever_opens() {
     for n in gem_asked::seeds(40) {
         let mut w = World::new(seed(n) ^ 77, Delver::ALL[n as usize % Delver::ALL.len()]);
+        // With nothing but rock under it: elsewhere so many bombs drop the player to the next floor, and these are the walls of this one.
+        w.depth = FLOORS;
         let was = w.floor.tiles.clone();
         let weak: Vec<usize> = w.building.weak.iter().map(|k| (k.y * w.floor.w + k.x) as usize).collect();
         let may = w.floor.walls.may.clone();
@@ -524,6 +529,78 @@ fn a_broken_door_can_still_be_barred_and_grated() {
         go(&mut w, &Input { mx: 1., aim: Some(0.), ..Default::default() }, 2.);
         assert!(w.player.x > x, "seed {n}: and with nothing in it, there is a way");
     }
+}
+
+#[test]
+fn a_charged_maul_bursts_a_plain_door_and_not_a_locked_one() {
+    let bursts = |arm: Weapon, locked: bool| {
+        let mut w = World::lab_door(3, Biome::Timber);
+        w.player.weapons.push(arm);
+        assert!(w.equip(arm).is_empty());
+        let (i, a) = (door_ahead(&w), w.player.face);
+        w.floor.doors[i].locked = locked;
+        w.lab_stand(w.player.x + a.cos() * 0.4, w.player.y + a.sin() * 0.4);
+        let still = Input { aim: Some(a), ..Default::default() };
+        go(&mut w, &still, 0.8);
+        let held = w.player.charge_time() + 0.05;
+        go(&mut w, &Input { combat: true, attack: true, ..still }, held);
+        w.step(&still);
+        assert!(w.player.arms.charged(), "{arm:?} was drawn back");
+        go(&mut w, &still, 0.6);
+        assert_eq!(w.floor.doors[i].locked, locked);
+        w.floor.doors[i].broken
+    };
+    assert!(bursts(Weapon::Maul, false), "the latch does not bear that");
+    assert!(!bursts(Weapon::Maul, true), "what is locked wants its key");
+    assert!(!bursts(Weapon::Knife, false), "a stab has no weight behind it");
+}
+
+#[test]
+fn a_maul_takes_more_out_of_a_wall_than_a_knife() {
+    use gem_matter::GRAIN;
+    let took = |arm: Weapon| {
+        let mut w = World::new(0, Delver::ALL[0]);
+        let (px, py) = (42.5, 13.5);
+        w.lab_stand(px, py);
+        w.player.weapons.push(arm);
+        w.equip(arm);
+        let h = w.floor.ground_at(px, py) + w.player.eyes();
+        let holds = |w: &World| {
+            let mut n = 0;
+            for i in -8..8 { for j in -8..8 { for k in 0..8 {
+                let at = |k: i32| (k as f32 + 0.5) * GRAIN;
+                n += w.floor.stands_at([px + at(i), 13. - at(k), h + at(j)]).is_some() as i32;
+            } } }
+            n
+        };
+        let still = Input { aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() };
+        go(&mut w, &still, 0.92);
+        let whole = holds(&w);
+        w.step(&Input { attack: true, ..still });
+        for _ in 0..42 { if holds(&w) < whole { break; } go(&mut w, &still, 1.5 / 60.); }
+        whole - holds(&w)
+    };
+    let (maul, knife) = (took(Weapon::Maul), took(Weapon::Knife));
+    assert!(maul > knife * 3, "{maul} grains and {knife}");
+}
+
+#[test]
+fn a_maul_beats_dust_out_of_stone_and_a_knife_does_not() {
+    let raised = |arm: Weapon| {
+        let mut w = World::lab_walls(5, Biome::Stone, 1);
+        w.player.weapons.push(arm);
+        assert!(w.equip(arm).is_empty());
+        w.lab_stand(6.3, 8.5);
+        for n in 0..6 {
+            let i = Input { aim: Some(0.), pitch: -0.08 * n as f32, ..Default::default() };
+            w.step(&Input { attack: true, ..i });
+            go(&mut w, &i, 2.);
+        }
+        w.smoke.came[gem_core::smoke::kind_of(gem_matter::Stuff::Stone).unwrap()]
+    };
+    let (maul, knife) = (raised(Weapon::Maul), raised(Weapon::Knife));
+    println!("{maul} tilefuls of dust by a maul and {knife} by a knife");
+    assert!(maul > 0.1 && maul > knife * 4., "{maul} and {knife}");
 }
 
 #[test]

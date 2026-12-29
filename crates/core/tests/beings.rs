@@ -2,9 +2,10 @@
 
 use gem_core::beings::nature;
 use gem_core::map::{Floor, MobKind, Options, RoomKind, SOLID, ThingKind};
+use gem_core::tries::{Aim, Harm};
 use gem_core::*;
 use gem_matter::bank::ALIGHT;
-use gem_matter::{Stuff, Zone, anatomy};
+use gem_matter::{Stuff, V, Zone, anatomy, plan};
 
 const UP: f32 = -std::f32::consts::FRAC_PI_2;
 const AT: (f32, f32) = (9.5, 6.);
@@ -35,6 +36,27 @@ fn blow(w: &mut World, d: f32, pitch: f32) -> i32 {
     for k in 0..60 { for m in w.mobs.iter_mut().filter(|m| m.mode != Mode::Dead).take(1) { (m.x, m.y) = AT; m.set(Mode::Stagger); m.timer = 9.; } step(w, Input { attack: k == 0, pitch, ..Default::default() }); }
     had - w.mobs.first().map_or(0, |m| m.hp)
 }
+/// Where each grain is that one of them still has.
+fn held(w: &World, id: u32) -> Vec<V> {
+    let m = w.mobs.iter().find(|m| m.id == id).unwrap();
+    let mut at = vec![];
+    m.stand(1., &mut at, &mut Default::default());
+    plan(m.figure()).slots.iter().enumerate().filter(|(i, _)| m.body.skin.get(*i).is_none_or(|k| k.held)).map(|(_, s)| at[s.part as usize].put(s.at)).collect()
+}
+/// The middle of all that.
+fn middle(w: &World, id: u32) -> V { let at = held(w, id); at.iter().fold(V::default(), |a, q| a + *q) * (1. / at.len() as f32) }
+/// An upright edge through one of them, by somebody who looks from the side `from`, and `aside` tiles from its middle.
+fn sliced(w: &mut World, id: u32, from: f32, aside: f32) {
+    let (s, c) = from.sin_cos();
+    let mid = middle(w, id) + V(-s * aside, c * aside, 0.);
+    let eye = V(mid.0 + c * 1.5, mid.1 + s * 1.5, tuning::EYE_H);
+    // Between the lumps of a small piece there may be nothing just there: then at the grain that is nearest to it.
+    let near = held(w, id).into_iter().min_by(|a, b| (*a - mid).len().total_cmp(&(*b - mid).len())).unwrap();
+    let mut cut = |at: V| w.lab_harm(Harm::Cut, 1, std::f32::consts::FRAC_PI_2, None, &Aim { eye, dir: (at - eye).norm(), spot: (at.0, at.1), room: None });
+    if cut(mid).is_err() { cut(near).unwrap(); }
+    w.audit().unwrap();
+}
+fn living(w: &World) -> Vec<&Mob> { w.mobs.iter().filter(|m| m.mode != Mode::Dead && !m.gone).collect() }
 /// Blows until it lies down, 60 at most.
 fn blows(kind: MobKind, a: Weapon, d: f32, ready: impl Fn(&mut World)) -> u32 {
     let mut w = with(kind);
@@ -141,8 +163,8 @@ fn it_does_not_mind_a_fire() {
 fn a_hole_in_it_runs_it_down_and_a_pool_of_oil_winds_it_up() {
     let mut w = with(MobKind::Clockwork);
     let (legs, tell) = (w.mobs[0].legs(), w.mobs[0].tell());
-    wield(&mut w, Weapon::Sword);
-    // Through the plates first.
+    // Through the plates first, with a ball: iron on iron throws sparks, and they light what runs out.
+    wield(&mut w, Weapon::Pistol);
     for _ in 0..5 { if blow(&mut w, 1.2, 0.) > 0 { break; } }
     (w.player.x, w.player.y) = (3.5, 11.);
     pin(&mut w, 2.);
@@ -265,7 +287,7 @@ fn full_of_bile_it_eats_the_blade_that_cuts_it() {
 
 #[test]
 fn an_edge_makes_two_of_it_and_a_ball_does_not() {
-    let cut = |a: Weapon, d: f32| {
+    let cut = |a: Weapon, d: f32, pitch: f32| {
         let mut w = with(MobKind::Slime);
         pin(&mut w, 0.1);
         wield(&mut w, a);
@@ -273,13 +295,219 @@ fn an_edge_makes_two_of_it_and_a_ball_does_not() {
         let had = all(&w);
         (w.player.x, w.player.y, w.player.ready_at) = (AT.0, AT.1 + d, 0.);
         let mut n = 0;
-        for k in 0..40 { if n == 0 { pin(&mut w, 0.); } step(&mut w, Input { attack: k == 0, pitch: -0.3, ..Default::default() }); n = w.mobs.iter().filter(|m| m.kind == MobKind::Gob && !m.gone).count(); if n > 0 { break; } }
+        for k in 0..40 { step(&mut w, Input { attack: k == 0, pitch, ..Default::default() }); n = living(&w).len(); if n > 1 { break; } }
         assert!((all(&w) - had).abs() < 0.5, "{had} {}", all(&w));
-        (n, w.mobs.iter().filter(|m| m.kind == MobKind::Slime && !m.gone).count())
+        n
     };
-    assert_eq!(cut(Weapon::Sword, 1.2), (2, 0));
-    assert_eq!(cut(Weapon::Pistol, 3.), (0, 1));
-    assert!(nature(MobKind::Gob).unwrap().splits.is_none(), "and that is the end of it");
+    // An edge that goes in near the middle leaves enough on both sides of it.
+    assert_eq!(cut(Weapon::Sword, 1.2, -0.7), 2);
+    assert_eq!(cut(Weapon::Pistol, 3., -0.3), 1);
+    assert_eq!(nature(MobKind::Gob).unwrap().splits, Some(MobKind::Gob), "and a piece of it can be cut again");
+}
+
+/// One blow at a fresh slime that would live through many, at each of three heights: the harm of them all, and the most there were of it.
+fn one_blow_each(a: Weapon, ready: impl Fn(&mut World)) -> (i32, usize) {
+    let (mut harm, mut most) = (0, 0);
+    for pitch in [-0.7, -0.55, -0.3] {
+        let mut w = with(MobKind::Slime);
+        pin(&mut w, 0.1);
+        w.player.weapons.push(a);
+        wield(&mut w, a);
+        assert_eq!(w.player.weapon, a);
+        ready(&mut w);
+        (w.mobs[0].hp, w.mobs[0].max_hp) = (20, 20);
+        harm += blow(&mut w, 1.2, pitch);
+        most = most.max(living(&w).len());
+    }
+    (harm, most)
+}
+
+#[test]
+fn a_hammer_makes_no_two_of_it() {
+    let (harm, most) = one_blow_each(Weapon::Maul, |_| {});
+    assert!(harm > 0 && most == 1, "harm {harm}, {most} of it");
+}
+
+#[test]
+fn a_sword_edged_with_stone_makes_no_two_of_it() {
+    assert!(one_blow_each(Weapon::Sword, |_| {}).1 > 1, "its own edge does");
+    let (harm, most) = one_blow_each(Weapon::Sword, |w| w.lab_edge(Stuff::Stone));
+    assert!(harm > 0 && most == 1, "harm {harm}, {most} of it");
+}
+
+#[test]
+fn a_slime_can_be_killed_with_a_hammer() {
+    let mut w = with(MobKind::Slime);
+    pin(&mut w, 0.1);
+    w.player.weapons.push(Weapon::Maul);
+    wield(&mut w, Weapon::Maul);
+    let mut n = 0;
+    while n < 60 && !living(&w).is_empty() {
+        blow(&mut w, 1.2, [-0.55, -0.3, -0.7][n % 3]);
+        n += 1;
+        assert!(living(&w).len() <= 1, "in two after {n} blows");
+    }
+    assert!(living(&w).is_empty(), "it stands after {n} blows");
+}
+
+/// The blade says where it comes apart, and there is jelly behind the cut and no hollow.
+#[test]
+fn a_blade_near_its_edge_takes_a_small_piece_and_through_the_middle_two_alike() {
+    let cut = |aside: f32| {
+        let mut w = with(MobKind::Slime);
+        pin(&mut w, 0.1);
+        (w.mobs[0].hp, w.mobs[0].max_hp) = (20, 20);
+        let id = w.mobs[0].id;
+        sliced(&mut w, id, 0., aside);
+        for m in living(&w) { assert!(plan(m.figure()).slots.iter().zip(&m.body.skin).any(|(s, k)| s.core && k.held), "a {:?} is hollow", m.kind); }
+        let mut n: Vec<u32> = living(&w).iter().map(|m| m.body.left).collect();
+        n.sort();
+        assert_eq!(n.len(), 2, "{aside} from the middle: {n:?}");
+        (n[0], n[1])
+    };
+    let (middle, edge) = (cut(0.), cut(0.35));
+    assert!(middle.0 * 3 > middle.1 * 2, "through the middle: {middle:?}");
+    assert!(edge.0 * 2 < edge.1 && edge.0 < middle.0, "near the edge: {edge:?}, through the middle: {middle:?}");
+}
+
+#[test]
+fn the_pieces_of_it_are_no_more_than_it_was() {
+    for aside in [0., 0.2, 0.35] {
+        let mut w = with(MobKind::Slime);
+        pin(&mut w, 0.1);
+        (w.mobs[0].hp, w.mobs[0].max_hp) = (20, 20);
+        let (grains, worth) = (plan(w.mobs[0].figure()).slots.len() as u32, all(&w));
+        let id = w.mobs[0].id;
+        sliced(&mut w, id, 0., aside);
+        let (n, left, life) = living(&w).iter().fold((0, 0, 0), |a, m| (a.0 + 1, a.1 + m.body.left, a.2 + m.hp));
+        assert!(n == 2 && left <= grains && life < 20, "{n} pieces of {left} grains and {life} lives, out of {grains} and 20");
+        assert!((all(&w) - worth).abs() < 0.5, "{worth} {}", all(&w));
+    }
+}
+
+/// The largest piece is cut again and again, from the front and from the side in turn, and the rest are taken away.
+#[test]
+fn a_piece_of_a_piece_is_smaller_and_weaker_and_the_last_is_a_puddle() {
+    let mut w = with(MobKind::Slime);
+    let mut was = (plan(w.mobs[0].figure()).slots.len() as u32, w.mobs[0].max_hp);
+    let (mut cuts, mut parted) = (0, 0);
+    while !living(&w).is_empty() {
+        assert!(cuts < 20, "there is no end to it: {was:?}");
+        pin(&mut w, 0.3);
+        let id = living(&w)[0].id;
+        sliced(&mut w, id, if cuts % 2 == 0 { 0. } else { std::f32::consts::FRAC_PI_2 }, 0.);
+        cuts += 1;
+        let n = living(&w).len();
+        let Some((id, left, most)) = living(&w).iter().map(|m| (m.id, m.body.left, m.max_hp)).max_by_key(|m| m.1) else { break };
+        assert!(left < was.0 && most <= was.1, "cut {cuts}: {left} grains and {most} lives, out of {was:?}");
+        if n == 2 { parted += 1; assert!(most < was.1 || was.1 == 1, "cut {cuts}: as tough as it was"); }
+        w.mobs.retain(|m| m.id == id);
+        was = (left, most);
+    }
+    assert!(parted > 1, "a piece of it comes apart as well: {parted} of {cuts} cuts");
+    assert!(w.loose().0 > 0, "and what is left lies on the floor");
+}
+
+#[test]
+fn one_slime_in_four_pieces_pays_as_one() {
+    let mut w = with(MobKind::Slime);
+    (w.mobs[0].hp, w.mobs[0].max_hp) = (20, 20);
+    // Each piece in its turn, and the others out of the way of the blade.
+    for from in [0., std::f32::consts::FRAC_PI_2] {
+        let ids: Vec<u32> = living(&w).iter().map(|m| m.id).collect();
+        for id in ids {
+            for _ in 0..18 {
+                for (k, m) in w.mobs.iter_mut().filter(|m| m.mode != Mode::Dead).enumerate() { (m.x, m.y) = if m.id == id { AT } else { (8.5 + 2. * (k % 2) as f32, 8.5 + 1.8 * (k / 2) as f32) }; m.set(Mode::Stagger); m.timer = 9.; }
+                step(&mut w, Input::default());
+            }
+            sliced(&mut w, id, from, 0.);
+        }
+    }
+    assert_eq!(living(&w).len(), 4);
+    wait(&mut w, 0.3);
+    let id = living(&w)[0].id;
+    sliced(&mut w, id, 0., 0.);
+    assert!(living(&w).len() <= 4, "so many and no more");
+    while !living(&w).is_empty() {
+        let id = living(&w)[0].id;
+        assert_eq!(w.stats.kills, 0, "there is some of it yet");
+        let mid = middle(&w, id);
+        // From straight above, and hard enough for any of them.
+        let _ = w.lab_harm(Harm::Blunt, 99, 0., None, &Aim { eye: V(mid.0, mid.1, tuning::EYE_H), dir: V(0.01, 0., -1.).norm(), spot: (mid.0, mid.1), room: None });
+        step(&mut w, Input::default());
+        assert!(w.time < 60., "it cannot be put down");
+    }
+    assert_eq!(w.stats.kills, 1);
+}
+
+/// One slime cut in two, with twenty lives in it before that.
+fn halves() -> World {
+    let mut w = with(MobKind::Slime);
+    pin(&mut w, 0.1);
+    (w.mobs[0].hp, w.mobs[0].max_hp) = (20, 20);
+    let id = w.mobs[0].id;
+    sliced(&mut w, id, 0., 0.1);
+    assert_eq!(living(&w).len(), 2);
+    w
+}
+/// Both are held side by side for so long, and then let go.
+fn beside(w: &mut World, s: f32) {
+    for _ in 0..(s * 60.) as u32 {
+        for (k, m) in w.mobs.iter_mut().filter(|m| m.mode != Mode::Dead).enumerate() { (m.x, m.y) = (AT.0 - 0.6 + 1.2 * k as f32, AT.1); m.set(Mode::Stagger); m.timer = 9.; }
+        step(w, Input::default());
+    }
+    for m in w.mobs.iter_mut().filter(|m| m.mode != Mode::Dead) { m.set(Mode::Chase); m.timer = 6.; }
+}
+
+#[test]
+fn two_pieces_left_alone_are_one_again_and_no_more_than_it_was() {
+    let (grains, worth) = { let w = with(MobKind::Slime); (plan(w.mobs[0].figure()).slots.len() as u32, all(&w)) };
+    let mut w = halves();
+    let (life, most) = living(&w).iter().fold((0, 0), |a, m| (a.0 + m.hp, a.1.max(m.body.left)));
+    beside(&mut w, 4.5);
+    assert_eq!(living(&w).len(), 2, "not before they have touched");
+    for _ in 0..60 * 4 { if living(&w).len() < 2 { break; } step(&mut w, Input::default()); }
+    let one = living(&w);
+    assert_eq!(one.len(), 1);
+    assert!(one[0].kind == MobKind::Slime && one[0].body.left > most && one[0].body.left <= grains, "{:?} of {} grains, out of {most} and {grains}", one[0].kind, one[0].body.left);
+    assert!(one[0].hp <= life && one[0].hp <= one[0].max_hp && one[0].max_hp <= 20, "{} of {} lives, out of {life}", one[0].hp, one[0].max_hp);
+    assert!((all(&w) - worth).abs() < 0.5, "{worth} {}", all(&w));
+    assert_eq!(w.stats.kills, 0, "nobody has put any of it down");
+}
+
+#[test]
+fn a_blow_keeps_them_apart() {
+    let mut w = halves();
+    for _ in 0..3 {
+        beside(&mut w, 2.);
+        let id = living(&w)[0].id;
+        let mid = middle(&w, id);
+        let eye = V(mid.0, mid.1 + 1.5, tuning::EYE_H);
+        w.lab_harm(Harm::Blunt, 1, 0., None, &Aim { eye, dir: (mid - eye).norm(), spot: (mid.0, mid.1), room: None }).unwrap();
+    }
+    // The other has been left alone for six seconds, and this one has not.
+    beside(&mut w, 0.1);
+    wait(&mut w, 2.5);
+    assert_eq!(living(&w).len(), 2);
+}
+
+/// What is gone from the pool is what the slime has more of it, grain for grain.
+#[test]
+fn it_takes_from_a_pool_what_it_drinks() {
+    let deep = |w: &World| w.pools.cells.iter().filter(|c| c.stuff == Stuff::Oil).map(|c| c.deep).sum::<f32>();
+    let pool = |drinks: bool| {
+        let mut w = with(MobKind::Slime);
+        pin(&mut w, 0.1);
+        if !drinks { w.mobs.clear(); }
+        w.lab_pour(Stuff::Oil, AT.0, AT.1);
+        pin(&mut w, 1.);
+        w
+    };
+    let (with, without) = (pool(true), pool(false));
+    let gone = deep(&without) - deep(&with);
+    let grains = with.mobs[0].body.skin.iter().filter(|k| k.held && k.stuff == Stuff::Oil).count() as f32;
+    let each = gem_matter::GRAIN.powi(3) * (tuning::wet::CELLS * tuning::wet::CELLS) as f32 / tuning::heaps::HIGH;
+    assert!(grains > 100. && (gone - grains * each).abs() < gone * 0.1, "{gone} cells for {grains} grains of {each}");
 }
 
 #[test]
@@ -296,6 +524,112 @@ fn frozen_it_stands_still_and_one_blow_is_enough() {
     wield(&mut w, Weapon::Sword);
     blow(&mut w, 1.2, -0.3);
     assert!(saw(&w, Ev::IceBreaks) && w.mobs.iter().all(|m| m.mode == Mode::Dead), "in pieces, and not in two");
+}
+
+/// Where in the room each grain is that it still has, but for those that lie on the floor.
+fn grains_of(w: &World, m: &Mob) -> Vec<V> {
+    let mut at = vec![];
+    m.stand_in(w, 1., &mut at, &mut Default::default());
+    let up = w.floor.ground_at(m.x, m.y);
+    plan(m.figure()).slots.iter().enumerate().filter(|(i, _)| m.body.skin.get(*i).is_none_or(|k| k.held)).map(|(_, s)| at[s.part as usize].put(s.at) + V(0., 0., up)).filter(|q| q.2 > up + 0.1).collect()
+}
+/// How far the lump is from its place that is furthest from it.
+fn apart(m: &Mob) -> f32 { m.clump.as_ref().map_or(0., |c| c.lumps.iter().map(|l| l.at.len()).fold(0., f32::max)) }
+
+/// A post stands between it and whoever it is after. Beside the post some of it is before that and some behind it, and past it it is whole.
+#[test]
+fn it_goes_round_a_post_on_both_sides_and_is_one_again() {
+    let mut w = with(MobKind::Slime);
+    let post = (9.5, 6.5);
+    w.lab_pillar(post.0, post.1);
+    (w.mobs[0].x, w.mobs[0].y) = (7., 6.6);
+    let (mut both, mut most, mut past) = (0, 0f32, false);
+    for _ in 0..60 * 5 {
+        (w.player.x, w.player.y) = (13.5, 6.5);
+        if w.mobs[0].x < 11. { w.mobs[0].set(Mode::Chase); w.mobs[0].timer = 9.; }
+        step(&mut w, Input::default());
+        let m = &w.mobs[0];
+        most = most.max(apart(m));
+        // As far to the side as the post itself reaches.
+        let beside: Vec<f32> = grains_of(&w, m).into_iter().filter(|q| (q.1 - post.1).abs() < 0.35).map(|q| q.0 - post.0).collect();
+        both = both.max(beside.iter().filter(|x| **x < 0.).count().min(beside.iter().filter(|x| **x > 0.).count()));
+        if m.x > 11. { past = true; break; }
+    }
+    assert!(past, "it has not come round: {} {}", w.mobs[0].x, w.mobs[0].y);
+    assert!(both > 20 && most > 0.05, "{both} grains on either side, and no lump further than {most} from its place");
+    // Nobody is there any more, and it stands in the open.
+    (w.player.x, w.player.y) = (3.5, 11.);
+    for _ in 0..60 * 2 { let m = &mut w.mobs[0]; m.set(Mode::Stagger); m.timer = 9.; step(&mut w, Input::default()); }
+    assert!(apart(&w.mobs[0]) < 0.02, "it is one again: {}", apart(&w.mobs[0]));
+}
+
+/// After somebody who goes along the walls and into the corners.
+#[test]
+fn none_of_it_is_ever_in_a_wall() {
+    for kind in [MobKind::Slime, MobKind::Gob] {
+        let mut w = with(kind);
+        let mut most = 0f32;
+        for k in 0..60 * 12 {
+            w.mobs[0].set(Mode::Chase); w.mobs[0].timer = 9.;
+            let a = k as f32 / 110.;
+            step(&mut w, Input { mx: a.cos(), my: a.sin(), ..Default::default() });
+            let m = &w.mobs[0];
+            most = most.max(apart(m));
+            let shut: Vec<V> = grains_of(&w, m).into_iter().filter(|q| !w.floor.tile(q.0, q.1).open()).collect();
+            assert!(shut.is_empty(), "{kind:?}, step {k}, at {} {}: {} of it in the wall, one at {:?}", m.x, m.y, shut.len(), shut[0]);
+        }
+        assert!(most > 0.05, "{kind:?}: its lumps never stirred: {most}");
+    }
+}
+
+// ------------------------------------------------------------ on watch
+/// One on watch, and somebody four tiles before it in the open. It has just begun to look.
+fn noticed() -> World {
+    let mut w = with(MobKind::Clockwork);
+    w.mobs[0].face = -UP;
+    (w.player.x, w.player.y) = (AT.0, AT.1 + 4.);
+    wait(&mut w, 0.1);
+    assert_eq!(w.mobs[0].mode, Mode::Seek, "it has seen somebody");
+    w
+}
+
+#[test]
+fn a_guard_looks_before_it_comes_and_forgets_whoever_steps_back() {
+    let looks = tuning::minds::GUARD_LOOKS;
+    for stays in [true, false] {
+        let mut w = noticed();
+        wait(&mut w, looks / 2.);
+        let m = &w.mobs[0];
+        assert!(m.mode == Mode::Seek && (m.x - AT.0).hypot(m.y - AT.1) < 0.05, "it stands and looks: {:?} at {} {}", m.mode, m.x, m.y);
+        // Behind its back, and too far off to be felt there.
+        if !stays { (w.player.x, w.player.y) = (AT.0, AT.1 - 2.); }
+        wait(&mut w, looks);
+        assert_eq!(w.mobs[0].mode, if stays { Mode::Chase } else { Mode::Idle }, "stays: {stays}");
+        if stays { continue; }
+        wait(&mut w, 1.);
+        assert_eq!(w.mobs[0].mode, Mode::Idle, "it has forgotten them");
+        // It is still wary, and does not look twice.
+        (w.player.x, w.player.y) = (AT.0, AT.1 + 4.);
+        wait(&mut w, 0.1);
+        assert_eq!(w.mobs[0].mode, Mode::Chase);
+    }
+}
+
+#[test]
+fn a_guard_that_is_struck_does_not_stop_to_look() {
+    let mut w = noticed();
+    let mid = middle(&w, w.mobs[0].id);
+    let eye = V(mid.0, mid.1 + 1.5, tuning::EYE_H);
+    w.lab_harm(Harm::Blunt, 1, 0., None, &Aim { eye, dir: (mid - eye).norm(), spot: (mid.0, mid.1), room: None }).unwrap();
+    assert_eq!(w.mobs[0].mode, Mode::Stagger);
+    // Whoever did it is out of its sight at once, and that is no help to them.
+    (w.player.x, w.player.y) = (AT.0, AT.1 - 2.);
+    for _ in 0..60 {
+        step(&mut w, Input::default());
+        assert!(!matches!(w.mobs[0].mode, Mode::Idle | Mode::Seek), "it stands and looks: {:?}", w.mobs[0].mode);
+        if w.mobs[0].mode == Mode::Chase { return; }
+    }
+    panic!("it does not come: {:?}", w.mobs[0].mode);
 }
 
 // ------------------------------------------------------------ all of them

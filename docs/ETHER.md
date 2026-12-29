@@ -64,10 +64,25 @@ whether it is held, its heat, its worth. Who it belongs to is a third thing, and
 whole game was made in those. What is worn, and what somebody built, costs its row's `edge` or `ball`. So armour is not a
 number on a creature: it is iron in the way. When it is gone it is gone, on that side.
 
-**An ability** is a share of some places: `Mob::can(Can::Walk)`. The rules and the creatures' minds ask only that. Nothing
-in `mobs.rs` names a leg.
+**An ability** comes from the attached grains in the places that do it. Each leg bears its own share of the weight
+(`stance.rs`). A creature leans over the one it has and comes down onto its body and arms as they lose support. A cut
+that takes away its footing starts the fall from the pose and speed it had. The joints take the weight, meet the ground
+and pull towards the stance the remaining parts can hold (`tumble.rs`). The material under it determines how quickly
+it can turn and gain speed. A crawler pulls itself in the direction it faces. A Harrier that loses lift in a dive falls
+with the motion it already had and can scrabble on its surviving legs or wings once it lands.
 
-**A meeting** is one row in `MEETINGS`: two stuffs and one of quench, light, set, eat. A new stuff needs an entry in `props::holds` before a barrel can hold it. One with a `flow` and a row
+A creature needs the right limb, grip and footing when it starts a blow and when it releases it. Losing them can break
+the windup. A sword, shaft, shot or boot aimed at a changed body looks for grains still attached in the same pose that
+is drawn. The ground and cover can come between. A powder shot still has some help along the sight against an intact,
+upright foe.
+
+The room stops the parts that reach it, including a hand or weapon on its way out. A joint gives before the trunk does,
+and a blocked striking part cannot finish its blow. The same contact pose serves the eye and the tools that hit it.
+Creatures meeting on foot make room according to their breadth, weight and the footing they have left. A hard meeting
+takes balance and begins a recoil. The room and the edge of the ground decide where that shove can go.
+The [creature contact guide](CREATURE-CONTACT.md) covers the research, contact model and verification cases.
+
+**A meeting** is one row in `MEETINGS`: two stuffs and one of quench, light, set, eat. Nobody writes one: the laws (`matter/src/laws.rs`) fill the table from what each stuff is. A new stuff needs an entry in `props::holds` before a barrel can hold it. One with a `flow` and a row
 there works in barrels, wounds, pools and fire at once, and that is the test of any further rule: it goes in the bank or
 it says why not.
 
@@ -149,7 +164,9 @@ question of the wall, the loose pieces and anybody in the way.
 
 **What pays for a spell (`runes.rs`).** The ether that buys back a life also pays for strokes. A whole gem is spent
 only at the end of a bite. The price of both strokes must be in hand before the first can work. The second finds what
-the first left, and a stroke that finds nothing to work on costs nothing on a direct cast. An arrow takes the whole price
+the first left, and a stroke that finds nothing to work on costs nothing on a direct cast. A staff in hand gathers for a
+moment before the first stroke, and for another before the second. Each is paid for as it lets go. A wound, a fall or
+another weapon in hand breaks it off, and what has not let go is free. An arrow takes the whole price
 with it even if it misses. A rehearsal works on a copy of the room. The practice yard has its own floor, purse and book
 and leaves all three behind.
 
@@ -237,7 +254,7 @@ what is lower is an edge that one goes over. Off an edge everybody falls by the 
 goes by the speed they land with, and what they land on takes some of it off: water, growth, a body. Sight, shots and
 light meet the same ground, so a ledge hides who is under it. So far only the lab's `levels` hall has them.
 
-**Traversal** (`traversal.rs`). Space jumps, Control crouches or slides, and F kicks. R and Q use the right and left hands. T cycles weapons and L tends the lantern. In a browser, N also crouches with the default layout so it can be combined with W. On a pad, A jumps, B crouches or slides, X interacts and clicking the right stick kicks. Hold that stick to mark a room. L3 plus Y opens the map. Hold L3 and press A for the lantern or B to bar a door. Touch has Jump and Low buttons. A jump carries the run into the air, sounds as the feet push off, and allows a short correction. Look down to see the torso and boots of the delver you chose. The same class model supplies the arms around the grips and the boot that comes into view for a kick. Kick in the air to drive the boot forward with your weight behind it. Crouch keeps the head clear under a low roof until there is room to stand. Start low at a run and the floor's grip decides how far the slide goes. Jump towards a lip to haul over it. Jump near an upright rope to grab it, move forward or back to climb, and jump again to let go. Water deep enough to swim carries you with its current. Look down and swim forward to dive, or press Jump to stroke up. Carry weight, plates and wounds change how far and fast you move. The same motions are visible on the other delvers and are carried in saves and tapes.
+**Traversal** (`traversal.rs`). Space jumps, Control crouches or slides, and F kicks. R and Q use the right and left hands. T cycles weapons and `~` tends the lantern. In a browser, N also crouches with the default layout so it can be combined with W. On a pad, A jumps, B crouches or slides, X interacts and clicking the right stick kicks. Hold that stick to mark a room. L3 plus Y opens the map. Hold L3 and press A for the lantern or B to bar a door. Touch has Jump and Low buttons. A jump carries the run into the air, sounds as the feet push off, and allows a short correction. Look down to see the torso and boots of the delver you chose. The same class model supplies the arms around the grips and the boot that comes into view for a kick. Kick in the air to drive the boot forward with your weight behind it. Crouch keeps the head clear under a low roof until there is room to stand. Start low at a run and the floor's grip decides how far the slide goes. Jump towards a lip to haul over it. Jump near an upright rope to grab it, move forward or back to climb, and jump again to let go. Water deep enough to swim carries you with its current. Look down and swim forward to dive, or press Jump to stroke up. Carry weight, plates and wounds change how far and fast you move. The same motions are visible on the other delvers and are carried in saves and tapes.
 
 Open the practice room with `--lab-room course`. From the start, the low passage and kick target are straight ahead, the rope is on the left, the ledge is beyond it, and the basin is to the right past the passage. The capture tool also takes `--lab-room course` and understands `jump`, `low`, `jumpkick` and `stride X Y SECONDS [run] [low] [jump] [kick]`.
 
@@ -268,7 +285,7 @@ the seam. A noise adds to the load for a moment, and fells only what was cut or 
 
 **What lies there can be taken up (`takes.rs`).** Any hilt, haft, head or blade on the floor that is firm, cool and by itself goes into the hand as `Weapon::Found`, one at a time, and what was there before is laid in its place. Nothing is looked up by name: how far its grains reach, what they weigh and what they are made of give its reach, speed and harm, so a snapped blade is a dagger and a bare haft a stick. Its notches, char, temper and what is bound to it go with it (`Wear`), to the hand and back to the floor. A new thing to hold needs a figure whose grains are its own, and nothing else.
 
-**Plates.** How a blow meets iron follows from its shape: an edge pays for every grain, a point looks for the way round, and weight goes through into what is underneath; padding takes some of that. A dull edge spends more of the blow on intact plate. If there is too little force left to cut it, the plate stays on and rings where the edge met it.
+**Plates.** How a blow meets iron follows from its shape: an edge meets the plate before what is under it and pays for every grain, a point looks for the way round, and weight goes through into what is underneath; padding takes some of that. A dull edge spends more of the blow on intact plate. If there is too little force left to cut it, the plate stays on and rings where the edge met it.
 The same place takes the blunt impact underneath. A roof on somebody's head and a hammer are the same thing. The crosshair says which it was.
 
 **A blow one cannot see.** A blow drawn back outside the player's view (`fair.rs`, `World::looms`) makes a sound of its own, `Ev::Looms`, and a pale arc on its side; the red arc then follows whoever struck, and a caption has an arrow for everything that is not underfoot. On the first floor of a first lap such a blow takes `GRACE` longer, Bonehands and their like begin `TURNS` apart, and at one life left they hold off for `SPARES`. They stop at the sill of the shop; the Warden does not. Whoever is as tall as the player's eyes keeps `APART`; where it cannot give way, the player does. When the Warden pulls the ether out of the glass, that is said.
@@ -314,7 +331,8 @@ heart, and nothing to whoever is whole. You are warned before poison costs a hea
 sleepers, sealed jars, a leak and a flame.
 
 **What hangs in the air** is one field by tile (`smoke.rs`), and what each kind is stands in the bank (`Row::airs`): smoke is ash, steam water, spores
-fungus, fumes poison, and foul air a stuff of its own. How far each rises, spreads, hides, chokes, scalds or burns, and how long it lasts, is a number
+fungus, fumes poison, foul air a stuff of its own, and dust is stone: what breaks small comes down again as its own crumbs.
+How far each rises, spreads, hides, chokes, scalds or burns, and how long it lasts, is a number
 in its row; a new gas is a row and a place at the end of `HANGS`, and no rule names one. It goes where there is less of it, down steps if it does not
 rise, round corners, through open doors and out by the cracks. Whoever puts some in or takes some out does it through `air_add`, `air_take`, `air_of`,
 `air_of_at` and `air_spent`. Poison is never made here either: what goes up as fumes is gone from the floor, and what is breathed in from the air. Lungs
@@ -485,7 +503,7 @@ lap the Warden does not heed it either for the first two minutes, unless somethi
 
 **Light close by.** The lamp in the hand counts as hanging at least 0.9 tiles from the face it shines on, or a wall one is pressed against would only be grazed and go black. This ends at 1.2 tiles, so that bodies keep their shades. Close by, its strength never falls below what it is three steps off (`HANGS_OFF`, `HELD_LEAST` in `light.wgsl`). What reaches less far than a torch is held back over a shorter way, so that a pool of bile lights the floor beside it.
 
-**What is there to be taken.** Gems, keys, flasks, powder and paper are bodies of their own stuff (`lying.rs`). At rest one lies on a side it could come to rest on, and costs nothing. A foot, a blow, a kick, a ball, a blast, a pull or something heavy landing beside it makes it a loose piece like any other, until it lies still again. None that lies about is ever lost: it does not break or crumble and is never cleared away, it does not go where feet cannot stand, it is moved out beside whatever is set down on it, and what falls down a hole is found on the floor below. A slip still inside something that burns, burns with it. By hand: a falling block makes a gem hop.
+**What is there to be taken.** Gems, keys, flasks, powder and paper are bodies of their own stuff (`lying.rs`). At rest one lies on a side it could come to rest on, and costs nothing. A foot, a blow, a kick, a ball, a blast, a pull or something heavy landing beside it makes it a loose piece like any other, until it lies still again. Glass breaks (`carried.rs`): a flask near a blast, on the floor or in an open satchel, or come down harder than from a storey up, is sherds, and what it held is a pool there. Nothing else that lies about is ever lost: it does not break or crumble and is never cleared away, it does not go where feet cannot stand, it is moved out beside whatever is set down on it, and what falls down a hole is found on the floor below. A slip still inside something that burns, burns with it. By hand: a falling block makes a gem hop.
 
 **Halos.** What is hot bleeds into its surroundings, but a glowing body close to the eye hardly does, or its halo would lie as haze over its own face. `bleeds` in `compose.wgsl` says by the distance how much, and leaves it in the scene's alpha for `bloom.wgsl`. Flames bleed as before.
 
@@ -636,6 +654,12 @@ Press **G**, hold **L3** and press **X**, or tap **Throw** to send the held weap
 An oversized weapon takes a deliberate hold of Interact to pick up. The prompt names what will be put away and what a swap will leave on the ground. The hip loop and the strap on the satchel each have one place. A weapon attached to the satchel stays with it when the satchel is set down. The independent shoulder strap remains on the delver. **H** puts away what the hand slots and shoulder can hold and reports when a mount is blocked. Tap either free hand’s action for a punch, or hold and release for a power punch. Guard brings up a ready shield or shoves with a free hand. Shoves move bodies and loose props according to their weight. **Finds** keeps compatible duplicate compact weapons for comparison and salvage. Worn armour, carried weapons and supplies count toward light, medium and heavy carry loads.
 
 In co-op, look at a friend's open satchel to request a pocket item, or hold a belt shortcut facing them and release to offer it. Each handoff needs the other player's consent. The keeper's courtyard locker stores extracted gear by party seat. Open it with **Use**, then select gear to leave or take. Marek works in a covered stall on the west side of the courtyard. Speak to him with **Use** while a starting outfit is available. The fitting window shows each kit's equipment before you accept. When you accept, Marek draws the weapon and armour out of Ether on his counter, then the equipment comes into your hands. A delver can take one outfit.
+
+**The courtyard crossing.** A socket on the eastern paving takes a house crystal. With the crystal seated, the keeper can make the existing yard visible to Steam friends, invite named guests, or take public knocks. A knock needs the keeper's word before a delver receives the world. Use the socket to see your delver break into Ether and step through into a place of stone causeways and floating signs. You can visit the plane offline. Look up or down as you move to change height. Follow the galleries for Steam friends and open calls. Face a golden sign and use it to visit, knock, or watch for a party to come back from below. At the keeper’s stone you can set access, invite friends, answer knocks and send guests home. Read the directory from either gallery or open it with the map control. The Tally Board has its own station. Use the home arch or Back to return to the courtyard. A seated guest takes shape in mint grains at the first free marked stone, with a gold thread from the socket. Close the crystal to turn away new crossings. A separate action sends guests home. The permanent ward on this paving keeps ordinary blows, fire, spills and fumes from carrying harm through it.
+
+**The tally stone.** Two delvers within reach of the warded stone can propose one exact handful of a material for another. The recipient reads the fixed offer and accepts or declines it. Both stores change in the same step, and an offer falls away if either person leaves. It spends the holdings of the present company. The visitor's home keeps its own purse.
+
+**The warded inn.** The hearth and benches stand beneath a roof next to the crossing stones. Use the hearth to see who is under the roof with you. When the Tally Board is available, open it from the tally stone to post an offer, take its exact terms, or collect a parcel. These orders use a Steam-linked market pouch. The tally stone still handles barter from the courtyard's own supplies.
 
 **Voices in the courtyard.** Marek calls from his stall when a delver arrives. Orra, Bram and Ilse greet a delver who comes near, wherever their day's work has taken them. Each greets once in a visit and has different words for a delver who has already been below. **Use** gets a spoken answer even after the greeting. They may give a name, make an offer, remember a past dive, or say the work is done. A notice still gives the exact price or tally. Marek talks through the fitting window and speaks again when the outfit is ready. An answer takes the place of a greeting already in progress.
 
@@ -816,7 +840,7 @@ the same harm as before, to the grain, and the older tests were not changed to p
 
 ## 8. Adding to it
 
-- *A stuff:* a name in `Stuff`, a row in `bank.rs`, and a line in `MEETINGS` for each thing it does. The tests there check it.
+- *A stuff:* a name in `Stuff`, a row each in `bank.rs`, `kin.rs`, `goes.rs`, `breaks.rs` and `damp.rs`. What it does with the others follows from those by the laws. The tests there check it.
 - *A creature:* a figure, and a line in `anatomy.rs`. It can then be disarmed, lamed, blinded, burnt and bled.
 - *Armour:* `Model::wear(|m| ..)` round the parts that are put on.
 - *Looking at it:* start the game with `--lab`. The Assay Room has a workbench (`core/src/bench.rs`): paint any stuff, set anything

@@ -111,8 +111,8 @@ fn the_pommel_lights_what_will_burn_where_iron_is_struck() {
         guard(&mut w, 9.5, 7.3, true);
         w.lab_pour(Stuff::Oil, 9.5, 7.4);
         swing(&mut w, UP);
-        assert_eq!(saw(&w, Ev::Ignite), sparks, "{relics:?}");
-        // Against a wall it is the same, and the oil you stand in is oil.
+        assert!(saw(&w, Ev::Ignite), "iron on iron needs no pommel, {relics:?}");
+        // Plain stone gives iron no spark that lasts, and there the pommel does it. The oil you stand in is oil.
         let mut w = with(relics);
         to_wall(&mut w);
         let (x, y) = (w.player.x, w.player.y);
@@ -138,6 +138,68 @@ fn a_spark_needs_iron_and_something_to_burn() {
         swing(&mut w, UP);
         assert!(!saw(&w, Ev::Ignite) && w.fires.is_empty(), "wet: {wet}");
     }
+}
+
+// ------------------------------------------------------------ what strikes fire by itself
+#[test]
+fn iron_on_iron_lights_oil_and_bone_on_iron_does_not() {
+    for (edge, lit) in [(None, true), (Some(Stuff::Bone), false), (Some(Stuff::Wood), false)] {
+        let mut w = with(&[]);
+        guard(&mut w, 9.5, 7.3, true);
+        if let Some(s) = edge { w.lab_edge(s); }
+        w.lab_pour(Stuff::Oil, 9.5, 7.4);
+        swing(&mut w, UP);
+        assert!(saw(&w, Ev::Clang), "{edge:?}: it met no plate");
+        assert_eq!(saw(&w, Ev::Ignite), lit, "an edge of {edge:?} on plate");
+    }
+}
+#[test]
+fn two_blades_that_meet_over_oil_light_it_and_two_sticks_do_not() {
+    for wood in [false, true] {
+        let mut w = with(&[]);
+        assert!(w.equip_in(gem_core::wield::Hand::Right, Weapon::Sword).is_empty());
+        while w.time < w.player.ready_at { step(&mut w, Input::default()); }
+        guard(&mut w, 9.5, 7.2, false);
+        w.lab_pour(Stuff::Oil, 9.5, 7.85);
+        if wood {
+            w.lab_edge(Stuff::Wood);
+            let m = &mut w.mobs[0];
+            m.strip(&[]);
+            let p = gem_matter::plan(m.figure()); for (s, k) in m.body.skin.iter_mut().zip(&p.slots) { if k.zone == gem_matter::Zone::Held { s.stuff = Stuff::Wood; } }
+        }
+        hold(&mut w);
+        w.mobs[0].face = -UP;
+        w.player.safe_until = 0.;
+        step(&mut w, Input { combat: true, ..Default::default() });
+        for _ in 0..5 { step(&mut w, Input::default()); }
+        let m = &mut w.mobs[0];
+        m.set(Mode::Windup);
+        (m.t, m.since) = (9., 9.);
+        step(&mut w, Input::default());
+        let met = w.events.iter().find(|e| e.kind == Ev::Parried).copied().expect("it was not parried");
+        wait(&mut w, 1.);
+        assert_eq!((met.parry_sparks(), saw(&w, Ev::Ignite)), (!wood, !wood), "of wood: {wood}");
+    }
+}
+#[test]
+fn a_thousand_sparks_on_a_dry_floor_start_no_fire() {
+    use gem_core::flakes::{Flakes, How};
+    let (mut flew, mut hot) = (0, 0);
+    for n in 0..100 {
+        let mut w = with(&[]);
+        guard(&mut w, 9.3 + n as f32 * 0.004, 7.3, true);
+        for k in 0..80 {
+            hold(&mut w);
+            step(&mut w, Input { attack: k == 0, ..Default::default() });
+            // What runs out of the guard would burn, and is wiped up: the floor stays dry.
+            if cells(&w, Stuff::Tallow) > 0 { w.pools = { let mut o = with(&[]); o.pools.rev = w.pools.rev; o.pools }; }
+            hot += w.grains.iter().any(|g| g.stuff == Stuff::Iron && g.heat > 0.5) as u32;
+        }
+        flew += w.events.iter().filter(|e| e.kind == Ev::Off).filter_map(|e| Flakes::of(e.cells)).filter(|f| f.how == How::Glowing).map(|f| f.lost).sum::<u32>();
+        assert!(!saw(&w, Ev::Ignite) && w.fires.is_empty(), "after {flew} sparks");
+        if flew >= 1000 { break; }
+    }
+    assert!(flew >= 1000 && hot > 0, "{flew} sparks, and hot ones were about in {hot} steps");
 }
 
 // ------------------------------------------------------------ the hook
@@ -207,13 +269,15 @@ fn cold_iron_splits_what_the_cold_has_hold_of() {
     let worn = |relics: &[Relic], cold: bool| {
         let mut w = with(relics);
         guard(&mut w, 9.5, 7.3, true);
-        let had = all(&w);
+        let (had, tried) = (all(&w), w.fate.tries());
         if cold { kick(&mut w, UP); }
         // Wherever he was thrown to.
         w.mobs[0].x = 9.5; w.mobs[0].y = 7.3;
         hold(&mut w);
         swing(&mut w, UP);
-        assert!((all(&w) - had).abs() < 0.05, "ether is only moved: {had} then {}", all(&w));
+        // Sparks off his plates are a find, and that is paid for.
+        let paid = (w.fate.tries() - tried) as f32 * tuning::fate::PAYS;
+        assert!((all(&w) - paid - had).abs() < 0.05, "ether is only moved: {had} then {}, and {paid} for what was found", all(&w));
         // The iron; what is quilted under it is not brittle.
         w.mobs[0].body.plated
     };

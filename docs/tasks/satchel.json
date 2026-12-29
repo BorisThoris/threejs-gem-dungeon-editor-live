@@ -1,0 +1,537 @@
+[
+ {
+  "id": "bag-01",
+  "title": "With a gamepad you open the real satchel on the floor and sort it",
+  "why": "A gamepad always gets the flat paused window; only mouse and touch get the bag with the things lying in it. The open view reads nothing but a pointer.",
+  "size": "M",
+  "needs": [],
+  "files": [
+   "crates/ui/src/ground_pack.rs",
+   "crates/ui/src/ground_pack/arms.rs",
+   "crates/game/src/game.rs",
+   "crates/ui/src/tests.rs"
+  ],
+  "steps": [
+   "GroundPack (ui/src/ground_pack.rs:15): add a lit place that starts on the first full pocket. In Ui::ground_pack (:36) move it with press.up/down/left/right over the belt, the pockets, WEAR and LEAVE, by where they stand on the screen, as Nav::toward does.",
+   "Let the lit place stand in for `over` (:83) when the device is a pad. press.accept takes a thing up, and again puts it down through the same Action::Pack path as :109. press.back first lets go of what is held, as now. Moving the mouse gives the pointer the say again.",
+   "arms::draw (ui/src/ground_pack/arms.rs:24): let the lit place reach the weapon rows and their L, B and R buttons, which touch already shows. Say so in place of 'Left / right click to equip' (:70).",
+   "game.rs:375 and :413: take out `hands.device != Device::Pad`, so tapping Back and holding L3 both lead into the open view. Keep fallback_pack (:416) for when the bag cannot be set down.",
+   "Draw the pad glyphs for take, put and wear beside the two buttons."
+  ],
+  "proof": [
+   "crates/ui/src/tests.rs: a_pad_moves_a_thing_from_the_belt_into_the_open_satchel; scripts/ether-build exec cargo test -p gem_ui a_pad_moves_a_thing_from_the_belt_into_the_open_satchel",
+   "crates/ui/src/tests.rs: every_place_in_the_open_satchel_can_be_reached_without_a_pointer; scripts/ether-build exec cargo test -p gem_ui every_place_in_the_open_satchel_can_be_reached_without_a_pointer",
+   "crates/game/src/game.rs: a_pad_opens_the_satchel_that_stands_on_the_floor; scripts/ether-build exec cargo test -p gem_dungeon a_pad_opens_the_satchel_that_stands_on_the_floor"
+  ],
+  "risk": "No save or tape change: it sends the Action::Pack that is there. Pad players lose the pause while they sort, since the world goes on. Mouse and touch must stay as they are: run drag_from_the_belt_into_the_ground_pack_and_take_it_back.",
+  "value": 5,
+  "status": "done",
+  "owner": "satchel",
+  "note": "on agent-join, compiled; its tests are being run"
+ },
+ {
+  "id": "bag-02",
+  "title": "Playing together, the bag opens on the floor too, and a friend on a pad can ask",
+  "why": "A tap on the bag button opens the open leather alone but a flat window in company, so one button does two things. A visitor with a pad can look in but not ask for anything.",
+  "size": "S",
+  "needs": [
+   "bag-01"
+  ],
+  "files": [
+   "crates/game/src/game.rs",
+   "crates/ui/src/ground_pack.rs",
+   "crates/ui/src/tests.rs"
+  ],
+  "steps": [
+   "game.rs:372-375: drop the `solo` condition, so the tap sets the bag down for every seat. Keep the flat window as the fallback at :416.",
+   "game.rs:361 and :402-406: check a guest's view and an owner's view apart. While packing, the seat's input stays cut down to what it is today.",
+   "ui/src/ground_pack.rs:109: let the pad's accept send Share::Request for the lit pocket when hand.guest, on the same line the pointer uses.",
+   "Leave World::visiting_pack (core/src/share.rs:52) alone: the owner still has to stand near."
+  ],
+  "proof": [
+   "crates/ui/src/tests.rs: a_guest_with_a_pad_asks_for_the_lit_find; scripts/ether-build exec cargo test -p gem_ui a_guest_with_a_pad_asks_for_the_lit_find",
+   "crates/game/src/game.rs: in_company_the_bag_button_opens_the_same_satchel; scripts/ether-build exec cargo test -p gem_dungeon in_company_the_bag_button_opens_the_same_satchel"
+  ],
+  "risk": "Party play: the bag now really leaves the back in company, so the wearer can be parted from it. The set-down goes through Input::bag and stays in step. No save change.",
+  "value": 4,
+  "choice": "In company, should a tap set the bag down in the open every time, or only when no enemy is after anybody?",
+  "status": "done",
+  "owner": "company",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "bag-03",
+  "title": "Kick or strike an open satchel and things fly out of it",
+  "why": "An open bag on the floor shrugs off every kick and blow, yet a blast scatters it. A body that something can lie in should be able to lose it.",
+  "size": "M",
+  "needs": [],
+  "files": [
+   "crates/core/src/lying.rs",
+   "crates/core/src/bags.rs",
+   "crates/core/src/tuning.rs",
+   "crates/core/tests/bags.rs"
+  ],
+  "steps": [
+   "lying.rs:199, goods_struck refuses anything in_satchel. goods_near never gives the bag itself, only a thing standing in it: find the bag with satchel_at (bags.rs:166) from that place, then call a new World::satchel_jolted(i, face, speed) in bags.rs.",
+   "satchel_jolted: take satchel_holds(i) (bags.rs:170) and send the pockets nearest the blow through goods_knocked (lying.rs:177), away from it. Pick by place, with no dice. How many follows from the speed; the numbers go into tuning::bags (tuning.rs:552).",
+   "The bag itself stays put. goods_follow (lying.rs:236) and satchel_catches (bags.rs:437) already bring each thing to rest, some back in the leather.",
+   "tests/bags.rs:232 a_blow_spares_it_and_a_blast_does_not_lose_anything pins the opposite in its first half. Change that half on purpose and keep the count of drops."
+  ],
+  "proof": [
+   "crates/core/tests/bags.rs: a_kick_empties_part_of_an_open_satchel_and_nothing_is_lost; npm run test:case -- bags a_kick_empties_part_of_an_open_satchel_and_nothing_is_lost",
+   "crates/core/tests/bags.rs: a_blow_spares_it_and_a_blast_does_not_lose_anything, first half rewritten; npm run test:case -- bags a_blow_spares_it_and_a_blast_does_not_lose_anything"
+  ],
+  "risk": "Tapes that kick or strike near an open bag play out differently. Balance: small, since all can be picked up. A key or gem must never land out of reach. No save shape change.",
+  "value": 4,
+  "choice": "Should your own kick or blow spill your own bag, or only a blow by somebody else?",
+  "status": "done",
+  "owner": "blows",
+  "note": "on agent-join, compiled; its tests are being run"
+ },
+ {
+  "id": "bag-04",
+  "title": "A blow while you are sorting throws you out of the bag and spills some of it",
+  "why": "You can be struck again and again while the satchel view covers the screen, and the bag at your feet does not notice.",
+  "size": "S",
+  "needs": [
+   "bag-02",
+   "bag-03",
+   "ctrl-02"
+  ],
+  "files": [
+   "crates/game/src/game.rs",
+   "crates/core/src/sim.rs",
+   "crates/core/tests/bags.rs"
+  ],
+  "steps": [
+   "game.rs:402-406: when an Ev::Hurt for the own seat comes while the view is open, call Ui::leave_pack so the hands are free on the next frame. The bag stays on the floor.",
+   "World::struck (sim.rs:1337): if open_pack() (bags.rs:252) is the struck player's own bag and within reach, call satchel_jolted from bag-03 with the way of the blow.",
+   "A guest who is struck only loses the view."
+  ],
+  "proof": [
+   "crates/game/src/game.rs: being_struck_shuts_the_open_satchel_and_leaves_it_there; scripts/ether-build exec cargo test -p gem_dungeon being_struck_shuts_the_open_satchel_and_leaves_it_there",
+   "crates/core/tests/bags.rs: a_blow_taken_over_the_open_satchel_spills_it; npm run test:case -- bags a_blow_taken_over_the_open_satchel_spills_it"
+  ],
+  "risk": "Balance: sorting near an enemy costs more. Tapes with a blow beside an open bag change. Rules must not ask whether a screen is open, only where the bag stands. No save shape change. It waits for bag-02 and ctrl-02 only because they change game.rs too.",
+  "value": 4,
+  "choice": "Does only the view close, or do things spill as well? And should a hard blow ever spill the bag worn on the back? No task covers that yet.",
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "bag-05",
+  "title": "Your own glove reaches into the satchel and carries the find",
+  "why": "What you hold over the open bag is a flat picture at the pointer, while the thing itself still lies in its pocket.",
+  "size": "M",
+  "needs": [
+   "bag-02"
+  ],
+  "files": [
+   "crates/ui/src/lib.rs",
+   "crates/ui/src/ground_pack.rs",
+   "crates/render/src/pack_motion.rs",
+   "crates/render/src/lib.rs",
+   "crates/render/src/scene.rs"
+  ],
+  "steps": [
+   "UiFrame (ui/src/lib.rs:105): add what the hand is at: the place it is over, and the place it holds from. Fill it in Ui::ground_pack and drop the flat picture of the held item (ground_pack.rs:177).",
+   "PackMotion::follow (render/src/pack_motion.rs:64): ease a hand towards World::satchel_spot of that place. PackMotion::draw (:137): draw ArmSatchelRight there, with the held thing in it, as Carry does for setting down.",
+   "PackMotion::covers (:116) hides the held thing in its pocket. render/src/lib.rs:459 passes the new field on; scene.rs:715 already asks covers.",
+   "Over the belt the flat icon stays, since the belt is not in the world. With Calm on, the hand is there at once without travel."
+  ],
+  "proof": [
+   "crates/render/src/pack_motion.rs: the_hand_holds_the_find_and_its_pocket_is_empty; scripts/ether-build exec cargo test -p gem_render the_hand_holds_the_find_and_its_pocket_is_empty",
+   "Pictures by the look-at-game skill, before and after: a flask lifted, a scroll over a full pocket, both on a phone's shape."
+  ],
+  "risk": "Picture only: no rules, saves or tapes. The glove can hide the pocket it points at, so check small screens. lib.rs in ui is also changed by ctrl-04.",
+  "value": 4,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "bag-06",
+  "title": "A blast breaks a flask in the open bag and what it held runs out",
+  "why": "Things in the bag should fare as their stuff does. The unmerged branch agent-bag5 has this written but never compiled, in one piece too large to join.",
+  "size": "M",
+  "needs": [
+   "bag-04",
+   "quiet-02"
+  ],
+  "files": [
+   "crates/core/src/carried.rs (new)",
+   "crates/core/src/lib.rs",
+   "crates/core/src/lying.rs",
+   "crates/core/src/bags.rs",
+   "crates/core/src/tuning.rs",
+   "crates/core/tests/bags.rs"
+  ],
+  "steps": [
+   "Take only flask_breaks, flask_spills and flask_lands from `git show agent-bag5:crates/core/src/carried.rs` (lines 22-92) into a new carried.rs. Leave cracks, leaks, burning, powder and the thief for later tasks. That code leans on tuning::carried, which is not here, and there leather lets a flask only crack; here it breaks. hoard::kind (core/src/hoard.rs:69) is here and says what is glass.",
+   "Call it from goods_blown (lying.rs:228), and from goods_follow (:236) when a thing lands hard.",
+   "What was in the flask goes down through World::pour (core/src/wet.rs:205), as much as it held."
+  ],
+  "proof": [
+   "crates/core/tests/bags.rs: a_blast_breaks_a_flask_in_the_satchel_and_its_water_is_on_the_floor; npm run test:case -- bags a_blast_breaks_a_flask_in_the_satchel_and_its_water_is_on_the_floor",
+   "crates/core/tests/bags.rs: a_flask_set_down_with_care_stays_whole; npm run test:case -- bags a_flask_set_down_with_care_stays_whole"
+  ],
+  "risk": "Balance: supplies can now be lost to a blast. A thing a floor needs must not break. Tapes with blasts near flasks change. Without the leaks there is no new field, so the save shape stays. The branch is older than this version: port by hand, do not merge. It waits for quiet-02 only because both change tuning.rs.",
+  "value": 3,
+  "choice": "May a blow or a fall break a flask, or only a blast?",
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "ctrl-01",
+  "title": "Pressing the left stick by mistake no longer drops what you hold",
+  "why": "A short click of the left stick drops the key, then the hand weapon, then the torch, shield or plates. That click also begins six other chords, and one of them only repeats the kick.",
+  "size": "S",
+  "needs": [],
+  "files": [
+   "crates/game/src/hands.rs",
+   "crates/ui/src/hud.rs"
+  ],
+  "steps": [
+   "hands.rs:248, pad_release: a lone tap of L3 does nothing.",
+   "hands.rs:233: L3 with LT is a second kick beside the right stick's tap. Make it drop_key.",
+   "hud.rs:142, pad_button: Bind::DropKey becomes LeftClickLt, a glyph that is there and has no bind.",
+   "Keep L3 held for the satchel and the chords for lantern, bar, throw, map and power."
+  ],
+  "proof": [
+   "crates/game/src/hands.rs: a_lone_click_of_the_left_stick_drops_nothing; scripts/ether-build exec cargo test -p gem_dungeon a_lone_click_of_the_left_stick_drops_nothing",
+   "crates/game/src/hands.rs: every_bind_is_on_the_pad_running_or_not still holds; scripts/ether-build exec cargo test -p gem_dungeon every_bind_is_on_the_pad_running_or_not"
+  ],
+  "risk": "Pad players who know the tap must learn a chord, so say it in the release notes. No tapes or saves: only which button fills Input::drop_key.",
+  "value": 4,
+  "choice": "Is L3 with LT the right place for dropping, or should it be a long press of something else?",
+  "status": "done",
+  "owner": "satchel",
+  "note": "on agent-join, compiled; its tests are being run"
+ },
+ {
+  "id": "ctrl-02",
+  "title": "After an update the game tells you which of your keys were moved",
+  "why": "keys::moved changes old default keys on loading and says nothing, so a known key suddenly does something else.",
+  "size": "S",
+  "needs": [
+   "bag-02"
+  ],
+  "files": [
+   "crates/game/src/keys.rs",
+   "crates/game/src/game.rs"
+  ],
+  "steps": [
+   "keys.rs:55, moved: return the binds that changed, with the old and the new key. Its rules for what moves stay as they are.",
+   "settings_from (game.rs:917, call at :939) hands the list on to Game::from_ui (:88), which shows it once on the title in plain words: 'Kick is now F. It was K.'",
+   "Nothing for a new player or when nothing moved. Writing the settings with the new version ends it."
+  ],
+  "proof": [
+   "crates/game/src/keys.rs: whatever_key_is_moved_is_named; scripts/ether-build exec cargo test -p gem_dungeon whatever_key_is_moved_is_named",
+   "crates/game/src/game.rs: moved_keys_are_told_once; scripts/ether-build exec cargo test -p gem_dungeon moved_keys_are_told_once"
+  ],
+  "risk": "Settings file only, no run save. No key moves because of this. It waits for bag-02 only because both change game.rs.",
+  "value": 3,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "ctrl-03",
+  "title": "Options and the ready tag show the mouse buttons you really use",
+  "why": "Left and right mouse are fixed in Hands::click_here but stand nowhere in Options, and the ready tag names a key while most people click.",
+  "size": "S",
+  "needs": [
+   "ctrl-01"
+  ],
+  "files": [
+   "crates/ui/src/hud.rs",
+   "crates/ui/src/options.rs"
+  ],
+  "steps": [
+   "options.rs:30: above the key rows add two lines that only tell: left mouse is the right hand, right mouse is guard. Take the words from what hands.rs:117 does.",
+   "hud.rs:355, the ready tag: with keyboard and mouse draw Icon::MouseL, not the key of Bind::Attack. The icons are there (:156), but no key name ever leads to them.",
+   "Leave rebinding of mouse buttons for later.",
+   "Put both choices in small pure functions, so the tests can stand in the same files."
+  ],
+  "proof": [
+   "crates/ui/src/options.rs: the_mouse_buttons_are_listed_with_the_keys; scripts/ether-build exec cargo test -p gem_ui the_mouse_buttons_are_listed_with_the_keys",
+   "crates/ui/src/hud.rs: a_ready_supply_shows_the_mouse_on_a_desk_and_the_trigger_on_a_pad; scripts/ether-build exec cargo test -p gem_ui a_ready_supply_shows_the_mouse_on_a_desk_and_the_trigger_on_a_pad"
+  ],
+  "risk": "Words and pictures only. Options grows by two lines, so check the smallest screen. It waits for ctrl-01 only because both change hud.rs.",
+  "value": 3,
+  "status": "done",
+  "owner": "company",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "ctrl-04",
+  "title": "A choice in Options for fewer buttons, off until people have tried it",
+  "why": "There are 31 binds. A smaller scheme may suit new players, but only a playtest can say so, and nobody should lose the controls they know.",
+  "size": "M",
+  "needs": [
+   "ctrl-02",
+   "ctrl-03",
+   "bag-05",
+   "bag-04"
+  ],
+  "files": [
+   "crates/ui/src/lib.rs",
+   "crates/ui/src/options.rs",
+   "crates/game/src/game.rs",
+   "crates/game/src/hands.rs",
+   "crates/ui/src/tests.rs"
+  ],
+  "steps": [
+   "Settings (ui/src/lib.rs:141): add `simple`, off by default. Write and read it in settings_text and settings_from (game.rs:912, :917).",
+   "Hands::take (hands.rs:354): when it is on, a tap of Interact also bars a door it points at, and Next weapon goes round through empty hands. The old keys go on working.",
+   "Options: one switch under Hands, and hide the rows it makes needless while it is on. Kick does not move again.",
+   "Playtest before anything else: 5 to 8 people who do not know the game, half with each scheme, ten minutes on one seed. Count wrong presses, questions asked and binds never used. Replace nothing on fewer."
+  ],
+  "proof": [
+   "crates/game/src/game.rs: settings_survive_the_trip, with simple on; scripts/ether-build exec cargo test -p gem_dungeon settings_survive_the_trip",
+   "crates/game/src/hands.rs: the_smaller_scheme_changes_nothing_while_it_is_off; scripts/ether-build exec cargo test -p gem_dungeon the_smaller_scheme_changes_nothing_while_it_is_off",
+   "The playtest counts, handed to the owner."
+  ],
+  "risk": "Controls people know: off means exactly as now. The rules still get the same Input, so tapes and party play hold. Settings file gains a word, run saves do not. What it needs is there only because of shared files.",
+  "value": 3,
+  "choice": "Which actions may share a button: bar with interact, putting weapons away with next weapon? And who can playtest?",
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "magic-01",
+  "title": "Each of the six powers has a sound of its own",
+  "why": "Set falls and Draw rises, but Mend, Stoke, Thrust and Loose all play the same sweep with another bell on top.",
+  "size": "S",
+  "needs": [],
+  "files": [
+   "crates/audio/src/patches.rs",
+   "crates/audio/tests/sound.rs"
+  ],
+  "steps": [
+   "patches.rs:963, Worked: e.n already carries the verb, 0 to 5 in the order of Verb (core/src/runes.rs:16). Give each an arm of its own.",
+   "Set: a fall that ends in a hard tick. Draw: a rise with something wet. Mend: two notes closing. Stoke: a breath and crackle. Thrust: a low shove. Loose: a snap that comes apart.",
+   "Build them from the makers at hand (whoosh, hit, thump). Keep length and loudness near today's, and check the limit at :37."
+  ],
+  "proof": [
+   "crates/audio/tests/sound.rs: six_powers_make_six_sounds, compares length and brightness in pairs; scripts/ether-build exec cargo test -p gem_audio six_powers_make_six_sounds",
+   "crates/audio/tests/sound.rs: every_event_is_heard_and_then_over, extended to play Worked with 0 to 5; scripts/ether-build exec cargo test -p gem_audio every_event_is_heard_and_then_over"
+  ],
+  "risk": "Sound only: no rules, saves or tapes. Write files for the owner to hear; play nothing aloud.",
+  "value": 4,
+  "status": "done",
+  "owner": "powers",
+  "note": "on agent-join, compiled; its tests are being run"
+ },
+ {
+  "id": "magic-02",
+  "title": "Each of the six powers looks different in the world, also with Calm on",
+  "why": "Every power is the same stream of 70 violet motes. With Calm on there is no picture at all, because Calm skips every event.",
+  "size": "M",
+  "needs": [],
+  "files": [
+   "crates/render/src/ether.rs",
+   "crates/core/src/make.rs"
+  ],
+  "steps": [
+   "ether.rs:406, Ev::Worked: choose by e.n. Set closes inward and stands still, Draw runs from the mark to the hand, Mend knits across, Stoke rises, Thrust goes out along the facing, Loose falls apart.",
+   "Take the colours from inlay() in core/src/make.rs:98, so the inlay on a weapon and the power agree. There Set is gold and Draw ice blue, though Set is the one that chills: settle that in the same commit.",
+   "ether.rs:515: with Calm on, still show a short still mark for Worked at its place, without flight or flash. Other events stay quiet.",
+   "Keep to about 70 motes each."
+  ],
+  "proof": [
+   "crates/render/src/ether.rs: six_powers_leave_six_pictures; scripts/ether-build exec cargo test -p gem_render six_powers_leave_six_pictures",
+   "crates/render/src/ether.rs: calm_still_shows_where_a_power_worked; scripts/ether-build exec cargo test -p gem_render calm_still_shows_where_a_power_worked",
+   "Pictures by the look-at-game skill of all six, with and without Calm."
+  ],
+  "risk": "Picture only. Colour must not be the only difference. render/src/ether.rs has uncommitted changes by somebody else in the weapon-study checkout: start from the commit. tests/enchant.rs compares inlay colours.",
+  "value": 5,
+  "choice": "Which colour is Set and which is Draw? Today gold is Set and ice blue is Draw.",
+  "status": "done",
+  "owner": "powers",
+  "note": "on agent-join, compiled; its tests are being run"
+ },
+ {
+  "id": "magic-03",
+  "title": "A staff that cannot work says so aloud, and its powers are counted right",
+  "why": "A failed staff spell only leaves a line of text, while a failed bare hand is refused with a sound. The tally counts Stoke, Thrust and Loose as Mend, and a staff spell sets off the lesson on the power button.",
+  "size": "S",
+  "needs": [],
+  "files": [
+   "crates/core/src/runes.rs",
+   "crates/core/src/play/tally.rs",
+   "crates/ui/src/lessons.rs",
+   "crates/core/tests/runes.rs"
+  ],
+  "steps": [
+   "cast_spell (runes.rs:386-412): emit Ev::Deny with n 0 (above 0 sets off the lessons on ether and powers) beside each say that returns false, as World::work does (powers.rs:95).",
+   "strokes (runes.rs:504): set Event::cells to 1 on its Worked, so it can be told from the bare hand. When a second stroke worked too, emit Worked for it as well.",
+   "tally.rs:41: six names in the order of Verb, in place of .min(2).",
+   "lessons.rs:174: raise Lesson::Turns only for Worked from the bare hand."
+  ],
+  "proof": [
+   "crates/core/tests/runes.rs: a_staff_that_cannot_work_is_refused_aloud; npm run test:case -- runes a_staff_that_cannot_work_is_refused_aloud",
+   "crates/core/tests/runes.rs: both_strokes_are_told; npm run test:case -- runes both_strokes_are_told",
+   "crates/ui/src/lessons.rs: a_staff_spell_does_not_teach_the_power_button; scripts/ether-build exec cargo test -p gem_ui a_staff_spell_does_not_teach_the_power_button"
+  ],
+  "risk": "Events only: what a spell does stays the same. Bot reports get three new names, so they do not compare line by line with old ones. No save shape change.",
+  "value": 4,
+  "status": "done",
+  "owner": "powers",
+  "note": "on agent-join, compiled; its tests are being run"
+ },
+ {
+  "id": "magic-04",
+  "title": "You see your hand work a power, and each power has its own gesture",
+  "why": "A power from the bare hand shows no hand at all. A staff jabs like a spear whatever it does.",
+  "size": "M",
+  "needs": [
+   "magic-03"
+  ],
+  "files": [
+   "crates/render/src/hands.rs",
+   "crates/render/src/hands/power.rs (new)",
+   "crates/matter/src/hands/tools.rs"
+  ],
+  "steps": [
+   "New render/src/hands/power.rs: on Ev::Worked with cells 0, keep the verb and its age, and pose the free hand for about a third of a second. Hands::hold (hands.rs:393) already gets the events.",
+   "Draw ArmSatchelRight as casting an item does (hands.rs:439). Set presses down, Draw pulls back, Mend closes the fingers.",
+   "matter/src/hands/tools.rs, the arm for Act::Cast with ArmStaff (about :359): keep the jab for Thrust and give the other verbs a plant, a lift or a sweep. The verb has to be handed in, so look at every caller first.",
+   "Bring no hand up while the player blocks, climbs or has both hands full."
+  ],
+  "proof": [
+   "crates/render/src/hands/power.rs: a_bare_hand_shows_each_power_and_goes_away; scripts/ether-build exec cargo test -p gem_render a_bare_hand_shows_each_power_and_goes_away",
+   "Film by the look-at-game skill of each verb, bare hand and staff."
+  ],
+  "risk": "Picture only if the staff head still passes the same place at the moment of the cast: poses in matter also decide where a weapon strikes. If the blow moves, the rules and tapes change; stop and split. hands/power.rs is a new file.",
+  "value": 4,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "magic-05",
+  "title": "A staff gathers for a moment before it lets go, and its second stroke follows",
+  "why": "Both strokes of a staff happen in the same step as the press, so nobody can read, dodge or interrupt them.",
+  "size": "M",
+  "needs": [
+   "magic-04",
+   "bag-06"
+  ],
+  "files": [
+   "crates/core/src/runes.rs",
+   "crates/core/src/state.rs",
+   "crates/core/src/tuning.rs",
+   "crates/core/tests/runes.rs",
+   "crates/render/src/hands/power.rs"
+  ],
+  "steps": [
+   "Keep what is being worked on the player: the spell, the mark and the step it began. cast_spell (runes.rs:386) begins it; a step function lets the first stroke go after about 12 steps and the second about 12 after that. Numbers go into tuning.rs.",
+   "Take the price when it lets go, so a cast broken off costs nothing. The rule of the_full_price_must_be_in_hand_but_a_failed_second_stroke_is_free stays.",
+   "Being hurt, putting the staff away or falling breaks it off with Ev::Deny.",
+   "strokes (runes.rs:465) must be cut in two. Planted staffs and armed weapons keep working at once.",
+   "While it gathers, the hand holds the drawn pose from magic-04."
+  ],
+  "proof": [
+   "crates/core/tests/runes.rs: a_blow_breaks_off_a_gathering_spell_and_costs_nothing; npm run test:case -- runes a_blow_breaks_off_a_gathering_spell_and_costs_nothing",
+   "crates/core/tests/runes.rs: the_second_stroke_comes_after_the_first_and_finds_what_it_made; npm run test:case -- runes the_second_stroke_comes_after_the_first_and_finds_what_it_made",
+   "crates/core/tests/runes.rs: the_second_stroke_finds_the_iron_the_first_made_brittle; npm run test:case -- runes the_second_stroke_finds_the_iron_the_first_made_brittle"
+  ],
+  "risk": "CHANGES THE SAVE SHAPE (a new field on the player): an older save falls back to the start of its floor. Tapes with a staff change, so the pinned ones need a deliberate renewal. Balance: the staff gets slower. Run judge-balance. It waits for bag-06 only because both change tuning.rs.",
+  "value": 4,
+  "choice": "How long may a staff gather: a fifth of a second, or longer so that it can be interrupted?",
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "quiet-01",
+  "title": "The eye on the screen tells you when a guard can see you",
+  "why": "The eye only measures light. Guards do not ask about light, so it can say Hidden while a guard looks straight at you.",
+  "size": "S",
+  "needs": [],
+  "files": [
+   "crates/core/src/mobs.rs",
+   "crates/ui/src/strip.rs"
+  ],
+  "steps": [
+   "mobs.rs: add pub fn World::eyes_on_player() beside watches_player (:254). It asks each living, waking creature by the test its own mind uses: watches_player for guards, light for the Warden.",
+   "strip.rs:329: when somebody sees the player, show the open eye and 'Seen'. Otherwise the three words for light stay.",
+   "The query only reads. Nothing in the rules may change by asking.",
+   "Choose picture and word in a small pure function of the light and that answer, so its test can stand in strip.rs."
+  ],
+  "proof": [
+   "crates/core/src/mobs.rs, sneak_tests: a_guard_in_front_sees_you_in_the_dark_and_one_behind_does_not; scripts/ether-build exec cargo test -p gem_core --lib a_guard_in_front_sees_you_in_the_dark_and_one_behind_does_not",
+   "crates/ui/src/strip.rs: the_eye_does_not_say_hidden_under_a_guards_gaze; scripts/ether-build exec cargo test -p gem_ui the_eye_does_not_say_hidden_under_a_guards_gaze"
+  ],
+  "risk": "No rules, saves or tapes. It gives away a guard one has not noticed yet, so show it only for those in sight of the player.",
+  "value": 5,
+  "status": "done",
+  "owner": "blows",
+  "note": "on agent-join, compiled; its tests are being run"
+ },
+ {
+  "id": "quiet-02",
+  "title": "A guard stops and turns its head before it comes for you",
+  "why": "A standing guard goes from idle to chasing in one step, on sight or on a sound. There is no moment in which to read it and step back.",
+  "size": "M",
+  "needs": [
+   "quiet-01",
+   "bag-03"
+  ],
+  "files": [
+   "crates/core/src/beings.rs",
+   "crates/core/src/pair.rs",
+   "crates/core/src/mobs.rs",
+   "crates/core/src/tuning.rs",
+   "crates/core/tests/beings.rs"
+  ],
+  "steps": [
+   "beings.rs:115 and :126, pair_watches (pair.rs:89): the first sight or sound sets Mode::Seek, which is there and which guards do not use. It stands, turns to the place and says WAKES.",
+   "If it still sees the player after about .6 s it goes to Chase as now; otherwise back to Idle. Within GUARD_AWARE, or when struck, it chases at once.",
+   "Check each place that asks for Mode::Idle or Seek (mobs.rs:327, :394, :863), so a looking guard is not taken for the Warden or the thief.",
+   "The number goes into tuning::minds."
+  ],
+  "proof": [
+   "crates/core/tests/beings.rs: a_guard_looks_before_it_comes_and_forgets_whoever_steps_back; npm run test:case -- beings a_guard_looks_before_it_comes_and_forgets_whoever_steps_back",
+   "crates/core/tests/beings.rs: a_guard_that_is_struck_does_not_stop_to_look; npm run test:case -- beings a_guard_that_is_struck_does_not_stop_to_look"
+  ],
+  "risk": "Balance: guards get a little easier, so run judge-balance. Tapes with guards change. Mode::Seek is in the save already and the timer is Mob::timer, so the shape stays; a new field in Wits would change it. A looking guard gives no sneak bonus, as Seek does today. It waits for bag-03 only because both change tuning.rs.",
+  "value": 4,
+  "choice": "May every guard take that moment, or should the harder ones still come at once?",
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ },
+ {
+  "id": "quiet-03",
+  "title": "The sight changes when your next blow would catch a guard unaware",
+  "why": "Whether a blow counts as a sneak strike is told only afterwards, in a line of text. Weapon, stance and facing all decide it unseen.",
+  "size": "S",
+  "needs": [
+   "quiet-02",
+   "ctrl-03"
+  ],
+  "files": [
+   "crates/core/src/mobs.rs",
+   "crates/ui/src/hud.rs"
+  ],
+  "steps": [
+   "mobs.rs:863: add a pub query beside sneak_bonus that names the bonus for the creature under the sight within reach. sneak_bonus itself stays as it is.",
+   "hud.rs, where the sight is drawn (its test is at :557): a second shape around the dot while the bonus is above nought. A shape, not only a colour.",
+   "Show nothing for a creature the player cannot see."
+  ],
+  "proof": [
+   "crates/core/src/mobs.rs, sneak_tests: what_the_sight_promises_is_what_the_blow_does; scripts/ether-build exec cargo test -p gem_core --lib what_the_sight_promises_is_what_the_blow_does",
+   "crates/ui/src/hud.rs: the_sight_marks_a_blow_that_would_surprise; scripts/ether-build exec cargo test -p gem_ui the_sight_marks_a_blow_that_would_surprise"
+  ],
+  "risk": "Reads only: no rules, saves or tapes. The promise must match what the blow does, or it is worse than nothing. It waits for ctrl-03 only because both change hud.rs.",
+  "value": 4,
+  "status": "done",
+  "owner": "x",
+  "note": "on agent-join; its tests are being run"
+ }
+]

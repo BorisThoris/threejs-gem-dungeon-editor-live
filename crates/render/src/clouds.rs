@@ -35,7 +35,7 @@ pub struct Sheet { card: Vec<[u8; 4]>, /// By column: how far off along its own 
 impl Sheet {
     pub fn frame(&mut self, gpu: &Gpu, c: Option<&Clouds>, to: V3) {
         let Some(c) = c.filter(|c| !c.grains.is_empty()) else { self.up = false; return };
-        for (y, n) in self.follow(c, to) { gpu.send_clouds(y, &self.card[y * WIDE..(y + n) * WIDE]); }
+        if let Some((y, n)) = self.follow(c, to) { gpu.send_clouds(y, &self.card[y * WIDE..(y + n) * WIDE]); }
     }
     /// Brings the next rows up to the sky, and says which of them are not what they were: the first, and how many.
     fn follow(&mut self, c: &Clouds, to: V3) -> Option<(usize, usize)> {

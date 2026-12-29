@@ -133,7 +133,7 @@ fn leads((gx, gy, y): (f32, f32, f32)) -> Led {
     w.lab_pillar(5.5, 7.5);
     w.lab_guard(gx, gy, true);
     let mut bot = Bot::with(true, &[Piece::Break]);
-    let (mut all, mut led) = (vec![], Led::default());
+    let (mut all, mut led, had) = (vec![], Led::default(), w.building.fallen.len());
     for n in 0..45 * 60 {
         // They sleep until it is ready for them, unless they heard it.
         if n == 20 * 60 && w.mobs.first().is_some_and(|m| m.mode == Mode::Sleep) { w.mobs[0].set(Mode::Rise); }
@@ -141,10 +141,12 @@ fn leads((gx, gy, y): (f32, f32, f32)) -> Led {
         w.step(&i);
         check::step(&w).unwrap();
         led.soon |= w.events.iter().any(|e| e.kind == Ev::PillarGives && (w.mobs[0].x - e.x).hypot(w.mobs[0].y - e.y) > 2.5);
+        // Its stones strike on their way down, before the crash is heard.
+        led.hit |= w.building.fallen.len() > had && w.events.iter().any(|e| e.kind == Ev::Hit && e.n >= 6.);
         all.append(&mut w.events);
     }
     assert!(w.stats.lives_lost <= 1 && w.ended_by.is_empty(), "{gx},{gy}: {} {}", w.stats.lives_lost, w.ended_by);
-    if let Some(k) = all.iter().position(|e| e.kind == Ev::RoofFall) { led.fell = true; led.hit = all[k..].iter().any(|e| e.kind == Ev::Hit && e.n >= 6.); }
+    led.fell = all.iter().any(|e| e.kind == Ev::RoofFall);
     let times = |k: Ev| all.iter().filter(|e| e.kind == k).count();
     led.how = format!("from {gx},{gy}: {} kicks, {} blows, {} wounds; {:?}", times(Ev::Kick), times(Ev::Swing), times(Ev::Hurt), w.mobs.first().map(|m| (m.x, m.y, m.mode, m.hp)));
     led

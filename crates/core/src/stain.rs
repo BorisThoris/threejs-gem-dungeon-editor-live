@@ -115,7 +115,7 @@ impl World {
         let mut lost = std::mem::take(&mut self.lost);
         for l in lost.iter_mut().filter(|l| beat.wrapping_add(l.id * 7).is_multiple_of(EVERY)) {
             l.body.thaws(THAWS);
-            if l.rests && self.doused_at(l.at.0, l.at.1) { l.body.rusts(SOAKS); }
+            if l.rests && self.soaked_at(l.at.0, l.at.1) { l.body.rusts(SOAKS); }
         }
         self.lost = lost;
     }

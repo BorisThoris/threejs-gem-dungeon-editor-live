@@ -68,6 +68,11 @@ ids!(Item::Bomb as usize + 1; Item { Healing, Swiftness, Dread, Mire, Mapping, B
 pub enum Family { Potion, Scroll, Device, Bomb, Throw }
 pub struct ItemInfo { pub name: &'static str, pub family: Family, pub cruel: bool, pub blurb: &'static str }
 impl Item {
+    /// What runs out of a flask that is broken.
+    pub fn holds(self) -> Option<gem_matter::Stuff> {
+        use gem_matter::Stuff::*;
+        match self { Item::Healing => Some(Balm), Item::Swiftness => Some(Quicksilver), Item::Dread => Some(Venom), Item::Mire => Some(Tallow), _ => None }
+    }
     pub fn info(self) -> &'static ItemInfo {
         use Family::*;
         const fn i(name: &'static str, family: Family, cruel: bool, blurb: &'static str) -> ItemInfo { ItemInfo { name, family, cruel, blurb } }

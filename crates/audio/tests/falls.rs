@@ -130,8 +130,9 @@ fn a_roof_that_holds_is_not_taken_for_one_that_warns() {
 #[test]
 fn a_block_that_is_pushed_grates() {
     let mut w = lab();
-    w.lab_pillar(8.5, 7.5);
-    w.lab_bomb(7.5, 7.5);
+    // Undermined, and not blown up: a bomb digs through the floor, and the blocks go down there.
+    let pillar = w.lab_pillar(8.5, 7.5);
+    w.lab_give(pillar);
     for _ in 0..800 { w.player.lives = 9; w.step(&Input::default()); w.events.clear(); }
     let k = w.lost.iter().position(|l| l.rests && l.shard.as_ref().is_some_and(|s| !s.rooted && s.of == Stuff::Stone)).expect("a block lies there");
     (w.player.x, w.player.y) = (w.lost[k].at.0 - 1.5, w.lost[k].at.1);

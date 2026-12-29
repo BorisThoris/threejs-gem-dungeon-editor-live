@@ -11,6 +11,8 @@ use crate::tuning::crown::{LIES, TOPPLES};
 use crate::tuning::ether::*;
 use gem_matter::{Figure, GRAIN, Part, V, plan};
 
+pub(crate) mod hurled;
+
 #[derive(Clone)]
 pub struct Lost {
     pub id: u32, /// The creature's whole blueprint; `body` holds only the places that came off with it.
@@ -33,11 +35,16 @@ crate::pack::pack!(Lost { id, figure, parts, at, v, spin, rests, t, owner, suit,
 fn lowest(l: &Lost) -> f32 { let p = plan(l.figure); l.body.skin.iter().zip(&p.slots).filter(|(s, _)| s.held).map(|(_, s)| l.parts[s.part as usize].put(s.at).2).fold(f32::MAX, Alike::smaller) }
 /// Whether it is mostly what somebody had in hand, and not somebody.
 fn arms(l: &Lost) -> bool { if crate::takes::only_arms(l.figure) { return true; } let held = l.body.skin.iter().zip(&plan(l.figure).slots).filter(|(s, at)| s.held && at.zone == gem_matter::Zone::Held).count(); held * 2 > l.body.left as usize }
-/// Which way something heavy goes over, if what it stands on is not under its middle.
-fn topples(l: &Lost) -> Option<V> {
+/// The box about all of it that is less than so high over the ground: from and to, along both ways.
+fn stands_on(l: &Lost, high: f32) -> [f32; 4] {
     let p = plan(l.figure);
     let mut on = [f32::MAX, f32::MIN, f32::MAX, f32::MIN];
-    for (_, s) in l.body.skin.iter().zip(&p.slots).filter(|(s, _)| s.held) { let at = l.parts[s.part as usize].put(s.at); if at.2 < GRAIN * 3. { on = [on[0].smaller(at.0), on[1].larger(at.0), on[2].smaller(at.1), on[3].larger(at.1)]; } }
+    for (_, s) in l.body.skin.iter().zip(&p.slots).filter(|(s, _)| s.held) { let at = l.parts[s.part as usize].put(s.at); if at.2 < high { on = [on[0].smaller(at.0), on[1].larger(at.0), on[2].smaller(at.1), on[3].larger(at.1)]; } }
+    on
+}
+/// Which way something heavy goes over, if what it stands on is not under its middle.
+fn topples(l: &Lost) -> Option<V> {
+    let on = stands_on(l, GRAIN * 3.);
     // Higher than any of them lies, its middle has to be well in from the edge of that: on a hand it does not stand.
     let edge = GRAIN + (l.at.2 - LIES).larger(0.) * 2.;
     let off = |at: f32, lo: f32, hi: f32| if hi - lo > edge * 2. { at - at.clamp(lo + edge, hi - edge) } else { at - (lo + hi) / 2. + GRAIN };
@@ -65,6 +72,7 @@ impl World {
             l.v.2 -= 14. * DT;
             self.adrift_pulls(l.at.0, l.at.1, &mut l.v.0, &mut l.v.1, &mut l.v.2);
             if self.gland_met(l) { burst.push(l.id); continue; }
+            let hurled = self.hurled_from(l);
             let turn = crate::ether::turned(l.spin);
             let was = l.at;
             let (x, y) = (l.at.0 + l.v.0 * DT, l.at.1 + l.v.1 * DT);
@@ -75,6 +83,7 @@ impl World {
             l.at.2 += l.v.2 * DT;
             let go = |l: &mut Lost, from: V, turn: gem_matter::R| { let at = l.at; for p in &mut l.parts { *p = Part { at: at + turn.go(p.at - from), turn: turn.then(p.turn) }; } };
             go(l, was, turn);
+            if let Some(before) = hurled { self.hurled_meets(l, &before); }
             let low = lowest(l);
             if low > GRAIN * 0.5 { continue; }
             // Down: it bounces once or twice, each time flatter, and lies.
@@ -85,7 +94,10 @@ impl World {
                 self.events.push(Event { kind: Ev::Clang, x: l.at.0, y: l.at.1, h: 0.05, n: 0.3, ..Default::default() });
                 l.v = V(l.v.0 * 0.5, l.v.1 * 0.5, -l.v.2 * 0.28);
                 l.spin = l.spin * 0.5;
-            } else if gem_matter::bulky(l.figure) && l.t < TOPPLES && let Some(spin) = topples(l) { (l.v, l.spin) = (V(0., 0., 0.), spin); } else { l.rests = true; }
+            } else if gem_matter::bulky(l.figure) && l.t < TOPPLES && let Some(spin) = topples(l) { (l.v, l.spin) = (V(0., 0., 0.), spin); }
+            // What was made for a hand is long, and does not stay up on its end.
+            else if l.t < crate::tuning::hurled::SETTLES && (l.wear.as_ref().is_some_and(|w| w.arm.is_some()) || arms(l)) && let Some(spin) = hurled::tips(l) { (l.v, l.spin) = (V(0., 0., 0.), spin); }
+            else { l.rests = true; hurled::spent(l); }
         }
         for l in lost.extract_if(.., |l| burst.contains(&l.id)) { self.gland_bursts(&l, true); if l.figure != Figure::Snowball { self.crumble(&l); } }
         // Nobody came for it.

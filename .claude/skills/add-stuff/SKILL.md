@@ -8,23 +8,25 @@ Begin with `cargo run -p gem_core --example make -- stuff sea_brine like water` 
 one up in every place it has to be named in. What follows is what to decide then, and what it leaves out.
 
 A stuff is a name in `Stuff` and a row in `crates/matter/src/bank.rs`. What a thing does follows from the grains in it and their
-rows, never from which thing it is. So if yours must do something new, give the bank a new column or meeting that any stuff
+rows, never from which thing it is. So if yours must do something new, give the bank or `kin` a new column, or the laws a law, that any stuff
 could have; do not name yours in a rule. This is the order, and what the compiler leaves out.
 
 ## 1. The row
 1. `crates/matter/src/lib.rs`, `enum Stuff`: add it **last**. Its number goes to the graphics card and into the floor
    fingerprint.
 2. The compiler asks for its row in `Stuff::written` (`bank.rs`), built with `dry(..)` or `wet(..)`; how it takes a hard fall in
-   `bears` (`breaks.rs`); `grip` (`bank.rs`), how it is underfoot; and its row in `goes` (`goes.rs`): whether it runs or heaps,
+   `bears` (`breaks.rs`); its row in `kin` (`kin.rs`): how sour it is, whether it mixes with water, rots, heals or poisons, what it sets as,
+   whether a charge runs through it and how one stands on it; and its row in `goes` (`goes.rs`): whether it runs or heaps,
    what it does to hot iron and to a blow, whether it is a metal, whether it sets light to things. `runs`, `rests`, `sears` and
    the rest in `bank.rs` only read that row.
 3. `bank.rs`, `Stuff::ALL`: add it, and the length. **Nobody asks.** Without it the lab and the handbook do not have it, and
    whatever counts by stuff (`[..; Stuff::ALL.len()]`) panics when it turns up.
-4. `bank.rs`, `MEETINGS`: a row for each thing it does with another, and the length. Open fire is `Ember`.
-   The order counts: `(Bile, Water, Foul)` is bile spoiling water; what water spoils is `(Water, It, Foul)`.
+4. **Write no meetings.** The laws (`laws.rs`) read those rows, and `MEETINGS` is filled from them while the game is compiled. Is one missing or
+   wrong, look at the row first (`laws::why` says which law spoke), then at the law. Only where neither could say it, `laws.rs` has two short
+   lists: `LATE` for two that do nothing whatever the laws say, and `OWN` for two that do something else. `make -- bank 'lab1 .. meet=a,b,how'`
+   writes there what was tried in the lab. Something like wood, gold or a gem is kept out of what those are kept out of: `make` does that.
    A fluid's colour comes out much lighter than its `rgb`: water is `[38, 62, 74]`. Start from the row it should look most like.
-5. By hand, for what differs from the default: `carries` (a charge, when it lies about wet) and `hone` (it can be an edge) in
-   `bank.rs`; `weighs` in `breaks.rs`; `soaks` in `damp.rs`; `ring` in `ring.rs`, its sound when struck.
+5. By hand, for what differs from the default: `hone` (it can be an edge) in `bank.rs`; `weighs` in `breaks.rs`; `soaks` in `damp.rs`; `ring` in `ring.rs`, its sound when struck.
 6. `crates/matter/tests/decided.rs`, `nothing`: a line with whatever the bank has no answer to for it (fire, cold, a blow ..).
    It does not compile without one, and the test prints the line. Read it before you paste it: each word there is something a
    player will try, and nothing will come of it.
@@ -43,8 +45,9 @@ come together or not at all; what takes heat has no tinder; `melts` and `freezes
 
 ## 3. What nobody asks for
 - **A row in `MEETINGS` does only what some rule asks of it**, and this is most of the work. Look at each place:
-  `git grep -n "Meet::Eat" -- crates/core/src` (or yours). Rules that name the other stuff, as `meet(s, Stuff::Iron) == ..Eat`, know nothing of
+  `git grep -n "Meet::Eat" -- crates/core/src` (or yours). Rules that ask of one stuff alone, as `eats_metal(s)`, know nothing of
   what eats flesh: make them ask for the stuff that is there, with `eats(by, stuff)` in `bank.rs`. `Sicken` and `Mend` hold for flesh only.
+  Those questions are all in `crates/matter/src/laws.rs`: grep for the name of yours as well.
 - **Is the other stuff there at all?** Little in the game is made of flesh, for one. `lens Stuff` in a picture shows what a thing is made of.
 - **Who minds it**: what it does to the player, whether creatures go round it (`minds.rs`) and whether the bot does (`bot.rs`).
 - **Two fluids in one place** share it only if the bank has them meet: `Float` (it lies on the other) or `Foul` (it goes through
@@ -64,7 +67,7 @@ call to `came(a, b, x, y)` where it does, without which nobody ever learns it.
 ```
 cargo check --workspace --all-targets --release
 cargo test --release --no-fail-fast -p gem_matter -p gem_render --lib
-cargo test --release --no-fail-fast -p gem_matter --test decided
+cargo test --release --no-fail-fast -p gem_matter --test decided --test laws --test products
 cargo test --release --no-fail-fast -p gem_core --test lab --test learn --test flow --test wet
 ```
 `every_meeting_is_noticed_when_it_comes_about` (in `learn`) goes through `MEETINGS` and stops at the first that is not noticed.

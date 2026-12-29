@@ -143,7 +143,7 @@ pub fn pad_button(b: Bind) -> PadButton {
     use PadButton::*;
     match b {
         Bind::Up | Bind::Down | Bind::Left | Bind::Right => LeftStick, Bind::Use => X, Bind::Attack => Rt, Bind::Offhand => Lt, Bind::Kick => RightClick, Bind::Lamp => LeftClickA, Bind::Bar => LeftClickB, Bind::Mark => RightHold, Bind::Power => LeftClickRb, Bind::Guard => Rb,
-        Bind::Sprint => Lb, Bind::DropKey => LeftClick, Bind::Inventory => Back, Bind::Slot1 => Up, Bind::Slot2 => Right, Bind::Slot3 => Down, Bind::Slot4 => Left, Bind::NextWeapon => Y, Bind::Heavy => YHold, Bind::Quick | Bind::ThrowItem => BackHold, Bind::Throw => LeftClickX, Bind::Jump => A, Bind::Low => B,
+        Bind::Sprint => Lb, Bind::DropKey => LeftClickLt, Bind::Inventory => Back, Bind::Slot1 => Up, Bind::Slot2 => Right, Bind::Slot3 => Down, Bind::Slot4 => Left, Bind::NextWeapon => Y, Bind::Heavy => YHold, Bind::Quick | Bind::ThrowItem => BackHold, Bind::Throw => LeftClickX, Bind::Jump => A, Bind::Low => B,
         Bind::LeftWeapon | Bind::BackWeapon | Bind::RightWeapon | Bind::Sheath => Back,
     }
 }
@@ -158,6 +158,11 @@ pub fn keycap(pen: &mut Pen, x: f32, y: f32, name: &str) -> f32 {
 pub use crate::glyphs::{pad_glyph, pad_width};
 /// Mouse buttons are drawn, not named: the shell calls them "Left mouse" and "Right mouse".
 fn mouse(name: &str) -> Option<Icon> { match name { "Left mouse" => Some(Icon::MouseL), "Right mouse" => Some(Icon::MouseR), _ => None } }
+
+/// What the two buttons of a mouse do in play: the left one is the right hand, and the right one guards. No setting changes it.
+pub(crate) const MOUSE: [(Icon, Bind); 2] = [(Icon::MouseL, Bind::Attack), (Icon::MouseR, Bind::Guard)];
+/// The button of the mouse that does this, for whoever plays with one.
+fn clicks(d: Device, b: Bind) -> Option<Icon> { MOUSE.iter().find(|m| d == Device::Keyboard && m.1 == b).map(|m| m.0) }
 
 /// The button for an action on whatever the player is holding. Returns its width; `draw` false only measures.
 pub fn bind_glyph(pen: &mut Pen, ctx: &Ctx, s: &Settings, b: Bind, x: f32, y: f32, draw: bool) -> f32 {
@@ -215,10 +220,12 @@ impl Ui {
         pen.para(r(at.x + 9., at.y + 5., width - 18., h), Al::Mid, &words, GOLD, On::Shade);
         if reply {
             let y = at.y + h + 8.;
-            let use_w = bind_glyph(pen, ctx, s, Bind::Use, at.x + 13., y, true);
+            // A pad answers as in a menu, and not with the button that uses things.
+            let pad = ctx.device == Device::Pad;
+            let use_w = if pad { pad_glyph(pen, at.x + 13., y + 1., PadButton::A) } else { bind_glyph(pen, ctx, s, Bind::Use, at.x + 13., y, true) };
             pen.line(r(at.x + use_w + 18., y, 80., 12.), Al::Left, "Accept", TEXT, On::Shade);
-            let back = if ctx.device == Device::Pad { "B  Decline" } else { "Esc  Decline" };
-            pen.line(r(at.x + width - 110., y, 97., 12.), Al::Right, back, TEXT, On::Shade);
+            pen.line(r(at.x + width - 110., y, 97., 12.), Al::Right, if pad { "Decline" } else { "Esc  Decline" }, TEXT, On::Shade);
+            if pad { let words = pen.width("Decline"); pad_glyph(pen, (at.x + width - 13. - words - 16.).round(), y + 1., PadButton::B); }
         }
     }
 
@@ -271,6 +278,7 @@ impl Ui {
         // From here on nothing that is said may cover what is drawn.
         self.says.keeps(pen);
         self.sights(ctx, w, s, pen);
+        unaware(w, pen, (ctx.w / 2.).round(), (ctx.h / 2.).round());
         self.underfoot(ctx, w, pen);
         self.power.watch(w, dt);
         self.power_sight(ctx, w, pen);
@@ -361,13 +369,15 @@ impl Ui {
         }
         if let Some((_, item)) = self.ready.filter(|_| self.throw_force == 0 && w.player.using.is_none()) {
             let name = w.short_name(item);
-            let glyph = bind_glyph(pen, ctx, s, Bind::Attack, 0., 0., false);
+            let click = clicks(ctx.device, Bind::Attack);
+            let glyph = if click.is_some() { 9. } else { bind_glyph(pen, ctx, s, Bind::Attack, 0., 0., false) };
             let width = (pen.width(&name) + pen.width("Use") + glyph + 42.).min(ctx.w - 24.);
             let y = if touch { ctx.h * 0.43 } else { ctx.h - crate::strip(ctx.w) - 30. };
             let at = r(((ctx.w - width) / 2.).round(), y.round(), width, 18.);
             pen.nine(Nine::Tag, at, WHITE);
             pen.line(r(at.x + 7., at.y, at.w - glyph - 42., at.h), Al::Left, &name, GOLD, On::Shade);
-            bind_glyph(pen, ctx, s, Bind::Attack, at.right() - glyph - 29., at.y + 2., true);
+            let x = at.right() - glyph - 29.;
+            if let Some(i) = click { pen.icon(i, x, at.y + 3.); } else { bind_glyph(pen, ctx, s, Bind::Attack, x, at.y + 2., true); }
             pen.line(r(at.right() - 24., at.y, 23., at.h), Al::Left, "Use", TEXT, On::Shade);
         }
         if let Some(work) = w.player.using {
@@ -412,7 +422,8 @@ impl Ui {
         self.hints.hold = w.boss.is_some() || w.arena.is_some() || w.memory.as_ref().is_some_and(|m| m.room == p.room && !m.order.is_empty());
         let (line, new) = self.hints.say(w, &ctx.records.learnt, ctx.records.runs, quiet, dt);
         let line = line.map(|(l, k)| (l.to_string(), k));
-        let button = self.hints.button;
+        // With fewer buttons it is Interact that bars a door.
+        let button = self.hints.button.map(|b| if s.simple && b == Bind::Bar { Bind::Use } else { b });
         if let Some(id) = new { acts.push(Action::Told(id)); }
         // Up here, where no hand can cover it.
         let nw = if tall { ctx.w - 24. } else { (ctx.w - aside.max(map_at.w + if touch { 40. } else { 12. }) * 2.).min(320.) };
@@ -439,9 +450,10 @@ impl Ui {
         if s.captions { self.captions(ctx, w, pen, if tall { y.max(top.y) } else { y }, dt); }
 
         self.status(ctx, w, s, pen, touch);
-        if touch { self.touch_overlay(ctx, w, pen, s.left_touch); }
+        if touch { self.touch_overlay(ctx, w, pen, s); }
         pen.layer();
-        if let Some(q) = &w.prompt {
+        let bars = if s.simple { w.bars_ahead() } else { None };
+        if let Some(q) = w.prompt.as_ref().or(bars.as_ref()) {
             // Where there is a choice, Use asks.
             let asks = w.bench_asks().filter(|b| b.jobs.iter().any(|j| j.can.is_ok() && j.work != gem_core::craft::Work::Snuff)).map(|_| gem_core::Prompt { text: "Choose what to do here".into(), ..q.clone() });
             // Never over a face: under the chin of whoever it is, as long as that is on the screen.
@@ -533,6 +545,39 @@ impl Ui {
     }
 }
 
+/// A diamond round the dot of the sight while the next blow would take somebody by surprise.
+fn unaware(w: &World, pen: &mut Pen, cx: f32, cy: f32) {
+    if w.sneak_sight() <= 0 { return; }
+    for (grow, c) in [(1., INK), (0., GOLD)] {
+        for i in 0..6 {
+            let (a, b) = (i as f32, 5. - i as f32);
+            for x in [cx + a, cx - 1. - a] { for y in [cy + b, cy - 1. - b] { pen.rect(r(x, y, 1., 1.).inset(-grow), c); } }
+        }
+    }
+}
+#[test]
+fn the_sight_marks_a_blow_that_would_surprise() {
+    use std::f32::consts::PI;
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    w.lab_guard(9.5, 6., false);
+    w.mobs[0].set(Mode::Idle);
+    (w.player.x, w.player.y, w.player.px, w.player.py) = (10.48, 6., 10.48, 6.);
+    w.player.weapons.push(gem_core::Weapon::Knife);
+    let said = w.equip_in(gem_core::wield::Hand::Right, gem_core::Weapon::Knife);
+    assert!(said.is_empty(), "{said}");
+    let still = gem_core::Input { aim: Some(PI), pitch: 0.15, ..Default::default() };
+    w.step(&gem_core::Input { low: true, ..still });
+    for _ in 0..28 { w.step(&still); }
+    let mut marked = |face: f32| {
+        w.mobs[0].face = face;
+        let mut out = vec![];
+        unaware(&w, &mut Pen::new(&mut out, false), 240., 135.);
+        !out.is_empty()
+    };
+    assert!(marked(PI), "its back is turned");
+    assert!(!marked(0.), "it looks at them");
+}
 /// The arrow for something that lies that way, by `bearing`, and so far off.
 pub(crate) fn side(a: f32, far: f32) -> Icon {
     if far < UNDERFOOT { Icon::Dot } else if a.sin().abs() > a.cos().abs() { if a.sin() > 0. { Icon::ArrowR } else { Icon::ArrowL } } else if a.cos() > 0. { Icon::ArrowU } else { Icon::ArrowD }
@@ -542,6 +587,14 @@ fn what_strikes_from_behind_has_an_arrow() {
     use std::f32::consts::PI;
     assert!(side(PI, 1.1) == Icon::ArrowD && side(-PI / 2., 0.8) == Icon::ArrowL && side(0., 9.) == Icon::ArrowU);
     assert!(side(PI, 0.1) == Icon::Dot, "what is underfoot has no side");
+}
+
+#[test]
+fn a_ready_supply_shows_the_mouse_on_a_desk_and_the_trigger_on_a_pad() {
+    assert_eq!(clicks(Device::Keyboard, Bind::Attack), Some(Icon::MouseL));
+    assert_eq!((clicks(Device::Pad, Bind::Attack), pad_button(Bind::Attack)), (None, PadButton::Rt));
+    assert_eq!(clicks(Device::Touch, Bind::Attack), None);
+    assert_eq!(clicks(Device::Keyboard, Bind::Kick), None, "a key is still shown for what the mouse does not do");
 }
 
 #[test]

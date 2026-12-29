@@ -29,10 +29,10 @@ impl World {
         // Once it has given itself away there is no more use in that.
         if !watched && !m.wits.turn.known && home && d < STALKS && self.sees_player(m, false) {
             let to = (self.player.x, self.player.y);
-            let face = m.face;
+            let (face, x, y) = (m.face, m.x, m.y);
             if crate::mobs::open_line(&self.floor, m.feet_at(), to, 0.3, &self.sim.walk) { self.go(m, to, SHUFFLES, 0.36); }
             m.face = face;
-            m.v += (m.x - m.px).hypotenuse(m.y - m.py);
+            m.v += (m.x - x).hypotenuse(m.y - y);
             if m.v > STEP { m.v = 0.; self.being_says(m, crate::beings::TREADS); }
         }
         // Down again somewhere else, that is where it is at home.

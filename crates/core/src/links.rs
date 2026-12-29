@@ -294,10 +294,11 @@ impl Mob {
         for (x, y) in [(&mut self.x, &mut self.y), (&mut self.px, &mut self.py), (&mut self.stood.0, &mut self.stood.1)] { *x += by[0]; *y += by[1]; }
         self.z += by[2];
         self.pz += by[2];
-        (self.tx, self.ty, self.timer) = (self.x, self.y, 0.);
+        (self.tx, self.ty, self.timer, self.rejoin) = (self.x, self.y, 0., Default::default());
         self.wits.forgets_where();
         (self.soul.mark, self.soul.home, self.soul.with, self.soul.aim) = (None, None, None, Default::default());
         for g in &mut self.maw { *g = g.elsewhere(by); }
+        if let Some(l) = &mut self.limp { for b in &mut l.limbs { b.at = b.at + V(by[0], by[1], 0.); } }
     }
 }
 impl Lifted {
@@ -1146,7 +1147,7 @@ impl World {
         let mut all: Vec<(i32, i32)> = (yy + 1..yy + yh - long).flat_map(|y| (yx + 1..yx + yw - wide).map(move |x| (x, y))).collect();
         all.sort_by_key(|&(x, y)| (far(x, y), y, x));
         let start = self.floor.start;
-        let (x, y) = all.into_iter().find(|&(x, y)| { let q = lie.under(x, y); (x as f32 + 1. - start.0).hypotenuse(y as f32 + 1. - start.1) > 3. && bare(&self.floor, x, y) && room(q.0, q.1) })?;
+        let (x, y) = all.into_iter().find(|&(x, y)| { let q = lie.under(x, y); (x as f32 + 1. - start.0).hypotenuse(y as f32 + 1. - start.1) > 3. && bare(&self.floor, x, y) && !(0..long).any(|b| (0..wide).any(|a| self.floor.courtyard_ward((x + a) as f32, (y + b) as f32))) && room(q.0, q.1) })?;
         let i = |f: &Floor, x: i32, y: i32| (y * f.w + x) as usize;
         let at = ((self.floor.ground[i(&self.floor, x, y)] - SLAB) * CELLS as f32).floor() as i32;
         // From one ledge down to the next, and round: a fall that costs nothing each time.

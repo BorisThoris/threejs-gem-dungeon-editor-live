@@ -192,11 +192,13 @@ impl World {
     }
     pub(crate) fn limb_grows(&mut self, p: Place, n: u16) { if let Some(l) = &mut self.player.limbs.0[p as usize] { l.left = (l.left + n).smaller(TAKES); } }
     /// What eats it has touched it.
-    fn limb_eaten(&mut self, p: Place, by: Stuff, share: f32) {
+    fn limb_eaten(&mut self, p: Place, by: Stuff, share: f32) { self.limb_bitten(p, by, (TAKES as f32 * share).ceil() as u16); }
+    /// The same, for so many grains of it.
+    fn limb_bitten(&mut self, p: Place, by: Stuff, n: u16) {
         let Some(s) = self.player.limbs.of(p).map(|l| l.stuff) else { return };
         let (x, y) = (self.player.x, self.player.y);
         self.came(by, s, x, y);
-        self.limb_loses(p, (TAKES as f32 * share).ceil() as u16, true);
+        self.limb_loses(p, n, true);
     }
     /// It breaks off whole, and lies there as an arm.
     fn limb_off(&mut self, p: Place) {
@@ -250,16 +252,17 @@ impl World {
 
     // ------------------------------------------------------------ warmth
     pub(crate) fn limb_quenched(&mut self, p: Place, x: f32, y: f32) {
+        let bath = self.bath_at(x, y).unwrap_or(Stuff::Water);
         let Some(l) = &mut self.player.limbs.0[p as usize] else { return };
         if l.heat <= 0. { return; }
-        let sharp = degrees(l.heat as u8) > Stuff::Water.row().warmth.boils.unwrap_or(f32::MAX) && meet(l.stuff, Stuff::Water) == Some((Meet::Temper, true));
+        let sharp = degrees(l.heat as u8) > Stuff::Water.row().warmth.boils.unwrap_or(f32::MAX) && meet(l.stuff, bath) == Some((Meet::Temper, true));
         l.heat = 0.;
         if !sharp { return; }
         l.frail = BRITTLE_FOR;
         let s = l.stuff;
-        self.came(s, Stuff::Water, x, y);
+        self.came(s, bath, x, y);
         self.steam(x, y);
-        self.say(format!("It screams in the water. The {} is brittle now, for a while: let nothing heavy find it.", s.row().name));
+        self.say(format!("It screams in the {}. The {} is brittle now, for a while: let nothing heavy find it.", bath.row().name, s.row().name));
     }
     /// Whether the coals there would do anything for a foot that does not burn.
     fn limb_heats(&self) -> Option<&Limb> { self.player.limbs.of(Place::Legs).filter(|l| holds_hot(l.stuff) && l.heat < SEARING as f32) }
@@ -292,7 +295,11 @@ impl World {
             if p != Place::Legs { continue; }
             let s = l.stuff;
             if doused { self.limb_quenched(p, x, y); }
-            if let Some(u) = under && meet(u, s) == Some((Meet::Eat, true)) { self.limb_eaten(p, u, STEEPED * secs); }
+            if let Some(u) = under && meet(u, s) == Some((Meet::Eat, true)) {
+                // A splash is spent by itself. What they stand in has to pay for it.
+                let n = self.acid_bites(x, y, u, (TAKES as f32 * (STEEPED * secs)).ceil() as usize);
+                if n > 0 { self.limb_bitten(p, u, n as u16); }
+            }
         }
         if let Some((s, soon)) = said {
             let s = s.row().name;

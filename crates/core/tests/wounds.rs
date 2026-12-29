@@ -334,7 +334,8 @@ fn off_is_the_run_without_the_system() {
     }
     assert!(hurt > 0 && opened > 0, "nobody was ever hit, or nothing came of it, so this says nothing");
 }
-/// What the player does to a creature, and it to itself, is the same however much the player feels.
+/// What the player does to a creature, and it to itself, is the same at every step however much the player feels. Blood on the floor is
+/// slippery for whoever treads in it, so the floor is wiped after each step.
 #[test]
 fn the_other_side_of_it_is_the_same_on_every_setting() {
     let fight = |b: Bites| {
@@ -343,21 +344,29 @@ fn the_other_side_of_it_is_the_same_on_every_setting() {
         w.set_bites(b);
         (w.player.x, w.player.y) = (9.5, 6.2);
         for m in &mut w.mobs { (m.hp, m.max_hp) = (60, 60); }
+        let (dry, mut went) = (w.pools.clone(), vec![]);
         // Whatever hits the player leaves what it leaves, and the player still does the same.
         for k in 0..600 {
             if k == 60 { w.lab_wound(Ail::Bleed, if b == Bites::Off { 0. } else { 1. }); }
             (w.player.x, w.player.y, w.player.lives) = (9.5, 6.2, 3);
             step(&mut w, Input { attack: k % 70 == 0, ..Default::default() });
             w.player.act = if k % 70 < 40 { w.player.act } else { Act::Idle };
+            w.pools = dry.clone();
+            // Who, what they have left, and how many grains are off them: nothing is counted of whoever has not been touched yet.
+            let mut n: Vec<(u32, i32, u32)> = w.mobs.iter().map(|m| (m.id, m.hp, m.body.skin.len() as u32 - m.body.left)).collect();
+            n.sort_unstable();
+            went.push(n);
         }
-        let mut n: Vec<(u32, i32, u32)> = w.mobs.iter().map(|m| (m.id, m.hp, m.body.left)).collect();
-        n.sort_unstable();
-        n
+        went
     };
     let off = fight(Bites::Off);
-    assert!(off.iter().any(|m| m.2 > 0), "somebody was cut: {off:?}");
-    assert_eq!(off, fight(Bites::Light));
-    assert_eq!(off, fight(Bites::Full));
+    // Cut again, and still on their feet: of the dead there is nothing left to compare.
+    let cut = off.windows(2).filter(|k| k[1].iter().any(|m| m.1 > 0 && k[0].iter().any(|o| o.0 == m.0 && o.2 > 0 && m.2 > o.2 && m.1 < o.1))).count();
+    assert!(cut > 1, "somebody was cut {cut} times: {:?}", off.last());
+    for b in [Bites::Light, Bites::Full] {
+        let on = fight(b);
+        if let Some(k) = (0..off.len()).find(|k| off[*k] != on[*k]) { panic!("{b:?}, step {k}: {:?} and without it {:?}", on[k], off[k]); }
+    }
 }
 #[test]
 fn turning_it_off_ends_it_and_nothing_starts() {
@@ -388,7 +397,7 @@ fn wounds_go_down_the_stair_and_into_the_save() {
     let was = all(&w);
     let i = near(&mut w, ThingKind::Stairs, false);
     let _ = i;
-    use_it(&mut w, "go down");
+    use_it(&mut w, "Go down");
     let s = w.checkpoint().to_string();
     assert!(s.contains(" wounds="), "{s}");
     let r = World::resume(&s).expect("its own save");

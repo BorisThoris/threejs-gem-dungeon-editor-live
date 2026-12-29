@@ -270,6 +270,8 @@ fn a_bomb_by_a_pillar_never_cries_wolf() {
             w.player.items = vec![Item::Bomb];
             w.player.gaps = 0;
             w.step(&Input { slot: 1, ..Default::default() });
+            // The hands are at it for a moment, and only then does the fuse burn.
+            for _ in 0..gem_core::tuning::item_use::LIGHT.0 { w.step(&Input::default()); }
             let there = |e: &Event| (e.x - at.0).hypot(e.y - at.1) < 0.01;
             assert!(w.events.iter().any(|e| e.kind == Ev::BombLit && there(e)),
                 "seed {seed}: the player did not light a bomb at {at:?}");

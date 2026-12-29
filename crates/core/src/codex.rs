@@ -37,6 +37,11 @@ fn built(s: Stuff) -> bool {
     static OF: std::sync::OnceLock<Vec<bool>> = std::sync::OnceLock::new();
     OF.get_or_init(|| { let mut v = vec![false; Stuff::ALL.len()]; for &f in gem_matter::Figure::ALL { for p in &plan(f).slots { v[p.stuff as usize] = true; } } v })[s as usize]
 }
+/// Whether it stands anywhere that a blow can meet it. A shard of fireglass is picked up whole before anybody strikes it.
+fn struck(s: Stuff) -> bool {
+    static OF: std::sync::OnceLock<Vec<bool>> = std::sync::OnceLock::new();
+    OF.get_or_init(|| { let mut v = vec![false; Stuff::ALL.len()]; for &f in gem_matter::Figure::ALL { if f != Figure::Shard { for p in &plan(f).slots { v[p.stuff as usize] = true; } } } v })[s as usize]
+}
 /// Whether walls anywhere show it: see `Floor::shows_at`.
 fn walls(s: Stuff) -> bool {
     use gem_matter::lay::{Deep, LOOKS, page};
@@ -83,7 +88,7 @@ impl Trait {
             // Only what lies on the floor is ever in a fire: in heaps, or left where something slaked.
             Trait::Bakes => bank::rests(s).is_some() || bank::MEETINGS.iter().any(|m| m.2 == gem_matter::Meet::Slake(s)),
             Trait::Blade | Trait::Ball if walls(s) => true,
-            Trait::Blade | Trait::Ball => s.row().flow.is_none() && built(s) || s.row().warmth.melts.is_some(),
+            Trait::Blade | Trait::Ball => s.row().flow.is_none() && struck(s) || s.row().warmth.melts.is_some(),
             _ => true,
         }
     }
@@ -324,7 +329,7 @@ impl World {
                 // What keeps its secret keeps it until something runs out of it.
                 if (plain(t) || self.prop(i).is_some_and(|p| p.hole != (0., 0.))) && l.deep > 0. && let Some(s) = crate::props::holds(t) { out.push(Would::Holds(s)); }
             }
-            What::Pool if lit && !self.hot(l.at.0, l.at.1) && meet(l.stuff, Stuff::Ember) == Some((Meet::Light, true)) => out.push(Would::Takes(l.stuff)),
+            What::Pool if lit && !self.hot(l.at.0, l.at.1) && gem_matter::laws::lights(l.stuff) => out.push(Would::Takes(l.stuff)),
             _ => {}
         }
         out

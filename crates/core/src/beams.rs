@@ -285,7 +285,7 @@ impl World {
 
     fn wear_bearer(&mut self, x: f32, y: f32, z: Option<f32>, by: f32) -> bool {
         let Some((room, spar)) = self.beam_hit(x, y, z) else { return false; };
-        if by <= 0. { return true; }
+        if by <= 0. || self.floor.courtyard_ward(x, y) { return true; }
         let s = self.building.beams[room].spars[spar].clone();
         let (along, across) = (s.along, 1 - s.along);
         let pin = [x, y].map(|p| (p * TILE as f32).floor() as i32);
@@ -297,7 +297,7 @@ impl World {
         let stubs = [s.split(0), s.split(1)];
         let reach = (2. + by.sqrt() * 3.).clamp(2., 8.) as i32;
         let mut sections: BTreeMap<i32, Vec<[i32; 3]>> = BTreeMap::new();
-        for (x, y) in s.tiles(centre - reach..centre + reach + 1).filter(|&(a, b)| self.floor.inside(a, b)) {
+        for (x, y) in s.tiles(centre - reach..centre + reach + 1).filter(|&(a, b)| self.floor.inside(a, b) && !self.floor.courtyard_ward(a as f32, b as f32)) {
             for p in self.floor.spar_grains(x, y, &s).into_iter().filter(|p| {
                 (p[along] - centre).abs() <= reach && (!s.gone || s.stub_holds(*p, stubs))
             }) {

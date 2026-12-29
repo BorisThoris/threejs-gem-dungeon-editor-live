@@ -110,6 +110,26 @@ impl Platform for Alone {
     fn noted(&self, key: &str) -> Option<String> { self.town.0.borrow().lobbies.get(&self.lobby?.0)?.notes.get(key).cloned() }
     fn can_invite(&self) -> bool { self.company }
     fn invite(&mut self) {}
+    fn courtyard_signs(&self) -> Vec<gem_ui::Rune> {
+        let town = self.town.0.borrow();
+        town.lobbies.iter().filter_map(|(&lobby, l)| {
+            if Some(LobbyId(lobby)) == self.lobby { return None; }
+            let mut fields = l.notes.get("courtyard-sign")?.split_whitespace();
+            let above = fields.next()? == "1";
+            let places = fields.next()?.parse().ok()?;
+            let owner = l.members.first()?.0;
+            let name = fit(&town.people.get(&owner)?.name);
+            let knock = l.notes.get("courtyard").is_some_and(|s| s == "knock");
+            Some(gem_ui::Rune { lobby, owner, name, places, above, knock })
+        }).collect()
+    }
+    fn publish_courtyard(&mut self, state: Option<(bool, u32)>, access: gem_ui::CourtyardAccess) {
+        let Some(id) = self.lobby else { return };
+        let mut town = self.town.0.borrow_mut();
+        let Some(l) = town.lobbies.get_mut(&id.0).filter(|l| l.members[0] == self.me) else { return };
+        if let Some((above, places)) = state.filter(|_| access != gem_ui::CourtyardAccess::Invite) { l.notes.insert("courtyard-sign".into(), format!("{} {places}", above as u8)); }
+        else { l.notes.remove("courtyard-sign"); }
+    }
     #[cfg(not(target_arch = "wasm32"))]
     fn line(&self, guests: Guests) -> Option<Box<dyn gem_link::Line>> { let end = u16::try_from(self.me.0).ok()?; self.company.then(|| Box::new(Street { wire: self.town.net().end(end), guests }) as Box<dyn gem_link::Line>) }
 

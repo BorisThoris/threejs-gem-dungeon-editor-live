@@ -46,7 +46,39 @@ impl Camera {
     pub fn comes_along(&self, w: &World) -> bool { self.placed && self.place.is_some_and(|p| w.links().joins(p, w.floor.place)) }
     pub fn recoil(&mut self, v: f32) { self.kick_v += v; }
 
+    /// Pull back just for the crossing. Where the stones leave less room the eye finds a shorter way out.
+    pub(crate) fn crossing(&mut self, w: &World, ground: f32, t: f32) {
+        let p = &w.player;
+        let (s, c) = self.yaw.sin_cos();
+        let clear = |x: f32, y: f32| w.floor.tile(x, y).open() && w.floor.flags[w.floor.idx(x, y)] & SOLID == 0
+            && gem_core::nav::clear(&w.floor, p.x, p.y, x, y, false) && w.floor.ground_at(x, y) - ground < 0.85;
+        let mut to = None;
+        let far = 2.90 + (0.68 - self.tan.0).clamp(0., 0.45) * 1.5;
+        for (back, side) in [(far, 1.15), (far, -1.15), (2.25, 0.), (1.6, 0.79), (1.6, -0.79)] {
+            let (x, y) = (p.x - c * back - s * side, p.y - s * back + c * side);
+            if clear(x, y) { to = Some((x, y)); break; }
+        }
+        let Some((x, y)) = to else { return; };
+        let eased = gem_matter::smooth(0., 0.43, t);
+        let lift = gem_matter::smooth(0.51, 0.96, t);
+        let z = (ground + 1.82).max(w.floor.ground_at(x, y) + 1.3);
+        let eye = [mix(self.eye[0], x, eased), mix(self.eye[1], y, eased), mix(self.eye[2], z + 0.12 * lift, eased)];
+        let center = (ground + mix(0.94, 1.92, lift), p.x - eye[0], p.y - eye[1]);
+        let pitch = (center.0 - eye[2]).atan2(center.1.hypot(center.2).max(0.05));
+        let yaw = center.2.atan2(center.1);
+        let look = gem_matter::smooth(0.05, 0.34, t);
+        self.eye = eye;
+        (self.yaw, self.pitch) = (self.yaw + turn(self.yaw, yaw) * look, mix(self.pitch, pitch, look));
+        self.aim(self.yaw, self.pitch, 0.);
+    }
+
     pub fn follow(&mut self, w: &World, heap: f32, view: View, alpha: f32, dt: f32, bob: bool) {
+        let p = &w.player;
+        let at = (mix(p.px, p.x, alpha), mix(p.py, p.y, alpha), heap);
+        self.follow_at(w, at, None, view, alpha, dt, bob);
+    }
+
+    pub(crate) fn follow_at(&mut self, w: &World, (x, y, heap): (f32, f32, f32), height: Option<f32>, view: View, alpha: f32, dt: f32, bob: bool) {
         let p = &w.player;
         // The same eyes in another place's measure.
         if let Some(from) = self.place.replace(w.floor.place).filter(|f| *f != w.floor.place && w.links().joins(*f, w.floor.place)) {
@@ -55,12 +87,12 @@ impl Camera {
         }
         self.swing_heading = if self.calm { 0. } else { p.swing_view_heading(alpha) };
         let yaw = view.yaw + self.swing_heading;
-        let (x, y) = (mix(p.px, p.x, alpha), mix(p.py, p.y, alpha));
-        let ground = if w.floor.tall || p.moves_vertically() { mix(p.pz, p.z, alpha) } else { w.floor.ground_at(x, y) } + heap - w.mire.me();
+        let ground = height.unwrap_or_else(|| if w.floor.tall || p.moves_vertically() { mix(p.pz, p.z, alpha) } else { w.floor.ground_at(x, y) }) + heap - w.mire.me();
         if !self.placed || (x - self.eye[0]).hypot(y - self.eye[1]) > 4. { (self.placed, self.ground, self.yaw, self.pitch, self.fall) = (true, ground, yaw, view.pitch, 0.); }
         let k = |rate: f32| 1. - (-dt * rate).exp();
-        // Steps are smoothed over; a fall is not.
-        self.ground += (ground - self.ground) * k(if p.vz != 0. { 45. } else { 14. });
+        // Keep the eye on a height that the delver cleared.
+        if height.is_some() { self.ground = ground; }
+        else { self.ground += (ground - self.ground) * k(if p.vz != 0. { 45. } else { 14. }); }
         if dt > 0. {
             let to = (turn(self.yaw, yaw) / dt, (view.pitch - self.pitch) / dt);
             self.swing.0 += (to.0.clamp(-9., 9.) - self.swing.0) * k(12.);

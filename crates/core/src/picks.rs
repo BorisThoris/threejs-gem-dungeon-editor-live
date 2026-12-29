@@ -3,13 +3,15 @@
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
+use crate::data::Weapon;
 use crate::map::*;
 use crate::state::*;
 use crate::tuning::{EYE_H, FLOORS, picks::*};
 use crate::lost::Lost;
 use crate::takes::{Piece, apart, firm, holdable};
-use gem_matter::{Figure, Stuff, arms::Force, bank::{sparks, turns}, breaks::Breaks};
+use gem_matter::{Figure, Stuff, Zone, arms::{Force, force}, bank::turns, breaks::Breaks};
 
+const WARDED: &str = "The ward holds the paving.";
 const LINING: &str = "The point rings on iron. Somebody below has built against this.";
 
 /// As far as it is a point, and by its weight.
@@ -18,6 +20,17 @@ fn goes_in(f: Force) -> f32 { if f.point < POINTED { 0. } else { f.point * f.wei
 fn point_bite(k: f32, breaks: Breaks) -> f32 {
     match breaks { Breaks::Blocks | Breaks::Shatters | Breaks::Gives => 1. + k * GOES_IN, Breaks::Splinters => STICKS, Breaks::Rings => RINGS }
 }
+/// How much of the weight of a blow goes to work on what breaks like that: weight crushes, an edge cleaves, and iron throws it back.
+fn blow_bites(force: Force, breaks: Breaks) -> f32 {
+    match breaks {
+        Breaks::Blocks | Breaks::Shatters => force.heft() + force.point * force.weight,
+        Breaks::Splinters => force.edge * force.weight,
+        Breaks::Gives => force.weight,
+        Breaks::Rings => 0.,
+    }
+}
+/// The same for what stands free and can be stove in: whatever is of the wrong kind for it still shakes it.
+fn blow_breaks(force: Force, breaks: Breaks) -> f32 { let bites = blow_bites(force, breaks); bites + (force.weight - bites) * STICKS }
 
 impl Piece {
     /// Whether it is a pick, to look at and to work with.
@@ -36,9 +49,11 @@ impl World {
     pub(crate) fn digs_down(&self, reach: f32) -> Option<f32> {
         self.floor_ahead(reach).filter(|&(x, y)| self.frozen_over(x, y)
             || self.pools.at(x, y).is_some_and(|(s, _)| s.row().warmth.melts.is_some())
-            || self.surface_bite(self.floor_impact_stuff(x, y, self.underfoot(x, y).stuff)) > 0.)
+            || !self.snow_stops(x, y) && self.surface_bite(self.floor_impact_stuff(x, y, self.underfoot(x, y).stuff)) > 0.)
             .map(|(x, y)| (x - self.player.x).hypotenuse(y - self.player.y))
     }
+    /// Whether a blow is spent in the snow over the ground. Only a point goes through it.
+    fn snow_stops(&self, x: f32, y: f32) -> bool { self.digs() == 0. && self.snow_meets(x, y) }
     /// Whether what stands so far from the player is out of the way of a blow that comes down `far` before them.
     pub(crate) fn beside_the_pit(&self, far: f32, dx: f32, dy: f32) -> bool {
         let (s, c) = self.player.face.sine_cosine();
@@ -64,13 +79,20 @@ impl World {
         let into = self.sim.pitch.sine().abs();
         let point = if self.player.thrusts() { 0. } else { goes_in(force) };
         if point > 0. { return point_bite(point, breaks) * into; }
-        let weight = match breaks {
-            Breaks::Blocks | Breaks::Shatters => force.heft() + force.point * force.weight,
-            Breaks::Splinters => force.edge * force.weight,
-            Breaks::Gives => force.weight,
-            Breaks::Rings => 0.,
-        };
-        weight.larger(0.).sqrt() * into
+        blow_bites(force, breaks).larger(0.).sqrt() * into
+    }
+    /// How much more a blow of what is in hand takes out of furniture or a door of that stuff than the same harm by a plain sword. A
+    /// kick, a fist and a ball have no part in it.
+    pub(crate) fn suited(&self, of: Stuff) -> f32 {
+        if self.sim.fist || self.sim.edge.is_none() || self.player.holds().balls > 0 { return 1.; }
+        let mine = self.sim.force.unwrap_or_else(|| self.wields());
+        // The sword comes down the same way, and is as blunt: `carve` asks after the wear already.
+        let (p, a) = (gem_matter::plan(Weapon::Sword.arm()), &self.player.arms);
+        let point = (a.charged() || a.special()) && self.player.points_first();
+        let Some(plain) = force(p, |i| (p.slots[i].zone == Zone::Held).then(|| p.slots[i].stuff), point) else { return 1. };
+        let plain = blow_breaks(plain.dulled(if self.hammers() { 0. } else { self.bites() }), of.breaks());
+        if plain <= 0. { return 1.; }
+        (blow_breaks(mine, of.breaks()) / plain).larger(0.).sqrt().clamp(SUITS.0, SUITS.1)
     }
     /// A blow with a point that digs has met wall of that stuff: says why, if nothing comes of it.
     pub(crate) fn dug_at(&mut self, x: i32, y: i32, of: Stuff) {
@@ -120,7 +142,7 @@ impl World {
             if let Some(i) = self.floor.things.iter().position(|t| !t.gone && t.kind == ThingKind::Boards && self.floor.idx(t.x, t.y) == tile) {
                 let ground = self.floor.foot_of(&self.floor.things[i]);
                 let cut = self.aimed_at(face, self.player.thrusts(), ground);
-                self.chip(i, damage, face, cut);
+                self.chip_by_hand(i, damage, face, cut);
                 self.checks_prop(i);
             } else {
                 let (tx, ty) = (x + face.cosine() * far, y + face.sine() * far);
@@ -135,6 +157,7 @@ impl World {
             || self.floor.roof_bare(i) && !self.floor.bed_roof(i));
         if open { return false; }
         if top - eye > OVERHEAD || (top - eye).hypotenuse(far) > reach + OVERHEAD / 2. { if up > 1.5 { self.say("The roof is out of reach."); } return false; }
+        if self.floor.courtyard_ward(tx, ty) { self.say("The ward holds the roof."); return true; }
         let laid = self.floor.paving_stuff(tx, ty, true);
         let cave = if laid.is_none() { self.cave_roof_stuff(i, Default::default()) } else { None };
         if cave.is_none() && self.floor.roof_bare(i) && laid.is_none() { return false; }
@@ -166,12 +189,17 @@ impl World {
     }
     /// The floor thins where a blow has met material that it can break.
     pub(crate) fn floor_hewn(&mut self, x: f32, y: f32, damage: i32) -> bool {
+        // The sweep goes on and digs the snow: see `swept`.
+        if self.snow_stops(x, y) { return false; }
+        if self.floor.courtyard_ward(x, y) { self.say(WARDED); return true; }
         let g = self.underfoot(x, y);
         let at = self.floor.idx(x, y);
         let of = self.floor_impact_stuff(x, y, g.stuff);
         let work = self.surface_bite(of);
         if work <= 0. { return false; }
         if g.wet.is_some() || self.pool_touch(x, y).is_some_and(|(s, deep)| deep > 0.05 && gem_matter::bank::rests(s).is_none()) {
+            // What does not dig goes into what stands there, and `swept` says what comes of the two.
+            if self.digs() == 0. { return false; }
             self.say("The water takes the blow.");
             return true;
         }
@@ -215,6 +243,7 @@ impl World {
     /// Moves a heap off the floor or takes a share of the floor's thickness. A lining limits how far the rock thins.
     pub(crate) fn floor_bitten(&mut self, at: usize, by: f32, nearby: crate::links::NearbyFloors<'_>) -> Option<&'static str> {
         if by <= 0. || self.floor.floor_hole(at) { return None; }
+        if self.floor.courtyard_ward_tile(at) { return Some(WARDED); }
         if self.floor.is_land() { return self.soil_bitten(at, by, nearby); }
         let crown = self.crown_roof(at);
         if self.depth == FLOORS && !crown && self.floor.soil.get(at) == Some(&crate::land::Soil::Rock) && !self.built_to_stay(at) {
@@ -282,10 +311,9 @@ impl World {
     pub(crate) fn struck_stuff(&mut self, of: Stuff, x: f32, y: f32, h: f32, damage: i32) {
         let wood = of.bears().breaks == Breaks::Splinters;
         if !wood && of.row().edge >= Stuff::Iron.row().edge { self.events.push(Event { kind: Ev::Clang, x, y, n: 0.25, h, ..Default::default() }); }
-        // The sparks fall at the foot of it, on whatever lies there. What is bound over the edge is what strikes.
-        let held = || gem_matter::plan(crate::blows::arm(self.player.weapon)).slots.iter().any(|s| s.zone == gem_matter::Zone::Held && s.stuff.goes().metal);
-        let iron = !self.sim.fist && self.player.gear.bound.edges[self.player.weapon as usize].map_or_else(held, |e| e.stuff.goes().metal);
-        if iron && sparks(of) { self.ignite_by(x, y, 0., crate::blame::Spark::You); }
+        // The sparks fall at the foot of it, on whatever lies or grows there, and catch nowhere else.
+        let hot = !self.sim.fist && gem_matter::ring::clash(self.strikes_with(), of, 1., crate::tuning::flakes::CUTS).grains > 0;
+        if hot && self.floor_burns(x, y) { self.ignite_by(x, y, 0., crate::blame::Spark::You); }
         self.events.push(Event { kind: Ev::Chip, x, y, n: if wood { Figure::Crate } else { Figure::Pillar } as usize as f32, h, cells: damage.max(0) as u64 * 40, mob: None });
     }
 
@@ -309,7 +337,7 @@ impl World {
         for (x, y) in at { self.lies_found(Figure::WPick, (0., 1.), x, y); }
     }
     /// Open, dry and empty, with a wall beside it to have been leant on.
-    fn pick_fits(&self, x: i32, y: i32) -> bool {
+    pub(crate) fn pick_fits(&self, x: i32, y: i32) -> bool {
         let f = &self.floor;
         let i = (y * f.w + x) as usize;
         let shut = matches!(f.rooms[f.room_at[i] as usize].kind, RoomKind::Vault | RoomKind::Secret | RoomKind::Arena | RoomKind::Trap | RoomKind::Boss | RoomKind::Shop);

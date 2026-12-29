@@ -17,7 +17,7 @@ use crate::draw::*;
 use crate::hud;
 use crate::icons::Icon;
 use crate::inspect;
-use crate::ui::Ui;
+use crate::ui::{FOOT, Ui};
 use crate::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -56,8 +56,36 @@ impl Ui {
     /// Where the stick's finger landed and where it is now.
     pub fn touch_stick(&mut self, stick: Option<((f32, f32), (f32, f32))>) { self.touch.stick = stick; }
 
-    pub(crate) fn touch_overlay(&mut self, ctx: &Ctx, w: &World, pen: &mut Pen, left: bool) {
-        let (cw, ch) = (ctx.w, ctx.h);
+    pub(crate) fn plane_touch(&mut self, ctx: &Ctx, pen: &mut Pen, ready: bool) {
+        let half = (ctx.w * 0.5).round();
+        let top = (ctx.h * 0.38).round();
+        for (what, b) in [(Touch::Look, r(half, 0., ctx.w - half, ctx.h - FOOT)), (Touch::Stick, r(0., top, half, ctx.h - top - FOOT))] {
+            self.touch.regions.push(TouchRegion { what, x: b.x, y: b.y, w: b.w, h: b.h, round: false });
+        }
+        let base = self.touch.stick.map_or((52., ctx.h - 64.), |(from, _)| from);
+        let thumb = self.touch.stick.map_or(base, |(from, to)| {
+            let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+            let k = (STICK_REACH / dx.hypot(dy).max(0.01)).min(1.);
+            (from.0 + dx * k, from.1 + dy * k)
+        });
+        let sheet = pen.sheet;
+        pen.cut(sheet.disc_big, base.0 - 38., base.1 - 38., fade(INK, 0.38));
+        pen.cut(sheet.ring_big, base.0 - 38., base.1 - 38., fade(TEAL, 0.4));
+        pen.cut(sheet.disc, thumb.0 - 19., thumb.1 - 19., fade(TEAL, 0.46));
+        for (what, x, y, label, colour) in [
+            (Touch::Use, ctx.w - 30., ctx.h - 60., "Use", if ready { GOLD } else { DIM }),
+            (Touch::Pause, ctx.w - 30., 28., "Back", TEXT),
+            (Touch::Map, 45., 28., "Directory", TEXT),
+        ] {
+            let b = r(x - 34., y - 16., 68., 32.).and(r(4., 0., ctx.w - 8., ctx.h));
+            pen.nine(crate::sheet::Nine::Tag, b, WHITE);
+            pen.line(b, Al::Mid, label, colour, On::World);
+            self.touch.regions.push(TouchRegion { what, x: b.x, y: b.y - 5., w: b.w, h: b.h + 10., round: false });
+        }
+    }
+
+    pub(crate) fn touch_overlay(&mut self, ctx: &Ctx, w: &World, pen: &mut Pen, s: &Settings) {
+        let (cw, ch, left) = (ctx.w, ctx.h, s.left_touch);
         let sheet = pen.sheet;
         self.touch.regions.clear();
         // Everything stands on the strip, not on the edge of the glass.
@@ -80,7 +108,7 @@ impl Ui {
         let at = |dx: f32, dy: f32| (side(cw - dx), floor - dy);
         let weapon = w.player.visible_weapon_in(w.player.weapon_hand());
         let guard = if w.player.weapon.uses_shafts() || w.player.weapon.info().balls > 0 { Touch::Heavy } else { Touch::Guard };
-        let can_use = w.prompt.as_ref().is_some_and(|p| p.ok);
+        let can_use = w.prompt.as_ref().is_some_and(|p| p.ok) || s.simple && w.bars_ahead().is_some();
         for (what, (x, y), icon, live) in [
             (Touch::Attack, at(70., 66.), Icon::Sword, true), (Touch::Use, at(26., 90.), Icon::Hand, can_use),
             (Touch::Offhand, at(26., 44.), Icon::Sword, true), (Touch::Kick, at(26., 136.), Icon::Kick, true),

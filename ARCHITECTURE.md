@@ -39,7 +39,8 @@ with a position, a speed and a `Mind`.
   the nearest creature with a gap (`join`, keeping their own colour), else each other, until there are enough to climb into a
   `Husk`. Lantern light holds them still.
 - **Fire** goes from grain to neighbouring grain by what they are made of, and is the only thing that ends them.
-  Flames, smoke, sparks and crumbs decide nothing, so they are not grains here: the renderer makes them.
+  Flames, smoke, crumbs and most sparks decide nothing, so they are not grains here: the renderer makes them. Whether two stuffs
+  spark is `matter/src/ring/clash.rs`, and up to four filings of a hard blow are grains, hot when they land (`World::clash_at`).
 - **The glass**: `Ev::Grain` is one pixel crossing between the world and the HUD, either way.
 
 The rule that keeps it honest: *a grain is worth the same whoever has it, and one of them has it.* `tests/ether.rs` holds it to that.

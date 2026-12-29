@@ -15,7 +15,7 @@ use crate::map::ThingKind;
 use crate::state::*;
 use crate::tuning::DT;
 use crate::wounds::Bites;
-use gem_matter::Stuff;
+use gem_matter::{Stuff, bank::Pairs};
 use std::fmt::{Debug, Write};
 
 pub mod party;
@@ -110,6 +110,7 @@ impl Between {
                 crate::share::Share::Offer(to, slot, item) => write!(o, "do offer {to} {slot} {}", *item as usize),
                 crate::share::Share::Request(bag, place, item) => write!(o, "do ask {bag} {place} {}", *item as usize),
                 crate::share::Share::Answer(id, yes) => write!(o, "do answer {id} {}", *yes as u8),
+                crate::share::Share::Barter(a) => write!(o, "do barter {}", a.text()),
             },
             Between::ChooseFind(w, mark) => write!(o, "do find {} {mark}", *w as usize),
             Between::Equip(k) => write!(o, "do equip {}", *k as usize),
@@ -157,6 +158,7 @@ impl Between {
                 Between::Share(if what == "offer" { crate::share::Share::Offer(to, place, item) } else { crate::share::Share::Request(to, place, item) })
             }
             "answer" => { let (id, yes) = of.split_once(' ')?; Between::Share(crate::share::Share::Answer(id.parse().ok()?, yes == "1")) }
+            "barter" => Between::Share(crate::share::Share::Barter(crate::barter::Barter::read(of)?)),
             "find" => { let (w, mark) = of.split_once(' ')?; Between::ChooseFind(Weapon::from_index(w.parse().ok()?)?, mark.parse().ok()?) }
             "equip" => Between::Equip(Weapon::from_index(of.parse().ok()?)?),
             "grip" | "assign" => {
@@ -477,8 +479,13 @@ struct Sum(u64);
 impl Sum {
     fn new() -> Sum { Sum(0xcbf2_9ce4_8422_2325) }
     fn n(&mut self, v: u64) { self.0 = (self.0 ^ v).wrapping_mul(0x100_0000_01b3).rotate_left(23); }
-    /// A set of meetings. The second half of it only when there is something in it, so that a tape from before there were so many still holds.
-    fn set(&mut self, v: u128) { self.n(v as u64); if v >> 64 != 0 { self.n((v >> 64) as u64); } }
+    /// A set of meetings. Those that a tape from before knew by their places in the table are a bit each, as they were there, so that it
+    /// still holds; any other is its number.
+    fn set(&mut self, v: &Pairs) {
+        const { assert!(gem_matter::bank::PLACED <= 64) };
+        self.n(v.list().iter().filter_map(|p| p.place()).fold(0u64, |bits, n| bits | 1 << n));
+        for p in v.list().iter().filter(|p| p.place().is_none()) { self.n(p.number() as u64); }
+    }
     fn i(&mut self, v: &[i32]) { for v in v { self.n(*v as u32 as u64); } }
     /// A place in a list. `usize::MAX` stands for none, and that is a smaller number in a browser.
     fn at(&mut self, v: usize) { self.n(v as u32 as u64); }
@@ -527,7 +534,7 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
             h.f(&[w.phase_t, w.time, w.dwell, w.alarm, w.heat, w.stats.seconds]);
             h.b(&[w.mapped, w.stats.floor_lamp, ways.above]);
             h.i(&[ways.by as i32, ways.dives as i32, ways.open as i32]);
-            h.set(w.met);
+            h.set(&w.met);
             for a in &streams.adrift { h.i(&[a.stuff as i32, a.on as i32, a.lit as i32]); h.f(&[a.much, a.along]); }
             for id in pair.iter().flatten() { h.n(*id as u64); }
             // Only when there is something, so that a tape from before anybody lived above still holds.
@@ -535,7 +542,7 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
             for c in w.lore.written_charge() { h.n(*c as u64); }
             for d in &w.deeds { h.n(*d as u64); }
             // What has been tried is not paid for again. How lives went is only told.
-            if fate.tried != 0 { h.set(fate.tried); }
+            if !fate.tried.is_empty() { h.set(&fate.tried); }
         }),
         part("flies", &|h| for s in &flies.swarms { h.f(&[s.x, s.y, s.r, s.high, s.out, s.shy]); h.n(s.many as u64); }),
         // The next two throws of a copy stand for the dice.
@@ -570,10 +577,12 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
                 p.loot.put_for_tape(&mut out);
                 for byte in out.0 { h.n(byte as u64); }
             }
-            if p.arms != Default::default() || p.craft.working.active() || p.craft.spell != Default::default() {
+            if p.arms.counts() || p.craft.working.active() || p.craft.spell != Default::default() {
                 use crate::pack::Pack;
                 let mut out = crate::pack::Out::default();
-                p.arms.put(&mut out); p.craft.spell.put(&mut out); p.craft.working.put(&mut out);
+                p.arms.put_for_tape(&mut out); p.craft.spell.put(&mut out); p.craft.working.put(&mut out);
+                // Only while there is something to gather for, so that a tape from before still holds.
+                if !p.craft.working.gathers() { out.0.pop(); }
                 for byte in out.0 { h.n(byte as u64); }
             }
             for (i, t) in p.gear.torches.iter().enumerate() { if let Some(t) = t { h.n(i as u64); h.f(&[t.left]); h.b(&[t.lit]); h.body(&t.piece.body); } }
@@ -605,6 +614,10 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
             h.i(&[m.id as i32, m.kind as i32, m.mode as i32, m.hp, m.max_hp, m.room, m.wounds]);
             h.f(&[m.x, m.y, m.h, m.face, m.t, m.hurt_until, m.v, m.since, m.tx, m.ty, m.timer, m.fed]);
             h.b(&[m.moving, m.gone, m.clad, m.flag]);
+            if m.drive != (0., 0.) { h.f(&[m.drive.0, m.drive.1]); }
+            if let Some(to) = m.rejoin.to { h.f(&[to.0, to.1, m.rejoin.touched]); }
+            if let Some(l) = m.limp.as_ref().filter(|l| l.round != 0.) { h.f(&[l.round]); }
+            if let Some(c) = &m.clump { h.f(&[c.root.0, c.root.1]); for l in &c.lumps { h.f(&[l.at.0, l.at.1, l.v.0, l.v.1]); } }
             let k = &m.wits;
             h.t(&(k.by, k.want, k.sap));
             h.t(&(k.heard, k.wants));
@@ -639,7 +652,7 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
             for (i, until) in &s.iced { h.n(*i as u64); h.f(&[*until]); }
         }),
         part("things", &|h| {
-            for t in &f.things { h.i(&[t.kind as i32, t.room as i32, t.state as i32, t.n]); h.f(&[t.x, t.y, t.t, t.face]); h.b(&[t.solid, t.on, t.gone]); h.t(&t.goods); h.n(t.puzzle as u64); }
+            for t in &f.things { h.i(&[t.kind as i32, t.room as i32, crate::scrawl::told(t) as i32, t.n]); h.f(&[t.x, t.y, t.t, t.face]); h.b(&[t.solid, t.on, t.gone]); h.t(&t.goods); h.n(t.puzzle as u64); }
             for k in fallen { h.t(k); }
             for t in f.things.iter().filter(|t| t.kind == ThingKind::Satchel && t.v != 0) { h.u(&[t.id, t.v as usize]); }
         }),

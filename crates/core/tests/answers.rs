@@ -101,7 +101,7 @@ fn nothing_is_said_where_something_came_of_it_or_nobody_tried() {
     swing(&mut w, 0.);
     // Two that have nothing to do with each other run together, and it was not the player.
     w.lab_pour(Stuff::Tallow, 9.5, 7.3);
-    w.lab_pour(Stuff::Bile, 9.5, 7.3);
+    w.lab_pour(Stuff::Sap, 9.5, 7.3);
     for _ in 0..120 { step(&mut w, Input::default()); }
     assert_eq!((many(&w, Ev::Idle), many(&w, Ev::Nearly)), (0, 0));
 }
@@ -111,12 +111,12 @@ fn what_runs_from_a_barrel_the_player_holed_is_their_try() {
     let mut w = empty();
     let i = w.floor.things.iter().position(|t| !t.gone && t.kind == ThingKind::Barrel && props::holds(t) == Some(Stuff::Oil)).expect("an oil barrel");
     let (x, y) = { let t = &w.floor.things[i]; (t.x, t.y) };
-    for d in [0.5, 1.] { w.lab_pour(Stuff::Bile, x, y + d); }
+    for d in [0.5, 1.] { w.lab_pour(Stuff::Sap, x, y + d); }
     at(&mut w, x, y + 1.3);
-    assert!(alone(Stuff::Oil, Stuff::Bile));
+    assert!(alone(Stuff::Oil, Stuff::Sap));
     for _ in 0..3 { swing(&mut w, -0.3); if !known(&w).still.is_empty() { break; } }
     for _ in 0..300 { step(&mut w, Input::default()); }
-    assert!(known(&w).still.contains(&pair(Stuff::Oil, Stuff::Bile)), "{:?}", known(&w).still);
+    assert!(known(&w).still.contains(&pair(Stuff::Oil, Stuff::Sap)), "{:?}", known(&w).still);
 }
 
 #[test]

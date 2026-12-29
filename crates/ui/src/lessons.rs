@@ -11,7 +11,7 @@ use gem_core::map::ThingKind;
 use gem_core::map::{DoorKind, MobKind};
 use gem_core::powers::Power;
 use gem_core::{Ev, Event, Mode, World};
-use gem_matter::{Stuff, bank::{self, MEETINGS}};
+use gem_matter::{Stuff, bank::{self, Pair}};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Lesson { Pieces, Lying, Light, Husk, /// Something was stopped by what a creature wears.
@@ -19,7 +19,7 @@ pub enum Lesson { Pieces, Lying, Light, Husk, /// Something was stopped by what 
     Dropped, Legs, Eyes, Leaks, Charge, Slick, /// Something is the matter with the player.
     Hurt(Ail), /// Something is hard all through; something runs on what is in it; something is made of what it crosses.
     Hard, Runs, Drinks, /// Two stuffs met: a row of `MEETINGS`.
-    Met(usize), /// A power over matter, the first time it is to hand and can be paid for.
+    Met(Pair), /// A power over matter, the first time it is to hand and can be paid for.
     Works(Power),
     /// What this is all for, first of anything: so many gems.
     Aim(i32),
@@ -85,7 +85,7 @@ impl Lesson {
             Press(b) => return format!("press_{b:?}").to_lowercase(),
             Sentry => "sentry", Spikes => "spikes", Harrier => "harrier", Crack => "crack", Bomb => "bomb", Ether => "ether",
             Hard => "hard", Runs => "runs", Drinks => "drinks",
-            Met(i) => { let (a, b, _) = MEETINGS[i]; return format!("{}+{}", a.row().name, b.row().name).replace(' ', "_"); }
+            Met(Pair(a, b)) => return format!("{}+{}", a.row().name, b.row().name).replace(' ', "_"),
         }.into()
     }
     pub fn line(self) -> String {
@@ -98,7 +98,7 @@ impl Lesson {
             Charge => return format!("{} carry a charge. An ether shot sends one to whoever stands there, you as well.", those(bank::carries)),
             Slick => return format!("{} are slick underfoot, theirs and yours.", those(bank::slick)),
             Hurt(a) => wound(a),
-            Met(i) => return fact(i),
+            Met(p) => return fact(p),
             Works(p) => return p.line().into(),
             Edge => "What breaks loose is kept. A forge, an anvil or a lit brazier will bind it to your blade.",
             Plates => "Plates with nobody in them. Worn, they turn a blow, until they are off you too.",
@@ -111,7 +111,7 @@ impl Lesson {
                 Bind::Sprint => "Run: the Warden is slower. Then hide with the lantern lowered, or bar a door behind you.",
                 Bind::Bar => "Go through a door and bar it. Planks hold the Warden for a while.",
                 Bind::Kick => "Kick it off you, or into something worse. The heavier it is, the more of it comes back to you.",
-                Bind::Slot1 => "Select a belt slot to hold the item. Press your main attack button to use it.",
+                Bind::Slot1 => "A belt button brings its item to hand. Then your right hand uses it instead of striking.",
                 Bind::NextWeapon => "You carry more than one weapon, and can change when you like.",
                 _ => "",
             },
@@ -127,7 +127,7 @@ impl Lesson {
     pub fn all() -> Vec<Lesson> {
         use Lesson::*;
         const PRESSES: [Bind; 6] = [Bind::Lamp, Bind::Sprint, Bind::Bar, Bind::Kick, Bind::Slot1, Bind::NextWeapon];
-        [Pieces, Lying, Light, Husk, Armour, Dropped, Legs, Eyes, Leaks, Charge, Slick, Hard, Runs, Drinks].into_iter().chain(Ail::ALL.map(Hurt)).chain((0..MEETINGS.len()).map(Met)).chain(Power::ALL.map(Works)).chain([Turns]).chain(PRESSES.map(Press)).chain([Aim(3), Sentry, Spikes, Harrier, Crack, Bomb, Ether])
+        [Pieces, Lying, Light, Husk, Armour, Dropped, Legs, Eyes, Leaks, Charge, Slick, Hard, Runs, Drinks].into_iter().chain(Ail::ALL.map(Hurt)).chain(Pair::all().map(Met)).chain(Power::ALL.map(Works)).chain([Turns]).chain(PRESSES.map(Press)).chain([Aim(3), Sentry, Spikes, Harrier, Crack, Bomb, Ether])
             .chain([Edge, Plates, Takes, RoadSigns]).collect()
     }
     /// The button it speaks of, to be shown with it.
@@ -171,7 +171,8 @@ impl Hints {
                 Ev::Clang if e.mob.is_some() && !like.is_some_and(|a| a.hard) => self.raise(Lesson::Armour), Ev::Disarm => self.raise(Lesson::Dropped), Ev::Arc => self.raise(Lesson::Charge),
                 Ev::Pour => self.raise(Lesson::Leaks),
                 Ev::Wound => if let Some(a) = Ail::ALL.get(e.cells as usize).filter(|a| w.player.wounds.shows(**a)) { self.raise(Lesson::Hurt(*a)); },
-                Ev::Worked => self.raise(Lesson::Turns),
+                // Only the bare hand has a button to turn.
+                Ev::Worked if e.bare_power().is_some() => self.raise(Lesson::Turns),
                 Ev::WardenStep if w.player.lamp_up => self.raise(Lesson::Press(Bind::Lamp)),
                 Ev::Hit if w.player.weapons.len() > 1 => self.raise(Lesson::Press(Bind::NextWeapon)),
                 Ev::SentrySees => self.raise(Lesson::Sentry),
@@ -190,7 +191,7 @@ impl Hints {
     pub fn say(&mut self, w: &World, known: &Learnt, runs: u32, quiet: bool, dt: f32) -> (Option<(&str, f32)>, Option<String>) {
         // There can be thousands; a few of them are enough to go by.
         if !(self.said.contains(&Lesson::Lying) && self.said.contains(&Lesson::Light)) { for g in w.grains.iter().step_by(15).filter(|g| (g.x - w.player.x).hypot(g.y - w.player.y) < NEAR) { match g.mind { Mind::Lie if g.t > 3. && g.worth > 0. => self.raise(Lesson::Lying), Mind::Creep => self.raise(Lesson::Light), _ => {} } } }
-        for i in 0..MEETINGS.len() { if w.met >> i & 1 == 1 { self.raise(Lesson::Met(i)); } }
+        for p in Pair::all().filter(|p| w.met.has(*p)) { self.raise(Lesson::Met(p)); }
         let p = &w.player;
         let road = Lesson::RoadSigns;
         if !crate::chart::dark(w) && w.lamp_for_signs().is_some() {
@@ -274,12 +275,13 @@ mod tests {
     #[test]
     fn a_law_is_told_once_however_often_a_run_is_taken_up() {
         let mut w = lab();
-        w.met = 1;
+        let p = Pair(Stuff::Water, Stuff::Ember);
+        w.met.add(p);
         let (mut left, mut back, mut known) = (Hints::default(), Hints::default(), Learnt::default());
         left.say(&w, &known, 9, false, 1. / 60.);
-        assert!(left.waiting().contains(&Lesson::Met(0)), "it waits while something else is said");
+        assert!(left.waiting().contains(&Lesson::Met(p)), "it waits while something else is said");
         let told = (0..600).find_map(|_| back.say(&w, &known, 9, true, 1. / 60.).1);
-        assert_eq!(told, Some(Lesson::Met(0).id()));
+        assert_eq!(told, Some(Lesson::Met(p).id()));
         known.told.extend(told);
         let mut again = Hints::default();
         for _ in 0..600 { assert_eq!(again.say(&w, &known, 9, true, 1. / 60.).1, None); }
@@ -312,6 +314,29 @@ mod tests {
         assert_eq!(h.waiting(), []);
         h.raise(Lesson::Armour);
         assert_eq!(h.say(&w, &known, 9, true, 1. / 60.).1, Some("armour".into()));
+    }
+
+    #[test]
+    fn a_staff_spell_does_not_teach_the_power_button() {
+        let told = |staff: bool| {
+            let (mut w, mut h) = (lab(), Hints::default());
+            w.lab_guard(9.5, 6.5, true);
+            w.mobs[0].set(Mode::Stagger);
+            w.player.weapons.push(Weapon::Staff);
+            w.player.weapon = Weapon::Staff;
+            (w.player.x, w.player.y, w.player.face, w.player.ether) = (9.5, 8.5, -std::f32::consts::FRAC_PI_2, 50.);
+            // What a player sees is worked out by a step.
+            w.step(&Input::default());
+            w.events.clear();
+            assert!(if staff { w.cast_spell() } else { w.lab_work() }, "staff {staff}: {}", w.notice);
+            let mut heard = std::mem::take(&mut w.events);
+            while w.player.gathering().is_some() { w.step(&Input::default()); heard.append(&mut w.events); }
+            w.events = heard;
+            assert!(w.events.iter().any(|e| e.kind == Ev::Worked));
+            h.events(&w, &w.events);
+            h.said.contains(&Lesson::Turns)
+        };
+        assert!(told(false) && !told(true));
     }
 
     /// The real thing: a ball into armour, a ball into a barrel, a foot in what came out.

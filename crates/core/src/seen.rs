@@ -143,6 +143,7 @@ pub fn does(p: &Player, since: f32) -> (Does, f32) {
     let how = match (p.gear.like(p.weapon), p.blow_motion(p.weapon)) {
         (_, Motion::Dive) => Does::Turn,
         (_, Motion::Stir) => Does::Return,
+        (_, Motion::Fell) => Does::Chop,
         (Weapon::Greatsword, Motion::Attack) | (Weapon::Spear | Weapon::Bill | Weapon::Knife, _) => Does::Thrust,
         (Weapon::Axe | Weapon::Maul | Weapon::Pick | Weapon::Flail, _) => Does::Chop,
         _ => Does::Slash,
@@ -165,6 +166,13 @@ pub fn heard(kind: Ev) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_courtyard_crossing_can_be_heard_by_everybody() {
+        let e = crate::Event::crossed(122, 2, 59.5, 53.5);
+        assert!(heard(e.kind));
+        assert_eq!(e.crossing(), Some((122, 2)));
+    }
 
     fn player() -> Player { crate::World::lab(5).player.clone() }
 

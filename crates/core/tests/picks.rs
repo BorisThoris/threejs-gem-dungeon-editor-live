@@ -23,7 +23,7 @@ fn walk(f: &Floor, from: (f32, f32), gates: &[usize]) -> Vec<bool> {
 fn blow(w: &mut World, y: f32, z: f32) {
     w.player.y = y;
     let far = nav::ray(&w.floor, w.player.x, y, 0., 3.).min(1.);
-    let i = Input { aim: Some(0.), pitch: ((z - EYE_H + 0.1) / far).atan(), ..Default::default() };
+    let i = Input { aim: Some(0.), pitch: ((z - EYE_H) / far).atan(), ..Default::default() };
     w.player.ready_at = 0.;
     w.step(&Input { attack: true, ..i });
     go(w, &i, 0.9);
@@ -55,9 +55,11 @@ fn a_miner_drops_what_he_digs_with() {
     let mut n = 0;
     while !w.lost.iter().any(|l| w.would_do(l)) { n += 1; assert!(n < 3600, "nothing fell from his hand"); for m in &mut w.mobs { m.hp = 1; } w.step(&Input { attack: n % 60 == 1, ..up }); }
     go(&mut w, &up, 1.);
-    // It is there for whoever comes back for it, long after.
+    // It is there for whoever comes back for it, long after, if nobody else has. Out of what is left of him a Husk would stand up, and
+    // that takes a pick that lies about.
     (w.player.x, w.player.y) = (15., 10.);
-    go(&mut w, &up, 150.);
+    for _ in 0..150 * 60 { w.mobs.clear(); w.step(&up); }
+    w.mobs.clear();
     let l = w.lost.iter().find(|l| w.would_do(l)).expect("what he held");
     assert_eq!(l.figure, Figure::Bonehand);
     (w.player.x, w.player.y) = (l.at.0, l.at.1 + 1.);
@@ -476,8 +478,10 @@ fn some_ground_was_laid_to_stay() {
     w.lab_pick();
     let (x, y) = stands_on(2, &w).unwrap();
     (w.player.x, w.player.y) = (x, y);
-    down(&mut w, 1.);
+    // The flag that lies on it chips first, and nothing is said of what is under it before a blow gets there.
+    for _ in 0..12 { down(&mut w, 1.); if w.notice.contains("nothing but rock") { break; } }
     assert!(w.notice.contains("nothing but rock"), "{}", w.notice);
+    assert!(slab(&w, x + 1., y).is_none(), "somebody has begun to dig there");
 }
 
 #[test]
@@ -507,7 +511,9 @@ fn the_same_pick_and_bomb_cut_iron_less_than_ordinary_ground() {
     let blast = |w: &mut World, x, y| {
         w.lab_stand(x, y);
         (w.player.items, w.player.gaps, w.player.lives, w.player.max_lives) = (vec![Item::Bomb], 0, 99, 99);
+        // The hands take a moment to light it.
         w.step(&Input { slot: 1, ..Default::default() });
+        for _ in 0..gem_core::tuning::item_use::LIGHT.0 { w.step(&Input::default()); }
         assert!(w.events.iter().any(|e| e.kind == Ev::BombLit));
         for _ in 0..260 {
             w.step(&Input::default());
@@ -578,4 +584,45 @@ fn all_the_way_down_with_a_pick() {
     }
     assert!(down * 4 >= runs * 3, "only {down} of {runs} got down");
     assert!(blows >= down * 2 * 6, "{blows} blows for {down} times two floors");
+}
+
+/// Bile lowers bare rock that it eats by no more than one can step out of, and only where the ground is anybody's.
+#[test]
+fn bile_makes_a_hollow_only_where_the_ground_may_be_opened() {
+    use gem_matter::{GRAIN, Stuff};
+    // A place in a cave that is a little lower than all about it, so that what is poured there stays there.
+    let (f, i) = (1..=FLOORS).flat_map(|depth| (0..60).map(move |seed| (depth, seed))).find_map(|(depth, seed)| {
+        let mut f = Floor::cavern(seed);
+        f.depth = depth;
+        let w = f.w as usize;
+        let i = (0..f.tiles.len()).find(|&i| {
+            let (x, y) = ((i % w) as f32 + 0.5, (i / w) as f32 + 0.5);
+            f.tiles[i] == Tile::Floor && f.soil.get(i) == Some(&land::Soil::Rock)
+                && [i - 1, i + 1, i - w, i + w].iter().all(|&j| f.tiles[j] == Tile::Floor && (0. ..0.13).contains(&(f.ground[j] - f.ground[i])))
+                && (0..8).all(|k| gem_matter::bank::eats(Stuff::Bile, f.rock_at(x, y, f.ground_at(x, y) - 0.05 * k as f32 - 0.01)))
+                && !f.things.iter().any(|t| (t.x - x).hypot(t.y - y) < 2.)
+        })?;
+        Some((f, i))
+    }).expect("no cave has a hollow in what bile eats");
+    let sinks = |on: Stuff, kind: RoomKind| {
+        let mut w = World::lab_on(f.clone());
+        w.mobs.clear();
+        w.floor.rooms[0].kind = kind;
+        let wide = w.floor.w as usize;
+        let slabs = |w: &World| w.floor.things.iter().filter(|t| t.kind == ThingKind::Slab).count();
+        let (was, thin) = (w.floor.ground.clone(), slabs(&w));
+        let (x, y) = ((i % wide) as f32 + 0.5, (i / wide) as f32 + 0.5);
+        for k in 0..30 { w.player.lives = 9; if k % 3 == 0 { w.lab_pour(on, x, y); } go(&mut w, &Input::default(), 1.); w.audit().unwrap(); }
+        // What stood there as a wall is eaten as well, and that is another matter.
+        for (j, was) in was.iter().enumerate().filter(|(j, _)| f.tiles[*j].open()) {
+            let sunk = was - w.floor.ground[j];
+            assert!((-0.001..=STEP + 0.001).contains(&sunk), "{on:?} took {sunk} off tile {j}");
+            if sunk > 0.001 { for n in [j - 1, j + 1, j - wide, j + wide] { assert!(!f.tiles[n].open() || w.floor.ground[n] - w.floor.ground[j] <= STEP + 0.002, "nobody steps out of tile {j}"); } }
+        }
+        assert_eq!(slabs(&w), thin, "it is a hollow and no shaft");
+        println!("{on:?} in a room that is {kind:?}: {} lower", was[i] - w.floor.ground[i]);
+        was[i] - w.floor.ground[i]
+    };
+    assert!(sinks(Stuff::Bile, RoomKind::Normal) > GRAIN * 1.5);
+    assert_eq!((sinks(Stuff::Water, RoomKind::Normal), sinks(Stuff::Bile, RoomKind::Vault)), (0., 0.));
 }

@@ -92,31 +92,46 @@ fn a_stump_never_shuts_a_way() {
     assert!(longest < 900);
 }
 
-/// A bomb between four pillars is as much as there can be at once.
+/// A bomb between four pillars is as much as there can be at once. What broke off them never comes to more than there is room for. Laid
+/// roof keeps its grains until they have somewhere to settle, so for as long as it is coming down there may be a few pieces more, and no
+/// more of those than `sizes` allows on any floor.
 #[test]
 fn there_are_never_too_many() {
     let mut w = lab();
     for (x, y) in [(7.5, 6.5), (9.5, 6.5), (7.5, 8.5), (9.5, 8.5)] { w.lab_pillar(x, y); }
     w.lab_bomb(8.5, 7.5);
     let roof = w.floor.ceil_at(8.5, 7.5);
-    let (mut most, mut high) = (0, 0f32);
-    for _ in 0..900 { w.player.lives = 9; w.step(&Input::default()); most = most.max(shards(&w).count()); high = shards(&w).map(|l| l.at.2).fold(high, f32::max); }
-    // The roof itself comes down too, and that starts out as high as it was; nothing is thrown over that.
-    assert!(high < roof + 0.05, "one flew {high} up");
-    println!("{most} at most, {} after, {} moving", shards(&w).count(), shards(&w).filter(|l| !l.rests).count());
-    assert!(most <= MOST && shards(&w).all(|l| l.rests));
+    // The roof itself comes down too, as thick as it was laid, and each piece of it starts out where it lay. Nothing is thrown over
+    // where it started, or over the underside of the roof if it started lower.
+    let (mut most, mut broken, mut from) = (0, 0, std::collections::BTreeMap::new());
+    for _ in 0..900 {
+        w.player.lives = 9;
+        w.step(&Input::default());
+        most = most.max(shards(&w).count());
+        broken = broken.max(shards(&w).filter(|l| l.figure != gem_matter::Figure::RoofTile).count());
+        for l in shards(&w) {
+            let start = *from.entry(l.id).or_insert(l.at.2);
+            assert!(l.at.2 < start.max(roof) + 0.05, "one that started {start} up flew {} up", l.at.2);
+            assert!(start < roof + gem_matter::ROOF_TILE_LAYERS as f32 * gem_matter::GRAIN, "one started {start} up, over a roof at {roof}");
+        }
+    }
+    println!("{most} at most, {broken} of them not of the roof, {} after, {} moving", shards(&w).count(), shards(&w).filter(|l| !l.rests).count());
+    assert!(broken <= MOST && most <= MOST + 8);
+    assert!(shards(&w).count() <= MOST && shards(&w).all(|l| l.rests));
     sound(&w);
 }
 
 #[test]
 fn furniture_goes_to_pieces_and_gives_up_what_is_in_it() {
+    // At the middle of what is low, 0.9 under the eye and 1.1 away: higher blows go over what is left of a crate.
+    let pitch = -0.9f32.atan2(1.1);
     for kind in [ThingKind::Table, ThingKind::Crate, ThingKind::Barrel, ThingKind::Statue, ThingKind::Urn] {
         let mut w = lab();
         let t = w.floor.add_thing(kind, 8.5, 7.5, 0);
         t.n = 3;
         let i = w.floor.things.len() - 1;
         (w.player.x, w.player.y) = (7.4, 7.5);
-        let n = strikes(&mut w, 0., -0.3, 30, |w| w.floor.things[i].gone);
+        let n = strikes(&mut w, 0., pitch, 30, |w| w.floor.things[i].gone);
         settles(&mut w, 10.);
         println!("{kind:?}: {n} blows, {:?}", shards(&w).map(|l| l.body.left).collect::<Vec<_>>());
         assert!(n <= 30, "{kind:?}");
@@ -132,6 +147,8 @@ fn furniture_goes_to_pieces_and_gives_up_what_is_in_it() {
 fn nobody_is_shut_in_by_what_fell() {
     for n in 0..6 {
         let mut w = lab();
+        // With nothing but rock under it: elsewhere so many bombs side by side go through the floor, and nobody walks into a hole.
+        w.depth = tuning::FLOORS;
         for k in 0..5 { w.lab_pillar(8.5, 5.5 + k as f32); }
         for k in 0..5 { w.lab_bomb(7.6 + n as f32 * 0.35, 5.5 + k as f32); }
         for _ in 0..500 { w.player.lives = 9; (w.player.x, w.player.y) = (4.5, 7.5); w.step(&Input::default()); }

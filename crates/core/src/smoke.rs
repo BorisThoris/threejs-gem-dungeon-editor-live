@@ -7,19 +7,41 @@ use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::blame::Spark;
 use crate::map::*;
+use crate::pack::{In, Out, Pack, Shape};
 use crate::state::*;
-use crate::tuning::{DT, gas::*, senses::*};
-use gem_matter::{Act, Can, Figure, Meet, Stuff, anatomy, bank::{Airs, fumes, meet, sears}, plan, pose};
+use crate::tuning::{DT, gas::*, senses::*, wet::CELLS};
+use gem_matter::{Act, Can, Figure, Meet, Stuff, anatomy, bank::{Airs, SEARING, fumes, meet, sears}, plan, pose};
 use std::sync::OnceLock;
 
 /// Every stuff that has a way of hanging in the air. Smoke is first.
-pub const HANGS: [Stuff; 5] = [Stuff::Ash, Stuff::Water, Stuff::Fungus, Stuff::Venom, Stuff::Damp];
+pub const HANGS: [Stuff; 6] = [Stuff::Ash, Stuff::Water, Stuff::Fungus, Stuff::Venom, Stuff::Damp, Stuff::Stone];
 pub const KINDS: usize = HANGS.len();
 /// How a kind behaves, by its place in `HANGS`.
 pub fn airs(k: usize) -> &'static Airs { HANGS[k].row().airs.as_ref().expect("all of these do") }
 /// Whether a stuff is nothing but air: it has no other name than the one it has there. Ash is a powder too, and water runs.
 pub fn only_air(s: Stuff) -> bool { s.row().airs.as_ref().is_some_and(|a| a.name == s.row().name) }
 pub fn kind_of(s: Stuff) -> Option<usize> { HANGS.iter().position(|h| *h == s) }
+/// What comes down of a kind once it has hung there for long: what breaks small is dust, and lies as its own crumbs. The others are gone.
+pub fn settles(k: usize) -> Option<Stuff> { crate::crumbs::settles_as(HANGS[k]) }
+/// How many whole grains there are in so many tilefuls of dust.
+fn grains(much: f64) -> u64 { (much * DUST_GRAINS as f64) as u64 }
+
+/// So many kinds a save has that was written before there was dust: the first of them.
+pub(crate) const DUSTLESS: usize = 5;
+/// A number for each kind.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub struct Each(pub [f64; KINDS]);
+impl std::ops::Deref for Each { type Target = [f64; KINDS]; fn deref(&self) -> &[f64; KINDS] { &self.0 } }
+impl std::ops::DerefMut for Each { fn deref_mut(&mut self) -> &mut [f64; KINDS] { &mut self.0 } }
+impl Pack for Each {
+    fn put(&self, o: &mut Out) { self.0.put(o); }
+    fn get(i: &mut In) -> Option<Each> {
+        if !i.before_dust { return Pack::get(i).map(Each); }
+        let had: [f64; DUSTLESS] = Pack::get(i)?;
+        Some(Each(std::array::from_fn(|k| had.get(k).copied().unwrap_or(0.))))
+    }
+    fn shape(s: &mut Shape) { if s.has_dust() { <[f64; KINDS]>::shape(s); } else { <[f64; DUSTLESS]>::shape(s); } }
+}
 
 /// What bad air has done to somebody so far.
 #[derive(Clone, Copy, Debug, Default)]
@@ -55,7 +77,7 @@ pub struct Smoke {
     pub thick: Vec<f32>, pub any: bool, /// There is something besides smoke.
     pub others: bool, /// Goes up whenever it moves.
     pub rev: u32, /// Of each kind, in tilefuls: all that ever came, and all that is gone again.
-    pub came: [f64; KINDS], pub lost: [f64; KINDS],
+    pub came: Each, pub lost: Each,
     on: Vec<u32>, listed: Vec<bool>, moves: Vec<f32>, turn: u32, burns: bool,
     front: Vec<Front>, struck: Vec<u32>, pub(crate) me: Lungs, pub(crate) warned: f32, bubbles: u32, /// 0 to 1: how much of what burns has come to the lantern's flame, and whether that has been said here.
     pub(crate) tells: f32, pub(crate) told: bool, /// What has just come out, and hangs together yet.
@@ -67,6 +89,8 @@ crate::pack::pack!(Smoke { thick, any, others, came, lost, on, turn, burns, fron
 impl Smoke {
     /// What a save leaves out. None if what it says is not of a floor with `n` tiles, `w` wide.
     pub(crate) fn lie_again(&mut self, n: usize, w: usize) -> Option<()> {
+        // The kinds lie one behind another, so one that such a save does not know has its place at the end.
+        if self.thick.len() == n * DUSTLESS { self.thick.resize(n * KINDS, 0.); }
         (self.listed, self.moves) = (vec![false; n], vec![0.; n * KINDS]);
         let within = |i: usize| (w..n - w).contains(&i);
         let fits = self.thick.len() == n * KINDS && self.billows.iter().all(|b| b.sane(w as f32, (n / w) as f32)) && self.front.iter().all(|f| within(f.at));
@@ -80,7 +104,7 @@ impl Smoke {
     /// The tiles that have any.
     pub fn tiles(&self) -> &[u32] { &self.on }
     /// The one way in. Says how much of it there was room for.
-    fn put(&mut self, k: usize, i: usize, much: f32) -> f32 {
+    fn hangs_more(&mut self, k: usize, i: usize, much: f32) -> f32 {
         let at = k * self.n() + i;
         let got = much.smaller(1. - self.thick[at]).larger(0.);
         if got <= 0. || !self.listed[i] && !self.finds_place(i, got) { return 0.; }
@@ -123,7 +147,7 @@ impl Smoke {
             let (down, up) = (goes_by(k, a, b, pull, secs), goes_by(k, b, a, -pull, secs));
             let (from, fi, to, ti, much) = if down >= up { (&mut *self, i, &mut *under, j, down) } else { (&mut *under, j, &mut *self, i, up) };
             if much <= 0. { continue; }
-            let got = to.put(k, ti, much);
+            let got = to.hangs_more(k, ti, much);
             from.lose(k, fi, got);
             (from.lost[k], from.came[k]) = (from.lost[k] - got as f64, from.came[k] - got as f64);
             (from.rev, to.rev) = (from.rev + 1, to.rev + 1);
@@ -139,6 +163,8 @@ impl Smoke {
         for f in &self.front { n(f.at as u64); n(f.by as u64); for v in [f.due, f.fuel, f.from.0, f.from.1] { n(bits(v)); } }
         for i in &self.struck { n(*i as u64); }
         for b in &self.billows { b.decides(&mut n); }
+        // The next whole grain of dust falls by how much has gone before it.
+        for k in (0..KINDS).filter(|k| self.lost[*k] > 0. && settles(*k).is_some()) { n(self.lost[k].to_bits()); }
         if self.me.has() { self.me.decides(&mut n); }
         if self.any || !self.front.is_empty() { n(self.turn as u64); n(bits(self.warned)); }
     }
@@ -253,7 +279,7 @@ fn damps(k: usize) -> bool { crate::wet::douses(HANGS[k]) }
 
 impl World {
     /// Whether air goes through a tile now: through a hole in a wall too.
-    pub(crate) fn airy(&self, i: usize) -> bool { let (n, w) = (self.floor.flags.len(), self.floor.w as usize); i >= w && i < n - w && self.floor.flags[i] & OPAQUE == 0 }
+    pub(crate) fn airy(&self, i: usize) -> bool { let (n, w) = (self.floor.flags.len(), self.floor.w as usize); i >= w && i < n - w && self.floor.flags[i] & OPAQUE == 0 && !self.floor.courtyard_ward_tile(i) }
     /// Full volumes of air are in rooms, with narrow ways through cuts in the walls.
     fn gas_room(&self, i: usize) -> bool {
         self.airy(i) && (self.floor.tiles[i] != Tile::Wall || self.floor.walls.kept(i).is_none())
@@ -312,13 +338,13 @@ impl World {
             let next = (0..edge.len()).min_by(|a, b| far(edge[*a]).against(&far(edge[*b])).then(edge[*a].cmp(&edge[*b]))).expect("not empty");
             let i = edge.swap_remove(next);
             let room = (each - self.smoke.of_kind(k, i)).larger(0.);
-            left -= self.smoke.put(k, i, left.smaller(room));
+            left -= self.smoke.hangs_more(k, i, left.smaller(room));
             for j in self.floor.beside(i) { if !been.contains(&j) && self.gas_room(j) { been.push(j); edge.push(j); } }
         }
         self.smoke.rev += 1;
     }
     /// Puts so much of it over one tile, if there is air there: for whoever brings back a scene.
-    pub(crate) fn gas_lay(&mut self, stuff: Stuff, i: usize, much: f32) { if let Some(k) = kind_of(stuff).filter(|_| self.gas_room(i)) { self.smoke.put(k, i, much); self.smoke.rev += 1; } }
+    pub(crate) fn gas_lay(&mut self, stuff: Stuff, i: usize, much: f32) { if let Some(k) = kind_of(stuff).filter(|_| self.gas_room(i)) { self.smoke.hangs_more(k, i, much); self.smoke.rev += 1; } }
     /// Lets fresh air in over so much of a place.
     pub(crate) fn gas_wipe(&mut self, near: impl Fn(f32, f32) -> bool) {
         let w = self.floor.w;
@@ -345,8 +371,9 @@ impl World {
     pub fn air_of(&self, stuff: Stuff, x: f32, y: f32) -> f32 { kind_of(stuff).map_or(0., |k| self.smoke.of_kind(k, self.floor.idx(x, y))) }
     pub fn air_of_at(&self, stuff: Stuff, x: f32, y: f32, high: f32) -> f32 { kind_of(stuff).map_or(0., |k| at(k, self.air_of(stuff, x, y), high)) }
 
-    /// How much of the air over a tile does not feed a flame, 0 to 1: what hangs there and does not burn itself.
-    pub fn air_spent(&self, x: f32, y: f32) -> f32 { let i = self.floor.idx(x, y); (0..KINDS).filter(|k| airs(*k).fuel <= 0.).map(|k| self.smoke.of_kind(k, i)).sum::<f32>().smaller(1.) }
+    /// How much of the air over a tile does not feed a flame, 0 to 1: what hangs there and does not burn itself. Dust is in the air and
+    /// not in place of it.
+    pub fn air_spent(&self, x: f32, y: f32) -> f32 { let i = self.floor.idx(x, y); (0..KINDS).filter(|k| airs(*k).fuel <= 0. && settles(*k).is_none()).map(|k| self.smoke.of_kind(k, i)).sum::<f32>().smaller(1.) }
 
     /// So much water, in cells, went up in steam.
     pub(crate) fn gas_steam(&mut self, x: f32, y: f32, water: f32) { self.billow(Stuff::Water, gem_matter::V(x, y, 0.2), water * STEAM, 1., gem_matter::V(0., 0., 1.2)); }
@@ -373,26 +400,26 @@ impl World {
         self.each(|w| {
             if w.lamp_soots() > 0. {
                 let i = w.floor.idx(w.player.x, w.player.y);
-                s.put(0, i, w.lamp_soots() * SMOKES * secs);
-                for k in (1..KINDS).filter(|k| HANGS[*k] == w.player.gear.fuel) { let up = s.put(k, i, LAMP_FUMES * w.player.raise * secs); w.player.oil = (w.player.oil - up * HOLDS / crate::tuning::gear::OIL_POURS).larger(0.); }
+                s.hangs_more(0, i, w.lamp_soots() * SMOKES * secs);
+                for k in (1..KINDS).filter(|k| HANGS[*k] == w.player.gear.fuel) { let up = s.hangs_more(k, i, LAMP_FUMES * w.player.raise * secs); w.player.oil = (w.player.oil - up * HOLDS / crate::tuning::gear::OIL_POURS).larger(0.); }
             }
         });
-        for (x, y, k) in self.gathered_smokes() { let i = self.floor.idx(x, y); s.put(0, i, k * 0.5 * SMOKES * secs); }
+        for (x, y, k) in self.gathered_smokes() { let i = self.floor.idx(x, y); s.hangs_more(0, i, k * 0.5 * SMOKES * secs); }
         for f in self.fires.iter().filter(|f| f.heat > 0.) {
             let i = (f.y * self.floor.w + f.x) as usize;
-            s.put(0, i, f.heat * SMOKES * secs);
+            s.hangs_more(0, i, f.heat * SMOKES * secs);
             for (o, k) in Stuff::ALL.into_iter().filter_map(|o| Some((o, kind_of(fumes(o)?)?))).filter(|o| o.1 > 0) {
                 // As much as goes up is gone from the floor, and no more goes up than there is room for.
                 let room = (f.heat * FUMES * secs).smaller(1. - s.of_kind(k, i));
-                if room > 0. { let up = if o == HANGS[k] { self.pools.drain(f.x, f.y, room * HOLDS, |s| s == o) } else { self.pools.drain_under(f.x, f.y, room * HOLDS, o) }.smaller(room * HOLDS); s.put(k, i, up / HOLDS); }
+                if room > 0. { let up = if o == HANGS[k] { self.pools.drain(f.x, f.y, room * HOLDS, |s| s == o) } else { self.pools.drain_under(f.x, f.y, room * HOLDS, o) }.smaller(room * HOLDS); s.hangs_more(k, i, up / HOLDS); }
             }
         }
-        for m in self.mobs.iter().filter(|m| !m.gone && m.burning()) { s.put(0, self.floor.idx(m.x, m.y), (m.body.hot as f32 / 300.).smaller(1.) * SMOKES * secs); }
-        for p in self.props.iter().filter(|p| p.body.hot > 0) { let t = &self.floor.things[p.thing]; s.put(0, self.floor.idx(t.x, t.y), (p.body.hot as f32 / 400.).smaller(0.7) * SMOKES * secs); }
+        for m in self.mobs.iter().filter(|m| !m.gone && m.burning()) { s.hangs_more(0, self.floor.idx(m.x, m.y), (m.body.hot as f32 / 300.).smaller(1.) * SMOKES * secs); }
+        for p in self.props.iter().filter(|p| p.body.hot > 0) { let t = &self.floor.things[p.thing]; s.hangs_more(0, self.floor.idx(t.x, t.y), (p.body.hot as f32 / 400.).smaller(0.7) * SMOKES * secs); }
         self.smoke = s;
     }
 
-    /// Once every so many steps: to where there is less, down if it does not rise, and out through the cracks.
+    /// Once every so many steps: to where there is less, down if it does not rise, and out through the cracks. Dust comes down instead.
     fn gas_moves(&mut self) {
         let secs = SMOKE_EVERY as f32 * DT;
         let mut s = std::mem::take(&mut self.smoke);
@@ -403,19 +430,11 @@ impl World {
         let mut seeped = Vec::new();
         let n = s.n();
         let had = s.on.len();
+        let mut fell = vec![];
         let there: [bool; KINDS] = std::array::from_fn(|k| s.on.iter().any(|i| s.thick[k * n + *i as usize] > 0.));
         for l in 0..had {
             let i = s.on[l] as usize;
-            if !self.gas_room(i) {
-                // A door came down on it: it is pushed out to the sides, and what finds no room there is gone.
-                for k in 0..KINDS {
-                    let all = s.thick[k * n + i];
-                    if all <= 0. { continue; }
-                    s.lose(k, i, all);
-                    let to: Vec<usize> = self.floor.beside(i).filter(|j| self.gas_room(*j) && !self.gas_kept(*j)).collect();
-                    for j in &to { let got = s.put(k, *j, all / to.len() as f32) as f64; s.came[k] -= got; s.lost[k] -= got; }
-                }
-            }
+            if !self.gas_room(i) { self.gas_pushed(&mut s, i, &mut fell); }
         }
         for l in 0..s.on.len() {
             let i = s.on[l] as usize;
@@ -450,6 +469,7 @@ impl World {
         seeped.dedup();
         let keeps: [f32; KINDS] = std::array::from_fn(|k| 0.5f32.power_of(secs / airs(k).lasts));
         let aired = self.gas_aired();
+        let falls: [Option<Stuff>; KINDS] = std::array::from_fn(settles);
         for l in 0..s.on.len() {
             let i = s.on[l] as usize;
             let (kept, ways) = (self.gas_kept(i), aired.get(self.floor.room_at[i] as usize).copied().unwrap_or(0f32).smaller(AIRED_MOST));
@@ -457,7 +477,13 @@ impl World {
                 let at = k * n + i;
                 s.thick[at] += std::mem::take(&mut s.moves[at]);
                 let now = s.thick[at];
-                if now != 0. && !kept { let left = now * keeps[k].power_of(1. + AIRS_OUT * ways); s.lose(k, i, if left > LEAST || seeped.binary_search(&i).is_ok() { now - left } else { now }); }
+                if now != 0. && !kept {
+                    let (left, had) = (now * keeps[k].power_of(1. + AIRS_OUT * ways), s.lost[k]);
+                    s.lose(k, i, if left > LEAST || seeped.binary_search(&i).is_ok() { now - left } else { now });
+                    // Less than a grain waits for the rest, which goes from the next tiles.
+                    let (was, is) = (grains(had), grains(s.lost[k]));
+                    if let Some(of) = falls[k].filter(|_| is > was) { fell.push((i, of, (is - was) as f32, is as usize)); }
+                }
             }
         }
         let all = |s: &Smoke, i: u32| (0..KINDS).map(|k| s.thick[k * n + i as usize]).sum::<f32>();
@@ -472,6 +498,39 @@ impl World {
         (s.any, s.others, s.burns) = (!s.on.is_empty(), (1..KINDS).any(is), (0..KINDS).any(|k| airs(k).fuel > 0. && is(k)));
         s.rev += 1;
         self.smoke = s;
+        self.dust_lands(fell);
+    }
+    /// A door came down on a tile, or a wall stands in it again: what hung there is pushed out to the sides, and what finds no room is gone.
+    /// Of dust that comes down beside it.
+    fn gas_pushed(&self, s: &mut Smoke, i: usize, fell: &mut Vec<(usize, Stuff, f32, usize)>) {
+        for k in 0..KINDS {
+            let (all, had) = (s.of_kind(k, i), s.lost[k]);
+            if all <= 0. { continue; }
+            s.lose(k, i, all);
+            let to: Vec<usize> = self.floor.beside(i).filter(|j| self.gas_room(*j) && !self.gas_kept(*j)).collect();
+            for j in &to { let got = s.hangs_more(k, *j, all / to.len() as f32) as f64; s.came[k] -= got; s.lost[k] -= got; }
+            let (was, is) = (grains(had), grains(s.lost[k]));
+            if is > was && let (Some(of), Some(j)) = (settles(k), to.first()) { fell.push((*j, of, (is - was) as f32, is as usize)); }
+        }
+    }
+    /// The same at once, for whoever has just shut one.
+    pub(crate) fn gas_shut(&mut self, i: usize) {
+        if !self.smoke.any { return; }
+        let (mut s, mut fell) = (std::mem::take(&mut self.smoke), vec![]);
+        self.gas_pushed(&mut s, i, &mut fell);
+        s.rev += 1;
+        self.smoke = s;
+        self.dust_lands(fell);
+    }
+    /// So many grains of a stuff come down on each of these tiles, and which of all of them the last is.
+    fn dust_lands(&mut self, fell: Vec<(usize, Stuff, f32, usize)>) {
+        // One after another into other cells of the tile, so that it lies even.
+        let (wide, across) = (self.floor.w as usize, CELLS as usize);
+        for (i, of, much, nth) in fell {
+            let c = nth * 7 % (across * across);
+            let mid = |tile: usize, cell: usize| tile as f32 + (cell as f32 + 0.5) / CELLS as f32;
+            self.pour(of, mid(i % wide, c % across), mid(i / wide, c / across), much * crate::crumbs::BIT);
+        }
     }
 
     /// How much there is of what `of` counts, at a height over a place.
@@ -636,15 +695,19 @@ impl World {
         let mut at: Vec<(f32, f32, f32, Spark)> = self.fires.iter().filter(|f| f.heat > 0.1).map(|f| (f.x as f32 + 0.5, f.y as f32 + 0.5, FLAME, self.lit_by(f.x, f.y))).collect();
         at.extend(self.floor.things.iter().filter(|t| !t.gone && is_alight(t)).map(|t| (t.x, t.y, if is_hung(t.kind) { TORCH } else { FLAME }, Spark::Stray)));
         at.extend(self.mobs.iter().filter(|m| !m.gone && m.burning()).map(|m| (m.x, m.y, FLAME, Spark::Stray)));
+        // A loose grain that is hot enough is a flame too, as high as it flies or lies. There may be thousands: only those in air that burns count.
+        at.extend(self.grains.iter().map(|g| (g, g.h / ROOM)).filter(|(g, high)| (g.heat * 255.) as u8 >= SEARING && self.gas_fuel(g.x, g.y, *high) >= LIGHTS).map(|(g, high)| (g.x, g.y, high, Spark::Stray)));
         self.each(|w| {
             let (x, y) = (w.player.x, w.player.y);
             if w.time < w.player.blade_lit_until { at.push((x, y, EYES - 0.1, Spark::You)); }
             if w.smoke.turn == 0 && w.party_leads() { at.extend(w.pools.cells.iter().filter(|c| sears(c.stuff)).step_by(3).map(|c| { let p = w.pools.spot(c.at); (p.0, p.1, 0.1, Spark::Slag) })); }
-            if w.player.gear.cracked && w.player.lamp_up && w.player.oil > 0. {
+            // A blade that only glows does it as well, and is told of first, as a cracked lantern is.
+            let (lamp, glows) = (w.player.gear.cracked && w.player.lamp_up && w.player.oil > 0., w.player.gear.glows(w.player.weapon));
+            if lamp || glows {
                 let near = [(0., 0.), (WARNS, 0.), (-WARNS, 0.), (0., WARNS), (0., -WARNS)].iter().any(|d| crate::nav::clear(&w.floor, x, y, x + d.0, y + d.1, false) && w.gas_fuel(x + d.0, y + d.1, EYES - 0.1).larger(w.gas_fuel(x + d.0, y + d.1, 0.2)) > LIGHTS);
-                if !near { w.smoke.warned = f32::MAX; } else if w.smoke.warned == f32::MAX { w.smoke.warned = w.time; w.say("This air would burn, and your lantern's glass is cracked. Lower it, or keep out."); }
+                if !near { w.smoke.warned = f32::MAX; } else if w.smoke.warned == f32::MAX { w.smoke.warned = w.time; w.say(if lamp { "This air would burn, and your lantern's glass is cracked. Lower it, or keep out." } else { "This air would burn, and your blade glows. Cool it, or keep out." }); }
                 if near && w.time - w.smoke.warned > WARNED { at.push((x, y, EYES - 0.1, Spark::You)); }
-            }
+            } else { w.smoke.warned = f32::MAX; }
         });
         for (x, y, high, by) in at { if self.smoke.burns { self.gas_spark(x, y, high, by); } }
     }
@@ -673,7 +736,7 @@ impl World {
         let n = s.n();
         s.burns = s.on.iter().any(|i| (0..KINDS).any(|k| airs(k).fuel > 0. && s.thick[k * n + *i as usize] > 0.));
         self.smoke = s;
-        for g in (0..KINDS).filter(|g| kinds[*g]) { self.came(HANGS[g], Stuff::Ember, x, y); }
+        for g in (0..KINDS).filter(|g| kinds[*g]) { self.came(HANGS[g], if by == Spark::Slag { Stuff::Slag } else { Stuff::Ember }, x, y); }
         self.emit(Ev::Flash, x, y, been.len() as f32);
         self.noise(x, y, 8. + (been.len() as f32).sqrt(), true);
         self.gas_burns();
@@ -696,7 +759,7 @@ impl World {
                     let (px, py) = (w.player.x, w.player.y);
                     let a = away(px, py);
                     w.sear(match f.by { Spark::You => "the air, that you set off", _ => "the air, going off" }, px - a.cosine(), py - a.sine());
-                    (w.player.x, w.player.y, _) = crate::nav::slide(&w.floor, px, py, a.cosine() * FLASH_THROWS, a.sine() * FLASH_THROWS, 0.3, &w.sim.walk);
+                    w.slide_player(w.player.z, a.cosine() * FLASH_THROWS, a.sine() * FLASH_THROWS, false);
                 }
             });
             if !self.mobs.iter().any(|m| in_it(m.x, m.y)) { continue; }
@@ -740,6 +803,38 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gas_flash_pushes_the_delver_up_to_an_open_leaf() {
+        use crate::doors::placement;
+
+        let mut setup = World::lab(5);
+        setup.floor.rooms[0].biome = Biome::Timber;
+        setup.lab_leaf(9., 7.);
+        let door = &mut setup.floor.doors[0];
+        (door.open, door.barred, door.locked) = (1., false, true);
+        let (panel, _) = placement(&setup.floor, &setup.floor.doors[0], 1.);
+        let (x, y) = (panel.0, panel.1 + 0.58);
+        let mut w = World::lab_on(setup.floor);
+        w.mobs.clear();
+        w.sets_down(x, y);
+        (w.player.lives, w.player.safe_until) = (9, 0.);
+        let at = w.floor.idx(x, y);
+        assert!(w.floor.door_at[at] < 0, "seed 5, step 0: the blast is outside the doorway grid");
+        w.smoke.front.push(Front { at, due: w.time, fuel: 0.6, by: Spark::Stray, from: (x, y + 1.) });
+
+        let mut clear = w.clone();
+        clear.floor.doors[0].open = 0.;
+        for world in [&mut w, &mut clear] {
+            world.step(&Input::default());
+            assert!(world.events.iter().any(|e| e.kind == Ev::Hurt), "seed 5, step 1: the flash reaches the delver");
+            assert_eq!(world.drawn_delver_xy(0, 0.), (x, y), "seed 5, step 1: the blast records where it started");
+            let mid = world.drawn_delver_xy(0, 0.5).1;
+            assert!((world.player.y..y).contains(&mid) && mid > world.player.y, "seed 5, step 1: the blast records its travel through {mid}");
+        }
+        assert!(clear.player.y < panel.1 + 0.25, "seed 5, step 1: the full blast push travels along the clear lane");
+        assert!(w.player.y > panel.1 + 0.28 && w.player.y < y - 0.08, "seed 5, step 1: the gas carries the delver up to the leaf at {}", w.player.y);
+    }
 
     #[test]
     fn smoke_gathers_spreads_and_goes() {

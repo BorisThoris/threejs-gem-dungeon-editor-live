@@ -214,7 +214,7 @@ fn what_has_set_breaks_off_in_lumps() {
     let legs = |wetted: bool, a: Weapon, old: bool| {
         let mut w = cinder();
         // Nothing is new to them, or slag in water would pay for itself.
-        w.fate.tried = !0;
+        w.fate.tried = gem_matter::bank::Pair::all().collect();
         pin(&mut w, 0.1);
         wield(&mut w, a);
         if wetted { wet(&mut w, 0.7); }

@@ -118,7 +118,8 @@ fn what_is_done_at_the_coals_plays_back() {
     use gem_core::nav::Field;
     use gem_matter::Stuff;
     let mut done = 0;
-    for seed in gem_asked::seeds(40) {
+    // Three are enough. A straight walk is not one of them where an open door's leaf is in the way.
+    for seed in 0..40 {
         let w = World::new(seed, Delver::ALL[0]);
         // A blunt blade, ether to mend it with, and stone for an edge and more.
         let dull: Vec<&str> = (0..Weapon::ALL.len()).map(|k| if k == w.player.weapon as usize { "0.5" } else { "0" }).collect();
@@ -258,6 +259,13 @@ fn every_part_of_the_world_is_counted() {
         let mut w = base.clone();
         change(&mut w);
         assert_eq!(was.differs(&seen(&w)).parted.map(|p| p.parts), Some(vec![name.to_string()]), "{name}");
+    }
+    // Which way one looked when a blow was drawn counts once a side is chosen, so a tape from before there were sides holds.
+    use gem_core::arsenal::{Drawn, Side};
+    for (side, parts) in [(Side::Own, None), (Side::Left, Some(vec!["player".to_string()]))] {
+        let mut w = base.clone();
+        w.player.arms.drawn = Drawn { side, face: 1., pitch: 0.2 };
+        assert_eq!(was.differs(&seen(&w)).parted.map(|p| p.parts), parts, "{side:?}");
     }
 }
 

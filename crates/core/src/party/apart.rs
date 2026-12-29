@@ -191,7 +191,7 @@ impl World {
         }
     }
     /// Whether everybody who stands is in this place; whoever asks is told who is not, and where.
-    pub(super) fn all_here(&mut self) -> bool {
+    pub(crate) fn all_here(&mut self) -> bool {
         let Some((k, at)) = self.elsewhere().find(|(k, _)| self.up(*k)) else { return true };
         let (who, way) = (self.who(k).info().name, if at < self.floor.place { "above" } else { "below" });
         self.say(format!("The {who} is on the floor {way}. This stair waits for everybody."));

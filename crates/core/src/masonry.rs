@@ -150,7 +150,7 @@ pub struct Walls {
     hand: (f32, f32, f32), /// Every joint knows where the other one is: until another tile is kept, or one is laid anew.
     found: bool, /// The number of the first block of each tile, counted through all of them; and what every block was last seen to be held by.
     first: Vec<usize>, held: Vec<(u16, u16)>, /// The stones that have been laid out in this step, for the next tile that it bites into: one blast asks for the same ones many times.
-    laid: bond::Laid, /// Goes up with every change to a block; and which tiles have joints with each.
+    pub(crate) laid: bond::Laid, /// Goes up with every change to a block; and which tiles have joints with each.
     clock: u64, beside: Vec<Vec<usize>>,
     /// Missing wall grains and recessed paving columns. The high key bits distinguish the two paving faces from walls.
     removed: std::collections::BTreeMap<u32, Vec<[i32; 3]>>,
@@ -716,6 +716,11 @@ pub fn walled_about(f: &mut Floor, x: i32, y: i32) {
 /// Hangs on a wall, and comes down with it.
 pub fn falls_off(k: ThingKind) -> bool { matches!(k, ThingKind::Torch | ThingKind::Banner | ThingKind::Shelf) }
 
+/// Stones still in a tile even when enough have gone for someone to walk through.
+pub(crate) fn remaining(f: &Floor, x: i32, y: i32) -> impl Iterator<Item = &Into> {
+    f.walls.at(x, y).into_iter().flat_map(|w| &w.into).filter(|b| f.walls.whose(b).is_some_and(|(n, k)| f.walls.of[n].blocks[k].there))
+}
+
 /// From how high to how high it is free at a point of a wall that something has bitten, the lowest gap there is; None where
 /// there is none, and in walls that may not be opened.
 pub fn room_in(f: &Floor, x: f32, y: f32) -> Option<(f32, f32)> {
@@ -933,8 +938,11 @@ impl World {
         for ((n, k), (lost, faces)) in per_stone {
             let walls = &mut self.floor.walls;
             let b = &mut walls.of[n].blocks[k];
+            let was = b.worn();
             b.sound = (b.sound - lost as f32 / b.volume()).larger(0.);
-            walls.loose |= b.sound <= 0.;
+            let (worn, out) = (b.worn() != was, b.sound <= 0.);
+            walls.wears += worn as u32;
+            walls.loose |= out;
             walls.moves(n);
             if faces != 0 { self.wall_cut_ties(n, k, faces); }
         }
@@ -1036,6 +1044,12 @@ impl World {
             }
         }
         (sites, spoil)
+    }
+    /// A stone that an old tear took every grain of went long ago. Nothing of it is left to come down when the floor wakes.
+    pub(crate) fn spent_masonry(&mut self) {
+        let spent: Vec<(usize, usize)> = self.floor.walls.of.iter().enumerate().flat_map(|(n, w)| w.stand().filter(|b| b.1.sound <= 0.).map(move |(k, _)| (n, k))).collect();
+        for &(n, k) in &spent { self.wall_out(n, k); }
+        for (n, k) in spent { self.wall_after(n, k); }
     }
     /// Remove the grains reached by the hit, starting at the first one still along that line.
     pub(crate) fn wall_grains(&mut self, x: i32, y: i32, chip: crate::building::Chip) -> [u32; Stuff::ALL.len()] {
@@ -1298,13 +1312,14 @@ impl World {
         let i = (y * self.floor.w + x) as usize;
         let ground = self.floor.ground[i];
         let all: Vec<(usize, usize, Into)> = self.wall_into(n).into_iter().filter(|b| b.2.deep(x, y) > TOOTH && in_the_way(b.2.span(), ground)).collect();
-        let mut spoil = [0; Stuff::ALL.len()];
+        let (mut stood, mut spoil) = ([0; Stuff::ALL.len()], [0; Stuff::ALL.len()]);
         let mut seats = std::collections::BTreeSet::new();
         for (n, k, b) in &all {
             let block = &mut self.floor.walls.of[*n].blocks[*k];
             let into = crate::crumbs::settles_as(block.of).filter(|_| block.crushes(at, force));
             (block.sound, block.shove) = (0., (on.0 as f32 * 2.5, on.1 as f32 * 2.5));
             let count = block.volume() as usize;
+            stood[block.of as usize] += count as u32;
             self.floor.walls.moves(*n);
             // The chips already struck out are on the ground.
             if let Some(of) = into {
@@ -1318,6 +1333,11 @@ impl World {
         self.floor.walls.loose = true;
         for (x, y) in seats { self.beams_unseated((y * self.floor.w + x) as usize); }
         self.wall_roofs(n);
+        // What goes up as dust comes out of what was crushed, as far as there is any, and else off the faces that went over each other.
+        for (of, count) in Stuff::ALL.into_iter().zip(stood).filter(|(_, count)| *count > 0) {
+            let up = self.wall_dusts(of, count, (x as f32 + 0.5, y as f32 + 0.5, at.2 - ground), (on.1 as f32).arctangent2(on.0 as f32), crate::tuning::building::DUST_FALLS) as usize;
+            if let Some(into) = crate::crumbs::settles_as(of) { spoil[into as usize] = spoil[into as usize].saturating_sub(up); }
+        }
         for (of, count) in Stuff::ALL.into_iter().zip(spoil).filter(|(_, count)| *count > 0) {
             self.pour(of, x as f32 + 0.5, y as f32 + 0.5, count as f32 * crate::crumbs::BIT);
         }
@@ -1650,7 +1670,7 @@ impl World {
         let mut wet: Vec<_> = self.pools.cells[..self.pools.runs].iter().filter(|c| eats[c.stuff as usize] || c.under.is_some_and(|u| eats[u.0 as usize])).map(|c| c.at).collect();
         wet.sort_unstable();
         let quota = DISSOLVES * BURNS_EVERY as f32 * DT * (TILE * TILE * TILE) as f32;
-        let cost = BITES / quota;
+        let cost = crate::reacts::A_GRAIN;
         for at in wet { for d in 0..4 {
             let Some(to) = self.pools.beside(at, d) else { continue };
             let tile = self.pools.tile_of(to);
@@ -2106,7 +2126,7 @@ fn rock_behind_a_generated_tear_can_be_picked_out() {
     let before = w.floor.clone();
     let ground = w.floor.ground_at(x as f32 + 0.5, y as f32 - 0.5);
     let aim = Input { aim: Some(std::f32::consts::FRAC_PI_2),
-        pitch: (at[2] - ground - crate::tuning::EYE_H + 0.1).arctangent2(y as f32 - w.player.y), ..Default::default() };
+        pitch: (at[2] - ground - crate::tuning::EYE_H).arctangent2(y as f32 - w.player.y), ..Default::default() };
     w.step(&Input { attack: true, ..aim });
     for _ in 0..60 { w.step(&aim); }
     let freshly_cut = w.floor.walls.removed_at(x, y).iter().filter(|g| before.walls.removed_at(x, y).binary_search(g).is_err()).any(|g| {
@@ -2297,7 +2317,8 @@ fn a_ball_and_an_arrow_can_cross_a_slit_in_stone() {
         for (mut w, open) in [(w.clone(), false), (kept.clone(), true)] {
             let y = (row as f32 + if open { 0.5 } else { 8.5 }) * GRAIN;
             w.lab_stand(6.5, y);
-            w.lab_guard(8.7, y, false);
+            // A little to the side: an arrow that has fallen so far goes between his bones, and touches none of them.
+            w.lab_guard(8.7, y - 0.07, false);
             w.mobs[0].set(crate::Mode::Stagger);
             w.mobs[0].timer = 10.;
             w.player.weapons.push(weapon);
@@ -2305,6 +2326,8 @@ fn a_ball_and_an_arrow_can_cross_a_slit_in_stone() {
             w.player.arms.arrows = 2;
             // The bolt starts seated so this comparison measures the shot, not the loading stroke.
             if weapon == crate::Weapon::Crossbow { w.player.arms.draw = 1.; }
+            // It comes off the back before a finger is on it.
+            while w.time < w.player.ready_at { w.step(&crate::Input { aim: Some(0.), ..Default::default() }); }
             let ray = crate::nav::shot(&w.floor, (6.5, y, crate::tuning::EYE_H - 0.1), (1., 0., 0.), 2.);
             assert_eq!(ray.wall == 2., open, "stone contact at {} on the lane for {weapon:?}", ray.wall);
             for step in 0..100 {
@@ -2414,7 +2437,9 @@ fn a_wall_crumbles_where_the_blow_lands_and_keeps_its_spoil() {
     }
     assert!(missing > 0, "the crumbling stone has a chip already");
     let expect = crate::sands::whole((all - missing as f32) * crate::crumbs::BIT);
-    let got = w.pools.all_of(spoil) - was;
+    // Some of it is in the air yet.
+    let hangs = w.smoke.billows.iter().filter(|b| b.stuff() == Stuff::Stone).map(|b| b.holds).sum::<f32>() * crate::tuning::gas::DUST_GRAINS * crate::crumbs::BIT;
+    let got = w.pools.all_of(spoil) - was + hangs;
     assert!((got - expect).abs() < 0.01, "the remaining courses make {expect} cells of spoil, got {got}");
     let back = World::save_unpack(&w.save_pack()).0.expect("the spoil survives reload");
     assert_eq!(back.pools.all_of(spoil), w.pools.all_of(spoil));
@@ -2496,7 +2521,7 @@ fn a_pick_recovers_the_actual_gem_grains_cut_from_a_cave() {
     let stock = |w: &World| w.player.craft.store.of(Stuff::Gem) as usize;
     let loose = |w: &World| w.grains.iter().filter(|g| g.stuff == Stuff::Gem && g.stays()).count();
     let (initial, on_floor) = (stock(&w), loose(&w));
-    let aim = Input { aim: Some(0.), pitch: (z - w.player.z - crate::tuning::EYE_H + 0.1).arctangent2(edge - stand), ..Default::default() };
+    let aim = Input { aim: Some(0.), pitch: (z - w.player.z - crate::tuning::EYE_H).arctangent2(edge - stand), ..Default::default() };
     w.step(&Input { attack: true, ..aim });
     for _ in 0..60 {
         if !w.floor.walls.removed.is_empty() { break; }

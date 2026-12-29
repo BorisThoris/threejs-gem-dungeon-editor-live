@@ -89,6 +89,8 @@ pub struct Secrets {
 crate::pack::pack!(Secrets { hollows, stowed, seams, scenes, frozen, mouth });
 impl Secrets {
     pub fn inside(&self, thing: usize) -> Option<What> { self.stowed.iter().find(|s| s.thing == thing).map(|s| s.what) }
+    /// Whether a fire has had everything in a room: nothing of wood is put up there afterwards.
+    pub(crate) fn burnt(&self, room: i32) -> bool { self.scenes.iter().any(|s| s.tale == Tale::Charred && s.room as i32 == room) }
     /// Nothing in a room that tells something changes until somebody has seen it.
     pub(crate) fn keeps(&self, room: i32) -> bool { self.scenes.iter().any(|s| !s.seen && s.room as i32 == room) }
 }

@@ -2,11 +2,16 @@
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use super::*;
-use crate::{map::{takes_blows, is_alight, ThingKind}, nav, sim::angle_gap};
+use crate::{map::{takes_blows, is_alight, ThingKind}, nav, sim::angle_gap, tuning::shields::SHOVES};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Hit { Piece(u32), Prop(usize), Body(u32) }
 type Contact = (f32, Hit, f32, Option<crate::contact::Touch>);
+
+#[path = "strokes/can.rs"]
+mod can;
+#[path = "strokes/heaves.rs"]
+mod heaves;
 
 
 impl World {
@@ -26,7 +31,7 @@ impl World {
         let s = l.shard.as_mut().unwrap();
         let scale = (lever / s.mass.larger(1.)).sqrt().smaller(1.);
         let a = (l.at.1 - y).arctangent2(l.at.0 - x);
-        let pull = !push && matches!(w, Bill | Axe | Pick | Flail);
+        let pull = !push && self.player.arm_can().hooks;
         let along = if push { SWAT } else if pull { -LIFT } else { NEAR };
         let rise = if push || pull { BRACE } else { LIFT };
         let (sn, c) = a.sine_cosine();
@@ -50,7 +55,8 @@ impl World {
     fn reaches(&self, reach: f32, arc: f32) -> Vec<(f32, Hit, f32)> {
         let p = &self.player;
         let mut hits = vec![];
-        let eye = p.z + crate::tuning::EYE_H;
+        let eye = p.z + p.eyes();
+        let lines = self.floor.things.iter().any(|t| !t.gone && t.kind == ThingKind::Line) && p.arm_can().lines;
         let mut test = |x: f32, y: f32, z: f32, r: f32, hit: Hit| {
             let (dx, dy) = (x - p.x, y - p.y);
             let d = dx.hypotenuse(dy);
@@ -68,7 +74,7 @@ impl World {
             hits.push((near, hit, ray));
         };
         for m in self.mobs.iter().filter(|m| m.fightable()) { test(m.x, m.y, m.z + m.h, m.girth(), Hit::Body(m.id)); }
-        for t in self.floor.things.iter().filter(|t| !t.gone && (takes_blows(t.kind) || is_alight(t) || t.kind == ThingKind::Line && matches!(p.weapon, Bill | Flail | Knife | Spear))) { test(t.x, t.y, self.floor.foot_of(t), WIDE, Hit::Prop(t.id)); }
+        for t in self.floor.things.iter().filter(|t| !t.gone && (takes_blows(t.kind) || is_alight(t) || t.kind == ThingKind::Line && lines)) { test(t.x, t.y, self.floor.foot_of(t), WIDE, Hit::Prop(t.id)); }
         // Sweep the haft as well as the tip. A piece can meet several samples, but can stop this blow only once.
         if !self.lost.is_empty() {
             for j in 0..=STEPS {
@@ -121,43 +127,59 @@ impl World {
     /// Sample the actual blade at each modeled body or prop. A farther edge of the same sweep can land first.
     fn sweep_hits(&mut self, reach: f32, arc: f32) -> Vec<Contact> {
         let (x, y) = (self.player.x, self.player.y);
-        let mut hits = self.reaches(reach, arc);
+        // The arm goes along with the edge. Whoever stands in that last stretch is asked grain by grain, and nothing else is.
+        let mut hits = self.reaches(reach + crate::tuning::contact::GIVES, arc);
+        hits.retain(|(d, hit, _)| *d <= reach || matches!(hit, Hit::Body(id) if self.mobs.iter().any(|m| m.id == *id && World::met_by_grain(m))));
         let exact = |hit, touch: crate::contact::Touch| {
             let (dx, dy) = (touch.at.0 - x, touch.at.1 - y);
             (dx.hypotenuse(dy), hit, dy.arctangent2(dx), Some(touch))
         };
         let props = self.sweep_furniture(reach, arc);
-        hits.retain(|(_, hit, _)| !matches!(hit, Hit::Prop(i) if self.edge_prop(&self.floor.things[*i])));
         let mobs = std::mem::take(&mut self.mobs);
+        // A body on its side may touch the weapon before its centre comes into reach.
+        let posed: Vec<_> = mobs.iter().filter(|m| m.fightable() && m.posed_contact() && Self::met_by_grain(m)).collect();
+        hits.retain(|(_, hit, _)| match hit {
+            Hit::Prop(i) => !self.edge_prop(&self.floor.things[*i]),
+            Hit::Body(id) => !posed.iter().any(|m| m.id == *id),
+            _ => true,
+        });
         let mut hits: Vec<_> = hits.into_iter().filter_map(|(d, hit, a)| {
             if let Hit::Body(id) = hit {
                 let m = mobs.iter().find(|m| m.id == id)?;
                 if let Some(touch) = self.touch_of(m, reach) {
                     let t = touch?;
-                    return (!self.behind_cover(m, Some(&t))).then(|| exact(hit, t));
+                    return (!self.behind_cover(m, Some(&t))).then(|| (d > reach, exact(hit, t)));
                 }
             }
-            Some((d, hit, a, None))
+            Some((false, (d, hit, a, None)))
         }).collect();
+        hits.extend(posed.into_iter().filter_map(|m| {
+            if !self.in_reach(m, reach, arc.to_degrees()) { return None; }
+            let t = self.touch_of(m, reach)??;
+            (!self.behind_cover(m, Some(&t))).then(|| (!self.long_enough(m, reach), exact(Hit::Body(m.id), t)))
+        }));
         self.mobs = mobs;
-        hits.extend(props.into_iter().map(|(i, t)| exact(Hit::Prop(i), t)));
+        hits.extend(props.into_iter().map(|(i, t)| (false, exact(Hit::Prop(i), t))));
         let when = |hit: &Contact| hit.3.map_or(crate::contact::LANDS, |t| t.when);
-        hits.sort_by(|a, b| when(a).against(&when(b)).then(a.0.against(&b.0)).then(a.1.cmp(&b.1)));
-        hits
+        // A tall one behind is met first by what comes from above, but the blow was for the one in front.
+        hits.sort_by(|(p, a), (q, b)| p.cmp(q).then(when(a).against(&when(b))).then(a.0.against(&b.0)).then(a.1.cmp(&b.1)));
+        hits.into_iter().map(|(_, hit)| hit).collect()
     }
 
     pub(crate) fn weapon_stroke(&mut self) {
         let p = &self.player;
         let (w, heavy, x, y, face, quick, z) = (p.weapon, p.arms.special(), p.x, p.y, p.face, p.arms.quick, p.z);
+        let can = p.arm_can();
         let charged = p.arms.charged();
-        let charge_room = if charged { charge(p.gear.like(w)).room } else { 1 };
+        let fells = p.fells();
+        let charge_room = if charged && !fells { charge(p.gear.like(w)).room } else { 1 };
         let (reach, arc, damage) = p.stroke_span();
         let (reach, mut left) = self.with_what_is_left(reach, damage + self.cuts());
-        let high = heavy && matches!(w, Maul | Greatsword | Axe | Pick);
+        let high = heavy && can.raised;
         self.events.push(Event::swing(self.seated(), x, y, w, charged, false));
         self.noise(x, y, self.player.working_arm().noise, true);
         if self.shears_line(reach) { return; }
-        if high && self.floor.roof_over(x, y, z) - z < LOFT {
+        if (high || fells) && self.floor.roof_over(x, y, z) - z < LOFT {
             self.meets_surface(self.floor.faced(self.floor.idx(x, y)));
             self.say("The ceiling catches the rise."); self.noise(x, y, crate::tuning::noise::HIT, true); return;
         }
@@ -165,17 +187,20 @@ impl World {
         let point = self.player.points_first();
         if !point && self.catches_swing(arc) { return; }
         let sweep = (linked.is_some() || charge_room > 1) && !point;
-        let cleaves = heavy && matches!(w, Greatsword | Axe);
-        let wheel = w == Maul && self.player.arms.beat == 3;
+        let cleaves = heavy && can.cleaves;
+        let wheel = can.hammers && self.player.arms.beat == 3;
         let mut room = linked.map_or(charge_room, |q| q.6);
         let mut blocked: Vec<(f32, f32)> = Vec::new();
-        self.sim.swing_tilt = if quick { NEAR } else if high { -BRACE } else { -NEAR };
+        self.sim.swing_tilt = if quick { NEAR } else if high || fells { -BRACE } else { -NEAR };
         self.bare();
-        let blunt = w.info().balls > 0 || matches!(w, Maul | Staff | Flail);
         let lit = self.blade_sears();
-        let brace = heavy && w == Spear && self.player.vz == 0. && self.player.vx.hypotenuse(self.player.vy) <= STAND && !self.doused_at(x, y);
+        let brace = heavy && can.braces && self.player.vz == 0. && self.player.vx.hypotenuse(self.player.vy) <= STAND && !self.soaked_at(x, y);
         let (mut contact, mut body) = (None, false);
+        // What is no body is heard as far as ever.
+        let (mut heard, mut thing) = (0f32, false);
         let mut catch = false;
+        // What the head has left of its speed after everybody it has sent off.
+        let mut pace = 1f32;
         let old = self.lost.len();
         let mut aim = self.thrust_point(reach);
         let follows_edge = aim.is_none() && self.sweeps().is_some();
@@ -200,11 +225,12 @@ impl World {
             let at = exact.map_or_else(|| (x + a.cosine() * d, y + a.sine() * d), |t| (t.at.0, t.at.1));
             let before = contact;
             contact.get_or_insert(at);
-            let close = d < WIDE && matches!(w, Maul | Bill | Spear | Flail);
+            let close = d < WIDE && (can.far || can.hammers);
             let damage = if close { 1 } else { left };
             match hit {
                 Hit::Piece(id) => {
-                    if heavy && matches!(w, Maul | Pick | Bill | Axe | Flail) && self.head_holds(id) { catch = true; break; }
+                    thing = true;
+                    if heavy && can.holds && self.head_holds(id) { catch = true; break; }
                     if let Some(k) = self.lost.iter().position(|l| l.id == id) { let cut = self.aimed(a, point); self.shard_cut(k, damage, a, cut, None); }
                     if sweep { blocked.push((a, (WIDE / (d + WIDE)).arcsine())); continue; }
                     break;
@@ -212,7 +238,7 @@ impl World {
                 Hit::Prop(i) => {
                     let t = &self.floor.things[i];
                     let (fire, z) = (is_alight(t), self.floor.foot_of(t));
-                    if t.kind == ThingKind::Line && heavy && matches!(w, Bill | Flail | Spear) { self.tug_chain(i); break; }
+                    if t.kind == ThingKind::Line && heavy && can.far { self.tug_chain(i); break; }
                     // Aimed at what bears a flame, it cuts that. At any other height it goes through the fire, and that stops nothing.
                     if fire && !self.below_flame(i, (t.x - x).hypotenuse(t.y - y)) { contact = before; self.light_blade(0.8); continue; }
                     if let (Some(p), Some(t)) = (aim, exact) { self.follows_point(p, &t); }
@@ -222,10 +248,17 @@ impl World {
                         _ => self.aimed_at(a, point, z),
                     };
                     self.lets_out();
-                    self.chip(i, damage, a, cut);
+                    thing = true;
+                    self.chip_by_hand(i, damage, a, cut);
+                    // From overhead it is driven down where it stands.
+                    if !high && !fells && !fire { self.heaves_thing(i, a, d); }
                     if sweep {
                         if !self.floor.things[i].gone {
-                            if follows_edge && exact.is_some() { self.checks_prop(i); break; }
+                            if follows_edge && exact.is_some() {
+                                self.checks_prop(i);
+                                // One charged cut ends in what stands. A turn of a chain goes on past it on its other side.
+                                if linked.is_none() { break; }
+                            }
                             blocked.push((a, (WIDE / (d + WIDE)).arcsine()));
                         }
                         continue;
@@ -244,12 +277,11 @@ impl World {
                     let touch = exact;
                     body = true;
                     let guarded = m.guards();
-                    let pull = heavy && matches!(w, Bill | Flail) && !close;
+                    let pull = heavy && can.drags && !close;
                     let incoming = ((m.px - m.x) * a.cosine() + (m.py - m.y) * a.sine()) / DT;
                     let receive = brace && !close && incoming >= RECEIVE;
                     let damage = if receive { damage + (incoming / RECEIVE).smaller(RECEIVE_MAX) as i32 } else { damage };
-                    let force = if wheel { HAMMER_THROW } else if pull { -BRACE } else if receive || blunt && !close { BRACE } else { RECOVER };
-                    if guarded && (pull || w == Maul && !heavy && !close) { self.shield_shoves(m, a); }
+                    let force = if wheel { HAMMER_THROW } else if pull { -BRACE } else if receive || can.blunt && !close { BRACE } else { RECOVER };
                     let cut = if let (Some(p), Some(t)) = (aim, exact) {
                         self.follows_point(p, &t);
                         p.cut(if self.floor.tall { m.z } else { 0. })
@@ -260,11 +292,27 @@ impl World {
                     let step = if sweep && self.player.arms.beat == 3 && !guarded { (crate::tuning::tumble::BACKS * DT).smaller(force) } else { 0. };
                     if step > 0. { self.mob_slides(m, a.cosine() * step, a.sine() * step, 0.3, false); }
                     self.sim.touch = touch;
-                    let feels = self.met(m, damage, &cut).force;
+                    let met = self.met(m, damage, &cut);
+                    let feels = met.force;
                     let first = self.events.len();
-                    self.wound_melee(m, damage, a, force - step, cut);
+                    // What pulls sends nobody off, and neither does the haft.
+                    let thrown = if pull || close { None } else { self.blow_throws(m, a, pace) };
+                    let slips = m.slips;
+                    let push = thrown.map_or(force - step, |t| force.larger(crate::kick::carries(t.0)));
+                    self.wound_melee(m, damage, a, push, cut);
+                    if let Some((speed, kept, holds)) = thrown {
+                        pace *= kept;
+                        if !m.laid_low() { self.flung_after_wound(m, a, speed, cut, slips, false, holds); }
+                    }
                     let stopped = self.events[first..].iter().any(|e| e.kind == Ev::Blocked);
+                    // The boards took this one. A hook draws them out of the way of the next, and a hammer beats them there.
+                    if stopped && (pull || can.hammers && !heavy && !close) {
+                        // Nobody is drawn into whoever pulls.
+                        let by = if thrown.is_some() { 0. } else if pull { -(d - WIDE * 2.).larger(0.).smaller(SHOVES) } else { SHOVES };
+                        self.shield_driven(m, a, by);
+                    }
                     let armour_back = self.sim.touch.take().map_or(0., |t| t.stopped);
+                    heard = heard.larger(self.blow_heard(met, if stopped { 1. } else { armour_back }));
                     if self.player.act == Act::Attack {
                         let back = if stopped { armour_back.larger(crate::tuning::contact::GUARD_REBUFF) } else { armour_back };
                         self.sticks(m, feels, back);
@@ -272,7 +320,7 @@ impl World {
                     self.coat_lands(m, lit);
                     if lit { self.kindle(m, 0.9); }
                     self.charge_climbs(m); self.codex_struck(m);
-                    if guarded || receive || heavy && matches!(w, Pick | Knife | Staff) { self.player.arms.counter = self.player.ready_at + BUFFER; }
+                    if guarded || receive || heavy && can.handy { self.player.arms.counter = self.player.ready_at + BUFFER; }
                     let armour = m.armour();
                     mobs.append(&mut self.mobs); self.mobs = mobs;
                     if sweep {
@@ -302,10 +350,11 @@ impl World {
         if contact.is_some() && !body { self.player.arms.rings(); }
         self.wear(contact.is_some());
         if let Some((cx, cy)) = contact {
-            self.noise(cx, cy, crate::tuning::noise::HIT, true);
+            self.noise(cx, cy, if body && !thing { heard } else { crate::tuning::noise::HIT }, true);
+            self.blow_dusts(cx, cy);
             self.fitting_contact(cx, cy, heavy);
             self.rune_hit(cx, cy);
-            if !catch && high && w != Greatsword && let Some(l) = self.lost.iter().skip(old).filter(|l| l.shard.is_some()).min_by(|a,b| (a.at.0 - cx).hypotenuse(a.at.1 - cy).against(&(b.at.0 - cx).hypotenuse(b.at.1 - cy))) { self.head_holds(l.id); }
+            if !catch && high && can.holds && let Some(l) = self.lost.iter().skip(old).filter(|l| l.shard.is_some()).min_by(|a,b| (a.at.0 - cx).hypotenuse(a.at.1 - cy).against(&(b.at.0 - cx).hypotenuse(b.at.1 - cy))) { self.head_holds(l.id); }
         }
     }
 }

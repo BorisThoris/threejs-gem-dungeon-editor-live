@@ -79,7 +79,7 @@ impl World {
     fn take_torch(&mut self, hand: Hand, torch: Torch) {
         self.player.gear.torches[hand.index()] = Some(torch);
         let reason = self.ready_torch_in(hand);
-        self.say(if reason.is_empty() { "The hand button tends the torch." } else { "Torch carried. Choose its hand in the satchel." });
+        self.say(if reason.is_empty() { "The button of the hand that holds it tends the torch." } else { "Torch carried. Choose its hand in the satchel." });
     }
 
     pub(crate) fn take_loose_torch(&mut self, i: usize) {

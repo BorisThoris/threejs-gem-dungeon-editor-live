@@ -38,10 +38,18 @@ pub struct Anatomy { pub organs: &'static [Organ], /// What runs out of it where
     pub roots: Option<Stuff>,
     /// Asleep, it is one of these to look at.
     pub shams: Option<Figure>,
+    /// Its grains are its body: a blow takes them off where it lands, and it is less by them. What has this not is all one piece.
+    pub apart: bool,
+    /// What it loses it has lost: no loose grain climbs onto it.
+    pub sheds: bool,
+    /// What fire there is in it is its own, and it takes no other.
+    pub fired: bool,
     /// Zones a creature must keep to live, besides the heart that holds its grains together.
     pub vitals: &'static [Zone] }
 /// Nothing out of the ordinary.
-const PLAIN: Anatomy = Anatomy { organs: &[], bleeds: None, straps: 0., hard: false, mends: None, runs_on: 0., shorts: 0., drinks: false, sets: false, plates: false, roots: None, shams: None, vitals: &[] };
+const PLAIN: Anatomy = Anatomy { organs: &[], bleeds: None, straps: 0., hard: false, mends: None, runs_on: 0., shorts: 0., drinks: false, sets: false, plates: false, roots: None, shams: None, apart: false, sheds: false, fired: false, vitals: &[] };
+/// The same of one that comes apart.
+const BODY: Anatomy = Anatomy { apart: true, ..PLAIN };
 
 const fn organ(can: Can, of: &'static [Zone], none: f32, full: f32) -> Organ { Organ { can, of, none, full } }
 const LIVING: &[Zone] = &[Zone::Head, Zone::Torso];
@@ -61,25 +69,28 @@ pub fn anatomy(f: Figure) -> &'static Anatomy {
     use Figure::*;
     if let Some(s) = crate::sheet::of(f) { return &s.anatomy; }
     match f {
-        Bonehand | Ironhand => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL, ARMS, JAW], bleeds: Some(Stuff::Tallow), straps: 0., ..PLAIN } },
-        Warden => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL], bleeds: Some(Stuff::Slag), straps: 0.25, ..PLAIN } },
-        Husk => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL, ARMS], bleeds: None, straps: 0., ..PLAIN } },
-        Cutpurse => const { &Anatomy { organs: &[EYES, LEGS, HAND], bleeds: Some(Stuff::Blood), vitals: LIVING, ..PLAIN } },
-        Harrier => const { &Anatomy { organs: &[EYES, organ(Can::Fly, &[Zone::ArmL, Zone::ArmR], 0.2, 0.7)], bleeds: Some(Stuff::Bile), straps: 0., ..PLAIN } },
-        Rat | Stoat => const { &Anatomy { organs: &[], bleeds: Some(Stuff::Blood), straps: 0., ..PLAIN } },
-        Louse => const { &Anatomy { bleeds: Some(Stuff::Venom), ..PLAIN } },
+        Bonehand | Ironhand => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL, ARMS, JAW], bleeds: Some(Stuff::Tallow), straps: 0., ..BODY } },
+        Warden => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL], bleeds: Some(Stuff::Slag), straps: 0.25, fired: true, ..BODY } },
+        Husk => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL, ARMS], bleeds: None, straps: 0., ..BODY } },
+        Cutpurse => const { &Anatomy { organs: &[EYES, LEGS, HAND], bleeds: Some(Stuff::Blood), vitals: LIVING, ..BODY } },
+        Harrier => const { &Anatomy { organs: &[EYES, organ(Can::Fly, &[Zone::ArmL, Zone::ArmR], 0.2, 0.7)], bleeds: Some(Stuff::Bile), straps: 0., ..BODY } },
+        Rat | Stoat => const { &Anatomy { organs: &[], bleeds: Some(Stuff::Blood), straps: 0., ..BODY } },
+        Louse => const { &Anatomy { bleeds: Some(Stuff::Venom), ..BODY } },
         // Its sight is in the crown and its reach in the shoulders: see `bulky`.
-        Crown => const { &Anatomy { organs: &[EYES, organ(Can::Claw, &[Zone::ArmL, Zone::ArmR], 0., 0.6)], bleeds: Some(Stuff::Slag), straps: 0.3, ..PLAIN } },
-        Golem => const { &Anatomy { organs: &[EYES, LEGS, FISTS], hard: true, mends: Some(Stuff::Stone), ..PLAIN } },
-        Clockwork => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL, ARMS], bleeds: Some(Stuff::Oil), runs_on: 220., shorts: 3.5, ..PLAIN } },
-        Slime => const { &Anatomy { organs: &[EYES], bleeds: Some(Stuff::Water), drinks: true, ..PLAIN } },
-        Gob => const { &Anatomy { organs: &[], bleeds: Some(Stuff::Water), drinks: true, ..PLAIN } },
-        Lamplighter => const { &Anatomy { organs: &[EYES, LEGS, LEFT_HAND, JAW], bleeds: Some(Stuff::Blood), vitals: LIVING, ..PLAIN } },
-        Smith | Watcher | Outfitter => const { &Anatomy { organs: &[EYES, LEGS, HAND, JAW], bleeds: Some(Stuff::Blood), vitals: LIVING, ..PLAIN } },
-        Cinder => const { &Anatomy { organs: &[EYES, LEGS, FISTS], bleeds: Some(Stuff::Slag), sets: true, ..PLAIN } },
-        Prism => const { &Anatomy { organs: &[EYES, LEGS, FISTS], plates: true, ..PLAIN } },
-        Briar => const { &Anatomy { organs: &[EYES, FISTS], roots: Some(Stuff::Creeper), ..PLAIN } },
-        Mimic => const { &Anatomy { organs: &[EYES, LEGS, JAWS, SNAPS], bleeds: Some(Stuff::Blood), mends: Some(Stuff::Wood), shams: Some(Figure::Crate), ..PLAIN } },
+        Crown => const { &Anatomy { organs: &[EYES, organ(Can::Claw, &[Zone::ArmL, Zone::ArmR], 0., 0.6)], bleeds: Some(Stuff::Slag), straps: 0.3, sheds: true, fired: true, ..BODY } },
+        Golem => const { &Anatomy { organs: &[EYES, LEGS, FISTS], hard: true, mends: Some(Stuff::Stone), ..BODY } },
+        Clockwork => const { &Anatomy { organs: &[EYES, LEGS, HAND, TOOL, ARMS], bleeds: Some(Stuff::Oil), runs_on: 220., shorts: 3.5, ..BODY } },
+        Slime => const { &Anatomy { organs: &[EYES], bleeds: Some(Stuff::Water), drinks: true, ..BODY } },
+        Gob => const { &Anatomy { organs: &[], bleeds: Some(Stuff::Water), drinks: true, ..BODY } },
+        Lamplighter => const { &Anatomy { organs: &[EYES, LEGS, LEFT_HAND, JAW], bleeds: Some(Stuff::Blood), sheds: true, vitals: LIVING, ..BODY } },
+        Smith | Watcher | Outfitter => const { &Anatomy { organs: &[EYES, LEGS, HAND, JAW], bleeds: Some(Stuff::Blood), sheds: true, vitals: LIVING, ..BODY } },
+        Cinder => const { &Anatomy { organs: &[EYES, LEGS, FISTS], bleeds: Some(Stuff::Slag), sets: true, ..BODY } },
+        Prism => const { &Anatomy { organs: &[EYES, LEGS, FISTS], plates: true, ..BODY } },
+        Briar => const { &Anatomy { organs: &[EYES, FISTS], roots: Some(Stuff::Creeper), ..BODY } },
+        Mimic => const { &Anatomy { organs: &[EYES, LEGS, JAWS, SNAPS], bleeds: Some(Stuff::Blood), mends: Some(Stuff::Wood), shams: Some(Figure::Crate), ..BODY } },
+        Olm | Chiton => const { &BODY },
+        // All of it is one lump round the heart, head and legs and all.
+        Toad => const { &Anatomy { bleeds: Some(Stuff::Blood), vitals: &[Zone::Torso], ..BODY } },
         _ => const { &PLAIN },
     }
 }

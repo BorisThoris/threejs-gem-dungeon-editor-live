@@ -43,7 +43,7 @@ impl World {
         Stuff::ALL.into_iter().filter_map(|s| Some((s, grows(s)?))).map(|(s, g)| g.fuel * (self.growth.on(tx, ty, |o| o == s) / ((CELLS * CELLS) as f32 * 0.4)).smaller(1.)).fold(0., Alike::larger)
     }
     /// The tile has burnt out.
-    pub(crate) fn growth_burnt(&mut self, tx: i32, ty: i32) { self.growth.drain(tx, ty, f32::MAX, |s| meet(s, Stuff::Ember) == Some((Meet::Light, true))); }
+    pub(crate) fn growth_burnt(&mut self, tx: i32, ty: i32) { self.growth.drain(tx, ty, f32::MAX, gem_matter::laws::lights); }
 
     /// Whether anything could stand in a cell: open floor, and not behind what is shut.
     pub(crate) fn growth_room(&self, x: f32, y: f32) -> bool {

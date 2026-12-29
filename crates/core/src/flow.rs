@@ -10,11 +10,12 @@ use gem_matter::same::Same;
 use gem_matter::same::Alike;
 use crate::ether::Mind;
 use crate::map::*;
+use crate::reacts::A_HEAP;
 use crate::state::*;
 use crate::tuning::flow::*;
 use crate::tuning::wet::{CELLS, REACHES, REST};
 use crate::wet::{Cell, Pools, kin};
-use gem_matter::{Meet, Stuff, bank::{carries, rests, rides, runs}, meet};
+use gem_matter::{Meet, Stuff, bank::{carries, eats, rests, rides, runs}, meet};
 use std::collections::VecDeque;
 
 mod cuts;
@@ -154,7 +155,11 @@ impl World {
         let key = (self.floor.opened.len(), self.floor.doors.iter().filter(|d| shuts(d)).count(), self.pools.run.still.len());
         if self.pools.run.key == Some(key) { return; }
         let f = &self.floor;
-        let closed = closed(f);
+        let mut closed = closed(f);
+        if f.has_courtyard_ward() {
+            let ((west, north), (east, south)) = crate::courtyard_ward::WARD_BOUNDS;
+            for y in north..south { for x in west..east { closed[(y * f.w + x) as usize] = true; } }
+        }
         let drinks: Vec<usize> = self.secrets.hollows.iter().filter(|h| h.drinks()).map(|h| f.idx((h.seam.0 + h.out.0) as f32, (h.seam.1 + h.out.1) as f32)).collect();
         let r = &mut self.pools.run;
         (r.to, r.shut, r.key) = (falls(f, &closed, &r.still, &drinks), closed, Some(key));
@@ -191,8 +196,10 @@ impl World {
         let stamp = self.pools.run.stamp;
         seen[from as usize] = stamp;
         let (mut left, mut edge, mut been) = (much, vec![(0f32, from)], 1);
+        // What heaps is counted to the last unit.
+        let least = if rests(stuff).is_some() { 0. } else { REST };
         // Nearest first, so it spreads round; walls turn it, doors do not.
-        while left > REST && been < REACHES {
+        while left > least && been < REACHES {
             let Some(k) = (0..edge.len()).min_by(|a, b| edge[*a].0.against(&edge[*b].0)) else { break };
             let (_, at) = edge.swap_remove(k);
             // What heaps comes a full cell deep to each, and slides from there.
@@ -205,7 +212,7 @@ impl World {
         }
         self.pools.run.seen = seen;
         // So little is what the sums leave over: all of it has found room.
-        if left > REST { left } else { 0. }
+        if left > least { left } else { 0. }
     }
 
     /// As much of `s` as there is room for goes into a cell, on or under what lies there or against it, as the bank says. Says
@@ -225,15 +232,25 @@ impl World {
         let sets = |o: Stuff| match meet(s, o) { Some((Meet::Set(into), _)) => Some(into), _ => None };
         if let Some(into) = sets(c.stuff) { return self.flow_sets(at, s, (c.stuff, c.deep), false, into, much); }
         if let Some(u) = c.under && let Some(into) = sets(u.0).filter(|_| !hard(c.stuff)) { return self.flow_sets(at, s, u, true, into, much); }
-        // Each is spent on the other.
-        let cures = |o: Stuff| matches!(meet(s, o), Some((Meet::Cure, _)));
-        if let Some((o, deep, below)) = c.bare(&cures) {
-            let n = deep.smaller(much);
+        // Each is spent on the other: what undoes the other, and what eats it. Of a heap only whole units go.
+        let spends = |o: Stuff| matches!(meet(s, o), Some((Meet::Cure | Meet::Eat, _)));
+        if let Some((o, deep, below)) = c.bare(&spends) {
+            let whole = crate::sands::whole;
+            // Each pays for the other like for like, but whatever eats a heap pays what it pays for the grains of one anywhere.
+            let (n, gone) = if eats(s, o) && rests(o).is_some() { let gone = whole((much / A_HEAP).smaller(deep)); ((gone * A_HEAP).smaller(much), gone) }
+                else if eats(o, s) && rests(s).is_some() { let n = whole((deep / A_HEAP).smaller(much)); (n, (n * A_HEAP).smaller(deep)) }
+                else { let n = deep.smaller(much); let n = if rests(s).is_some() || rests(o).is_some() { whole(n) } else { n }; (n, n) };
+            if n <= 0. { return 0.; }
             let (x, y) = self.pools.spot(at);
-            self.pools.draw(at, below, n);
+            let leaves = |of: Stuff, much: f32| of.kin().eaten.map(|(into, share)| (into, whole(much * share)));
+            // What is left of a heap lies under the rest of it.
+            if !below && eats(s, o) && rests(o).is_some() && let Some((into, much)) = leaves(o, gone) { self.pools.sifts(at, into, much); }
+            self.pools.draw(at, below, gone);
             self.came(s, o, x, y);
             self.pools.run.went(s, n, Why::Used);
-            self.pools.run.went(o, n, Why::Used);
+            self.pools.run.went(o, gone, Why::Used);
+            // And what is left of one that fell in lies where it fell, as far as there is room.
+            if eats(o, s) && rests(s).is_some() && let Some((into, much)) = leaves(s, n) { let got = self.flow_enter(at, into, much); self.pools.run.came(into, got); }
             return n;
         }
         if c.stuff == s { let n = (stands - c.on - c.deep).smaller(much).larger(0.); if n > 0. { self.pools.cells[i].deep += n; self.pools.wake(at); } return n; }
@@ -254,10 +271,14 @@ impl World {
         whole
     }
     /// Something hot and something wet: as much of the one is spent as of the other, and the hot one is a crust where it was. It
-    /// lies over what is left of either, and will bear a foot.
+    /// lies over what is left of either, and will bear a foot. Where no crust can lie, neither is spent: it would take a second layer
+    /// away from the other to make room for it, or there is too little of them to make one.
     fn flow_sets(&mut self, at: u32, s: Stuff, o: (Stuff, f32), below: bool, into: Stuff, much: f32) -> f32 {
         let n = much.smaller(o.1);
-        if n <= 0. { return 0.; }
+        // As `draw` leaves it: less than this of a layer is none.
+        let stays = o.1 - n >= 1e-4;
+        let two = self.pools.place(at).is_some_and(|i| self.pools.cells[i].under.is_some());
+        if n < CRUSTS || two && stays { return 0.; }
         let (x, y) = self.pools.spot(at);
         self.pools.draw(at, below, n);
         self.set_hard(at, into);
@@ -265,14 +286,10 @@ impl World {
         self.came(s, o.0, x, y);
         self.pools.run.went(s, n, Why::Set);
         self.pools.run.went(o.0, n, Why::Set);
-        // Whichever of them it was that was hot.
+        // Whichever of them it was that was hot. If nothing is left here, the crust has the place of what was.
         let left = self.pools.place(at).map(|i| self.pools.cells[i]);
-        let room = left.is_none_or(|c| c.under.is_none());
-        if room && n >= CRUSTS && (left.is_some() || self.pools.room(CRUST)) {
-            self.pools.put(at, CRUST, n);
-            if let Some(c) = left { let i = self.pools.place(at).expect("just put"); self.pools.cells[i].under = Some((c.stuff, c.deep)); }
-            self.pools.run.came(CRUST, n);
-        }
+        if self.pools.put(at, CRUST, n) { self.pools.run.came(CRUST, n); }
+        if let Some(c) = left && let Some(i) = self.pools.place(at) { self.pools.cells[i].under = Some((c.stuff, c.deep)); }
         n
     }
 
@@ -381,7 +398,7 @@ impl World {
     /// It comes to standing water. What is water, or mixes with it, is gone in it; what is hot goes hard on the bank; the rest
     /// stays out of it.
     fn flow_sinks(&mut self, at: u32, s: Stuff, much: f32) -> f32 {
-        if s == Stuff::Water || matches!(meet(s, Stuff::Water), Some((Meet::Foul, true))) { self.pools.run.went(s, much, Why::Sunk); return much; }
+        if s == Stuff::Water || gem_matter::laws::mixes_with_water(s) { self.pools.run.went(s, much, Why::Sunk); return much; }
         let Some((Meet::Set(into), true)) = meet(s, Stuff::Water) else { return 0. };
         let i = self.pools.place(at).expect("it is on its way");
         let c = self.pools.cells[i];

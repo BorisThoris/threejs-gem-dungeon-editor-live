@@ -13,7 +13,9 @@ pub(crate) mod grip;
 
 use bytemuck::{Pod, Zeroable};
 use gem_core::ether::Body;
-use gem_matter::{Figure, Part, Stuff, V, Zone, plan};
+use gem_core::tuning::contact::{ARM, END, GIVES, GUARD};
+use gem_matter::{Act, Figure, Part, R, Stuff, V, Zone, plan, smooth};
+use crate::camera::NEAR;
 use std::f32::consts::TAU;
 use std::sync::OnceLock;
 
@@ -35,6 +37,55 @@ pub(crate) struct Vertex {
     pub(super) depth: f32,
 }
 
+/// What is held is drawn at this part of its depth, which is in front of everything.
+const CLOSE: f32 = 0.02;
+/// Over how much of the edge, from the hand on, a blow goes from there to the depth the rules have.
+const ROOT: f32 = 0.2;
+/// How far from the eye an edge has to be before its depth is told, in tiles. The rules see nothing nearer either.
+const BEFORE: f32 = 0.1;
+
+/// A blow under way: `hand` is where its edge begins and `way` which way its end lies, `reach` how far it strikes, and `share` how
+/// much of the depth that has in the rules it is drawn with. With none of it the weapon lies over everything.
+#[derive(Clone, Copy)]
+pub(crate) struct Strike { hand: V, way: V, reach: f32, share: f32 }
+
+impl Strike {
+    /// The edge of a weapon in its grip, from the end that strikes in that stroke, as the rules have it in `gem_core::contact`.
+    pub(crate) fn of(f: Figure, act: Act, (at, turn): (V, R), length: f32, reach: f32, share: f32) -> Option<Strike> {
+        if share <= 0. { return None; }
+        let blade = if (f, act) == (Figure::ArmSpear, Act::Stir) { turn.2 * -1. } else { turn.2 };
+        let way = if (f, act) == (Figure::ArmPick, Act::Attack) { turn.0 } else { blade };
+        Some(Strike { hand: at + blade * (GUARD * length), way, reach, share })
+    }
+    /// The same in the world, where `place` puts a point of the hand's space and `go` turns a way in it.
+    pub(crate) fn placed(self, place: impl Fn(V) -> V, go: impl Fn(V) -> V) -> Strike { Strike { hand: place(self.hand), way: go(self.way), ..self } }
+
+    /// Draws an edge as far off as the rules have it touch somebody there, so that it goes into a body and not over it.
+    pub(crate) fn sink(self, mesh: &mut [Vertex], cam: &crate::camera::Camera) {
+        let [eye, right, up, ahead] = [cam.eye, cam.right, cam.up, cam.fwd].map(vector);
+        // So far to the right and up at one tile ahead, and how far ahead.
+        let seen = |p: V| { let d = p - eye; let z = d.dot(ahead).max(BEFORE); (d.dot(right) / z, d.dot(up) / z, z) };
+        let rank = |v: &Vertex| vector(v.at).dot(self.way.norm());
+        let far = mesh.iter().map(rank).fold(f32::MIN, f32::max) - END * self.way.len();
+        let end = mesh.iter().filter(|v| rank(v) >= far).fold((V::default(), 0.), |a, v| (a.0 + vector(v.at), a.1 + 1.));
+        if end.1 == 0. { return; }
+        let (hand, tip) = (seen(self.hand), seen(end.0 * (1. / end.1)));
+        let (x, y) = (tip.0 - hand.0, tip.1 - hand.1);
+        let long = (x * x + y * y).max(1e-4);
+        for v in mesh {
+            let (a, b, z) = seen(vector(v.at));
+            if z <= BEFORE { continue; }
+            let on = (((a - hand.0) * x + (b - hand.1) * y) / long).clamp(0., 1.);
+            // What lies behind something else of the weapon stays behind it: only the line itself is moved.
+            let line = 1. / ((1. - on) / hand.2 + on / tip.2);
+            let reaches = (ARM + (self.reach + GIVES - ARM) * on) / (1. + a * a + b * b).sqrt();
+            let shown = (reaches + z - line).max(NEAR);
+            let depth = (1. - NEAR / shown) / (1. - NEAR / z);
+            v.depth += (depth - v.depth) * self.share * smooth(0., ROOT, on);
+        }
+    }
+}
+
 fn array(v: V) -> [f32; 3] { [v.0, v.1, v.2] }
 fn vector(v: [f32; 3]) -> V { V(v[0], v[1], v[2]) }
 
@@ -44,7 +95,7 @@ fn face(out: &mut Vec<Vertex>, points: [V; 4], color: [f32; 4]) {
     let count = if (points[3] - points[0]).len() > 0.00001 { 6 } else { 3 };
     for &i in &indices[..count] {
         let p = array(points[i]);
-        out.push(Vertex { at: p, local: p, normal: array(n), color, depth: 0.02 });
+        out.push(Vertex { at: p, local: p, normal: array(n), color, depth: CLOSE });
     }
 }
 
@@ -323,7 +374,7 @@ fn steel_grain(figure: Figure, anchor: usize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gem_matter::{Act, hands, pose};
+    use gem_matter::{hands, pose};
 
     #[test]
     fn only_what_is_no_metal_is_dark() {
@@ -384,6 +435,73 @@ mod tests {
         assert_eq!(parry::catch(parry::RECOVER), (0., 0.));
     }
 
+    /// How far off something of that depth looks as if it were, straight ahead.
+    fn looks(v: &Vertex, cam: &crate::camera::Camera) -> f32 {
+        let z = (vector(v.at) - vector(cam.eye)).dot(vector(cam.fwd));
+        NEAR / (1. - v.depth * (1. - NEAR / z))
+    }
+
+    #[test]
+    fn a_blade_in_its_blow_is_as_deep_as_its_reach_and_the_hand_is_not() {
+        use crate::{camera::Camera, grains::Grains};
+        let mut cam = Camera::default();
+        (cam.fwd, cam.right, cam.up, cam.tan) = ([1., 0., 0.], [0., 1., 0.], [0., 0., 1.], (1., 9. / 16.));
+        for (f, act) in [(Figure::ArmSword, Act::Attack), (Figure::ArmSword, Act::Open), (Figure::ArmAxe, Act::Attack), (Figure::ArmMaul, Act::Attack)] {
+            for left in [false, true] { for reach in [1.4, 2.2] {
+                let u = hands::BLOW_LANDS;
+                let drawn = |share| {
+                    let mut out = Grains::default();
+                    out.strike = Strike::of(f, act, hands::grip(f, act, u), 1., reach, share);
+                    out.held_on(f, &Body::whole(f), act, u, V::default(), &cam, 0., 0., left);
+                    out.weapon_mesh
+                };
+                let (still, blow) = (drawn(0.), drawn(1.));
+                assert!(!blow.is_empty() && still.len() == blow.len());
+                assert!(still.iter().zip(&blow).all(|(a, b)| a.at == b.at && a.depth == CLOSE), "{f:?}: only the depth is another");
+                let long = |v: &Vertex| v.local[2];
+                // The grip and what is under it.
+                assert!(blow.iter().filter(|v| long(v) < 0.05).all(|v| v.depth < 0.1), "{f:?} {act:?}: the hand lies over everything");
+                let end = blow.iter().map(long).fold(0., f32::max);
+                let tip: Vec<_> = blow.iter().filter(|v| long(v) > end - 0.01).collect();
+                let far = tip.iter().map(|v| {
+                    let d = vector(v.at);
+                    looks(v, &cam) * d.len() / d.0
+                }).sum::<f32>() / tip.len() as f32;
+                assert!((far - reach - GIVES).abs() < 0.25, "{f:?} {act:?}, left {left}: the end is {far:.2} off and reaches {:.2}", reach + GIVES);
+            } }
+        }
+    }
+
+    #[test]
+    fn a_weapon_at_rest_is_never_hidden_by_a_wall() {
+        use crate::{camera::Camera, grains::Grains, hands::Hands};
+        use gem_core::{Act as Does, Input, Weapon, World, tuning::DT};
+        for weapon in [Weapon::Sword, Weapon::Maul] { for x in [6.2, 6.5] {
+            let mut w = World::lab_walls(5, gem_core::map::Biome::Stone, 1);
+            w.lab_stand(x, 8.5);
+            w.equip(weapon);
+            w.player.face = 0.;
+            let (mut hands, mut out, mut cam) = (Hands::default(), Grains::default(), Camera::default());
+            let (mut rests, mut blows) = (0, 0);
+            for i in 0..130 {
+                w.step(&Input { aim: Some(0.), attack: i == 65, ..Default::default() });
+                out.begin(DT, gem_core::inspect::Lens::Off);
+                cam.follow(&w, 0., gem_core::View::default(), 0., DT, false);
+                cam.tan = (1., 9. / 16.);
+                hands.hold(&w, &w.events, &cam, &mut out, (640., 360.), w.time, DT, false, false, None);
+                let room = w.weapon_clearance([true; 2]).into_iter().fold(f32::MAX, f32::min);
+                if i < 65 {
+                    rests += out.weapon_mesh.len();
+                    assert!(out.weapon_mesh.iter().all(|v| v.depth == CLOSE), "{weapon:?} at {x}: a weapon at rest has a depth of its own");
+                }
+                // Hard by a wall a blow stays in front of it as well.
+                blows += usize::from(w.player.act == Does::Attack);
+                for v in &out.weapon_mesh { assert!(looks(v, &cam) < room, "{weapon:?} at {x}: it is {:.2} deep and the wall {room:.2} off", looks(v, &cam)); }
+            }
+            assert!(rests > 0 && blows > 0, "{weapon:?} at {x}: {rests} places at rest, {blows} frames of a blow");
+        } }
+    }
+
     #[test]
     fn solid_weapons_use_the_grip_and_keep_the_arms_separate() {
         for (f, anchor, centre, hidden, mesh) in [
@@ -408,7 +526,7 @@ mod tests {
 
     #[test]
     fn loose_heavy_weapons_share_the_held_surface_with_world_depth() {
-        use gem_matter::{R, moves::{Grip, hold}};
+        use gem_matter::moves::{Grip, hold};
         for (f, anchor, centre, mesh) in [
             (Figure::WGreatsword, BLADE_PART, BLADE_CENTRE, greatsword()),
             (Figure::WMaul, MAUL_HEAD, MAUL_CENTRE, maul()),
