@@ -218,6 +218,8 @@ fn the_wardens_count_can_be_read() {
 fn what_is_said_in_the_middle_reads_over_a_white_wall_and_one_at_a_time() {
     let (atlas, _) = stage::atlas();
     let run = Lesson::Press(crate::Bind::Sprint);
+    // Staged once: they take longer than all that is asked of them.
+    let others: Vec<_> = stage::scenes().into_iter().filter_map(|s| s.world).collect();
     for (w, h) in SIZES { for high in [false, true] { for (what, lesson) in [("notice", None), ("lesson", Some(Lesson::Armour)), ("urgent", Some(run)), ("arena", Some(run)), ("boss", Some(run))] {
         let mut sc = scene("hud");
         sc.settings.high_contrast = high;
@@ -227,7 +229,7 @@ fn what_is_said_in_the_middle_reads_over_a_white_wall_and_one_at_a_time() {
         let world = sc.world.as_mut().unwrap();
         world.prompt = None;
         (world.notice, world.notice_at) = (if matches!(what, "notice" | "urgent") { "Narration goes here." } else { "" }.into(), world.time - 1.);
-        for other in stage::scenes().into_iter().filter_map(|s| s.world) {
+        for other in &others {
             if what == "arena" && let Some(a) = &other.arena { world.arena = Some(a.clone()); }
             if what == "boss" && let Some(b) = &other.boss { world.boss = Some(b.clone()); }
         }
