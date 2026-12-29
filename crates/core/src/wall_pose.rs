@@ -1138,7 +1138,7 @@ mod tests {
         let mut thing = 0;
         let crated = asks("a crate", &mut |w| thing = w.lab_rest(ThingKind::Crate, 10.2, 6.5));
         assert!(asks("a crate with no grains", &mut |w| w.lab_lacks(thing, |_| true)) != crated);
-        asks("a deck", &mut |w| w.floor.lay_deck(wall, 1., gem_matter::Stuff::Wood, 1));
+        asks("a deck", &mut |w| { w.floor.lay_deck(wall, 1., gem_matter::Stuff::Wood, 1); });
         asks("a low roof", &mut |w| w.floor.ceil[wall] = 0.7);
         asks("high ground", &mut |w| w.floor.ground[wall] = 0.3);
         asks("a wall again", &mut |w| w.floor.tiles[wall] = crate::map::Tile::Wall);
