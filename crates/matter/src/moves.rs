@@ -258,8 +258,10 @@ pub enum Wrist {
     /// It is drawn as it was posed, with the forearm in its own cuff.
     Set,
 }
-/// How far a wrist goes sideways, as the sine of it, and up or down, as the cosine and the sine: some thirty degrees and fifty-five.
-const WRIST_SIDE: f32 = 0.52;
+/// How far from square to the haft the forearm may lie, as the sine of it: the haft crosses the palm aslant by some twenty-five
+/// degrees, and the wrist gives as much again. And how far it goes
+/// up or down, as the cosine and the sine: some fifty-five.
+const WRIST_SIDE: f32 = 0.74;
 const WRIST_BEND: (f32, f32) = (0.58, 0.81);
 
 /// How far an elbow closes, as cosine and sine: a hundred and twenty degrees from straight.
@@ -292,7 +294,7 @@ fn view_joints(side: usize, Part { at: palm, turn }: Part, wrist: Wrist, cuff: P
         let level = to - turn.2 * sideways;
         // When the haft itself points to the elbow there is no side to turn to: for that moment the wrist gives more, or the
         // elbow would leap from one side to the other.
-        let gives = 1. - (1. - WRIST_SIDE) * smooth(0., 0.5, level.len());
+        let gives = 1. - (1. - WRIST_SIDE) * smooth(0., 0.3, level.len());
         let sideways = sideways.clamp(-gives, gives);
         let mut level = level.norm();
         let heel = turn.0 * -1.;

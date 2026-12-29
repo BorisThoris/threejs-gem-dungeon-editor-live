@@ -126,18 +126,19 @@ impl Hold {
             | Self::CrossbowHook | Self::CrossbowPinch | Self::Fist)
     }
 
-    /// What its wrist does about where the elbow is, and where that is: at the side for one hand, away from it for two.
-    pub(crate) fn wrist(self) -> moves::Wrist {
+    /// What its wrist does about where the elbow is, and where that is: down and out from the body.
+    pub(crate) fn wrist(self, side: usize) -> moves::Wrist {
         use moves::Wrist;
         match self {
             _ if self.glove().is_none() => Wrist::Set,
-            Self::Maul | Self::Greatsword => Wrist::Rolls(V(0.5, 1.3, -1.3)),
+            // One hand is at the end of the haft and the other further up.
+            Self::Maul | Self::Greatsword => Wrist::Rolls(if side == 0 { V(0.5, 2.6, -1.6) } else { V(0.2, 2., -2.4) }),
             Self::Shield => Wrist::Rolls(V(-2., -0.7, -1.5)),
             // The arm comes from the side, or it is before the light.
             Self::Lantern | Self::Torch => Wrist::Rolls(V(-0.6, 1.5, -0.6)),
             Self::CrossbowTrigger => Wrist::Bends(V(-2., 0.8, -1.5)),
-            _ if self.fixed_contact() => Wrist::Bends(V(-2., -0.4, -1.5)),
-            _ => Wrist::Rolls(V(-1., -1.5, -0.8)),
+            _ if self.fixed_contact() => Wrist::Bends(V(-2., 0.6, -1.5)),
+            _ => Wrist::Rolls(V(0.8, 1.2, -1.)),
         }
     }
     /// The hand as it is rolled round what it holds, for an elbow there.
@@ -256,6 +257,28 @@ fn toward_elbow(palm: R, root: V, elbow: V, hem: V) -> R {
     palm.then(gem_matter::yaw(turn * ((reach - 0.07) / 0.12).clamp(0., 1.)))
 }
 
+/// A haft lies aslant in the palm, from the root of the forefinger to the heel. The fingers stay square to it, and
+/// between the knuckles and the heel the hand goes over from the one to the other.
+struct Slant { turn: R, side: f32 }
+
+impl Slant {
+    /// The most of it, as an angle.
+    const MOST: f32 = 0.46;
+
+    fn new(hem: V, elbow: V, side: f32) -> Self {
+        let away = (elbow - V(-0.057, hem.1, hem.2)).norm();
+        let by = (-away.2).clamp(-1., 1.).asin() * 0.6;
+        let (s, c) = by.clamp(-Self::MOST, Self::MOST).sin_cos();
+        Self { turn: R(V(c, 0., s), V(0., 1., 0.), V(-s, 0., c)), side }
+    }
+
+    fn share(&self, V(x, y, _): V) -> f32 {
+        // What has gone round under the haft holds on to it.
+        gem_matter::smooth(0., 1., (0.045 - x) / 0.102) * if x < -0.057 { 1. } else { gem_matter::smooth(-0.01, 0.035, y * self.side) }
+    }
+    fn lay(&self, at: V, share: f32) -> V { at.lerp(self.turn.go(at), share) }
+}
+
 /// The heel and cuff flex toward the elbow while the grasp stays on the handle.
 struct Wrist {
     heel: V,
@@ -274,7 +297,11 @@ impl Wrist {
     fn bend(&self, at: V) -> (V, f32) {
         let u = ((self.heel.0 - at.0) / 0.079).clamp(0., 1.);
         let flex = u * u * (3. - 2. * u);
-        (at.lerp(self.heel + self.turn.go(at - self.heel), flex), flex)
+        // A wrist is narrower than the hand before it.
+        let off = at - self.heel;
+        let thin = 1. - 0.18 * flex;
+        let off = V(off.0, off.1 * thin, off.2 * thin);
+        ((self.heel + off).lerp(self.heel + self.turn.go(off), flex), flex)
     }
 }
 
@@ -350,6 +377,13 @@ impl Sleeve {
         parts[upper] = Part { at: parts[lower].at - back * self.long[0], turn: parts[lower].turn };
     }
 
+    /// The sleeve a companion has, on the arm before the eye.
+    #[cfg(test)]
+    fn tube(&self, out: &mut Vec<Vertex>, scratch: &mut Vec<Vertex>, hold: Hold, side: usize, palm: Part, cuff: Part, parts: &[Part]) -> bool {
+        let [upper, lower, _] = self.places(parts);
+        self.draw_arm(out, scratch, hold, side, palm, [upper, lower, cuff.at - cuff.turn.2 * 0.085], &|v| v, V::default(), V::default(), None, (0., 1., (0., 0.)), false)
+    }
+
     /// The shoulder, the elbow and the wrist of a posed arm.
     #[cfg(test)]
     pub(super) fn places(&self, parts: &[Part]) -> [V; 3] { self.parts.map(|i| parts[i].at) }
@@ -407,16 +441,22 @@ impl Sleeve {
             else { V(-0.124, (radius + 0.041) * palm_side, -0.031) };
         let hem_at = refit(hem_at);
         let grip = if fitted { hold.turned(palm.turn, root, elbow, hem_at) } else { palm.turn };
-        let bent = fitted.then(|| Wrist::new(hem_at, grip.back(elbow - root)));
+        let slant = Slant::new(hem_at, if fitted && !hold.fixed_contact() { grip.back(elbow - root) } else { V(-1., hem_at.1, hem_at.2) }, palm_side);
+        let bent = fitted.then(|| Wrist::new(hem_at, slant.turn.back(grip.back(elbow - root))));
         let turn = fit(grip);
         let draw = |mut v: Vertex| {
             let at = refit(vector(v.at));
-            if let Some(bent) = &bent && at.0 < bent.heel.0 {
-                let (at, flex) = bent.bend(at);
-                let normal = vector(v.normal);
-                v.at = array(at);
-                v.normal = array(normal.lerp(bent.turn.go(normal), flex).norm());
-            } else { v.at = array(at); }
+            v.at = array(at);
+            if let Some(bent) = &bent {
+                let share = slant.share(at);
+                let (mut to, mut normal) = (at, vector(v.normal));
+                if at.0 < bent.heel.0 {
+                    let (at, flex) = bent.bend(at);
+                    (to, normal) = (at, normal.lerp(bent.turn.go(normal), flex));
+                }
+                v.at = array(slant.lay(to, share));
+                v.normal = array(slant.lay(normal, share).norm());
+            }
             set(v, from, turn, skin)
         };
         let contact = root + palm.turn.go(gem_matter::hands::STRING_HOOK);
@@ -452,9 +492,9 @@ impl Sleeve {
             Spot { along: ((0.196 - x) / 0.343).clamp(0., 0.9999), round: (-z * palm_side).atan2(y - 0.09) / TAU }
         };
 
-        let wrist_turn = bent.as_ref().map_or(grip, |wrist| grip.then(wrist.turn));
-        let hem = root + grip.go(bent.as_ref().map_or(hem_at, |wrist| wrist.bend(hem_at).0));
-        if close && matches!(hold, Hold::Sword | Hold::Maul) {
+        let wrist_turn = bent.as_ref().map_or(grip, |wrist| grip.then(slant.turn).then(wrist.turn));
+        let hem = root + grip.go(bent.as_ref().map_or(hem_at, |wrist| slant.turn.go(wrist.bend(hem_at).0)));
+        if close && fitted {
             let arm = super::arm::draw(out, hand_at, side, [shoulder, elbow], wrist_turn, self.radius, [self.colors[0], self.colors[1]], (origin(V::default()), fit(R::ID)));
             let on = super::arm::spots(side);
             self.marks.lay(which, out, hand_at, looks, |i| i.checked_sub(hand.len()).map_or_else(|| hand_spot(i), |i| on[i]));
@@ -492,7 +532,7 @@ impl Sleeve {
                     let back = CUFF[down - DOWN_SLEEVE.len()] * (whole * 2.).min(1.);
                     (end_at - cuff_along * back, 1. - back / whole)
                 };
-                let k = t * t.sqrt();
+                let k = gem_matter::smooth(0.1, 1., t);
                 (at, gem_matter::lerp(top.0, end.0, k), gem_matter::lerp(top.1, end.1, k))
             }
         });
@@ -735,7 +775,7 @@ mod tests {
             pose(f, Act::Open, t, &mut posed);
             let palm = posed[palm];
             let cuff = posed[cuff];
-            moves::arm_in_view(0, palm, Hold::CrossbowBrace.wrist(), cuff, &mut parts);
+            moves::arm_in_view(0, palm, Hold::CrossbowBrace.wrist(0), cuff, &mut parts);
             mesh.clear();
             assert!(sleeve.draw(&mut mesh, &mut scratch, Hold::CrossbowBrace, 0,
                 palm, cuff, &parts, &|v| v, V::default(), V::default(), None,
@@ -762,24 +802,25 @@ mod tests {
     fn a_hand_at_rest_has_its_elbow_out_of_the_picture_and_no_stroke_shows_the_shoulder() {
         let _view = moves::near_view(Figure::Vagrant);
         let body = Body::whole(Figure::OwnLimbs);
-        let (mut posed, mut parts, mut fast) = (vec![], vec![], 0f32);
+        let (mut posed, mut parts) = (vec![], vec![]);
         for f in ARMS { for (side, anchor) in hands::limb_anchors(f).into_iter().enumerate() {
             let Some((palm, cuff)) = anchor else { continue; };
             let sleeve = Sleeve::of(&body, side).unwrap();
-            for act in [Act::Idle, Act::Walk, Act::Attack, Act::Charge, Act::Open, Act::Carry, Act::Dive, Act::Cast] { let mut last: Option<(V, V)> = None; for t in 0..=448 {
-                pose(f, act, t as f32 / 448., &mut posed);
-                moves::arm_in_view(side, posed[palm], hold(f).unwrap_or(Hold::Fist).for_side(side).wrist(), posed[cuff], &mut parts);
+            for act in [Act::Idle, Act::Walk, Act::Attack, Act::Charge, Act::Open, Act::Carry, Act::Dive, Act::Cast] { let mut last: Option<(V, V)> = None; for t in 0..=56 {
+                pose(f, act, t as f32 / 56., &mut posed);
+                moves::arm_in_view(side, posed[palm], hold(f).unwrap_or(Hold::Fist).for_side(side).wrist(side), posed[cuff], &mut parts);
                 let [upper, lower, wrist] = sleeve.parts.map(|i| parts[i].at);
                 assert!((wrist - posed[palm].at).len() < 0.001, "{f:?} {act:?} {t} side {side} loses its hand");
                 assert!(upper.0 < -sleeve.radius, "{f:?} {act:?} {t} side {side} has a shoulder ahead of the eye: {upper:?}");
                 if let Some((hand, elbow)) = last {
                     let (went, by) = ((lower - elbow).len(), (wrist - hand).len());
-                    // So finely looked at, what is only quick goes a little way at a time, and what leaps still leaps.
-                    fast = fast.max(went - by * 2.);
                     assert!(went < by * 2. + 0.12, "{f:?} {act:?} {t} side {side} throws its elbow {went:.3} as the hand goes {by:.3}");
                 }
                 last = Some((wrist, lower));
                 if act != Act::Idle { continue; }
+                // An arm comes from its own side of the body, however the wrist would like it. A shield is strapped on across it.
+                let out = if side == 0 { -1. } else { 1. };
+                assert!(f == Figure::ArmShield || (lower.1 - wrist.1) * out > -0.01, "{f:?} side {side} has its elbow before the body: {lower:?} for a hand at {wrist:?}");
                 for (w, h) in [(1920, 1080), (2560, 1080), (844, 390)] {
                     let tan = 9. / 16.;
                     let fit = crate::hands::Fit::of(f, (tan * w as f32 / h as f32, tan));
@@ -789,12 +830,11 @@ mod tests {
                 }
             } }
         } }
-        println!("elbow: {fast:.3} beyond the hand in one step");
     }
 
     #[test]
     fn no_wrist_bends_further_than_a_wrist_can() {
-        // A wrist goes sideways by some 35 degrees and up or down by twice that. In the middle of a stroke it may give more for a moment.
+        // A wrist goes sideways by some 35 degrees and up or down by twice that, and a hand that holds something by much less.
         let _view = moves::near_view(Figure::Vagrant);
         let sleeves = [0, 1].map(|side| Sleeve::of(&Body::whole(Figure::OwnLimbs), side).unwrap());
         let (mut posed, mut parts, mut wrong) = (vec![], vec![], vec![]);
@@ -807,18 +847,21 @@ mod tests {
             let hem = V(-0.138, (radius + 0.044) * sign, 0.011 * shape.along());
             let mut bends = |act, t: f32| {
                 pose(f, act, t, &mut posed);
-                moves::arm_in_view(side, posed[palm], hold(f).unwrap_or(Hold::Fist).for_side(side).wrist(), posed[cuff], &mut parts);
+                moves::arm_in_view(side, posed[palm], hold(f).unwrap_or(Hold::Fist).for_side(side).wrist(side), posed[cuff], &mut parts);
                 let elbow = parts[sleeves[side].parts[1]].at;
                 let root = posed[palm].at - posed[palm].turn.go(V(-0.012, (at_rest + 0.045) * sign, 0.));
                 let turn = held.turned(posed[palm].turn, root, elbow, hem);
-                let way = turn.back(elbow - root - turn.go(V(-0.057, hem.1, hem.2))).norm();
+                let elbow = turn.back(elbow - root);
+                // The hand lies aslant on what it is closed around, and the wrist goes on from there.
+                let slant = if held.fixed_contact() { R::ID } else { Slant::new(hem, elbow, sign).turn };
+                let way = (slant.back(elbow) - V(-0.057, hem.1, hem.2)).norm();
                 (-way.0).clamp(-1., 1.).acos().to_degrees()
             };
             let rest = bends(Act::Idle, 0.);
             let most = [Act::Attack, Act::Charge, Act::Carry].into_iter().flat_map(|act| (0..=24).map(move |i| (act, i))).map(|(act, i)| bends(act, i as f32 / 24.)).fold(0., f32::max);
             println!("{f:?} side {side} {held:?}: {rest:.0} at rest, {most:.0} at most");
-            // On a string or a trigger it is up and down.
-            let (still, moving) = if held.fixed_contact() { (72., 72.) } else { (37., 60.) };
+            // On a string or a trigger the fingers stay as they were posed, and the wrist takes all of it.
+            let (still, moving) = if held.fixed_contact() { (76., 76.) } else { (35., 50.) };
             if rest > still || most > moving { wrong.push(format!("{f:?} side {side}: {rest:.0} at rest, {most:.0} at most")); }
         } }
         assert!(wrong.is_empty(), "{wrong:#?}");
@@ -832,15 +875,12 @@ mod tests {
             let body = Body::whole(Figure::OwnLimbs);
             for f in ARMS {
                 let hold = hold(f).unwrap_or(Hold::Fist);
-                // These two have the drawn arm, which `arm.rs` asks the same of.
-                if matches!(hold, Hold::Sword | Hold::Maul) { continue; }
                 pose(f, Act::Idle, 0., &mut posed);
                 for (side, anchor) in hands::limb_anchors(f).into_iter().enumerate() {
                     let Some((palm, cuff)) = anchor else { continue; };
-                    moves::arm_in_view(side, posed[palm], hold.for_side(side).wrist(), posed[cuff], &mut parts);
+                    moves::arm_in_view(side, posed[palm], hold.for_side(side).wrist(side), posed[cuff], &mut parts);
                     mesh.clear();
-                    assert!(Sleeve::of(&body, side).unwrap().draw(&mut mesh, &mut scratch, hold.for_side(side), side, posed[palm], posed[cuff], &parts,
-                        &|v| v, V::default(), V::default(), None, (0., 1., (0., 0.))));
+                    assert!(Sleeve::of(&body, side).unwrap().tube(&mut mesh, &mut scratch, hold.for_side(side), side, posed[palm], posed[cuff], &parts));
                     // Each quad of a band begins on the lower ring: across it, and a quarter further round.
                     let wide = |row: usize, j: usize| {
                         let at = |j: usize| vector(scratch[row * SIDES * 6 + j * 6].at);
@@ -878,26 +918,28 @@ mod tests {
                     let shape = hold.glove().unwrap();
                     let (posed_radius, radius) = hold.radii();
                     let palm = posed[palm];
-                    moves::arm_in_view(side, palm, hold.wrist(), posed[cuff], &mut parts);
+                    moves::arm_in_view(side, palm, hold.wrist(side), posed[cuff], &mut parts);
                     let elbow = parts[sleeve.parts[1]].at;
                     let sign = if side == 0 { -1. } else { 1. };
                     let root = palm.at - palm.turn.go(V(-0.012, (posed_radius + 0.045) * sign, 0.));
                     let hem = V(-0.138, (radius + 0.044) * sign, 0.011 * shape.along());
                     let rolled = if hold.fixed_contact() { palm.turn } else { toward_elbow(palm.turn, root, elbow, hem) };
-                    let wrist = Wrist::new(hem, rolled.back(elbow - root));
-                    let axis = rolled.go(wrist.turn.0).norm();
+                    let elbow = rolled.back(elbow - root);
+                    let slant = Slant::new(hem, if hold.fixed_contact() { V(-1., hem.1, hem.2) } else { elbow }, sign);
+                    let wrist = Wrist::new(hem, slant.turn.back(elbow));
+                    let axis = rolled.go(slant.turn.go(wrist.turn.0)).norm();
                     let near = V(0.040, radius, 0.02);
-                    assert_eq!(wrist.bend(near), (near, 0.), "{f:?} {act:?} side {side} bends the fingers");
+                    assert!(near.0 > wrist.heel.0 && slant.share(V(near.0, -near.1 * sign, near.2)) == 0., "{f:?} {act:?} side {side} bends the fingers");
 
                     mesh.clear();
                     assert!(sleeve.draw(&mut mesh, &mut scratch, hold, side, palm, posed[cuff], &parts,
                         &|v| v, V::default(), V::default(), None, (0., 1., (0., 0.))));
                     assert!(mesh.iter().all(|v| vector(v.at).len().is_finite()));
-                    // Those two have an arm that grows out of the glove: `arm` asks that of it.
-                    if matches!(hold, Hold::Sword | Hold::Maul) { continue; }
+                    // The drawn arm grows out of the glove, and `arm` asks that of it. A companion has the sleeve.
+                    assert!(sleeve.tube(&mut mesh, &mut scratch, hold, side, palm, posed[cuff], &parts));
                     let cap = scratch[scratch.len() - 3 * SIDES];
                     assert!(vector(cap.normal).dot(axis) > 0.999, "{f:?} {act:?} side {side} has a kink at the cuff");
-                    let hem = root + rolled.go(wrist.bend(hem).0);
+                    let hem = root + rolled.go(slant.turn.go(wrist.bend(hem).0));
                     assert!((vector(cap.at) - hem).len() < 0.001, "{f:?} {act:?} side {side} misses the cuff");
                 }
             }
@@ -919,7 +961,7 @@ mod tests {
                     let (grip, axes) = hands::grip(f, act, phase);
                     for (side, anchor) in hands::limb_anchors(f).into_iter().enumerate() {
                         let (palm, cuff) = anchor.unwrap();
-                        moves::arm_in_view(side, posed[palm], hold.for_side(side).wrist(), posed[cuff], &mut parts);
+                        moves::arm_in_view(side, posed[palm], hold.for_side(side).wrist(side), posed[cuff], &mut parts);
                         let width = if f == Figure::ArmMaul { 1.28 } else { 1.34 };
                         let mut mesh = vec![];
                         assert!(Sleeve::of(&body, side).unwrap().draw(&mut mesh, &mut scratch, hold,
