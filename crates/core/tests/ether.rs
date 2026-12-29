@@ -494,7 +494,8 @@ fn whatever_can_be_cut_can_be_finished() {
     }
 }
 
-/// How far the quickest grain of a body moves in one step, the walking of the whole left out.
+/// How far the quickest grain of a body moves in one step, the walking of the whole left out, and its turning about as far as the
+/// body went along with that: a wall can hold back somebody whose feet turn. And whoever wants to walk is not stuck fast in every bone.
 #[test]
 fn a_body_does_not_jump_from_one_pose_to_another() {
     let mut w = stage(5.);
@@ -505,7 +506,8 @@ fn a_body_does_not_jump_from_one_pose_to_another() {
     turn_away(&mut w);
     let p = gem_matter::plan(gem_matter::Figure::Warden);
     let (mut was, mut now, mut spare) = (vec![], vec![], [vec![], vec![]]);
-    let (mut worst, mut stops) = (0f32, 0);
+    let (mut worst, mut stops, mut faced, mut fast, mut longest) = (0f32, 0, 0f32, 0, 0);
+    let mut bones: Vec<gem_matter::V> = vec![];
     for k in 0..60 * 90 {
         // Struck twice while reeling, to see it start again.
         if k % 900 == 200 || k % 900 == 215 { w.player.lives = 9; let m = &mut w.mobs[0]; m.reel(1.); }
@@ -518,12 +520,26 @@ fn a_body_does_not_jump_from_one_pose_to_another() {
         stops += (moving && !w.mobs[0].moving) as u32;
         let m = &w.mobs[0];
         m.stand(1., &mut now, &mut spare);
-        let back = gem_matter::yaw(-m.face);
-        for q in &mut now { let at = back.go(q.at - gem_matter::V(m.x, m.y, m.h)); *q = gem_matter::Part { at, turn: back.then(q.turn) }; }
-        if !was.is_empty() { for s in p.slots.iter().step_by(37) { let (a, b): (&gem_matter::Part, &gem_matter::Part) = (&was[s.part as usize], &now[s.part as usize]); let far = (a.put(s.at) - b.put(s.at)).len(); if m.mode == Mode::Attack || m.mode == Mode::Windup { continue; } worst = worst.max(far); } }
+        for q in &mut now { q.at = q.at - gem_matter::V(m.x, m.y, m.h); }
+        if !was.is_empty() && m.mode != Mode::Attack && m.mode != Mode::Windup {
+            let turned = (m.face - faced).sin().atan2((m.face - faced).cos());
+            // All of the way its feet turned, some of it, or none.
+            let far = (0..=10).map(|share| {
+                let along = gem_matter::yaw(turned * share as f32 / 10.);
+                p.slots.iter().step_by(37).map(|s| { let (a, b): (&gem_matter::Part, &gem_matter::Part) = (&was[s.part as usize], &now[s.part as usize]); (along.go(a.put(s.at)) - b.put(s.at)).len() }).fold(0f32, f32::max)
+            }).fold(f32::MAX, f32::min);
+            worst = worst.max(far);
+        }
+        faced = m.face;
         std::mem::swap(&mut was, &mut now);
+        let at: Vec<gem_matter::V> = m.limp.iter().flat_map(|l| &l.limbs).map(|l| l.at).collect();
+        let walks = matches!(m.mode, Mode::Wander | Mode::Seek | Mode::Chase | Mode::Flee);
+        fast = if walks && !at.is_empty() && at.len() == bones.len() && at.iter().zip(&bones).all(|(a, b)| (*a - *b).len() < 0.001) { fast + 1 } else { 0 };
+        longest = longest.max(fast);
+        bones = at;
     }
     assert!(stops > 1, "{stops}");
+    assert!(longest < 60 * 2, "it wants to walk, and no bone of it moved for {longest} steps");
     // The swiftest may cross two and a half tiles, at the end of a cleaver, in the time one pose has to become another.
     assert!(worst < 0.45, "{worst} in one step");
 }
