@@ -419,7 +419,7 @@ pub(super) fn rim(side: usize) -> &'static [usize] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::grip::{Hold, Sleeve, hold};
+    use super::super::grip::{away, Hold, Sleeve, hold};
     use gem_core::ether::Body;
     use gem_matter::{Act, Figure, hands, moves, pose};
 
@@ -435,7 +435,7 @@ mod tests {
         let (palm, cuff) = hands::limb_anchors(f)[side]?;
         let (mut posed, mut parts, mut scratch, mut mesh) = (vec![], vec![], vec![], vec![]);
         pose(f, act, t, &mut posed);
-        moves::arm_in_view(side, posed[palm], hold.wrist(side), posed[cuff], &mut parts);
+        moves::arm_in_view(side, posed[palm], hold.wrist(side, away(f, side, posed[palm])), posed[cuff], &mut parts);
         let sleeve = Sleeve::of(&Body::whole(Figure::OwnLimbs), side).unwrap();
         assert!(sleeve.draw(&mut mesh, &mut scratch, hold, side, posed[palm], posed[cuff], &parts,
             &|v| v, V::default(), V::default(), None, (0., 1., (0., 0.))));
@@ -516,7 +516,7 @@ mod tests {
                 let sleeve = Sleeve::of(&Body::whole(Figure::OwnLimbs), side).unwrap();
                 for (act, i) in STROKES.into_iter().chain([Act::Idle, Act::Walk, Act::Cast]).flat_map(|act| (0..=120).map(move |i| (act, i))) {
                     pose(f, act, i as f32 / 120., &mut posed);
-                    moves::arm_in_view(side, posed[palm], hold(f).unwrap().wrist(side), posed[cuff], &mut parts);
+                    moves::arm_in_view(side, posed[palm], hold(f).unwrap().wrist(side, away(f, side, posed[palm])), posed[cuff], &mut parts);
                     let [shoulder, elbow, wrist] = sleeve.places(&parts);
                     let (lower, upper) = (elbow - wrist, shoulder - elbow);
                     most = most.max(lower.cross(upper).len().atan2(lower.dot(upper)));
