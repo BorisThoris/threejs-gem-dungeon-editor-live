@@ -185,8 +185,8 @@ fn the_cold_would_have_stopped_it() {
     assert_eq!(d.end.fate.help, [Help::Still]);
     d.helps(0.4, 0.5, |w, k| Input { power: k == 0, ..still(w) }, still);
     // Of no use against whoever stands beside it.
-    comes(&mut w, MobKind::Bonehand, 6., 9.5, false);
-    comes(&mut w, MobKind::Bonehand, 13., 9.5, false);
+    comes(&mut w, MobKind::Bonehand, 7., 9.5, false);
+    comes(&mut w, MobKind::Bonehand, 12., 9.5, false);
     let d = dies(w, still).end;
     assert!(d.mobs.iter().filter(|m| (m.x - ME.0).hypot(m.y - ME.1) < 3.).count() > 1 && d.fate.help.is_empty(), "{:?}", d.fate.help);
 }

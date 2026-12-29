@@ -33,13 +33,14 @@ fn real_worlds_stay_the_same_and_a_late_one_is_made_the_same() {
     r.run(10., &mut give);
     for m in &r.all { assert!(!parted(&m.told), "{} {:?}", m.n, m.told); }
     let w: &mut World = r.all[1].world.as_mut().unwrap().world_mut(0).unwrap();
+    // A wall can put somebody back who is only moved.
     w.player.x += 0.01;
+    w.player.ether += 0.01;
     assert!(r.until(10., &mut give, |r| r.all[0].was_told(&Told::Mended(1))), "{:?}", r.all[0].told);
     assert!(r.all[1].told.iter().any(|t| matches!(t, Told::Parted { parts, .. } if parts.contains(&"player"))), "it says what was different: {:?}", r.all[1].told);
     r.run(5., &mut give);
     // To the same step, and then all of it.
-    let most = r.all.iter().map(|m| m.s.at()).max().unwrap();
-    while r.all.iter().any(|m| m.s.at() < most) { r.now += 1.; for m in &mut r.all { if m.s.at() < most { m.runs(r.now, &mut give); } else { m.due = r.now; } } }
+    r.level(&mut give);
     let host = sums(&r.all[0]);
     for m in &r.all[1..] { assert_eq!(sums(m), host); }
     let w = r.all[0].world.as_ref().unwrap();

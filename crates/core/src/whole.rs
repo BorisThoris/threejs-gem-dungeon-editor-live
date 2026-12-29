@@ -512,8 +512,9 @@ mod tests {
         crate::writing::letters(&miniz_oxide::deflate::compress_to_vec(&out.0, 1))
     }
 
-    /// Nobody was on the way anywhere by a push of their own in a save of that age.
+    /// Nobody was on the way anywhere by a push of their own in a save of that age, and no body knew what `unseen` takes from it.
     fn without_drive(w: &mut World) {
+        super::version_tests::unseen(w);
         for m in &mut w.mobs { m.drive = (0., 0.); }
         for l in &mut w.asleep.0 { for m in &mut std::sync::Arc::make_mut(l).mobs { m.drive = (0., 0.); } }
     }
@@ -557,6 +558,7 @@ mod tests {
         w.lab_under();
         for _ in 0..220 { w.step(&Input::default()); }
         w.finish_ahead();
+        super::version_tests::unseen(&mut w);
         let now = w.save_exact();
         let words: Vec<_> = now.trim_end().splitn(6, ' ').collect();
         assert_eq!(words[0], "gem3");
@@ -699,8 +701,8 @@ mod version_tests {
     }
     /// Without the lumps of any of these, and as `without_ends` has them.
     fn without_clump(out: &mut Out, field: &str, mobs: &[Mob]) { without_ends(out, field, mobs, |m| { let mut last = Out::default(); m.clump.put(&mut last); last.0.len() }); }
-    /// The rows of a mob list, each without so many bytes at its end, nor the side it goes round by. What lies there dead has bones too, and
-    /// goes without that side as well.
+    /// The rows of a mob list, each without so many bytes at its end, nor the side it goes round by and how its limbs were
+    /// seen. What lies there dead has bones too, and goes without those as well.
     fn without_ends(out: &mut Out, field: &str, mobs: &[Mob], tail: impl Fn(&Mob) -> usize) {
         puts_rows(out, field, mobs.iter().map(|m| Row::of(m, tail(m))).collect());
         let lost = if field == "World.mobs" { "World.lost" } else { "Lifted.lost" };
@@ -728,7 +730,11 @@ mod version_tests {
             let mut row = Out(vec![], Some(vec![]));
             value.put(&mut row);
             row.0.truncate(row.0.len() - less);
-            if let Some((at, _)) = row.1.unwrap().iter().find(|m| m.1 == "Limp.round") { row.0.drain(*at..at + size_of::<f32>()); }
+            let marks = row.1.unwrap();
+            if let Some(k) = marks.iter().position(|m| m.1 == "Limp.round") {
+                let end = marks.iter().skip(k).find(|m| !m.1.starts_with("Limp.")).map_or(row.0.len(), |m| m.0.smaller(row.0.len()));
+                row.0.drain(marks[k].0..end);
+            }
             Row(row.0)
         }
     }
@@ -736,6 +742,12 @@ mod version_tests {
         fn put(&self, out: &mut Out) { out.0.extend(&self.0); }
         fn get(_: &mut In) -> Option<Self> { unreachable!() }
         fn shape(_: &mut Shape) { unreachable!() }
+    }
+    /// No body in a save of that age knew the side it goes round by, or how its limbs were seen.
+    pub(super) fn unseen(w: &mut World) {
+        let clear = |mobs: &mut [Mob]| for l in mobs.iter_mut().filter_map(|m| m.limp.as_mut()) { l.round = 0.; l.seen.clear(); };
+        clear(&mut w.mobs);
+        for l in &mut w.asleep.0 { clear(&mut std::sync::Arc::make_mut(l).mobs); }
     }
     /// These in the place of the list that is there.
     fn puts_rows(out: &mut Out, field: &str, rows: Vec<Row>) {
@@ -780,6 +792,7 @@ mod version_tests {
         for _ in 0..12 { w.step(&Input::default()); }
         w.finish_ahead();
         w.player.lives -= 1;
+        unseen(&mut w);
         let sleeping = &w.asleep.0[0];
         assert!([&w.smoke, &sleeping.smoke].iter().all(|s| s.any && s.others));
         let written = |put: &dyn Fn(&mut Out), field: &str, mobs: &[Mob]| {
@@ -814,6 +827,7 @@ mod version_tests {
         let mut w = World::new(7, Delver::Vagrant);
         for _ in 0..12 { w.step(&Input::default()); }
         w.player.lives -= 1;
+        unseen(&mut w);
         let mut out = Out(vec![], Some(vec![]));
         w.put(&mut out);
         without_clump(&mut out, "World.mobs", &w.mobs);
@@ -841,9 +855,11 @@ mod version_tests {
         let mut pose = vec![];
         m.stand(1., &mut pose, &mut Default::default());
         m.limp = crate::tumble::Limp::of(m.figure(), &m.body, &pose, V::default()).map(Box::new);
-        m.limp.as_mut().expect("a rat has bones").round = -1.;
+        let limp = m.limp.as_mut().expect("a rat has bones");
+        limp.round = -1.;
+        limp.seen = vec![V(0.5, 0., 0.); limp.limbs.len()];
         let now = World::resume(&w.save_exact()).expect("the current exact save");
-        assert!(w.save_differs(&now).is_none() && now.mobs.iter().any(|m| m.clump.is_some()) && now.mobs.iter().any(|m| m.limp.as_ref().is_some_and(|l| l.round == -1.)));
+        assert!(w.save_differs(&now).is_none() && now.mobs.iter().any(|m| m.clump.is_some()) && now.mobs.iter().any(|m| m.limp.as_ref().is_some_and(|l| l.round == -1. && l.seen.len() == l.limbs.len())));
 
         let mut out = Out(vec![], Some(vec![]));
         w.put(&mut out);
@@ -854,7 +870,8 @@ mod version_tests {
         let start = w.checkpoint_now();
         let seal = sum(&[&of, &packed, "", &start]);
         let old = World::resume(&format!("gem2 {of} {seal:016x} {packed} {start}")).expect("the older exact save");
-        for m in &mut w.mobs { m.clump = None; if let Some(l) = &mut m.limp { l.round = 0.; } }
+        for m in &mut w.mobs { m.clump = None; }
+        unseen(&mut w);
         assert_eq!(w.save_differs(&old), None);
     }
 
@@ -931,6 +948,7 @@ mod version_tests {
         let mut w = (0..40).map(|seed| World::new(seed, Delver::Vagrant)).find(|w| wall(w).is_some()).expect("somebody has written on a wall");
         for _ in 0..12 { w.step(&Input::default()); }
         w.player.lives -= 1;
+        unseen(&mut w);
         let (x, y) = (w.player.x, w.player.y);
         w.fate_acts(true);
         for n in [0, 7, 31, PLACED - 1] { let p = Pair::placed(n).unwrap(); w.met.add(p); w.fate_met(p, x, y); }

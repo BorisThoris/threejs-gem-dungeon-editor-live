@@ -25,7 +25,8 @@ fn saw(e: &[Event], k: Ev) -> bool { e.iter().any(|x| x.kind == k) }
 fn bare() -> World {
     let mut w = World::lab(5);
     w.mobs.clear();
-    for t in &mut w.floor.things { t.gone = true; }
+    // With what stood there goes what kept others out of its place: whoever is put there could not take a step.
+    for t in &mut w.floor.things { t.gone = true; if t.solid { let i = (t.y as i32 * w.floor.w + t.x as i32) as usize; w.floor.flags[i] &= !(SOLID | ROUND); } }
     // Whoever is short of powder has to come nearer.
     w.player.charges = 0;
     w.player.weapons = vec![Weapon::Sword, Weapon::Pistol];

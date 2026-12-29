@@ -104,9 +104,7 @@ pub fn placement(f: &Floor, d: &Door, open: f32) -> (V, f32) {
     let side = if d.across { V(0., 1., 0.) } else { V(-1., 0., 0.) };
     match motion(figure(f, d)) {
         Motion::Swing => {
-            let r = &f.rooms[d.room];
-            let inward = if d.across { r.cx as f32 - x } else { r.cy as f32 - y };
-            let swung = face + FRAC_PI_2 * open * if (inward < 0.) != d.away { -1. } else { 1. };
+            let swung = face + FRAC_PI_2 * open * if d.away { 1. } else { -1. };
             let local_pin = V(0., DOOR_W / 2., 0.);
             (at + pin(d) - yaw(swung).go(local_pin), swung)
         }
@@ -120,10 +118,13 @@ pub fn placement(f: &Floor, d: &Door, open: f32) -> (V, f32) {
 fn swings(f: &Floor, d: &Door) -> bool { d.kind == DoorKind::Door && d.room < f.rooms.len() && motion(figure(f, d)) == Motion::Swing }
 
 /// For every tile, across which of its sides a leaf stands once it is open, to whichever hand it opens: a bit for each of
-/// `heights::WAYS`. Empty where no door swings.
+/// `heights::WAYS`. One that folds back into the wall stands across none, unless it stands open and nothing moves it any more. Empty
+/// where no door swings.
 pub(crate) fn leaves_across(f: &Floor) -> Vec<u8> {
     let mut sides = vec![];
     for d in f.doors.iter().filter(|d| swings(f, d)) { for away in [false, true] {
+        let stands = d.open == 1. && (d.locked || d.broken);
+        if !stands && shuts_off(f, d, away) { continue; }
         let (middle, face) = placement(f, &Door { away, ..d.clone() }, 1.);
         let half = yaw(face).0 * 0.5;
         let tile = |p: V| (p.0.floor() as i32, p.1.floor() as i32);
@@ -140,20 +141,13 @@ pub(crate) fn leaves_across(f: &Floor) -> Vec<u8> {
 
 /// Whether a straight line for somebody so wide goes through a leaf that stands open, or past its end too near to get by.
 pub(crate) fn leaf_between(f: &Floor, a: (f32, f32), b: (f32, f32), wide: f32) -> bool {
-    f.doors.iter().filter(|d| d.open > 0. && swings(f, d)).any(|d| {
+    f.doors.iter().filter(|d| d.open > 0. && d.open < DOOR_FOLDS && swings(f, d)).any(|d| {
         let (middle, face) = placement(f, d, d.open);
         let turn = yaw(face);
         let on = |p: (f32, f32)| turn.back(V(p.0 - middle.0, p.1 - middle.1, 0.));
         let (a, b) = (on(a), on(b));
         a.0 * b.0 < 0. && (a.1 + (b.1 - a.1) * (a.0 / (a.0 - b.0))).abs() < DOOR_W / 2. + wide
     })
-}
-
-/// Whether somebody there stands on the side of the doorway that its room is on, where the leaf would open onto them.
-pub(crate) fn from_its_room(f: &Floor, d: &Door, x: f32, y: f32) -> bool {
-    let (r, (cx, cy)) = (&f.rooms[d.room], d.center());
-    let (inward, off) = if d.across { (r.cx as f32 - cx, x - cx) } else { (r.cy as f32 - cy, y - cy) };
-    (inward < 0.) == (off < 0.)
 }
 
 /// Whether feet can go so many tiles out from the doorway to the hand its leaf swings out to. The rows are -1 and 0 straight before the
@@ -167,25 +161,49 @@ fn free_before(f: &Floor, d: &Door, away: bool) -> impl Fn(i32, i32) -> bool {
     }
 }
 
-/// Whether its leaf, swung out to that hand, shuts off the floor behind it: feet get neither through it nor round its end. A passage
-/// that turns right behind its door leaves them no more than that.
+/// Whether its leaf, swung out to that hand, shuts off the way behind it: feet get neither through it nor round it, and more lies there
+/// than a corner it could stand in. A passage that turns right behind its door leaves them no more than that. In a room there is nearly
+/// always a way round.
 pub(crate) fn shuts_off(f: &Floor, d: &Door, away: bool) -> bool {
     if !swings(f, d) { return false; }
     let free = free_before(f, d, away);
-    (free(1, 1) || free(2, 1)) && !(free(3, 0) && free(3, 1))
+    if free(3, 0) && free(3, 1) { return false; }
+    let Some(from) = [(1, 1), (2, 1)].into_iter().find(|t| free(t.0, t.1)) else { return false };
+    const ROWS: i32 = 2 * DOOR_ROUND + 1;
+    let place = |(n, row): (i32, i32)| ((n - 1) * ROWS + row + DOOR_ROUND) as usize;
+    let (mut been, mut next, mut leads_on) = ([false; (DOOR_ROUND * ROWS) as usize], vec![from], false);
+    been[place(from)] = true;
+    while let Some((n, row)) = next.pop() {
+        // This is right before the doorway.
+        if n == 1 && (row == -1 || row == 0) { return false; }
+        leads_on |= n > 2 || row > 2;
+        for to in [(n + 1, row), (n - 1, row), (n, row + 1), (n, row - 1)] {
+            let through_leaf = to.0 == n && n <= 2 && row + to.1 == 1;
+            if through_leaf || !(1..=DOOR_ROUND).contains(&to.0) || to.1.abs() > DOOR_ROUND || been[place(to)] || !free(to.0, to.1) { continue; }
+            been[place(to)] = true;
+            next.push(to);
+        }
+    }
+    leads_on
 }
 
-/// To which hand it opens for whoever pushes it: away from them, or it would come to rest against them and shut them in. Only where it
-/// would shut off the way there does it open towards them, if that is any better and they can step straight back until it is past them.
+/// Whether it opens to the east or south: away from whoever pushes it, or it would come to rest against them and shut them in. For
+/// anybody else it opens into its room, and the doorway is on the edge of that.
 pub(crate) fn opens_to(f: &Floor, d: &Door, pushed: Option<(f32, f32)>) -> bool {
-    let away = pushed.is_some_and(|(x, y)| from_its_room(f, d, x, y));
-    let steps_back = || { let free = free_before(f, d, !away); (1..=3).all(|n| free(n, -1) && free(n, 0)) };
-    away != (shuts_off(f, d, away) && !shuts_off(f, d, !away) && steps_back())
+    let (r, (cx, cy)) = (&f.rooms[d.room], d.center());
+    match pushed {
+        Some((x, y)) => if d.across { x < cx } else { y < cy },
+        None => if d.across { d.x <= r.x } else { d.y <= r.y },
+    }
 }
+
+/// How far its leaf goes, in quarters of a turn: out into the way, or where it would shut that off there, on round until it lies in the
+/// wall. One that is past the first quarter goes all the way, whatever has changed behind it.
+pub(crate) fn goes_to(f: &Floor, d: &Door) -> f32 { if d.open > 1. || shuts_off(f, d, d.away) { DOOR_FOLDS } else { 1. } }
 
 /// A delver approaching the swing side needs room for the leaf to open ahead of their step.
 pub(crate) fn opens_ahead(f: &Floor, d: &Door, p: &Player) -> bool {
-    if d.broken || d.open == 1. { return false; }
+    if d.broken || d.open >= 1. { return false; }
     let speed = if p.sprinting { crate::tuning::DASH } else { crate::tuning::WALK };
     let reach = DOOR_W + crate::tuning::PLAYER_R + speed * ((1. - d.open) / DOOR_OPEN_SPEED + crate::tuning::DT);
     let (x, y) = d.center();
@@ -269,14 +287,16 @@ impl World {
         let (at, face) = placement(&self.floor, d, d.open);
         let hit = at + yaw(face).go(V(0., -DOOR_W / 2., height));
         let dir = V(angle.cosine(), angle.sine(), 0.);
+        // It goes the way it is kicked, from however far off that is.
+        let (x, y) = d.center();
+        let away = if d.open == 0. { opens_to(&self.floor, d, Some((x - dir.0, y - dir.1))) } else { d.away };
         let mut l = self.leaf(i);
         let f = hang(&self.floor, &self.floor.doors[i], &mut self.sim.pose);
         self.carve(f, &mut l.body, &Blow { share: DOOR_LATCH_BITE, cut: Cut::Ball { eye: hit, dir }, push: (dir.0, dir.1), at: hit, iron: false, built: true, apart: false, weight: 0, who: None }, |_| false);
         self.building.leaves.push(l);
         let d = &mut self.floor.doors[i];
-        d.broken = true;
+        (d.broken, d.away) = (true, away);
         d.barred = false;
-        let (x, y) = d.center();
         self.sim.dirty = true;
         self.noise(x, y, DOOR_FALLS_HEARD, true);
         true

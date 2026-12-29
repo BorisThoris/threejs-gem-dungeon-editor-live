@@ -2024,15 +2024,22 @@ impl World {
                 }
                 continue;
             }
-            if d.locked || d.broken && d.open == 1. { continue; }
-            let mine = (cx - px).hypotenuse(cy - py) < 1.3
+            // A leaf that has fallen in goes no further.
+            let hangs = !d.broken || self.building.leaves.iter().any(|l| l.door == i);
+            let whole = if d.open > 0. && hangs { crate::doors::goes_to(&self.floor, d) } else { 1. };
+            if d.locked || d.broken && d.open >= whole { continue; }
+            // One that folds stays back until nobody is where it swings: coming round again it would shut them in.
+            let clear = gem_matter::doors::DOOR_W + PLAYER_R;
+            let (near, theirs) = if whole > 1. { (clear, clear) } else { (1.3, 1.2) };
+            let mine = (cx - px).hypotenuse(cy - py) < near
                 || crate::doors::opens_ahead(&self.floor, d, &self.player);
-            let want = d.broken || !d.barred && !self.iced(i) && (mine || !self.party.havens(&self.haven, self.floor.place).any(|h| h.holds && d.room as i32 == h.room) && self.mobs.iter().any(|m| m.walks() && !m.gone && !crate::appetite::small(m.kind) && m.mode != Mode::Sleep && m.mode != Mode::Dead && (m.x - cx).hypotenuse(m.y - cy) < 1.2));
+            let want = d.broken || !d.barred && !self.iced(i) && (mine || !self.party.havens(&self.haven, self.floor.place).any(|h| h.holds && d.room as i32 == h.room) && self.mobs.iter().any(|m| m.walks() && !m.gone && !crate::appetite::small(m.kind) && m.mode != Mode::Sleep && m.mode != Mode::Dead && (m.x - cx).hypotenuse(m.y - cy) < theirs));
             let want = self.gullet_door(i, want);
             if want { self.sim.door_shut_at[i] = time + 0.6; }
-            let goal = if want || !self.floor.doors[i].barred && time < self.sim.door_shut_at[i] { 1. } else { 0. };
+            let opens = want || !self.floor.doors[i].barred && time < self.sim.door_shut_at[i];
             let was = self.floor.doors[i].open;
-            if was == 0. && goal == 1. { self.floor.doors[i].away = crate::doors::opens_to(&self.floor, &self.floor.doors[i], mine.then_some((px, py))); }
+            if was == 0. && opens && !self.floor.doors[i].broken { self.floor.doors[i].away = crate::doors::opens_to(&self.floor, &self.floor.doors[i], mine.then_some((px, py))); }
+            let goal = if opens { crate::doors::goes_to(&self.floor, &self.floor.doors[i]) } else { 0. };
             let speed = if self.floor.doors[i].broken { crate::tuning::building::DOOR_KICK_SWING } else { crate::tuning::building::DOOR_OPEN_SPEED };
             let next = was + (goal - was).clamp(-5. * DT, speed * DT);
             let accepted = if next == was { was } else { self.leaf_clearance(i, next) };

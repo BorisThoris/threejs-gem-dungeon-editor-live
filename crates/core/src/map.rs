@@ -39,7 +39,8 @@ pub const FLOORS_OF: [[Biome; 3]; 3] = [[Biome::Timber, Biome::Stone, Biome::Mos
 
 #[derive(Clone, Debug)]
 pub struct Room {
-    pub id: usize, pub kind: RoomKind, pub cx: i32, pub cy: i32,
+    pub id: usize, pub kind: RoomKind, /// Its cell in the plan of the floor. Where it is in tiles its interior says.
+    pub cx: i32, pub cy: i32,
     /// Interior, in tiles.
     pub x: i32, pub y: i32, pub w: i32, pub h: i32,
     /// Rooms away from the way in.
@@ -47,6 +48,10 @@ pub struct Room {
     pub name: &'static str,
     /// Walked into; on the map without having been; marked by the player; a draft from a cracked wall was felt here.
     pub visited: bool, pub charted: bool, pub marked: bool, pub felt: bool,
+}
+impl Room {
+    /// The tile in the middle of its interior.
+    pub fn middle(&self) -> (i32, i32) { (self.x + self.w / 2, self.y + self.h / 2) }
 }
 pack!(Room { id, kind, cx, cy, x, y, w, h, dist, biome, links, name, visited, charted, marked, felt });
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -63,12 +68,12 @@ pub struct Door {
     pub x: i32, pub y: i32, pub across: bool,
     /// The room it opens into, and the room at the far end of the passage.
     pub room: usize, pub other: usize,
-    /// 0 shut .. 1 open.
+    /// 0 shut .. 1 open, and on to 2 where the leaf folds back into the wall: see `doors::goes_to`.
     pub open: f32, pub locked: bool, pub barred: bool, /// A trap grate is down until this world time.
     pub grate_until: f32, pub jammed: bool, pub seen: bool,
     pub hits: i32, /// The latch or the leaf has gone, and the leaf can no longer shut.
     pub broken: bool, /// Tiles from side to side.
-    pub wide: i32, /// The leaf swings out of its room, for whoever opened it stood in there. Settled as it leaves the frame.
+    pub wide: i32, /// The leaf swings out to the east or south of its doorway, and else to the west or north. Settled as it leaves the frame.
     pub away: bool,
 }
 pack!(Door { kind, x, y, across, room, other, open, locked, barred, grate_until, jammed, seen, hits, broken, wide } sided { away });

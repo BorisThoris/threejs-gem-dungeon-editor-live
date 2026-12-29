@@ -346,7 +346,7 @@ const WRECKS: &[Wreck] = &[
         for p in all { for s in Stuff::ALL { w.lab_pour(s, p.0, p.1); } }
     }),
     ("slag on every doorstep", |w| { for i in 0..w.floor.doors.len() { let d = &w.floor.doors[i]; if d.kind == DoorKind::Door { let (x, y) = d.center(); for _ in 0..4 { w.lab_pour(Stuff::Slag, x, y); } } } }),
-    ("creeper in every room", |w| { for i in 0..w.floor.rooms.len() { let r = &w.floor.rooms[i]; let (x, y) = (r.cx as f32 + 0.5, r.cy as f32 + 0.5); if w.floor.tile(x, y).open() { w.lab_pour(Stuff::Creeper, x, y); w.lab_pour(Stuff::Fungus, x, y); } } }),
+    ("creeper in every room", |w| { for i in 0..w.floor.rooms.len() { let (x, y) = w.floor.rooms[i].middle(); let (x, y) = (x as f32 + 0.5, y as f32 + 0.5); if w.floor.tile(x, y).open() { w.lab_pour(Stuff::Creeper, x, y); w.lab_pour(Stuff::Fungus, x, y); } } }),
     ("every door barred, and a grate behind it", |w| { for i in 0..w.floor.doors.len() { if w.floor.doors[i].kind == DoorKind::Door { w.lab_bar(i, true, GRATE_S); } } }),
     ("a door frozen shut", |w| {
         let r = w.floor.exit_room;
@@ -374,10 +374,11 @@ fn asks(w: &mut World, after: &str) {
     if let Err(e) = w.way_on() { panic!("after {after}: {e}"); }
     let rooms = &w.floor.rooms;
     let r = &rooms[(w.time * 7.) as usize % rooms.len()];
-    let i = w.floor.idx(r.cx as f32, r.cy as f32);
+    let (x, y) = r.middle();
+    let i = (y * w.floor.w + x) as usize;
     if matches!(r.kind, RoomKind::Secret | RoomKind::Vault) || !w.floor.tiles[i].open() || w.floor.flags[i] & SOLID != 0 { return; }
     // way_on only reads the world. Lend it the other position, then restore every field put touches.
-    let (x, y, name) = (r.cx as f32 + 0.5, r.cy as f32 + 0.5, r.name);
+    let (x, y, name) = (x as f32 + 0.5, y as f32 + 0.5, r.name);
     let p = &w.player;
     let was = (p.x, p.y, p.px, p.py, p.vx, p.vy);
     put(w, x, y);
@@ -418,11 +419,16 @@ fn feet(w: &World) -> Field {
     from.flood(w.player.x, w.player.y, &shut, FAR - 1);
     from
 }
+/// How far to either side of where they were going somebody turns who does not get on, one after another.
+const ASIDE: [f32; 4] = [1.2, -1.2, 2.4, -2.4];
 /// Walks there as a person would, taking planks down and knocking ice off on the way, and round thin ground if there is a way round.
+/// Stones that came down are on no map, and two of them can hold a foot between them: whoever has not got on for a second steps
+/// aside for one, and from there goes round the place they could not get into, if there is a way round that.
 fn walk_to(w: &mut World, to: (f32, f32), near: f32) -> bool {
     let here = w.floor.place;
     let mut way = Field::new(&w.floor);
     let mut stuck = 0;
+    let (mut was, mut aside, mut balks) = ((w.player.x, w.player.y), None, Vec::<usize>::new());
     let (mut last, mut shut) = (Vec::new(), Vec::with_capacity(w.floor.flags.len()));
     for n in 0..60 * 90u32 {
         let (x, y) = (w.player.x, w.player.y);
@@ -435,6 +441,7 @@ fn walk_to(w: &mut World, to: (f32, f32), near: f32) -> bool {
             if n == 0 || last != shut {
                 let mut firm = shut.clone();
                 for t in w.floor.things.iter().filter(|t| !t.gone && t.kind == ThingKind::Slab) { firm[w.floor.idx(t.x, t.y)] = true; }
+                for i in &balks { firm[*i] = true; }
                 way.flood(to.0, to.1, &firm, FAR - 1);
                 if way.at(x, y) == FAR { way.flood(to.0, to.1, &shut, FAR - 1); }
                 std::mem::swap(&mut last, &mut shut);
@@ -447,9 +454,17 @@ fn walk_to(w: &mut World, to: (f32, f32), near: f32) -> bool {
             }
         }
         let next = way.step(x, y, false).unwrap_or(to);
-        let a = if stuck > 40 { n as f32 * 0.07 } else { (next.1 - y).atan2(next.0 - x) };
-        let mut i = Input { mx: a.cos(), my: a.sin(), aim: Some(a), ..Default::default() };
         let held = w.floor.doors.iter().enumerate().filter(|(k, d)| d.barred || w.iced(*k)).map(|(k, d)| (d.center(), d.barred, k)).find(|(c, ..)| (c.0 - x).hypot(c.1 - y) < 1.6);
+        let ahead = (next.1 - y).atan2(next.0 - x);
+        if n % 60 == 0 {
+            let stays = n > 0 && held.is_none() && (x - was.0).hypot(y - was.1) < 0.5;
+            aside = stays.then(|| ahead + ASIDE[balks.len() % ASIDE.len()]);
+            // An empty mask is none that was seen, so the way is looked for again.
+            if stays { balks.push(w.floor.idx(next.0, next.1)); last.clear(); }
+            was = (x, y);
+        }
+        let a = if let Some(a) = aside { a } else if stuck > 40 { n as f32 * 0.07 } else { ahead };
+        let mut i = Input { mx: a.cos(), my: a.sin(), aim: Some(a), ..Default::default() };
         if let Some((c, barred, _)) = held { i.aim = Some((c.1 - y).atan2(c.0 - x)); if barred { i.use_ = n % 10 == 0; } else { i.attack = true; } }
         step(w, i);
         stuck = if (w.player.x - x).hypot(w.player.y - y) < 0.01 || stuck > 40 && stuck < 80 { stuck + 1 } else { 0 };

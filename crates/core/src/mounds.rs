@@ -48,7 +48,7 @@ pub fn corner(about: [About; 4], g: f32) -> Option<f32> {
 
 impl Mounds {
     pub(crate) fn none(&self) -> bool { self.lie.is_empty() }
-    fn tile(&self, i: usize) -> Option<&[f32; (SIDE * SIDE) as usize]> { self.lie.binary_search_by_key(&(i as u32), |l| l.0).ok().map(|k| &self.lie[k].1) }
+    pub(crate) fn tile(&self, i: usize) -> Option<&[f32; (SIDE * SIDE) as usize]> { self.lie.binary_search_by_key(&(i as u32), |l| l.0).ok().map(|k| &self.lie[k].1) }
     pub(crate) fn on(&self, i: usize) -> bool { self.tile(i).is_some() }
     /// How high at its highest: between two places it is never higher than both.
     pub(crate) fn top(&self, i: usize) -> f32 { self.tile(i).map_or(0., |h| h.iter().copied().fold(0., Alike::larger)) }

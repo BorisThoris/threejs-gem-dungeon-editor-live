@@ -106,6 +106,8 @@ fn there_are_never_too_many() {
     let (mut most, mut broken, mut from) = (0, 0, std::collections::BTreeMap::new());
     for _ in 0..900 {
         w.player.lives = 9;
+        // Whoever comes up elsewhere in the lab breaks things of their own.
+        w.mobs.clear();
         w.step(&Input::default());
         most = most.max(shards(&w).count());
         broken = broken.max(shards(&w).filter(|l| l.figure != gem_matter::Figure::RoofTile).count());

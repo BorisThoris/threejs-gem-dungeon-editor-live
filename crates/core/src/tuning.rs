@@ -506,6 +506,10 @@ pub mod building {
     /// How far up a door goes when it is open.
     pub const DOOR_LIFTS: f32 = crate::map::DOOR_H - 0.12;
     pub const DOOR_OPEN_SPEED: f32 = 6.;
+    /// How many quarters of a turn a leaf makes that would shut off the way with the first: round until it lies in the wall beside its doorway.
+    pub const DOOR_FOLDS: f32 = 2.;
+    /// How many tiles from its doorway there may still be a way round an open leaf. A longer way than that is none.
+    pub const DOOR_ROUND: i32 = 6;
     /// How far a sliding leaf goes into its jamb, in tiles.
     pub const DOOR_SLIDES: f32 = gem_matter::doors::DOOR_W + 0.12;
     /// The share of a leaf a kick can take off at the latch.
@@ -5749,6 +5753,8 @@ pub mod wall_pose {
     pub const FIT_MARGIN: f32 = 1.;
     pub const GAP: f32 = 0.001;
     pub const FITS: usize = 4;
+    /// How many of the last fits are kept with all they were asked. A body beside something takes about five of them in a step.
+    pub const FITS_KEPT: usize = 64;
     /// How far a delver shifts to one side to get past the edge of an open leaf, in tiles, and in how many tries that is looked for.
     /// As wide as they are: whoever makes for the middle of the tile that the leaf ends in gets round it.
     pub const EASES_PAST: f32 = 0.6;
