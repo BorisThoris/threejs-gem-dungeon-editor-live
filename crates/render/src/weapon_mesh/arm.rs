@@ -1,14 +1,14 @@
-//! The first-person forearm, elbow and upper arm: a body's own form in a cloth sleeve, grown onto the rim of the drawn hand.
+//! The first-person forearm, elbow and upper arm in a cloth sleeve, grown onto the rim of the drawn hand.
+//! Its form is a bone's oval with a few muscles on it, and the sleeve hangs, gathers and creases over that by where it is slack.
 //! Whoever draws the hand says where the shoulder and the elbow are. What lies on the arm is the business of `marks` and `bracer`.
 
 use super::{Vertex, array, glove, spot::{Ring, Spot}, vector};
 use gem_matter::{R, V, smooth};
+use std::collections::{BTreeMap, BTreeSet};
 use std::f32::consts::TAU;
 use std::sync::OnceLock;
 
-// Rings cut from the CC0 MakeHuman body. Source and regeneration are in docs/VIEWMODEL-GLOVES.md.
-const FORM: &[u8] = include_bytes!("arm.bin");
-/// How wide the baked forearm is at its widest, against the radius of the delver's own sleeve.
+/// How wide the forearm is at its widest, against the radius of the delver's own sleeve.
 const GIRTH: f32 = 0.86;
 /// How far behind the glove the wrist bends towards the elbow, and how much of the arm the round of the elbow takes, in tiles.
 const WRIST: f32 = 0.05;
@@ -17,17 +17,85 @@ const ELBOW: f32 = 0.24;
 const RIM: f32 = 0.16;
 /// Where the cloth of the upper sleeve begins.
 const UPPER: f32 = 2.12;
-/// How dark the cloth is in the valley of a fold and on its ridge.
-const TONES: [f32; 2] = [0.70, 0.96];
 /// The grain of the cloth is that of the glove, which has so much of it to a tile.
 const GRAIN: f32 = 5.;
+
+/// Half as thick from the back to the palm, and half as wide from the thumb to the little finger, before there is muscle on it.
+/// All widths are in the forearm's widest radius.
+struct Oval { thick: f32, wide: f32 }
+/// Two bones side by side at the wrist, flat.
+const FLAT: Oval = Oval { thick: 0.52, wide: 0.70 };
+/// Below the elbow they are as deep as they are wide.
+const FORE: Oval = Oval { thick: 0.91, wide: 0.85 };
+/// Above it there is one bone, with flesh all round.
+const UPPER_ARM: Oval = Oval { thick: 0.93, wide: 1.05 };
+
+/// What stands out on the arm: where its middle is, along and round as in `Spot`, how far it reaches up and down, and how high it is.
+struct Muscle { along: f32, round: f32, long: f32, high: f32 }
+const MUSCLES: [Muscle; 5] = [
+    // The belly of the muscles that close the hand, on the palm's side.
+    Muscle { along: 1.71, round: 0.62, long: 0.22, high: 0.25 },
+    // The one that turns the forearm, on the thumb's side.
+    Muscle { along: 1.76, round: 0.88, long: 0.21, high: 0.27 },
+    // The bone of the elbow.
+    Muscle { along: 2.04, round: 0.33, long: 0.14, high: 0.20 },
+    // The one behind the upper arm, that stretches it.
+    Muscle { along: 2.62, round: 0.44, long: 0.51, high: 0.60 },
+    // And the one before it, that bends it.
+    Muscle { along: 2.46, round: 0.81, long: 0.36, high: 0.42 },
+];
+/// How far round the arm any of them reaches, in turns.
+const ROUND: f32 = 0.13;
+/// Which way the point of the elbow looks when the arm hangs, in turns.
+const POINT: f32 = 0.28;
+
+/// Where the sleeve ends, where a band ties it, and how thick its rolled hem is.
+const HEM: f32 = 1.065;
+const BAND: f32 = 1.14;
+const ROLL: f32 = 0.06;
+/// How far the cloth lies off the skin where it is tied, and how much further where it is free, under the arm, over the band and in the elbow.
+const TIED: f32 = 0.07;
+const FREE: f32 = 0.06;
+const HANGS: f32 = 0.055;
+const PUFFS: f32 = 0.075;
+const BUNCHES: f32 = 0.035;
+/// Folds: how many there are round the arm and to a length of it, and how high they stand.
+struct Folds { round: f32, along: f32, high: f32 }
+const GATHERS: Folds = Folds { round: 7., along: 3., high: 0.055 };
+const DRAPES: Folds = Folds { round: 3., along: 2.3, high: 0.036 };
+const CREASES: Folds = Folds { round: 0., along: 11., high: 0.07 };
+
+fn bell(x: f32) -> f32 { (-x * x).exp() }
+
+/// How far the skin is from the middle of the arm.
+fn skin(along: f32, round: f32) -> f32 {
+    // Further up the chest begins, and nobody looks into the sleeve there.
+    let along = along.min(2.66);
+    let (belly, over) = (smooth(1.05, 1.6, along), smooth(1.6, 2.4, along));
+    let of = |a: f32, b: f32, c: f32| a + (b - a) * belly + (c - b) * over;
+    let (s, c) = (round * TAU).sin_cos();
+    let bone = 1. / (c / of(FLAT.thick, FORE.thick, UPPER_ARM.thick)).hypot(s / of(FLAT.wide, FORE.wide, UPPER_ARM.wide));
+    bone + MUSCLES.iter().map(|m| {
+        let apart = (round - m.round + 0.5).rem_euclid(1.) - 0.5;
+        m.high * bell((along - m.along) / m.long) * bell(apart / ROUND)
+    }).sum::<f32>()
+}
+
+/// How far the sleeve lies off the skin above its band.
+fn cloth(along: f32, round: f32) -> f32 {
+    // A fold has a round back and a narrow valley.
+    let fold = |f: &Folds| f.high * (1. - 2. * ((round * f.round + along * f.along) * TAU * 0.5).cos().abs().powf(1.7));
+    let under = 0.5 - 0.5 * (round * TAU).cos();
+    let inside = 0.5 - 0.5 * ((round - POINT) * TAU).cos();
+    let (free, tied, bent) = (smooth(BAND, BAND + 0.07, along), bell((along - BAND - 0.05) / 0.08), bell((along - 2.) / 0.17));
+    TIED + free * (FREE + HANGS * under) + tied * (PUFFS + fold(&GATHERS))
+        + bent * (BUNCHES + fold(&CREASES) * (0.3 + 0.7 * inside)) + smooth(BAND + 0.05, BAND + 0.2, along) * (1. - bent) * fold(&DRAPES)
+}
 
 /// One ring of the arm at rest: places in its own plane from the back of the hand towards the little finger.
 struct Cut { along: f32, at: Vec<(f32, f32)> }
 
 struct Form {
-    /// Vertices of the glove round its rim.
-    rim: Vec<u16>,
     skin: Vec<Cut>,
     sleeve: Vec<Cut>,
     /// The tone of the cloth at each of its places.
@@ -39,19 +107,73 @@ struct Form {
 fn form() -> &'static Form {
     static ARM: OnceLock<Form> = OnceLock::new();
     ARM.get_or_init(|| {
-        let mut words = FORM.chunks_exact(2).map(|w| u16::from_le_bytes([w[0], w[1]]));
-        let mut word = || words.next().expect("a whole arm");
-        let [around, skins, columns, rings] = [(); 4].map(|()| word() as usize);
-        let point = f32::from(word()) / 65535.;
-        let rim = (0..around).map(|_| word()).collect();
-        let mut cuts = |n: usize, of: usize| (0..n).map(|_| Cut {
-            along: f32::from(word()) / 20000.,
-            at: (0..of).map(|_| (f32::from(word() as i16) / 10000., f32::from(word() as i16) / 10000.)).collect(),
-        }).collect::<Vec<_>>();
-        let (skin, sleeve) = (cuts(skins, around), cuts(rings, columns));
-        let height = &FORM[FORM.len() - rings * columns..];
-        let tone = height.iter().map(|&h| TONES[0] + (TONES[1] - TONES[0]) * f32::from(h) / 255.).collect();
-        Form { rim, skin, sleeve, tone, point }
+        let cut = |along: f32, rounds: &[f32], off: &dyn Fn(f32) -> f32| Cut { along, at: rounds.iter().map(|&round| {
+            let (s, c) = (round * TAU).sin_cos();
+            let far = skin(along, round) + off(round);
+            (c * far, s * far)
+        }).collect() };
+        // The skin has the corners of the glove, and the rings lie closest where the two meet.
+        let rounds: Vec<f32> = edge(1).iter().map(|e| e.1).collect();
+        let bare = (0..6).map(|k| cut(1. + 0.125 * (k as f32 / 5.).powf(1.5), &rounds, &|_| 0.)).collect();
+
+        const COLUMNS: usize = 28;
+        let rounds: Vec<f32> = (0..COLUMNS).map(|j| j as f32 / COLUMNS as f32).collect();
+        // The sleeve begins inside its own hem, comes round it and is tied down.
+        let mut sleeve = vec![cut(HEM + 0.04, &rounds, &|_| 0.01)];
+        for k in -2..=2 {
+            let (s, c) = (k as f32 * TAU / 8.).sin_cos();
+            sleeve.push(cut(HEM + 0.012 * (1. - c), &rounds, &|_| 0.02 + ROLL * (1. + s)));
+        }
+        for (before, off) in [(0.03, 0.02 + ROLL * 2.), (0.008, 0.02 + ROLL * 2.), (-0.003, TIED)] { sleeve.push(cut(BAND - before, &rounds, &|_| off)); }
+        let free = (0..39).map(|k| BAND + 0.02 + 0.03 * k as f32);
+        let last = BAND + 0.02 + 0.03 * 38.;
+        for along in free.chain((1..=4).map(|k| last + (3. - last) * (k as f32 / 4.).powf(1.5))) { sleeve.push(cut(along, &rounds, &|round| cloth(along, round))); }
+
+        // Less light comes into a hollow: whatever lies lower than the cloth about it is darker.
+        let far = |row: usize, j: usize| { let (x, y) = sleeve[row].at[j % COLUMNS]; x.hypot(y) };
+        let tone = (0..sleeve.len() * COLUMNS).map(|i| {
+            let (row, j) = (i / COLUMNS, i % COLUMNS);
+            let about = far(row, j + 2) + far(row, j + COLUMNS - 2) + far(row.saturating_sub(1), j) + far((row + 1).min(sleeve.len() - 1), j);
+            (0.86 + (far(row, j) - about * 0.25) * 2.).clamp(0.70, 0.96)
+        }).collect();
+        Form { skin: bare, sleeve, tone, point: POINT }
+    })
+}
+
+/// The open edge of the glove at the wrist, from the back of the hand towards the little finger: where each corner
+/// is in the list of vertices the hand is drawn from, and where it lies in turns.
+fn edge(side: usize) -> &'static [(usize, f32)] {
+    static EDGE: [OnceLock<Vec<(usize, f32)>>; 2] = [const { OnceLock::new() }; 2];
+    EDGE[side].get_or_init(|| {
+        // The grain lies on the open hand, so it says where a corner is at rest.
+        let at: Vec<V> = glove::vertices(glove::Shape::Fist, side, true, 0.).iter().map(|v| vector(v.local)).collect();
+        let ids: Vec<usize> = glove::corners(side).map(usize::from).collect();
+        // The hand hangs together from the fingers on, and what closes it behind the wrist is another piece.
+        let mut hand = vec![false; ids.iter().max().map_or(0, |i| i + 1)];
+        let tip = (0..at.len()).max_by(|&a, &b| at[a].0.total_cmp(&at[b].0)).expect("a hand");
+        hand[ids[tip]] = true;
+        loop {
+            let mut grown = false;
+            for piece in ids.chunks_exact(3) {
+                if piece.iter().any(|&i| hand[i]) { for &i in piece { grown |= !std::mem::replace(&mut hand[i], true); } }
+            }
+            if !grown { break; }
+        }
+        // An edge that only one triangle has is open.
+        let mut places = BTreeMap::new();
+        let mut edges = BTreeMap::new();
+        for piece in (0..at.len()).step_by(3).filter(|&i| hand[ids[i]]) {
+            let [a, b, c] = [0, 1, 2].map(|k| *places.entry(array(at[piece + k]).map(f32::to_bits)).or_insert(piece + k));
+            for (a, b) in [(a, b), (b, c), (c, a)] { *edges.entry((a.min(b), a.max(b))).or_insert(0) += 1; }
+        }
+        let ends: BTreeSet<usize> = edges.iter().filter(|e| *e.1 == 1).flat_map(|(&(a, b), _)| [a, b]).collect();
+        let middle = ends.iter().fold(V::default(), |m, &i| m + at[i]) * (1. / ends.len() as f32);
+        let mut all: Vec<(usize, f32)> = ends.iter().map(|&i| {
+            let off = at[i] - middle;
+            (i, ((-off.2).atan2(off.1) / TAU).rem_euclid(1.))
+        }).collect();
+        all.sort_by(|a, b| a.1.total_cmp(&b.1));
+        all
     })
 }
 
@@ -103,7 +225,7 @@ pub(super) struct Arm {
 }
 
 impl Arm {
-    /// `rim`: where the hand has been drawn, vertex by vertex, in the order of `Form::rim`. `turn` is the wrist's, with its first axis to the fingers.
+    /// `rim`: where the hand has been drawn, vertex by vertex, in the order of `rim`. `turn` is the wrist's, with its first axis to the fingers.
     pub(super) fn new(rim: &[V], turn: R, [shoulder, elbow]: [V; 2], side: usize, radius: f32) -> Arm {
         let side = if side == 0 { -1. } else { 1. };
         let from = rim.iter().fold(V::default(), |a, &p| a + p) * (1. / rim.len() as f32);
@@ -291,10 +413,7 @@ pub(super) fn spots(side: usize) -> &'static [Spot] {
 /// Where the hand's rim is in the list of vertices it is drawn from.
 pub(super) fn rim(side: usize) -> &'static [usize] {
     static RIM: [OnceLock<Vec<usize>>; 2] = [const { OnceLock::new() }; 2];
-    RIM[side].get_or_init(|| {
-        let corners: Vec<u16> = glove::corners(side).collect();
-        form().rim.iter().map(|id| corners.iter().position(|c| c == id).expect("a rim that is drawn")).collect()
-    })
+    RIM[side].get_or_init(|| edge(side).iter().map(|e| e.0).collect())
 }
 
 #[cfg(test)]
@@ -347,6 +466,19 @@ mod tests {
                         assert!(met >= 3, "{f:?} {act:?} {i} side {side}: corner {j} of the glove has {met} of the arm's");
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn the_edge_of_the_glove_is_one_ring_round_the_wrist() {
+        for side in 0..2 {
+            let hand = glove::vertices(glove::Shape::Sword, side, false, 0.034);
+            let ring = rim(side);
+            for (i, &a) in ring.iter().enumerate() {
+                let b = ring[(i + 1) % ring.len()];
+                let joined = hand.chunks_exact(3).any(|t| [a, b].iter().all(|&i| t.iter().any(|v| v.at == hand[i].at)));
+                assert!(joined, "side {side}: corners {i} and the next of {} are not neighbours", ring.len());
             }
         }
     }
