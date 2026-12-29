@@ -45,17 +45,21 @@ pub fn body(who: Delver, p: &Player, rev: u32) -> Body {
         if p.gear.cracked && (s.at.2 - 0.04 * (round * 3.).sine()).abs() < plan.grain * 0.5 { b.drop(s, i); continue; }
         if !alight(p) { (b.skin[i].glow, b.skin[i].rgb) = (0, SOOT); }
     }
+    marked(who, p, f, &mut b);
+    b
+}
+/// What they are made of, and what lies on that: blood, soot and rime. The same on somebody else as on one's own limb.
+fn marked(who: Delver, p: &Player, f: Figure, b: &mut Body) {
     let [bled, burnt, cold] = Shows::of(who, p).marks;
-    crate::limbs::dress(&mut b, f, &p.limbs);
-    crate::gear::bloody(&mut b, bled as u32, p.limbs.bleeds());
-    for i in 0..plan.slots.len() {
+    crate::limbs::dress(b, f, &p.limbs);
+    crate::gear::bloody(b, bled as u32, p.limbs.bleeds());
+    for i in 0..b.skin.len() {
         if !b.skin[i].held || !matches!(b.skin[i].stuff, Stuff::Flesh | Stuff::Cloth) { continue; }
         // In patches: what is beside a burnt place is mostly burnt too.
         let h = |n: usize, k: u32| (n as u32 + k).wrapping_mul(0x9e37_79b1) >> 24;
         let on = |eighths: u8, k: u32| (h(i / 11, k) * 3 + h(i, k)) / 4 < eighths as u32 * 14;
         if on(burnt, 7) || on(cold, 90) { b.stain_with(i, Stain { char: if on(burnt, 7) { 200 } else { 0 }, rime: if on(cold, 90) { 255 } else { 0 }, ..Stain::NONE }); }
     }
-    b
 }
 /// The parts of their own body below the eyes. The arms are drawn with what they hold.
 pub fn body_below_eyes(who: Delver, p: &Player, rev: u32) -> Body {
@@ -79,8 +83,7 @@ pub fn limb_of(who: Delver, p: &Player, rev: u32, zone: Zone) -> Body {
     for (i, slot) in plan(f).slots.iter().enumerate() {
         if slot.zone != zone { b.drop(slot, i); }
     }
-    crate::limbs::dress(&mut b, f, &p.limbs);
-    crate::gear::bloody(&mut b, Shows::of(who, p).marks[0] as u32, p.limbs.bleeds());
+    marked(who, p, f, &mut b);
     b
 }
 
@@ -189,6 +192,25 @@ mod tests {
         let slots = &plan(figure(Delver::ALL[0])).slots;
         let other = (0..slots.len()).filter(|i| whole.seen(&slots[*i], *i) != hurt.seen(&slots[*i], *i)).count();
         assert!(other * 4 > slots.len() && other < slots.len(), "{other} of {}", slots.len());
+    }
+    /// One's own arm is made of finer grains than the same arm on a friend, so it is the share of them that is the same.
+    #[test]
+    fn the_arm_before_the_eye_has_the_marks_that_others_see_on_it() {
+        for who in [Delver::Vagrant, Delver::Courier] { for (k, a) in [Ail::Bleed, Ail::Burn, Ail::Chill].into_iter().enumerate() { for eighths in [0, 2, 5, 8] {
+            let mut w = crate::World::lab(5);
+            w.lab_wound(a, eighths as f32 / 8.);
+            let _view = gem_matter::moves::near_view(figure(who));
+            let shares = |b: &Body, f: Figure, zone: Zone| {
+                let of: Vec<usize> = (0..b.skin.len()).filter(|&i| plan(f).slots[i].zone == zone && b.skin[i].held).collect();
+                let on = |is: &dyn Fn(usize) -> bool| of.iter().filter(|i| is(**i)).count() as f32 / of.len() as f32;
+                [on(&|i| b.skin[i].rgb != plan(f).slots[i].rgb), on(&|i| b.stain(i).char > 0), on(&|i| b.stain(i).rime > 0)]
+            };
+            for zone in [Zone::ArmL, Zone::ArmR] {
+                let other = shares(&body(who, &w.player, 0), figure(who), zone);
+                let own = shares(&limb_of(who, &w.player, 0, zone), Figure::OwnLimbs, zone);
+                for n in 0..3 { assert!((own[n] - other[n]).abs() < 0.12 && (own[n] > 0.) == (n == k && eighths > 0), "{who:?} {a:?} {eighths} {zone:?}: {own:?} beside {other:?}"); }
+            }
+        } } }
     }
     #[test]
     fn everybody_has_a_figure_of_their_own() {
