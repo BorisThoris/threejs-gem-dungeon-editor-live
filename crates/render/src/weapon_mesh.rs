@@ -1,13 +1,19 @@
 //! Close weapon surfaces share their pose and the scene's lights.
 
 mod bow;
+#[allow(dead_code)]
+mod bracer;
 mod crossbow;
 mod firearms;
 mod glove;
 mod hafted;
 mod handheld;
+#[allow(dead_code)]
+mod marks;
 mod shaft;
 mod shield;
+#[allow(dead_code)]
+mod spot;
 mod torch;
 pub(crate) mod grip;
 
