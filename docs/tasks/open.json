@@ -38,7 +38,8 @@
    "cargo test -p gem_core --release --test play_fire"
   ],
   "risk": "",
-  "value": 2
+  "value": 2,
+  "status": "done"
  },
  {
   "id": "open-05",
@@ -59,7 +60,8 @@
    "cargo test -p gem_core --release --test same"
   ],
   "risk": "",
-  "value": 4
+  "value": 4,
+  "status": "done"
  },
  {
   "id": "open-06",
