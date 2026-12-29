@@ -6,6 +6,8 @@ use bytemuck::{Pod, Zeroable};
 use gem_core::World;
 use gem_core::blades::{BLADES, Touched, DRIFTS, HEADS, dice, most, petal};
 use gem_core::green::{Sort, Tuft};
+use gem_core::land::Soil;
+use gem_core::map::Tile;
 use gem_core::tuning::green::STUBBLE;
 use gem_core::inspect::Lens;
 use gem_core::places::Which;
@@ -31,6 +33,10 @@ fn thick(away: f32) -> f32 { let k = ((away - 24.) / 6.).clamp(0., 1.); (1.12 - 
 const LASTS: f32 = 0.4;
 /// How high one still is that has been trodden on.
 const LIES: f32 = 0.22;
+/// How much is left of the height of one that stands where most about it are trodden out or burnt, and of the damp its ground had.
+const BESIDE: (f32, f32) = (0.6, 0.4);
+/// How much lower or higher one may be than the rest of its tile, by what grows on the next.
+const RUNS: (f32, f32) = (0.45, 1.3);
 
 /// What a tile was laid from, as finely as it can be seen: it is laid anew when that is another.
 #[derive(Clone, Copy, PartialEq)]
@@ -101,6 +107,23 @@ impl Grass {
 /// As near as the eye may come to a tile before the next time.
 fn away(eye: [f32; 2], tx: i32, ty: i32) -> f32 { ((tx as f32 + 0.5 - eye[0]).hypot(ty as f32 + 0.5 - eye[1]) - 0.7 - MOVED).max(0.) }
 fn blooms(w: &World, t: &Tuft, tx: i32, ty: i32) -> bool { t.sort == Sort::Flowers && w.green_fresh(tx as f32 + 0.5, ty as f32 + 0.5) > 0.5 }
+/// How high it would all stand at the corners of a tile, by the tiles about each: nothing on a path, in a bed or on bare rock. What is
+/// built, solid or under water has no say. None of it changes while it is eaten, mown or trodden.
+fn full_round(w: &World, tx: i32, ty: i32) -> [f32; 4] {
+    let f = &w.floor;
+    [(tx, ty), (tx + 1, ty), (tx, ty + 1), (tx + 1, ty + 1)].map(|(x, y)| {
+        let (mut sum, mut n) = (0., 0.);
+        for (a, b) in [(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)] {
+            if a < 0 || b < 0 || a >= f.w || b >= f.h { continue; }
+            let i = (b * f.w + a) as usize;
+            if f.tiles[i] != Tile::Floor || matches!(f.soil.get(i), Some(Soil::Built)) { continue; }
+            (sum, n) = (sum + w.green.tufts[i].full, n + 1.);
+        }
+        if n > 0. { sum / n } else { 0. }
+    })
+}
+/// What is true at a point of a tile, by what is at its corners.
+fn between(c: [f32; 4], a: f32, b: f32) -> f32 { c[0] * (1. - a) * (1. - b) + c[1] * a * (1. - b) + c[2] * (1. - a) * b + c[3] * a * b }
 /// The blades of one tile.
 fn tile(w: &World, level: &Level, eye: [f32; 2], (tx, ty): (i32, i32), blooms: bool, blades: &mut Vec<Blade>) {
     let f = &w.floor;
@@ -115,6 +138,11 @@ fn tile(w: &World, level: &Level, eye: [f32; 2], (tx, ty): (i32, i32), blooms: b
     }) { return; }
     let away = away(eye, tx, ty);
     let damp = f.damp_round(&w.green.tufts, tx, ty);
+    let full = full_round(w, tx, ty);
+    // One tile runs over into the next: lower towards a path, higher towards what stands high.
+    let runs = |a: f32, b: f32| if t.full > 0. { (between(full, a, b) / t.full).clamp(RUNS.0, RUNS.1) } else { 1. };
+    // Whether the sixteenth of the tile that a point is in has lost its blades to feet or to fire: `Tuft`.
+    let spoilt = |a: f32, b: f32| (t.bare | t.black) >> (((b * 4.) as u32).min(3) * 4 + ((a * 4.) as u32).min(3)) & 1 == 1;
     let most = most(t.sort) as usize;
     let n = (most as f32 * thick(away)).ceil() as usize;
     // What is mown has no flowers, of either sort.
@@ -130,14 +158,17 @@ fn tile(w: &World, level: &Level, eye: [f32; 2], (tx, ty): (i32, i32), blooms: b
         if is.gone >> k & 1 == 1 { continue; }
         let black = is.black >> k & 1 == 1;
         if black && k % 3 > 0 { continue; }
-        let high = if black { 0.07 + 0.06 * part(16) } else { t.high * match t.sort { Sort::Reed => 1.35, Sort::Fern => 0.75, _ => 0.72 } * (0.6 + 0.5 * part(16)) + 0.03 };
+        let high = if black { 0.07 + 0.06 * part(16) } else { t.high * match t.sort { Sort::Reed => 1.35, Sort::Fern => 0.75, _ => 0.72 } * runs(part(0), part(8)) * (0.6 + 0.5 * part(16)) + 0.03 };
+        // What is left standing at the edge of a track or of a burnt spot is short, and yellow, for its ground is dry.
+        let beside = !black && spoilt(part(0), part(8));
+        let high = if beside { high * BESIDE.0 } else { high };
         // One that is cut is as short as the rest of a mown tile, and one that was trodden on lies.
         let cut = is.cut >> k & 1 == 1;
         let high = if black { high } else if cut { STUBBLE * (0.6 + 0.5 * part(16)) } else if is.flat >> k & 1 == 1 { high * LIES } else { high };
         let (sort, wide) = match t.sort { _ if black => (5, 30), Sort::Fern => (1, 84), Sort::Reed => (2, 48), _ => (0, 34) };
         let rank = (k as f32 / most as f32 * 255.) as u8;
         let how = [(h >> 4) as u8, (h >> 13) as u8, rank, wide];
-        let damp = { let (a, b) = (part(0), part(8)); damp[0] * (1. - a) * (1. - b) + damp[1] * a * (1. - b) + damp[2] * (1. - a) * b + damp[3] * a * b };
+        let damp = between(damp, part(0), part(8)) * if beside { BESIDE.1 } else { 1. };
         blades.push(Blade { at: [x, y, g, high], look: [(h >> 21) as u8, (h >> 11) as u8, (damp * 255.) as u8, sort], how });
         if black || cut { continue; }
         // Flowers of a kind stand together.
@@ -154,9 +185,9 @@ fn tile(w: &World, level: &Level, eye: [f32; 2], (tx, ty): (i32, i32), blooms: b
         let h = dice(tx, ty, BLADES + k);
         let part = |s: u32| (h >> s & 255) as f32 / 255.;
         let (x, y) = (tx as f32 + part(0), ty as f32 + part(8));
-        let (g, high) = (level.floor_at(x, y), (t.high * 0.72 * (0.75 + 0.4 * part(20)) + 0.05) * if is.flat >> (BLADES + k) & 1 == 1 { LIES } else { 1. });
+        let (g, high) = (level.floor_at(x, y), (t.high * 0.72 * runs(part(0), part(8)) * (0.75 + 0.4 * part(20)) + 0.05) * if is.flat >> (BLADES + k) & 1 == 1 { LIES } else { 1. });
         let how = [(h >> 4) as u8, (h >> 13) as u8, (rank * 255.) as u8, wide];
-        if away < 9. { blades.push(Blade { at: [x, y, g, high], look: [110, 40, (t.damp * 255.) as u8, 0], how: [how[0], how[1], how[2], 24] }); }
+        if away < 9. { blades.push(Blade { at: [x, y, g, high], look: [110, 40, (between(damp, part(0), part(8)) * 255.) as u8, 0], how: [how[0], how[1], how[2], 24] }); }
         // No two of a kind are quite the same colour.
         let c = c.map(|v: u8| (v as f32 * (0.66 + 0.34 * part(12))) as u8);
         blades.push(Blade { at: [x, y, g, high * 1.03], look: [c[0], c[1], c[2], 3], how });

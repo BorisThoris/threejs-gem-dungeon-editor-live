@@ -91,12 +91,24 @@ fn lies(rgb: vec3f, p: vec3f, before: vec3f, up: f32) -> Lies {
     let damp = floor(clamp(max(g.soak.x, s.y) * up, 0.0, 1.0) * 4.0 + 0.5) / 4.0;
     o.gloss = 0.36 * damp;
     if (up > 0.5) {
-        // Leaves lie one by one, thicker or thinner, and not all of a colour: `on_open` in pools.rs says how many and whose.
-        let v = textureLoad(ground, vec2i(floor((at + 0.3 * (vec2f(hash(q + 1.0), hash(q + 2.0)) - 0.5)) * CELLS)), 0);
+        // What a leaf comes to lie on: the lump of `sod` that is there on the page of the land, how it leans and how high it stands.
+        let lump = textureLoad(t1, vec2i(q), 0); let leans = lump.rg * 2.0 - 1.0;
+        // They slide down the side of it, and so out of the cell they fell in: `on_open` in pools.rs says how many there are and whose.
+        let v = textureLoad(ground, vec2i(floor((at - 0.5 * leans) * CELLS)), 0);
         let k = i32(v.g * 255.0 + 0.5);
         let hue = i32(v.a * 255.0 + 0.5);
         if (v.r == 0.0 && k < 16 && hue == 4) { o.rgb = mix(o.rgb, LEAVES[4], f32(k & 3) / 3.0); o.gloss *= 0.5; }
-        if (v.r == 0.0 && k < 16 && hue < 4 && hash(q + 7.0) < f32(k & 3) * 0.3) { o.rgb = LEAVES[hue] * (0.45 + 0.75 * hash(floor(q * 0.5) + 4.0)); o.gloss *= 0.5; }
+        if (v.r == 0.0 && k < 16 && hue < 4 && (k & 3) > 0 && lump.b > 0.0) {
+            // How deep it lies: a leaf comes to rest where a lump is darker, which is lower or damper, than the next one up the side, and that
+            // one stays bare. The hollows between the tussocks fill first, and what is steep sheds them. The wind of the day has no say:
+            // what lies was laid by others, and `litter` moves it.
+            let next_up = vec2i(q) + vec2i(round(normalize(vec2f(-0.001, 0.0) - leans)));
+            let lower = log2((luma(textureLoad(t0, vec2i(q), 0).rgb) + 0.002) / (luma(textureLoad(t0, next_up, 0).rgb) + 0.002));
+            let stands = (lump.b * 255.0 - select(63.0, 69.0, lump.a > 0.0)) * 0.3 + clamp(lower * 8.0, -3.5, 3.5);
+            let under = 1.2 * f32(k & 3) - 3.0 - 1.5 * dot(leans, leans) - stands;
+            // On top they are dry and pale, and each that lies deeper is darker by a step. All lie as steep as what they lean on.
+            if (under > 0.0) { o.rgb = LEAVES[hue] * clamp(1.2 - 0.25 * under, 0.35, 1.2); o.gloss *= 0.5; o.lean = leans * 1.5; }
+        }
     }
     o.rgb *= (1.0 - 0.45 * damp) * select(1.0, 0.6, next > SNOW_EDGE);
     // A cold, still dawn (Sky::rime) sets mist, rain, melt and damp left by a pool.
