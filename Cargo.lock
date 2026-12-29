@@ -560,7 +560,6 @@ name = "gem_art"
 version = "2.0.0"
 dependencies = [
  "gem_matter",
- "png",
 ]
 
 [[package]]
