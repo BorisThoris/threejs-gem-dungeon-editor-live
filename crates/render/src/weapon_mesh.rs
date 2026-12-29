@@ -1,5 +1,6 @@
 //! Close weapon surfaces share their pose and the scene's lights.
 
+#[allow(dead_code)]
 mod arm;
 mod bow;
 #[allow(dead_code)]
