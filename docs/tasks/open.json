@@ -105,5 +105,27 @@
   "risk": "",
   "value": 4,
   "status": "done"
+ },
+ {
+  "id": "open-08",
+  "title": "A door leaf between two who push it from both sides does not hold both for ever",
+  "why": "Party run of seed 12, floor 3, from step 11793: a delver walks west into the doorway at 96.5,63 and a Harrier stands behind it at 94.8,63.8. The leaf stops at 0.6 against the Harrier, who cannot get past it either, and both stay so for as long as the run is played. A player can walk away or kick, but bots do not, and nothing that hunts gets through.",
+  "size": "M",
+  "needs": [],
+  "files": [
+   "crates/core/src/doors.rs",
+   "crates/core/src/sim.rs",
+   "crates/core/tests/delver_door.rs"
+  ],
+  "steps": [
+   "Stage it: a door, somebody walking into it, and a creature that wants to come through from the other side.",
+   "A leaf that is held gives way to one of them after a moment: it swings back for the creature, or the creature steps clear of its swing.",
+   "A bot that gets no further at a door steps back or kicks it."
+  ],
+  "proof": "party::two_play_a_whole_run_in_one_world comes to an end on all three seeds; delver_door, door_contact, passage and tape stay green.",
+  "risk": "",
+  "value": 4,
+  "status": "taken",
+  "owner": "s6"
  }
 ]
