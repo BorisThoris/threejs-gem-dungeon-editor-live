@@ -404,3 +404,21 @@ fn a_door_that_a_creature_opens_goes_into_its_room() {
         assert!(d.open > 0. && (placement(&w.floor, d, 1.).0.0 - cx) * side > 0., "side {side}: the leaf goes out of the room, open {}", d.open);
     }
 }
+
+/// What stands out from the face of a leaf that slides or lifts away catches on whoever leans on it, and they lean on it for ever.
+#[test]
+fn whoever_leans_on_a_leaf_that_slides_away_does_not_hold_it() {
+    for biome in [Biome::Bone, Biome::Ember, Biome::Cistern] { for side in [-1., 1.] { for lane in [-0.484, 0., 0.516] {
+        let mut w = leaf(biome, 0.6);
+        let (cx, cy) = w.floor.doors[0].center();
+        // As near as somebody stood who leant on one of bone until the run was over.
+        puts_delver(&mut w, cx + side * 0.472, cy + lane);
+        let mut widest = 0f32;
+        for _ in 0..120 {
+            w.step(&Input { mx: -side, ..Input::default() });
+            widest = widest.max(w.floor.doors[0].open);
+        }
+        let told = format!("{biome:?}, side {side}, lane {lane}: they are at {} by the doorway at {cx}, the leaf went to {widest}", w.player.x);
+        assert!(widest == 1. && (cx - w.player.x) * side > 0.75, "{told}");
+    } } }
+}
