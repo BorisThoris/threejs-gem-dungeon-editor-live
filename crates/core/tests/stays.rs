@@ -41,6 +41,8 @@ fn a_floor_is_as_one_left_it() {
         let mut w = begun(seed, true);
         takes(&mut w, 0);
         plays(&mut w, 40.);
+        // A floor stays awake until what was let fall there has come down. That is not what this is about.
+        for _ in 0..60 * 2 { step(&mut w, &Input::default()); }
         if w.phase != Phase::Play || w.depth != 1 { continue; }
         let (was, had) = (told(&w), (w.player.gems, w.player.items.clone(), w.stats.kills, w.seed));
         w.lab_up();
