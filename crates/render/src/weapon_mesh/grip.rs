@@ -9,6 +9,19 @@ use std::sync::OnceLock;
 const SIDES: usize = 12;
 const WIDE: usize = 3;
 
+/// How wide the sleeve is at the elbow, of the delver's own.
+const SLEEVE_TOP: f32 = 0.80;
+/// The lightest a glove is, of white.
+const LEATHER: f32 = 0.30;
+/// How much of the sleeve's color the binding at the wrist keeps.
+const HEM: f32 = 0.34;
+/// Where the rows of the lower sleeve are between the elbow and the cuff.
+const DOWN_SLEEVE: [f32; 8] = [0., 0.10, 0.22, 0.36, 0.50, 0.62, 0.73, 0.82];
+/// How far before the wrist the rows of the cuff are, along the glove. The binding begins with an edge of its own.
+const CUFF: [f32; 4] = [0.054, 0.052, 0.026, 0.];
+const ROWS: usize = 2 + DOWN_SLEEVE.len() + CUFF.len();
+const BINDING: usize = ROWS - 3;
+
 type Finish = [f32; 4];
 type Row = (V, f32, f32);
 
@@ -252,6 +265,15 @@ pub(crate) struct Sleeve {
     radius: f32,
 }
 
+/// Bare hands go down in dark leather that keeps their own cast, so that they stand out from the wood they hold.
+/// A glove that is as dark already stays as it is.
+fn leather([r, g, b, gloss]: Finish) -> Finish {
+    let light = 0.30 * r + 0.59 * g + 0.11 * b;
+    let k = 0.87 * (LEATHER / light.max(0.01)).min(1.);
+    let own = |c: f32| gem_matter::lerp(light, c, 0.7) * k;
+    [own(r), own(g), own(b), gloss]
+}
+
 impl Sleeve {
     /// Match the class's upper sleeve, forearm and hand in the same blueprint that supplies the pose.
     pub(crate) fn of(body: &Body, side: usize) -> Option<Self> {
@@ -274,7 +296,9 @@ impl Sleeve {
         for (s, g) in plan(Figure::OwnLimbs).slots.iter().zip(&body.skin) {
             if s.zone != zone || s.core || !g.held { continue; }
             if let Some(i) = parts.iter().position(|&id| id == s.part as usize) {
-                for (sum, c) in colors[i].iter_mut().zip(g.rgb) { *sum += f32::from(c); }
+                // What lies on a grain is not the color of the sleeve. What it was remade of is.
+                let rgb = if g.stuff == s.stuff { s.rgb } else { g.rgb };
+                for (sum, c) in colors[i].iter_mut().zip(rgb) { *sum += f32::from(c); }
                 counts[i] += 1.;
                 if i == 1 { radius = radius.max(s.at.0.hypot(s.at.1)); }
             }
@@ -326,7 +350,7 @@ impl Sleeve {
         let root = palm.at - palm.turn.go(V(-0.012, (posed + 0.045) * palm_side, 0.));
         let fit = |r: R| R(go(r.0), go(r.1), go(r.2));
         let origin = |p| eye + go(p + shift);
-        let skin = self.colors[2].map(|v| v * 0.87);
+        let skin = leather(self.colors[2]);
         let from = origin(root);
         let hand = hold.hand(side, false);
         // Open the grasp to the section of the hilt without scaling up the wrist or the fingers.
@@ -377,46 +401,43 @@ impl Sleeve {
             out.extend(hand.iter().copied().map(draw));
         }
 
-        let tuck_shoulder = close && matches!(hold, Hold::Maul | Hold::Greatsword | Hold::Fist);
         let wrist_turn = bent.as_ref().map_or(grip, |wrist| grip.then(wrist.turn));
         let hem = root + grip.go(bent.as_ref().map_or(hem_at, |wrist| wrist.bend(hem_at).0));
         // Keep the cuff on the glove axis and round the rest of the sleeve back to the elbow.
-        let join = (hem - elbow).len() * 0.22;
+        let join = ((hem - elbow).len() * 0.22).min(0.16);
         let cuff_at = if fitted { hem - wrist_turn.0 * join } else { hem.lerp(wrist, 0.55) };
         let forearm = |t| {
             let at = elbow.lerp(cuff_at, t);
             if fitted { at.lerp(cuff_at.lerp(hem, t), t) } else { at }
         };
-        let r = self.radius * 0.86;
         let edge = V(0., 0., 1.);
+        let end = glove.map_or((0.053, 0.042), |shape| (0.054 * shape.along(), 0.038));
+        let top = self.radius * SLEEVE_TOP;
+        // The thinnest arm still narrows to its wrist.
+        let top = (top.max(end.0 * 1.25), top.max(end.1 * 1.25));
+        let (end_at, cuff_along) = if fitted { (hem, wrist_turn.0) } else { (hem.lerp(root, 0.10), (root - elbow).norm()) };
+        let whole = (end_at - elbow).len();
         scratch.clear();
-        // A continuous sleeve rounds the elbow and ends in a binding around the wrist.
-        let mut sleeve = [
-            (shoulder, r * 1.17, r * 1.11),
-            (shoulder.lerp(elbow, 0.47), r * 1.07, r * 1.05),
-            (shoulder.lerp(elbow, 0.84), r * 0.96, r),
-            (elbow, r * 0.98, r * 0.98),
-            (forearm(0.18), r * 0.98, r * 0.95),
-            (forearm(0.43), r * 0.91, r * 0.88),
-            (forearm(0.66), r * 0.84, r * 0.83),
-            (forearm(0.79), r * 0.75, r * 0.76),
-            (forearm(0.87), r * 0.79, r * 0.80),
-            (forearm(0.93), r * 0.81, r * 0.80),
-            (if fitted { hem - wrist_turn.0 * (join * 0.06) } else { cuff_at },
-                glove.map_or(r * 0.78, |shape| 0.051 * shape.along()), if fitted { 0.034 } else { r * 0.77 }),
-            (if fitted { hem } else { hem.lerp(root, 0.10) },
-                glove.map_or(r * 0.66, |shape| 0.047 * shape.along()), if fitted { 0.029 } else { r * 0.63 }),
-        ];
-        // During a hand transfer the bent arm can bring its shoulder into view.
-        // Tuck the sleeve cap back toward the torso while retaining the posed elbow.
-        if tuck_shoulder {
-            sleeve[0].0 = shoulder + V(-0.49, palm_side * 0.16, -0.36);
-            sleeve[1].0 = shoulder;
-        }
-        let seam = |i| if fitted { edge.lerp(wrist_turn.2, ((i as f32 - 4.) / 6.).clamp(0., 1.)) } else { edge };
+        // One sleeve from the shoulder, round the elbow and down to a dark binding at the wrist. It only ever gets narrower.
+        let sleeve: [Row; ROWS] = std::array::from_fn(|i| match i {
+            0 => (shoulder, top.0 * 1.12, top.1 * 1.12),
+            1 => (shoulder.lerp(elbow, 0.6), top.0 * 1.06, top.1 * 1.06),
+            _ => {
+                let down = i - 2;
+                let (at, t) = if let Some(&t) = DOWN_SLEEVE.get(down) { (forearm(t), t) } else {
+                    // A companion's arm is short, and so is its cuff.
+                    let back = CUFF[down - DOWN_SLEEVE.len()] * (whole * 2.).min(1.);
+                    (end_at - cuff_along * back, 1. - back / whole)
+                };
+                let k = t * t.sqrt();
+                (at, gem_matter::lerp(top.0, end.0, k), gem_matter::lerp(top.1, end.1, k))
+            }
+        });
+        let seam = |i: usize| if fitted { edge.lerp(wrist_turn.2, ((i as f32 - 3.) / 7.).clamp(0., 1.)) } else { edge };
         tube(scratch, &sleeve, seam, |i| {
-            let (part, shade) = match i { 0..=2 => (0, 0.84), 8..=10 => (1, 0.62), _ => (1, 0.86) };
-            self.colors[part].map(|v| v * shade)
+            let (part, shade) = if i < 2 { (0, 0.84) } else if i >= BINDING { (1, HEM) } else { (1, 0.86) };
+            let [r, g, b, gloss] = self.colors[part];
+            [r * shade, g * shade, b * shade, gloss]
         });
         let turn = fit(R::ID);
         let from = origin(V::default());
@@ -468,7 +489,7 @@ mod tests {
     }
 
     #[test]
-    fn the_viewmodel_drops_hidden_glove_grains_and_keeps_equipped_armour() {
+    fn the_viewmodel_drops_the_hidden_glove_with_its_plates_and_keeps_the_weapon() {
         for weapon in [gem_core::Weapon::Maul, gem_core::Weapon::Greatsword, gem_core::Weapon::Knife] {
             let mut world = gem_core::World::lab(7);
             world.lab_gear(0., true, false);
@@ -483,8 +504,8 @@ mod tests {
             let blade = count(&body, &|s| s.over == Zone::Held);
             assert!(old > 0 && plates > 0 && blade > 0, "{weapon:?} has incomplete fixture");
             gem_core::seen::clear_grip_limbs(f, &mut body);
-            assert_eq!(count(&body, &|s| arm(s) && !s.worn), 0, "{weapon:?}");
-            assert_eq!(count(&body, &|s| arm(s) && s.worn), plates, "{weapon:?}");
+            // What is worn on the arm is drawn round the sleeve that is seen, not where the hidden glove was.
+            assert_eq!(count(&body, &arm), 0, "{weapon:?}");
             assert_eq!(count(&body, &|s| s.over == Zone::Held), blade, "{weapon:?}");
         }
     }
@@ -663,6 +684,39 @@ mod tests {
                 }
             } }
         } }
+    }
+
+    #[test]
+    fn a_sleeve_only_gets_narrower_down_to_a_wrist_that_is_thinner_than_the_palm() {
+        let (mut posed, mut parts, mut scratch, mut mesh) = (vec![], vec![], vec![], vec![]);
+        for who in [Figure::Vagrant, Figure::Robber, Figure::Ratcatcher, Figure::Courier, Figure::Pilgrim] {
+            let _view = moves::near_view(who);
+            let body = Body::whole(Figure::OwnLimbs);
+            for f in ARMS {
+                let hold = hold(f).unwrap_or(Hold::Fist);
+                pose(f, Act::Idle, 0., &mut posed);
+                for (side, anchor) in hands::limb_anchors(f).into_iter().enumerate() {
+                    let Some((palm, cuff)) = anchor else { continue; };
+                    moves::arm_in_view(side, posed[palm].at, posed[cuff], &mut parts);
+                    mesh.clear();
+                    assert!(Sleeve::of(&body, side).unwrap().draw(&mut mesh, &mut scratch, hold.for_side(side), side, posed[palm], posed[cuff], &parts,
+                        &|v| v, V::default(), V::default(), None, (0., 1., (0., 0.))));
+                    // Each quad of a band begins on the lower ring: across it, and a quarter further round.
+                    let wide = |row: usize, j: usize| {
+                        let at = |j: usize| vector(scratch[row * SIDES * 6 + j * 6].at);
+                        (at(j) - at(j + SIDES / 2)).len() * 0.5
+                    };
+                    for quarter in [0, SIDES / 4] {
+                        let rows: Vec<f32> = (0..ROWS - 1).map(|row| wide(row, quarter)).collect();
+                        assert!(rows.windows(2).all(|w| w[1] <= w[0] + 1e-4), "{who:?} {f:?} side {side} swells on its way to the wrist: {rows:.3?}");
+                    }
+                    let palm = hold.for_side(side).hand(side, false).iter().map(|v| v.at).filter(|at| (-0.04..0.03).contains(&at[0]))
+                        .fold((f32::INFINITY, f32::NEG_INFINITY), |(a, b), at| (a.min(at[2]), b.max(at[2])));
+                    let share = 2. * wide(ROWS - 2, 0).max(wide(ROWS - 2, SIDES / 4)) / (palm.1 - palm.0);
+                    assert!((0.5..0.85).contains(&share), "{who:?} {f:?} side {side} has a wrist {share:.2} as wide as its palm");
+                }
+            }
+        }
     }
 
     #[test]
