@@ -115,13 +115,7 @@ fn opened(at: vec3f) -> f32 {
 
 // --- what is over and beyond the land: stars, sun, moon, clouds, far mountains, the sea, and what is only there now and then.
 // Its colours are palette.txt's.
-/// What stands over the land by night is no more than read here: heavens.rs says what lies where on its card.
-const HALF_TURN: f32 = TAU * 0.5;
-const HEAVENS: vec2i = vec2i(128, 897);
-const STARS_AT: i32 = 128;
-const RINGS: f32 = 120.0;
 const MOON_FACE: f32 = 48.0;
-fn up_there(x: i32, y: i32) -> vec4f { return textureLoad(ground, HEAVENS + vec2i(x, y), 0); }
 /// Charge in the north, in two belts, one behind the other: over each place as much light as there is of it, green below where the air is
 /// thick and violet above.
 fn curtains(way: vec3f, dots: f32) -> vec3f {
@@ -171,42 +165,6 @@ fn bow(under: vec3f, way: vec3f, dots: f32) -> vec3f {
     let hue = clamp(vec3f(max(1.0 - abs(h - 1.0) * 2.2, 0.0) + 0.5 * max(1.0 - h * 4.0, 0.0), 1.0 - abs(h - 0.55) * 2.2, 1.0 - h * 1.9), vec3f(0.0), vec3f(1.0));
     return mix(c, hue * hue * 1.1 + under * 0.25, 0.55 * g.omens.w);
 }
-/// How many places a ring has.
-fn ring_of(row: f32) -> f32 { return max(floor(cos(((row + 0.5) / RINGS - 0.5) * HALF_TURN) * 240.0), 1.0); }
-/// The stars, on a sphere of their own that goes round once a day about a point over the mountains in the north: at most one in a place,
-/// and where many stand that are too faint to be seen by themselves, their light.
-fn stars(way: vec3f, dots: f32) -> vec3f {
-    let pole = vec3f(0.0, -0.743, 0.669); let side = vec3f(0.0, 0.669, 0.743);
-    let high = clamp(dot(way, pole), -1.0, 1.0);
-    // They come up in the east, as the sun does.
-    let round = fract((atan2(dot(way, side), way.x) - g.air.w) / TAU);
-    let at = (asin(high) / HALF_TURN + 0.5) * RINGS;
-    // Between two places the grain of the picture says whose light it is.
-    let by = clamp(floor(at + dots - 0.5), 0.0, RINGS - 1.0);
-    let near = i32(round * ring_of(by) + fract(dots * 5.0) - 0.5);
-    let glow = f32(u32(up_there(STARS_AT + max(near, 0), i32(by)).a * 255.0 + 0.5) & 15u) / 15.0;
-    var c = mix(vec3f(0.07, 0.10, 0.30), vec3f(0.34, 0.26, 0.42), glow) * glow * 0.6;
-    let row = clamp(floor(at), 0.0, RINGS - 1.0); let many = ring_of(row);
-    let nth = floor(round * many);
-    let is = up_there(STARS_AT + i32(nth), i32(row));
-    if (is.b > 0.0) {
-        let bright = is.b;
-        // They come out one after another, the bright ones first.
-        let out_ = smoothstep(0.0, 0.1, g.fill.w * 1.1 - 1.0 + bright);
-        // Where it stands, down to the drawn pixel: most fill one, a few four.
-        let lat = ((row + is.g) / RINGS - 0.5) * HALF_TURN;
-        let lon = (nth + is.r) / many * TAU + g.air.w;
-        let star = vec3f(cos(lat) * cos(lon), 0.0, 0.0) + side * cos(lat) * sin(lon) + pole * sin(lat);
-        let there = place(g.eye.xyz + star); let here = place(g.eye.xyz + way);
-        let apart = floor((there.xy / there.w * vec2f(0.5, -0.5) + 0.5) * g.size.xy) - floor((here.xy / here.w * vec2f(0.5, -0.5) + 0.5) * g.size.xy);
-        let size = select(0.0, 1.0, bright > 0.965);
-        if (out_ > 0.0 && apart.x >= 0.0 && apart.y >= 0.0 && max(apart.x, apart.y) < (size + 1.0) * speck_wide()) {
-            let ink = up_there(STARS_AT + i32(is.a * 255.0 + 0.5) / 16, 122).rgb;
-            c += ink * out_ * (0.10 + 0.28 * bright + 1.0 * pow(bright, 7.0));
-        }
-    }
-    return c;
-}
 /// The moon: a ball of stone, lit from where the sun is. `under`: the sky there without stars, for it stands before them.
 fn moon(under: vec3f, way: vec3f) -> vec3f {
     let to = g.moon.xyz;
@@ -255,7 +213,7 @@ fn heavens(way: vec3f, dots: f32) -> vec3f {
     var c = mix(mix(low, mid, clamp(h * 2.3, 0.0, 1.0)), top, clamp(h * 1.75 - 0.72, 0.0, 1.0));
     let s = dot(way, g.disc.xyz); let m = dot(way, g.moon.xyz);
     if (m > 0.9990) { c = moon(c, way); }
-    else if (g.fill.w > 0.01 && way.z > 0.0) { c += stars(way, dots) * g.fill.w * smoothstep(0.02, 0.2, way.z); }
+    else if (g.fill.w > 0.01 && way.z > 0.0) { c += (faint(thick(way, dots)) + stars(way)) * g.fill.w * smoothstep(0.02, 0.2, way.z); }
     if (g.fill.w > 0.01 && way.z > 0.0) { c += streaks(way, dots); }
     if (g.omens.y > 0.01 && to.y < 0.3) { c += curtains(way, dots) * g.omens.y; }
     // Round the sun, and along the edge of the world on its side of it.
