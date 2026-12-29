@@ -685,26 +685,39 @@ mod version_tests {
     }
     /// Without the lumps of any of these, and as `without_ends` has them.
     fn without_clump(out: &mut Out, field: &str, mobs: &[Mob]) { without_ends(out, field, mobs, |m| { let mut last = Out::default(); m.clump.put(&mut last); last.0.len() }); }
-    /// The rows of a mob list, each without so many bytes at its end, nor the side it goes round by.
+    /// The rows of a mob list, each without so many bytes at its end, nor the side it goes round by. What lies there dead has bones too, and
+    /// goes without that side as well.
     fn without_ends(out: &mut Out, field: &str, mobs: &[Mob], tail: impl Fn(&Mob) -> usize) {
-        struct Before<'a>(&'a Mob, usize);
-        impl Pack for Before<'_> {
-            fn put(&self, out: &mut Out) {
-                let mut row = Out(vec![], Some(vec![]));
-                self.0.put(&mut row);
-                row.0.truncate(row.0.len() - self.1);
-                if let Some((at, _)) = row.1.unwrap().iter().find(|m| m.1 == "Limp.round") { row.0.drain(*at..at + size_of::<f32>()); }
-                out.0.extend(row.0);
-            }
-            fn get(_: &mut In) -> Option<Self> { unreachable!() }
-            fn shape(_: &mut Shape) { unreachable!() }
+        puts_rows(out, field, mobs.iter().map(|m| Row::of(m, tail(m))).collect());
+        let lost = if field == "World.mobs" { "World.lost" } else { "Lifted.lost" };
+        let marks = out.1.as_ref().unwrap();
+        let k = marks.iter().position(|m| m.1 == lost).unwrap();
+        let lying: Vec<crate::lost::Lost> = Pack::get(&mut In::new(&out.0[marks[k].0..marks[k + 1].0])).unwrap();
+        puts_rows(out, lost, lying.iter().map(|l| Row::of(l, 0)).collect());
+    }
+    /// One of a list as the old writer put it.
+    struct Row(Vec<u8>);
+    impl Row {
+        fn of(value: &impl Pack, less: usize) -> Row {
+            let mut row = Out(vec![], Some(vec![]));
+            value.put(&mut row);
+            row.0.truncate(row.0.len() - less);
+            if let Some((at, _)) = row.1.unwrap().iter().find(|m| m.1 == "Limp.round") { row.0.drain(*at..at + size_of::<f32>()); }
+            Row(row.0)
         }
+    }
+    impl Pack for Row {
+        fn put(&self, out: &mut Out) { out.0.extend(&self.0); }
+        fn get(_: &mut In) -> Option<Self> { unreachable!() }
+        fn shape(_: &mut Shape) { unreachable!() }
+    }
+    /// These in the place of the list that is there.
+    fn puts_rows(out: &mut Out, field: &str, rows: Vec<Row>) {
         let marks = out.1.as_mut().unwrap();
         let k = marks.iter().position(|m| m.1 == field).unwrap();
         let range = marks[k].0..marks[k + 1].0;
         let mut old = Out::default();
-        old.count(mobs.len() as u64);
-        let rows: Vec<_> = mobs.iter().map(|m| Before(m, tail(m))).collect();
+        old.count(rows.len() as u64);
         crate::pack::column(rows.iter(), &mut old);
         for (at, _) in &mut marks[k + 1..] { *at = *at - range.len() + old.0.len(); }
         out.0.splice(range, old.0);

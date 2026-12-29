@@ -1038,8 +1038,8 @@ impl World {
             while left > 0 && let Some((k, at)) = lost.iter().enumerate().filter_map(|(k, l)| Some((k, l.id, l.shard.as_ref()?.due?))).min_by_key(|d| d.1).map(|d| (d.0, d.2)) {
                 let mut l = lost.swap_remove(k);
                 left -= l.body.left as i32;
-                // A slab stays in one piece if there is no room for what it would break into.
-                if l.figure == Figure::RoofTile && self.pieces_crowd(lost, PIECES) {
+                // A slab stays in one piece if there is no room for half of what it may break into.
+                if l.figure == Figure::RoofTile && self.pieces_crowd(lost, PIECES / 2) {
                     if let Some(s) = &mut l.shard { s.due = None; }
                     lost.push(l);
                     continue;
@@ -1795,7 +1795,7 @@ impl World {
             let at = lost[k].at;
             let Some(p) = push.on(at.0, at.1).filter(|_| lost[k].shard.is_some()) else { k += 1; continue };
             let v = V(p.way.0, p.way.1, 0.8) * (BLOWN * (0.3 + 0.7 * p.hard));
-            let near = p.hard > 0.4 && !(lost[k].figure == Figure::RoofTile && self.pieces_crowd(&lost, PIECES));
+            let near = p.hard > 0.4 && !(lost[k].figure == Figure::RoofTile && self.pieces_crowd(&lost, PIECES / 2));
             let l = &mut lost[k];
             if near && let Some(s) = &l.shard && s.worn <= WEARS && !s.keeps() {
                 let all: Vec<usize> = held(&l.body).collect();
