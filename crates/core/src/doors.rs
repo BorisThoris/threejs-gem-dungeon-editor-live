@@ -156,6 +156,27 @@ pub(crate) fn from_its_room(f: &Floor, d: &Door, x: f32, y: f32) -> bool {
     (inward < 0.) == (off < 0.)
 }
 
+/// Whether its leaf, swung out to that hand, shuts off the floor behind it: feet get neither through it nor round its end. A passage
+/// that turns right behind its door leaves them no more than that.
+pub(crate) fn shuts_off(f: &Floor, d: &Door, away: bool) -> bool {
+    if !swings(f, d) { return false; }
+    let ((x, y), middle) = (d.center(), placement(f, &Door { away, ..d.clone() }, 1.).0);
+    let out = if (if d.across { middle.0 - x } else { middle.1 - y }) < 0. { -1 } else { 1 };
+    // So many tiles out from the doorway, on the side the leaf came from or behind it. It ends in the middle of the second.
+    let free = |n: i32, behind: i32| {
+        let (x, y) = if d.across { (d.x + out * n, d.y + 1 + behind) } else { (d.x - behind, d.y + out * n) };
+        f.inside(x, y) && { let i = (y * f.w + x) as usize; f.tiles[i].open() && f.flags[i] & SOLID == 0 }
+    };
+    (free(1, 1) || free(2, 1)) && !(free(3, 0) && free(3, 1))
+}
+
+/// To which hand it opens for whoever pushes it: away from them, or it would come to rest against them and shut them in. Only where it
+/// would shut off the way there does it open towards them, if that is any better.
+pub(crate) fn opens_to(f: &Floor, d: &Door, pushed: Option<(f32, f32)>) -> bool {
+    let away = pushed.is_some_and(|(x, y)| from_its_room(f, d, x, y));
+    away != (shuts_off(f, d, away) && !shuts_off(f, d, !away))
+}
+
 /// A delver approaching the swing side needs room for the leaf to open ahead of their step.
 pub(crate) fn opens_ahead(f: &Floor, d: &Door, p: &Player) -> bool {
     if d.broken || d.open == 1. { return false; }

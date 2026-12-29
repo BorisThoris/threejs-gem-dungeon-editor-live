@@ -2031,8 +2031,7 @@ impl World {
             if want { self.sim.door_shut_at[i] = time + 0.6; }
             let goal = if want || !self.floor.doors[i].barred && time < self.sim.door_shut_at[i] { 1. } else { 0. };
             let was = self.floor.doors[i].open;
-            // A leaf opens away from whoever pushes it, or it would come to rest against them and shut them in.
-            if was == 0. && goal == 1. { self.floor.doors[i].away = mine && crate::doors::from_its_room(&self.floor, &self.floor.doors[i], px, py); }
+            if was == 0. && goal == 1. { self.floor.doors[i].away = crate::doors::opens_to(&self.floor, &self.floor.doors[i], mine.then_some((px, py))); }
             let speed = if self.floor.doors[i].broken { crate::tuning::building::DOOR_KICK_SWING } else { crate::tuning::building::DOOR_OPEN_SPEED };
             let next = was + (goal - was).clamp(-5. * DT, speed * DT);
             let accepted = if next == was { was } else { self.leaf_clearance(i, next) };

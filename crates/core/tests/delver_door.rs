@@ -1,7 +1,7 @@
 //! The delver and a moving leaf make room for what is really there.
 
 use gem_core::doors::{hang_at, placement};
-use gem_core::map::{Biome, OPAQUE, SOLID};
+use gem_core::map::{Biome, OPAQUE, SOLID, Tile};
 use gem_core::nav::{FAR, Field};
 use gem_core::tuning::{PLAYER_R, traversal::FOLD};
 use gem_core::{Input, World};
@@ -136,6 +136,31 @@ fn the_delver_can_walk_straight_through_a_door_from_either_side() {
         }
         assert!(widest > 0.5, "approach {approach}: the leaf only opened {widest}");
         assert!((w.player.x - cx) * approach > 0.75, "approach {approach}: the delver stopped at {}, opening {widest}", w.player.x);
+    }
+}
+
+/// A passage two tiles wide that turns right behind its door has just the room that the leaf takes.
+#[test]
+fn a_door_leaves_the_way_round_the_corner_behind_it_open() {
+    for goes in [-1., 1.] {
+        let mut floor = leaf(Biome::Timber, 0.).floor;
+        let (cx, cy) = floor.doors[0].center();
+        floor.things.clear();
+        // Beyond the door only two tiles by two, and from there south.
+        for y in 2..12 { for x in 2..17 {
+            let (out, south) = ((x as f32 + 0.5 - cx) * goes, y as f32 + 0.5 - cy);
+            let open = out < -0.5 || out < 0.5 && south.abs() < 1. || out > 0.5 && out < 2.5 && south > -1.;
+            let i = (y * floor.w + x) as usize;
+            (floor.tiles[i], floor.room_at[i], floor.flags[i]) = if open { (Tile::Floor, 0, 0) } else { (Tile::Wall, -1, SOLID | OPAQUE) };
+        } }
+        let mut w = World::lab_on(floor);
+        w.mobs.clear();
+        puts_delver(&mut w, cx - goes * 2.4, cy);
+        for _ in 0..240 {
+            let through = (w.player.x - cx) * goes > 1.5;
+            w.step(&if through { Input { my: 1., ..Input::default() } } else { Input { mx: goes, ..Input::default() } });
+        }
+        assert!(w.player.y > cy + 1.6, "towards {goes}: the leaf shuts them in at {}, {}, open {}", w.player.x, w.player.y, w.floor.doors[0].open);
     }
 }
 
