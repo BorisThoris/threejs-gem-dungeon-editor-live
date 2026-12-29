@@ -16,3 +16,22 @@ blender --background --threads 2 --python-exit-code 1 --python scripts/bake-view
 ```
 
 The asset stores the open, Maul, Greatsword, Sword, Axe, Knife, Spear, Bill, Pick, Staff, Flail, Shield, Lantern, Torch, Bow, Nock, NockRelease, CrossbowTrigger, CrossbowBrace, CrossbowHook, CrossbowPinch and Fist poses in that order. Each vertex consists of three little-endian 16-bit coordinates at 100,000 units per meter and three signed 16-bit normal components at 32,767 units. Two unsigned 16-bit counts precede the vertex blocks. The dominant digit and fingertip marker occupy one byte per vertex after the pose blocks. The shared triangle indices are last.
+
+## The arm on Sword and Maul
+
+The hand in Godot XR Tools is a MakeHuman hand cut at the wrist. On Sword and Maul the forearm, elbow and upper arm of the same body grow out of it, in a cloth sleeve. The other holds keep the plain sleeve in `grip.rs`. The source is the MakeHuman base mesh and its default skeleton, both CC0 1.0. See the [source revision](https://github.com/makehumancommunity/makehuman/tree/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data), the [license of its parts](https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/LICENSE.md) and the [text for the assets](https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/LICENSE.ASSETS.md). The program itself is under the AGPL, and nothing of its code is used here.
+
+With `glove_source` and Blender as above, and after the glove, whose rim the arm is fitted to:
+
+```sh
+arm_source="$(mktemp -d)"
+makehuman='https://raw.githubusercontent.com/makehumancommunity/makehuman/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data'
+curl -fLsS "$makehuman/3dobjs/base.obj" -o "$arm_source/base.obj"
+curl -fLsS "$makehuman/rigs/default.mhskel" -o "$arm_source/default.mhskel"
+blender --background --threads 2 --python-exit-code 1 --python scripts/bake-viewmodel-arm.py -- \
+    "$arm_source/base.obj" "$arm_source/default.mhskel" "$glove_source/hand_r.gltf" crates/render/src/weapon_mesh/arm.bin
+```
+
+The bake cuts the body's arm into rings by casting rays outwards from its middle. The first rings are bare and have one column for each of the 20 vertices round the glove's rim. The others are cloth in 28 equal columns, with the hem, the band and the folds laid over the body's form. Lengths are left out, for the game stretches the rings between the joints of the pose. `arm.rs` rounds the wrist and the elbow, spreads the turn of the wrist along the forearm, and takes the first ring from the hand as it has just been drawn, so there is no seam to open. The dye of the cloth goes in steps, a piece at a time.
+
+The file is little-endian. Five unsigned 16-bit numbers come first: the columns and rings of skin, the columns and rings of cloth, and where the elbow's point lies round the arm in 65,535ths of a turn. The glove's rim vertices follow. Each ring is its place along the arm at 20,000 units, where 1 is the wrist, 2 the elbow and 3 the shoulder, and then two signed 16-bit coordinates for each column at 10,000 units per widest radius of the forearm. One byte for each place of the cloth, for its height on a fold, is last.
