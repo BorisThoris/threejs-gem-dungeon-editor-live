@@ -163,10 +163,13 @@ impl World {
         let seed = self.mark("kill", m.id);
         let boss = matches!(m.kind, Crown | Warden | Keeper);
         if boss || Rng::named(seed, "left").chance(if m.clad { CLAD } else { PICKUP }) {
-            if boss && let Some(name) = self.unique_off(seed, m.x, m.y) { return self.say(format!("{name} fell to the floor.")); }
-            let (w, made) = self.roll_arm(seed, None, boss);
-            self.drop_make(made, m.x, m.y);
-            if boss { self.say(format!("{} fell to the floor.", made.name(w))); }
+            let great = if boss { self.unique_off(seed, m.x, m.y) } else { None };
+            let name = great.unwrap_or_else(|| {
+                let (w, made) = self.roll_arm(seed, None, boss);
+                self.drop_make(made, m.x, m.y);
+                made.name(w)
+            });
+            if boss { self.say(format!("{name} fell to the floor.")); }
         }
     }
     fn stock(&self) -> Stuff { STOCK.get(self.player.loot.stock.wrapping_sub(1) as usize).copied().unwrap_or(Stuff::Iron) }
