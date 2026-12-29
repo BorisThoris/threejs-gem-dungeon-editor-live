@@ -510,7 +510,7 @@ fn baits(fire: &mut Fires, w: &World, i: &mut Input, m: &Mob) {
     } };
     (i.mx, i.my) = (0., 0.);
     if far(w, to.0, to.1) < 0.12 { return; }
-    let next = round(&falls, w, (p.x, p.y), to);
+    let next = round(&falls, (p.x, p.y), to);
     let a = way(w, next.0, next.1);
     // Not back into a blow that is still to come.
     if !(blow && (p.x + a.cosine() * 0.15 - m.x).hypotenuse(p.y + a.sine() * 0.15 - m.y) < d.smaller(near + STEPS_BACK)) { go(w, i, next); }
@@ -522,7 +522,7 @@ fn falls_on(w: &World, f: &Fall) -> bool { stands(&w.floor, f.x, f.y) && match f
 /// There is room for a body.
 fn fits(w: &World, x: f32, y: f32) -> bool { !crate::nav::bumps(&w.floor, x, y, PLAYER_R, &w.sim.walk) }
 /// The next step on the way there: round all that comes down, not under it.
-fn round(falls: &[Fall], w: &World, at: (f32, f32), to: (f32, f32)) -> (f32, f32) {
+fn round(falls: &[Fall], at: (f32, f32), to: (f32, f32)) -> (f32, f32) {
     if (1..6).all(|k| { let u = k as f32 / 6.; clear_of(falls, at.0 + (to.0 - at.0) * u, at.1 + (to.1 - at.1) * u) >= OFF - 0.1 }) { return to; }
     let n = falls.len() as f32;
     let c = falls.iter().fold((0., 0.), |c, f| (c.0 + f.x / n, c.1 + f.y / n));
@@ -543,7 +543,7 @@ fn promises(falls: &[Fall], w: &World, m: &Mob, to: (f32, f32), near: f32) -> f3
     let end = lands.iter().map(|f| f.2).fold(0., Alike::larger);
     let (mut t, mut worth) = (0., 0.);
     while t < end {
-        let next = round(falls, w, me, to);
+        let next = round(falls, me, to);
         let d = (next.0 - me.0).hypotenuse(next.1 - me.1);
         if d > 0.05 { let k = (WALK * BEAT / d).smaller(1.); let on = (me.0 + (next.0 - me.0) * k, me.1 + (next.1 - me.1) * k); if fits(w, on.0, on.1) { me = on; } }
         let (dx, dy) = (me.0 - them.0, me.1 - them.1);

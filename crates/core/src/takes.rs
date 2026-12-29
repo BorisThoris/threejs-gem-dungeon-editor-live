@@ -285,7 +285,7 @@ impl Gear {
     /// Whatever makes no sense was never taken up. Says whether there is one.
     pub(crate) fn piece_from(&mut self, s: Option<&str>) -> bool {
         self.piece = s.and_then(|s| Piece::from_text(s, |f, b| full_of(b).is_some() || holdable(f) && apart(f, b)));
-        if self.piece.is_none() { self.wear_of_found(); }
+        match &self.piece { None => { self.wear_of_found(); } Some(p) if !p.hafted() => self.blades[FOUND].char = 0., _ => {} }
         self.piece.is_some()
     }
 }
@@ -1139,5 +1139,17 @@ mod tests {
         assert_eq!(w.player.gear.dull[k], 0.25);
         assert_eq!(w.player.gear.fittings[k], Fitting::Slid);
         w.audit().unwrap();
+    }
+    #[test]
+    fn a_found_weapon_keeps_the_char_on_its_shaft_and_one_without_a_shaft_has_none() {
+        for (piece, keeps) in [("WPick:0:whole", true), ("WSword:0:whole", false)] {
+            let mut g = World::new(5, crate::Delver::ALL[0]).player.gear;
+            assert!(g.piece_from(Some(piece)), "{piece}");
+            g.blades[FOUND].char = 0.25;
+            let told = g.blades_text();
+            g.blades_from(&told);
+            assert!(g.piece_from(Some(piece)));
+            assert_eq!(g.blades[FOUND].char, if keeps { 0.25 } else { 0. }, "{piece}");
+        }
     }
 }

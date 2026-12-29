@@ -117,8 +117,8 @@ impl Gear {
             *b = Blade { broke, char };
             self.fittings[i] = if broke == Broke::No { Fitting::read(Weapon::ALL[i], f.next()) } else { Fitting::Bare };
         }
-        // A gun does not break, and only wood burns through.
-        for &w in Weapon::ALL { let b = &mut self.blades[w as usize]; if *b == Blade::default() { continue; } if w.info().balls > 0 { *b = Blade::default(); } else if !length(arm(w)).haft && (b.broke == Broke::Headless || b.char > 0.) { *b = Blade::default(); } else if length(arm(w)).haft && b.broke == Broke::Snapped { *b = Blade::default(); } }
+        // A gun does not break, and only wood burns through. What was found is asked itself, once it is there: `Gear::piece_from`.
+        for &w in Weapon::ALL.iter().filter(|w| **w != Weapon::Found) { let b = &mut self.blades[w as usize]; if *b == Blade::default() { continue; } if w.info().balls > 0 { *b = Blade::default(); } else if !length(arm(w)).haft && (b.broke == Broke::Headless || b.char > 0.) { *b = Blade::default(); } else if length(arm(w)).haft && b.broke == Broke::Snapped { *b = Blade::default(); } }
         self.blades[Weapon::Found as usize].broke = Broke::No;
     }
 }
