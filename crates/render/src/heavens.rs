@@ -1,4 +1,4 @@
-//! What stands over the land by night, as `sky.wgsl` reads it: a card beside what hangs in the air, 384 texels by 128. To the left the face
+//! What stands over the land by night, as `stars.wgsl` and `sky.wgsl` read it: a card beside what hangs in the air, 384 texels by 128. To the left the face
 //! of the moon, to the right the stars, ring by ring from the pole one never sees, and under those the charge in the north, what
 //! colour heat has, and where the moon is in its round. Everything on it is `gem_core::heavens`'; nothing is thrown here.
 
@@ -81,7 +81,7 @@ mod tests {
     #[test]
     fn the_shader_knows_the_card() {
         assert!(REST < 128 && FACE <= STARS && STARS + ACROSS <= 384 && 128 + 384 <= crate::pools::WIDE);
-        let sky = include_str!("shaders/sky.wgsl");
+        let sky = concat!(include_str!("shaders/stars.wgsl"), include_str!("shaders/sky.wgsl"));
         for says in [format!("HEAVENS: vec2i = vec2i(128, {});", crate::gpu::GAS), format!("STARS_AT: i32 = {STARS};"), format!("RINGS: f32 = {RINGS}.0;"), format!("MOON_FACE: f32 = {FACE}.0;")] { assert!(sky.contains(&says), "{says}"); }
     }
     /// A star that fell is gone from the card, and nothing else is.

@@ -167,7 +167,8 @@
   "proof": "gem_matter zero holds with lower numbers; pictures of the plane before and after.",
   "risk": "It is seen while a floor is made: it may not cost more than now.",
   "value": 2,
-  "status": "open"
+  "status": "done",
+  "note": "The plane shows the stars of the home one left, read from the same card. The dust in plane.rs stays under row 64."
  },
  {
   "id": "open-11",

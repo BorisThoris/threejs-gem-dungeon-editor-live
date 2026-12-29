@@ -26,8 +26,8 @@ pub(super) struct Plane {
 }
 
 impl Plane {
-    fn new(delver: Delver, departure: bool) -> Self {
-        Self { scene: land::world(delver), view: View { yaw: land::YAW, pitch: 0. },
+    fn new(delver: Delver, home: Option<&World>, departure: bool) -> Self {
+        Self { scene: land::world(delver, home.map(|w| &w.sky)), view: View { yaw: land::YAW, pitch: 0. },
             gone: if departure { 0. } else { DEPARTURE }, signs: [[None; 6]; 2] }
     }
 
@@ -128,7 +128,7 @@ impl Game {
         if self.plane.is_some() { return; }
         let delver = self.world.as_ref().map(|world| world.delver).or(self.records.last_delver).unwrap_or_default();
         let dissolve = through_socket && self.world.is_some() && !self.settings.calm;
-        self.plane = Some(Box::new(Plane::new(delver, dissolve)));
+        self.plane = Some(Box::new(Plane::new(delver, self.world.as_ref(), dissolve)));
         self.ui.channel.plane = Some(PlaneHud::default());
         self.pending = Input::default();
     }
