@@ -127,5 +127,65 @@
   "value": 4,
   "status": "done",
   "owner": "s6"
+ },
+ {
+  "id": "open-09",
+  "title": "The glove in the hand is grains, and no mesh baked beforehand",
+  "why": "Nothing in the game may be painted or baked. The glove is read from glove.bin, which was made outside the game.",
+  "size": "L",
+  "needs": [],
+  "files": [
+   "crates/render/src/weapon_mesh/glove.rs",
+   "docs/VIEWMODEL-GLOVES.md",
+   "docs/ZERO.md"
+  ],
+  "steps": [
+   "Build the glove as a figure of grains in crates/matter, of the stuff it is made of.",
+   "Draw it by the way the other things in the hand are drawn.",
+   "Take glove.bin and its row out."
+  ],
+  "proof": "gem_matter zero holds without the row of glove.bin; pictures of the hand before and after, empty and with each weapon.",
+  "risk": "The fingers have to close on every shaft as they do now.",
+  "value": 3,
+  "status": "open"
+ },
+ {
+  "id": "open-10",
+  "title": "The far sky between floors shows what is there",
+  "why": "The firmament of the ether plane is noise and dice in a shader: its lights stand for nothing.",
+  "size": "M",
+  "needs": [],
+  "files": [
+   "crates/render/src/shaders/ether_plane.wgsl",
+   "crates/render/src/plane.rs",
+   "docs/ZERO.md"
+  ],
+  "steps": [
+   "Draw the lights from what the plane holds: floors, ether and those who are there.",
+   "Lower the rows of firmament, fs and plane.rs."
+  ],
+  "proof": "gem_matter zero holds with lower numbers; pictures of the plane before and after.",
+  "risk": "It is seen while a floor is made: it may not cost more than now.",
+  "value": 2,
+  "status": "open"
+ },
+ {
+  "id": "open-11",
+  "title": "What a weapon looks like in the hand is its own grains",
+  "why": "The shader of the weapon mesh rubs noise over metal and glove, so what is seen is not what the blade is made of.",
+  "size": "M",
+  "needs": [],
+  "files": [
+   "crates/render/src/shaders/weapon_mesh.wgsl",
+   "docs/ZERO.md"
+  ],
+  "steps": [
+   "Take grain, wear and wet of a point from the stuff that is there.",
+   "Take the noise and its row out."
+  ],
+  "proof": "gem_matter zero holds without the row; pictures of each weapon in the hand before and after.",
+  "risk": "A blade without any grain looks like plastic.",
+  "value": 2,
+  "status": "open"
  }
 ]
