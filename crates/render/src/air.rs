@@ -110,7 +110,8 @@ mod tests {
         let module = naga::front::wgsl::parse_str(concat!(include_str!("shaders/common.wgsl"), "\n", include_str!("shaders/high_floor.wgsl"), "\n", include_str!("shaders/reach.wgsl"), "\n", include_str!("shaders/air.wgsl"))).unwrap();
         for name in ["mixed", "air_at", "gas_at", "smoke_at", "smoke_in"] {
             let of = &module.functions.iter().find(|(_, f)| f.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("no {name}")).1.expressions;
-            let more = |e| matches!(of[e], Expression::Literal(Literal::F32(v)) if v > 0.);
+            // One number for all four of a vector is that number.
+            let more = |mut e| { while let Expression::Splat { value, .. } = of[e] { e = value; } matches!(of[e], Expression::Literal(Literal::F32(v)) if v > 0.) };
             for (_, e) in of.iter() {
                 let Expression::Binary { op: BinaryOperator::Divide, right, .. } = *e else { continue };
                 let mut by = right;

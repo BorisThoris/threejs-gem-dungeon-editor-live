@@ -20,45 +20,6 @@ use crate::rng::Rng;
 use crate::state::*;
 use crate::tuning::{DT, flies::*};
 
-/// Tiles from somebody within which each is there by itself: further than one can be seen.
-const NEAR: f32 = 36.;
-/// Seconds from one time a firefly shines to the next if nobody asks it to, by how much they differ in that, and for how long it does.
-const EVERY: f32 = 4.6;
-const DIFFER: f32 = 0.06;
-const SHINES: f32 = 1.5;
-/// It answers one it sees within so many tiles, so many seconds later, once it has rested for this share of its time.
-const SEES: f32 = 1.3;
-const ANSWERS: (f32, f32) = (0.24, 0.46);
-const RESTED: f32 = 0.7;
-/// Tiles a second that one goes about, how quickly it turns, and how far from the middle of its patch.
-const GOES_ABOUT: f32 = 0.3;
-const TURNS: f32 = 3.;
-const PATCH: f32 = 1.1;
-/// Tiles a second that it rises while it shines, that it makes for its own height, and that it drops into the grass; and how high it sits there.
-const RISES: f32 = 0.16;
-const CLIMBS: f32 = 0.15;
-const DROPS: f32 = 0.5;
-const GRASS: f32 = 0.06;
-/// How near somebody may come before they make room, and how quickly they do right before them.
-const ROOM: f32 = 1.5;
-const DODGES: f32 = 3.5;
-/// Tiles from somebody within which those at the flowers are there by themselves, and how near one lets anybody come to where it sits.
-const VISITS: i32 = 16;
-const SHOOED: f32 = 0.8;
-/// Seconds one stays at a flower; tiles a second that it flies, how quickly it turns, how high over the flowers, and how unsteadily.
-const STAYS: (f32, f32) = (1.2, 4.);
-const FLIES: f32 = 1.1;
-const VEERS: f32 = 8.;
-const HOPS: f32 = 0.35;
-const REELS: f32 = 2.4;
-/// How often its wings open and shut in a second as it flies, and as it sits.
-const BEATS: (f32, f32) = (3., 0.35);
-/// Seconds until one that comes is seen whole, or one that leaves is gone; and how high up it comes from.
-const FADES: f32 = 0.7;
-const FROM: f32 = 1.5;
-/// Grass lower than this has no flowers.
-const MOWN: f32 = 0.15;
-
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Swarm {
     /// The middle of where it lives, how far it goes from there, and how high.
@@ -420,7 +381,10 @@ mod tests {
         (w.player.px, w.player.py) = (w.player.x, w.player.y);
         run(&mut w, 6.);
         let p = (w.player.x, w.player.y);
-        let near = w.flies.each[0].iter().map(|f| (f.at[0] - p.0).hypotenuse(f.at[1] - p.1)).fold(f32::MAX, Alike::smaller);
+        // Those that sit in the grass stay there and are not seen: whoever is out makes room.
+        let nearest = |out: bool| w.flies.each[0].iter().filter(|f| (f.shows > 0.) == out).map(|f| (f.at[0] - p.0).hypotenuse(f.at[1] - p.1)).fold(f32::MAX, Alike::smaller);
+        let near = nearest(true);
+        println!("in the grass the nearest is {} off", nearest(false));
         let lit = |w: &World| w.flies.each[0].iter().filter(|f| f.lit() > 0.1).count();
         println!("{} there, {} lit, the nearest {near} off", w.flies.each[0].len(), lit(&w));
         assert!(near > 0.8 && lit(&w) > 10);
