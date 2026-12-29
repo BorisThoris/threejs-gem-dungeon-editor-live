@@ -449,7 +449,10 @@ impl Grains {
                         sleeve.draw(&mut self.weapon_mesh, &mut eyes.mesh, hold.for_side(side), side,
                             *palm, *cuff, &eyes.parts, &go, eye, shift, string, (open[side], width, if side == 0 { fingers } else { (0., 0.) }))
                     });
-                    if !mesh { self.held_limb(f, Figure::OwnLimbs, &eyes.arms[side], &eyes.parts, shift, cam, left, side as u32); }
+                    if !mesh {
+                        if let Some(sleeve) = &eyes.sleeves[side] { sleeve.gather(&mut eyes.parts); }
+                        self.held_limb(f, Figure::OwnLimbs, &eyes.arms[side], &eyes.parts, shift, cam, left, side as u32);
+                    }
                 }
             }
             self.eyes = Some(eyes);

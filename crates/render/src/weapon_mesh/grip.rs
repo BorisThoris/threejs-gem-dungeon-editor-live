@@ -263,6 +263,8 @@ pub(crate) struct Sleeve {
     parts: [usize; WIDE],
     colors: [Finish; WIDE],
     radius: f32,
+    /// How long the upper arm and the forearm are in grains.
+    long: [f32; 2],
 }
 
 /// Bare hands go down in dark leather that keeps their own cast, so that they stand out from the wood they hold.
@@ -293,6 +295,7 @@ impl Sleeve {
         let mut colors = [[0.; 3]; WIDE];
         let mut counts = [0.; WIDE];
         let mut radius: f32 = 0.;
+        let mut long = [0f32; 2];
         for (s, g) in plan(Figure::OwnLimbs).slots.iter().zip(&body.skin) {
             if s.zone != zone || s.core || !g.held { continue; }
             if let Some(i) = parts.iter().position(|&id| id == s.part as usize) {
@@ -301,6 +304,7 @@ impl Sleeve {
                 for (sum, c) in colors[i].iter_mut().zip(rgb) { *sum += f32::from(c); }
                 counts[i] += 1.;
                 if i == 1 { radius = radius.max(s.at.0.hypot(s.at.1)); }
+                if i < 2 { long[i] = long[i].max(s.at.2); }
             }
         }
         if counts.contains(&0.) { return None; }
@@ -309,7 +313,16 @@ impl Sleeve {
             let [r, g, b] = colors[i].map(|c| (c / (235. * counts[i])).min(1.));
             [r, g, b, gloss[i]]
         });
-        Some(Self { parts, colors, radius: radius.clamp(0.058, 0.125) })
+        Some(Self { parts, colors, radius: radius.clamp(0.058, 0.125), long })
+    }
+
+    /// An arm of grains is as long as the figure's own, which is shorter than the sleeve: it is stretched out straight along
+    /// the sleeve, from the hand back.
+    pub(crate) fn gather(&self, parts: &mut [Part]) {
+        let [upper, lower, hand] = self.parts;
+        let back = parts[lower].turn.2;
+        parts[lower].at = parts[hand].at - back * self.long[1];
+        parts[upper] = Part { at: parts[lower].at - back * self.long[0], turn: parts[lower].turn };
     }
 
     /// The wrist and both sleeves move with the same pose as the blade. Color and size come from the delver.
