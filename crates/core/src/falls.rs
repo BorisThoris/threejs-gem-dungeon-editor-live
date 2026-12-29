@@ -102,8 +102,11 @@ impl World {
     pub(crate) fn mob_above(&self, m: &Mob) -> f32 { if self.floor.tall { m.z - self.player.z } else { 0. } }
     /// Whether something on the ground there is within the player's reach up and down.
     pub(crate) fn level_with(&self, x: f32, y: f32) -> bool { !self.floor.tall || (self.floor.ground_at(x, y) - self.player.z).abs() < REACH_UP }
-    /// The same for a thing, wherever its foot is.
-    pub(crate) fn level_with_thing(&self, t: &Thing) -> bool { !self.floor.tall || (self.floor.foot_of(t) - self.player.z).abs() < REACH_UP }
+    /// The same for a thing, wherever its foot is. A hole is gone down by its edge, and not from where it ends.
+    pub(crate) fn level_with_thing(&self, t: &Thing) -> bool {
+        let lip = if crate::ground::open(t) { crate::tuning::ground::DEEP } else { 0. };
+        !self.floor.tall || (self.floor.foot_of(t) + lip - self.player.z).abs() < REACH_UP
+    }
 
     /// Ground fixtures only feel footsteps on the floor beneath them.
     pub(crate) fn mob_treads(&self, m: &Mob, x: f32, y: f32) -> bool {

@@ -50,6 +50,8 @@ impl Mounds {
     pub(crate) fn none(&self) -> bool { self.lie.is_empty() }
     fn tile(&self, i: usize) -> Option<&[f32; (SIDE * SIDE) as usize]> { self.lie.binary_search_by_key(&(i as u32), |l| l.0).ok().map(|k| &self.lie[k].1) }
     pub(crate) fn on(&self, i: usize) -> bool { self.tile(i).is_some() }
+    /// How high at its highest: between two places it is never higher than both.
+    pub(crate) fn top(&self, i: usize) -> f32 { self.tile(i).map_or(0., |h| h.iter().copied().fold(0., Alike::larger)) }
     /// How high at a point of a tile.
     pub(crate) fn over(&self, i: usize, u: f32, v: f32) -> f32 {
         let Some(h) = self.tile(i) else { return 0. };

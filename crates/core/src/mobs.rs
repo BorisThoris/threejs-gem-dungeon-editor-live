@@ -154,6 +154,7 @@ impl World {
         self.appetite_ends(&mut mobs);
         // Of what comes apart there is nothing left but its pieces, once they lie. The Warden and the Crown are not done yet.
         mobs.retain(|m| m.mode != Mode::Dead || m.t < DEAD_LEAVE || !crate::ether::parts(m.kind) || m.body.skin.is_empty() || m.body.left > 0 || matches!(m.kind, MobKind::Warden | MobKind::Crown) || crate::folk::is(m.kind));
+        self.clump_step(&mut mobs);
         self.crowd_step(&mut mobs, &mut crowd_before);
         self.haven_turns(&mut mobs);
         // The accepted drive ends here. Pushes and recoil have their own movement below.
@@ -538,6 +539,7 @@ impl World {
     fn aim_field(&mut self, m: &Mob) {
         let (rev, tile, at) = (self.sim.rev, self.floor.idx(m.tx, m.ty), self.mob_place(m));
         let s = &mut self.sim;
+        if s.target_key.0 == usize::MAX || s.target_key.1 != rev { s.to_target.broadens(&self.floor, &s.walk); }
         if s.target_key.0 != tile || s.target_key.1 != rev { s.to_target.flood(m.tx, m.ty, &s.shun, FAR - 1); s.target_key = (tile, rev, false); }
         if !s.target_key.2 && s.to_target.at_place(at) == FAR { s.to_target.flood(m.tx, m.ty, &s.thru, FAR - 1); s.target_key.2 = true; }
     }

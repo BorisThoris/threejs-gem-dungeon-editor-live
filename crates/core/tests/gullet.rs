@@ -373,11 +373,14 @@ fn it_does_not_blame_whoever_walks_by() {
         let i = a_rind(&w);
         let a = before(&mut w, i);
         hit(&mut w, a);
-        // The next wound is made with somebody else nearer to it.
+        // The next wound is made with somebody else nearer to it. A blade stops in whoever stands in its way, and so it is a shot that goes past them.
+        w.equip(Weapon::Pistol);
+        w.player.charges = 12;
+        go(&mut w, &still(a), 0.8);
         let t = &w.floor.things[i];
         let o = t.out();
-        // Between the two: a swing takes the wall beside it as well.
-        let (x, y) = (t.x + o.0 * 0.45, t.y + o.1 * 0.45);
+        // By the wall, and a step aside from the line of the shot.
+        let (x, y) = (t.x + o.0 * 0.45 - o.1 * 0.6, t.y + o.1 * 0.45 + o.0 * 0.6);
         let k = w.lab_guard(x, y, true);
         for m in w.mobs.iter_mut().filter(|m| m.id == k) { m.mode = Mode::Stagger; }
         w.step(&Input { attack: true, ..still(a) });

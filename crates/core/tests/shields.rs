@@ -413,7 +413,7 @@ fn a_worn_blade_snaps_on_iron_and_not_on_bone() {
     let mut w = meet(true, false, 1.2);
     let (reach, force) = (Weapon::Sword.info().reach, w.wields());
     w.lab_worn_out();
-    let worth = all(&w);
+    let (worth, tried) = (all(&w), w.fate.tries());
     assert!(knocks(&mut w, 6), "and iron is not");
     assert_eq!(w.player.gear.blades[0].broke, Broke::Snapped);
     assert!(w.wields().weight < force.weight * 0.8 && w.wields().edge < force.edge, "{:?} {force:?}", w.wields());
@@ -421,7 +421,9 @@ fn a_worn_blade_snaps_on_iron_and_not_on_bone() {
     still(&mut w, 3.);
     let piece = w.lost.iter().find(|l| l.figure == Figure::WSword).expect("the rest of it");
     assert!(piece.rests && piece.body.left > 20);
-    assert!((all(&w) - worth).abs() < 0.05, "{worth} {}", all(&w));
+    // Sparks off his plates are a find, and that is paid for.
+    let paid = (w.fate.tries() - tried) as f32 * tuning::fate::PAYS;
+    assert!((all(&w) - paid - worth).abs() < 0.05, "{worth} before, {} now and {paid} for what was found", all(&w));
     // Somebody with an empty hand has a use for the point of it.
     let mut other = w.clone();
     let at = (piece.at.0, piece.at.1);

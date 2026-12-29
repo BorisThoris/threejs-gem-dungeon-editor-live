@@ -36,8 +36,9 @@ crate::pack::pack!(Limb { at, turn, v, spin, mass, round, on, there, here, lead,
 pub struct Limp { pub limbs: Vec<Limb>, pub hull: Vec<V>, pub ends: Vec<u32>, pub still: f32, pub firm: f32, pub holds: f32, pub dazed: f32, pub rises: f32, /// For how long the blow that felled it still sticks in it.
     pub waits: f32, /// Which way it tips over for as long as it is not down.
     pub tips: (f32, f32), /// The bone that was struck, which shows it.
-    pub met: u8 }
-crate::pack::pack!(Limp { limbs, hull, ends, still, firm, holds, dazed, rises, waits, tips, met });
+    pub met: u8, /// The side by which whoever is caught goes round, since the other led nowhere: 1 is the left, -1 the right, and 0 whichever is nearer.
+    pub round: f32 }
+crate::pack::pack!(Limp { limbs, hull, ends, still, firm, holds, dazed, rises, waits, tips, met } rounds { round });
 /// Where whoever is alive wants its bones: how each is and is turned, how fast all of that goes along, and where its middle is.
 pub struct Pull { to: Vec<(V, R)>, going: V }
 
@@ -206,9 +207,17 @@ impl Limp {
     pub(crate) fn sane(&self, f: Figure) -> bool {
         let small = |v: &V| v.0.abs().larger(v.1.abs()).larger(v.2.abs()) < HIGH;
         self.limbs.len() == frame(f).bones.len() && self.ends.len() == self.limbs.len() && self.ends.is_sorted() && self.ends.last().is_none_or(|n| *n as usize == self.hull.len()) && self.hull.iter().all(small)
-            && [self.still, self.firm, self.holds, self.dazed, self.rises, self.waits, self.tips.0, self.tips.1].iter().all(|n| n.abs() < HIGH)
+            && [self.still, self.firm, self.holds, self.dazed, self.rises, self.waits, self.tips.0, self.tips.1].iter().all(|n| n.abs() < HIGH) && [-1., 0., 1.].contains(&self.round)
             && self.limbs.iter().enumerate().all(|(k, l)| l.on.is_none_or(|j| (j as usize) < k) && l.mass.abs() < 1e7 && (l.mass <= 0. || l.mass > 1e-6) && l.round >= LEAST_ROUND && l.round < HIGH && l.most.abs().larger(l.least.abs()) < 100.
                 && [l.at, l.v, l.spin, l.there, l.here, l.lead].iter().all(small) && [l.turn.0, l.turn.1, l.turn.2].iter().all(|c| (c.len() - 1.).abs() < 0.1))
+    }
+    /// The side to step to round what caught the body, with the feet so far to the left of it already and `near` the nearer way.
+    /// Whoever is as far to one side as feet go, and is caught all the same, takes the other from there on.
+    fn goes_round(&mut self, strays: f32, near: f32) -> f32 {
+        let side = if self.round != 0. { self.round } else if strays.abs() > GRAIN { strays.signum() } else { near };
+        if strays * side < STEPS_ROUND { return side; }
+        self.round = -side;
+        -side
     }
     pub fn mass(&self) -> f32 { self.limbs.iter().map(|l| l.mass).sum() }
     pub fn middle(&self) -> V { self.limbs.iter().fold(V::default(), |a, l| a + l.at * l.mass) * (1. / self.mass().larger(1e-6)) }
@@ -749,6 +758,8 @@ impl World {
                 let p_at = at[s.part as usize].put(s.at) + rise;
                 p_at.2 - p.grain * s.big * 0.5 <= floor.bears(p_at.0, p_at.1, p_at.2) + GRAIN
             });
+            // What goes round things in lumps has no joints for the room to bend, and is not stopped as one: see `clump`.
+            if !bracing && m.clump.is_some() && !m.stiff() { return None; }
             if !bracing && !room.as_ref().is_some_and(|r| r.stops_pose(f, &m.body, &at, rise, middle + rise)) { return None; }
             // The first meeting starts where the limbs can stand. The motors keep pulling from there over subsequent steps.
             m.stand_with(floor, &self.props, &self.building.leaves, self.time, 1., &mut at, &mut self.sim.spare);
@@ -781,13 +792,18 @@ impl World {
                 if let Some(stop) = stop.filter(|_| !quiet && took > WALL_GAP) {
                     self.mob_slides(m, -direction.0 * took, -direction.1 * took, 0.3, true);
                     // The same step again would end the same way. Whoever is on their feet sets them down to one side of what caught
-                    // them, and keeps to that side until the body is round it. No blow and no push goes round anything.
+                    // them, and keeps to that side until the body is round it or it leads no further. No blow and no push goes round anything.
                     let walks = matches!(m.mode, Mode::Idle | Mode::Wander | Mode::Seek | Mode::Chase | Mode::Flee | Mode::Away | Mode::Carry)
                         && m.flung == (0., 0.) && l.dazed <= 0. && l.firm >= crate::tuning::footing::CONTROL;
                     let left = V(-direction.1, direction.0, 0.);
                     let strays = lags.dot(left);
-                    let side = if strays.abs() > GRAIN { strays.signum() } else if (stop - body.at).dot(left) > 0. { -1. } else { 1. };
-                    if walks && strays * side < STEPS_ROUND { self.mob_slides(m, left.0 * side * took, left.1 * side * took, 0.3, true); }
+                    let near = if (stop - body.at).dot(left) > 0. { -1. } else { 1. };
+                    if walks {
+                        let (side, stood) = (l.goes_round(strays, near), (m.x, m.y));
+                        let hit = self.mob_slides(m, left.0 * side * took, left.1 * side * took, 0.3, true);
+                        // A wall may leave them only what goes along it of that step, and they would lose it again with the next.
+                        if hit && V(m.x - stood.0, m.y - stood.1, 0.).dot(left) * side < took * 0.5 { l.round = -side; }
+                    }
                 }
                 // Something can push the bones aside, as a door does. The feet go after them, or a leaf would come to lie between the two.
                 let apart = V(m.x - from.0 + lags.0, m.y - from.1 + lags.1, 0.);
@@ -945,6 +961,35 @@ mod palm_tests {
         palm.bears(&mut limb, before, &ground, DT);
         let held = palm.held.expect("the solver accepted a positive upward contact on the palm");
         assert!(held.at.2 > palm.load.radius - GRAIN && held.floor == 0.);
+    }
+}
+
+#[cfg(test)]
+mod round_tests {
+    use super::*;
+
+    /// The feet are as far to the right as they go: the same step again would be refused for good.
+    #[test]
+    fn whoever_gets_no_further_on_one_side_takes_the_other() {
+        let (mut l, mut feet, step) = (Limp::default(), -0.3164f32, 0.026);
+        let mut sides = vec![];
+        for _ in 0..60 {
+            let side = l.goes_round(feet, 1.);
+            assert!(feet * side < STEPS_ROUND, "the step to {side} is refused with the feet at {feet}");
+            feet += side * step;
+            sides.push(side);
+        }
+        assert_eq!(sides[0], 1., "the other side at once");
+        let turns: Vec<usize> = (1..60).filter(|&k| sides[k] != sides[k - 1]).collect();
+        assert!(turns.first().is_some_and(|&k| k as f32 * step > STEPS_ROUND * 2.), "it goes all the way over before it turns again: {turns:?}");
+        assert!(turns.windows(2).all(|t| (t[1] - t[0]) as f32 * step > STEPS_ROUND * 2.), "{turns:?}");
+    }
+    #[test]
+    fn whoever_has_room_keeps_to_the_side_they_took() {
+        for near in [1., -1.] {
+            let (mut l, mut feet) = (Limp::default(), 0.);
+            for _ in 0..10 { let side = l.goes_round(feet, near); assert_eq!((side, l.round), (near, 0.)); feet += side * 0.026; }
+        }
     }
 }
 

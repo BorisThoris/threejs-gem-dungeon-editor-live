@@ -1036,8 +1036,14 @@ impl World {
             // The oldest first, and never less than one.
             let mut left = if self.sim.felled.is_empty() { BREAKS as i32 } else { 0 };
             while left > 0 && let Some((k, at)) = lost.iter().enumerate().filter_map(|(k, l)| Some((k, l.id, l.shard.as_ref()?.due?))).min_by_key(|d| d.1).map(|d| (d.0, d.2)) {
-                let l = lost.swap_remove(k);
+                let mut l = lost.swap_remove(k);
                 left -= l.body.left as i32;
+                // A slab stays in one piece if there is no room for what it would break into.
+                if l.figure == Figure::RoofTile && self.pieces_crowd(lost, PIECES) {
+                    if let Some(s) = &mut l.shard { s.due = None; }
+                    lost.push(l);
+                    continue;
+                }
                 self.shard_breaks(l, at);
             }
         } else { for l in lost.iter_mut().filter(|l| l.shard.is_some()) { l.t += DT; } }
@@ -1052,7 +1058,7 @@ impl World {
             if s.falls < 0. && !lost[k].rests && lost[k].at.2 > crate::tuning::aloft::GONE { lost.swap_remove(k); continue; }
             if lost[k].t < lasts || !self.sim.beat.is_multiple_of(30) || crate::remains::charred(&lost[k].body) { k += 1; continue; }
             if lost[k].figure == Figure::RoofTile {
-                if self.settle_roof(&lost[k]) { lost.swap_remove(k); } else { k += 1; }
+                if self.settle_roof(&lost[k], self.splinter_room() as usize) { lost.swap_remove(k); } else { k += 1; }
             } else {
                 let l = lost.swap_remove(k);
                 self.shard_crumbles(l);
@@ -1230,7 +1236,12 @@ impl World {
                 let p = l.at + r;
                 let mut meets = |n: V, deep: f32, v: V, surface: Surface, rubs: f32| if deep > 0. { on.push(Touch { r, n, deep, jn: 0., back: 0., v, surface, rubs }) };
                 let (i, open) = { let i = self.floor.idx(p.0, p.1); (i, self.floor.tiles[i].open() && self.floor.flags[i] & shut == 0) };
-                if open { let top = self.floor.ceil_at(p.0, p.1) - g; if p.2 > top { let (n, deep) = self.out_of_rim(p, l.at, i, g).filter(|r| r.1 < p.2 - top).unwrap_or((V(0., 0., -1.), p.2 - top)); meets(n, deep, V::default(), Surface::Rock, RUBS); } let low = self.floor.ground_at(p.0, p.1) - g; let low = low - self.sucks(s.of, p.0, p.1, low - p.2); if low - p.2 < 0.45 { meets(V(0., 0., 1.), low + GRAIN * 0.5 - p.2, V::default(), Surface::Ground, RUBS); } else if self.floor.tall && let Some((n, deep)) = self.out_of_ledge(p, l.at, i, g) { meets(n, deep, V::default(), Surface::Rock, RUBS); } }
+                if open { let top = self.floor.ceil_at(p.0, p.1) - g; if p.2 > top { let (n, deep) = self.out_of_rim(p, l.at, i, g).filter(|r| r.1 < p.2 - top).unwrap_or((V(0., 0., -1.), p.2 - top)); meets(n, deep, V::default(), Surface::Rock, RUBS); } let low = self.floor.ground_at(p.0, p.1) - g; let low = low - self.sucks(s.of, p.0, p.1, low - p.2);
+                    // Over a hole whichever face is nearer turns it away: held up by the edge alone it would hang there.
+                    let under = low - p.2;
+                    let ledge = if self.floor.tall && (under >= BRINK || under > 0. && self.floor.floor_hole(self.floor.idx(l.at.0, l.at.1))) { self.out_of_ledge(p, l.at, i, g).filter(|r| under >= BRINK || r.1 < under) } else { None };
+                    if let Some((n, deep)) = ledge { meets(n, deep, V::default(), Surface::Rock, RUBS); } else if under < BRINK { meets(V(0., 0., 1.), under + GRAIN * 0.5, V::default(), Surface::Ground, RUBS); }
+                }
                 if open && self.floor.tall && let Some((n, deep)) = self.out_of_deck(p, l.at, i, g) { meets(n, deep, V::default(), Surface::Deck, RUBS); }
                 if self.floor.is_land() && self.floor.tiles[i] == Tile::Wall && p.2 + g >= self.floor.ceil[i]
                     && self.floor.cap_base(p.0.floor() as i32, p.1.floor() as i32).is_some() {
@@ -1586,6 +1597,8 @@ impl World {
     /// gives in the end: nobody is ever shut in by something they knocked down.
     fn leans_on(&mut self, lost: &mut Vec<Lost>) {
         let mut done = vec![];
+        // Where each of them stood: a heap of pieces moves nobody further in a step than one piece does.
+        let mut stood = [None; crate::party::PARTY_MAX];
         for l in lost.iter_mut() {
             let (at, id) = (l.at, l.id);
             let Some(s) = &mut l.shard else { continue };
@@ -1611,8 +1624,11 @@ impl World {
             let mut leant = false;
             self.each(|w| {
                 let (px, py, pz, tall) = (w.player.x, w.player.y, w.player.z, TALL);
+                let was = *stood[w.seated()].get_or_insert((px, py));
                 if near(px, py) && let Some((nx, ny, deep)) = out(s, px, py, pz, crate::tuning::PLAYER_R * 0.8, tall) {
-                    let to = (px + nx * deep.smaller(0.08), py + ny * deep.smaller(0.08));
+                    let mut to = (px + nx * deep.smaller(PUSHES), py + ny * deep.smaller(PUSHES));
+                    let far = (to.0 - was.0).hypotenuse(to.1 - was.1);
+                    if was != (px, py) && far > PUSHES { to = (was.0 + (to.0 - was.0) * (PUSHES / far), was.1 + (to.1 - was.1) * (PUSHES / far)); }
                     if !nav::bumps_at(&w.floor, (to.0, to.1, w.player.z), crate::tuning::PLAYER_R * 0.9, crate::heights::HEAD, &w.sim.walk) { (w.player.x, w.player.y) = to; }
                 }
                 // Held between it and a wall one does not move, and leans on it all the same: it counts where one wants to go.
@@ -1779,7 +1795,7 @@ impl World {
             let at = lost[k].at;
             let Some(p) = push.on(at.0, at.1).filter(|_| lost[k].shard.is_some()) else { k += 1; continue };
             let v = V(p.way.0, p.way.1, 0.8) * (BLOWN * (0.3 + 0.7 * p.hard));
-            let near = p.hard > 0.4;
+            let near = p.hard > 0.4 && !(lost[k].figure == Figure::RoofTile && self.pieces_crowd(&lost, PIECES));
             let l = &mut lost[k];
             if near && let Some(s) = &l.shard && s.worn <= WEARS && !s.keeps() {
                 let all: Vec<usize> = held(&l.body).collect();

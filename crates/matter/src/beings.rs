@@ -223,8 +223,11 @@ fn wobble(act: Act, t: f32) -> (f32, f32, f32, f32) {
 pub fn slime(m: &mut Model, act: Act, t: f32) {
     let (h, w, x, z) = wobble(act, t);
     m.within(v(0., 0., z), R::ID, |m| {
-        m.put(JELLY, ball(0.50 * w, 0.54 * w, 0.46 * h), v(x, 0., 0.42 * h)).join(0.14, JELLY.up(-0.5), ball(0.62 * w, 0.68 * w, 0.17), v(0., 0., 0.12))
-            .join(0.10, JELLY.up(0.3), ball(0.24 * w, 0.27 * w, 0.22 * h), v(x * 1.6 - 0.12, 0.14, 0.76 * h));
+        // Lumps, and each is a part that can go a way of its own: one in the middle, five that stand about it, one on top and four that it lies on.
+        m.put(JELLY, ball(0.20 * w, 0.215 * w, 0.25 * h), v(x, 0., 0.36 * h));
+        for k in 0..5 { let (s, c) = (k as f32 * TAU / 5. + 0.63).sine_cosine(); m.join(0.21, JELLY, ball(0.264 * w, 0.285 * w, 0.42 * h), v(x + c * 0.25 * w, s * 0.27 * w, 0.39 * h)); }
+        m.join(0.10, JELLY.up(0.3), ball(0.24 * w, 0.27 * w, 0.22 * h), v(x * 1.6 - 0.12, 0.14, 0.76 * h));
+        for (a, b) in [(1., 1.), (1., -1.), (-1., -1.), (-1., 1.)] { m.join(0.148, JELLY.up(-0.5), ball(0.36 * w, 0.38 * w, 0.17), v(a * 0.197 * w, b * 0.214 * w, 0.12)); }
         // Lobes that go out in front and draw the rest after them.
         for (a, r) in [(0.5f32, 0.19), (-0.65, 0.17), (2.3, 0.18), (-2.5, 0.16)] { m.join(0.09, JELLY.up(-0.3), ball(r, r, 0.10), v(a.cosine() * 0.58 * w + x * 0.5, a.sine() * 0.62 * w, 0.09)); }
         // Bubbles on their way up.
@@ -245,7 +248,11 @@ pub fn slime(m: &mut Model, act: Act, t: f32) {
 pub fn gob(m: &mut Model, act: Act, t: f32) {
     let (h, w, x, z) = wobble(act, t);
     m.within(v(0., 0., z * 1.6), R::ID, |m| {
-        m.put(JELLY.up(0.2), ball(0.27 * w, 0.29 * w, 0.27 * h), v(x * 0.7, 0., 0.25 * h)).join(0.09, JELLY.up(-0.4), ball(0.35 * w, 0.37 * w, 0.10), v(0., 0., 0.075)).join(0.06, JELLY.up(0.5), ball(0.12 * w, 0.13 * w, 0.14 * h), v(x - 0.06, 0.05, 0.47 * h));
+        // In lumps as the whole is, with one less about the middle.
+        m.put(JELLY.up(0.2), ball(0.232 * w, 0.248 * w, 0.216 * h), v(x * 0.7, 0., 0.295 * h));
+        for (a, b) in [(1., 1.), (1., -1.), (-1., -1.), (-1., 1.)] { m.join(0.10, JELLY.up(0.2), ball(0.177 * w, 0.189 * w, 0.189 * h), v(x * 0.7 + a * 0.06 * w, b * 0.064 * w, 0.246 * h)); }
+        m.join(0.06, JELLY.up(0.5), ball(0.12 * w, 0.13 * w, 0.14 * h), v(x - 0.06, 0.05, 0.47 * h));
+        for (a, b) in [(1., 0.), (0., 1.), (-1., 0.), (0., -1.)] { m.join(0.09, JELLY.up(-0.4), ball(0.243 * w, 0.258 * w, 0.10), v(a * 0.10 * w, b * 0.106 * w, 0.075)); }
         for (y, r) in [(-0.10, 0.068), (0.10, 0.055)] { m.put(mt(BONE, 0.4).of(Stuff::Bone), orb(r), v(x * 0.9 + 0.225 * w, y, 0.33 * h)).dot(v(x * 0.9 + 0.225 * w + r, y, 0.33 * h), FWD, 0x15121b, 0.).wide(3); }
         m.limb(BONES.up(-0.4).thin(), v(x - 0.14, -0.12, 0.38 * h), v(x - 0.24, -0.22, 0.52 * h), 0.026, 0.034);
     });
@@ -277,5 +284,18 @@ mod tests {
         assert!(part(Figure::Clockwork, Stuff::Iron) > 0.7 && part(Figure::Clockwork, Stuff::Oil) > 0.04);
         assert!(part(Figure::Slime, Stuff::Water) > 0.7 && part(Figure::Gob, Stuff::Water) > 0.7);
         assert!(plan(Figure::Gob).slots.len() * 2 < plan(Figure::Slime).slots.len() * 11 / 10, "two halves are no more than the whole");
+    }
+    /// Lumps, none of which is most of it. A part of next to nothing goes along with one of them.
+    #[test]
+    fn a_slime_and_half_of_one_are_made_of_lumps() {
+        for (f, lumps) in [(Figure::Slime, 11), (Figure::Gob, 10)] {
+            let p = plan(f);
+            let mut many = vec![0usize; p.parts];
+            for s in p.slots.iter().filter(|s| s.stuff == Stuff::Water) { many[s.part as usize] += 1; }
+            let share = |n: usize| n as f32 / p.slots.len() as f32;
+            many.retain(|n| share(*n) > 0.025);
+            assert_eq!(many.len(), lumps, "{f:?}: {many:?} of {}", p.slots.len());
+            assert!(many.iter().all(|n| share(*n) < 0.3), "{f:?}: {many:?} of {}", p.slots.len());
+        }
     }
 }

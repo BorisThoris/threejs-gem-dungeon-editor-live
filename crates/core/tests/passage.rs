@@ -387,8 +387,8 @@ fn asks(w: &mut World, after: &str) {
     if let Err(e) = answer { panic!("after {after}, in {name}: {e}"); }
 }
 /// The same floors however many workers there are.
-fn each(n: u32, f: impl Fn(u32, u32) + Sync) {
-    gem_asked::map(gem_asked::seeds(n * FLOORS), |k| f(k / FLOORS, k % FLOORS + 1));
+fn each<T: Send>(n: u32, f: impl Fn(u32, u32) -> T + Sync) -> Vec<T> {
+    gem_asked::map(gem_asked::seeds(n * FLOORS), |k| f(k / FLOORS, k % FLOORS + 1))
 }
 
 #[test]
@@ -403,7 +403,22 @@ fn no_wreck_is_a_dead_end() {
     });
 }
 
-/// Walks there as a person would, taking planks down and knocking ice off on the way.
+/// What feet cannot go through: what is solid, what is locked, and a hole.
+fn shuts(w: &World, shut: &mut Vec<bool>) {
+    let f = &w.floor;
+    shut.clear();
+    shut.extend(f.flags.iter().map(|g| g & SOLID != 0));
+    for d in f.doors.iter().filter(|d| d.locked) { for t in d.tiles() { shut[(t.1 * f.w + t.0) as usize] = true; } }
+    for (x, y) in w.ways_down() { shut[f.idx(x, y)] = true; }
+}
+/// Where feet get to from where the player is.
+fn feet(w: &World) -> Field {
+    let (mut shut, mut from) = (Vec::new(), Field::new(&w.floor));
+    shuts(w, &mut shut);
+    from.flood(w.player.x, w.player.y, &shut, FAR - 1);
+    from
+}
+/// Walks there as a person would, taking planks down and knocking ice off on the way, and round thin ground if there is a way round.
 fn walk_to(w: &mut World, to: (f32, f32), near: f32) -> bool {
     let here = w.floor.place;
     let mut way = Field::new(&w.floor);
@@ -415,13 +430,13 @@ fn walk_to(w: &mut World, to: (f32, f32), near: f32) -> bool {
         if w.floor.place != here { return false; }
         if (to.0 - x).hypot(to.1 - y) < near { return true; }
         if n % 15 == 0 {
-            let f = &w.floor;
-            shut.clear();
-            shut.extend(f.flags.iter().map(|g| g & SOLID != 0));
-            for d in f.doors.iter().filter(|d| d.locked) { for t in d.tiles() { shut[(t.1 * f.w + t.0) as usize] = true; } }
+            shuts(w, &mut shut);
             // The field and destination live for just this walk. Only the obstruction mask can change.
             if n == 0 || last != shut {
-                way.flood(to.0, to.1, &shut, FAR - 1);
+                let mut firm = shut.clone();
+                for t in w.floor.things.iter().filter(|t| !t.gone && t.kind == ThingKind::Slab) { firm[w.floor.idx(t.x, t.y)] = true; }
+                way.flood(to.0, to.1, &firm, FAR - 1);
+                if way.at(x, y) == FAR { way.flood(to.0, to.1, &shut, FAR - 1); }
                 std::mem::swap(&mut last, &mut shut);
             }
         }
@@ -451,16 +466,33 @@ fn works(w: &mut World, i: usize) -> bool {
 }
 /// The first of such things that can be walked to.
 fn fetch(w: &World, is: impl Fn(&Thing) -> bool) -> Option<usize> {
-    let f = &w.floor;
-    let mut shut: Vec<bool> = f.flags.iter().map(|g| g & SOLID != 0).collect();
-    for d in f.doors.iter().filter(|d| d.locked) { for t in d.tiles() { shut[(t.1 * f.w + t.0) as usize] = true; } }
-    let mut from = Field::new(f);
-    from.flood(w.player.x, w.player.y, &shut, FAR - 1);
-    f.things.iter().find(|t| !t.gone && is(t) && [(0., 0.), (1., 0.), (-1., 0.), (0., 1.), (0., -1.)].iter().any(|d| from.at(t.x + d.0, t.y + d.1) < FAR)).map(|t| t.id)
+    let from = feet(w);
+    w.floor.things.iter().find(|t| !t.gone && is(t) && [(0., 0.), (1., 0.), (-1., 0.), (0., 1.), (0., -1.)].iter().any(|d| from.at(t.x + d.0, t.y + d.1) < FAR)).map(|t| t.id)
 }
-/// Off the floor on foot, by nothing but `Input`: powder from the shopkeeper if it takes some, and the stair.
+/// Down the first hole whose edge can be walked to.
+fn drops(w: &mut World) -> bool {
+    let (from, depth, holes) = (feet(w), w.depth, w.ways_down().collect::<Vec<_>>());
+    let edges = holes.iter().flat_map(|h| SIDES.map(|s| (*h, (h.0 + s.0 as f32, h.1 + s.1 as f32))));
+    let Some((hole, edge)) = edges.into_iter().find(|(_, e)| !holes.contains(e) && from.at(e.0, e.1) < FAR) else { return false };
+    if !walk_to(w, edge, 0.2) { return w.depth != depth; }
+    for n in 0..240 {
+        let aim = Some((hole.1 - w.player.y).atan2(hole.0 - w.player.x));
+        step(w, Input { use_: n % 6 == 5, aim, ..Default::default() });
+        if w.depth != depth { return true; }
+    }
+    println!("{}: nobody gets down the hole at {hole:?} from {:.2},{:.2}: {:?}", at(w), w.player.x, w.player.y, w.prompt);
+    false
+}
+/// What is owed by whoever is off a floor that they were asked so much for: by the stair what they left `unpaid`, and after a fall all
+/// of it, as far as the floor below and the purse have it.
+fn owes(w: &World, asked: i32, unpaid: i32) -> i32 {
+    if w.events.iter().any(|e| e.kind == Ev::Lands) { asked.min(w.floor.free_gems + w.player.gems - w.floor.toll).max(0) } else { unpaid }
+}
+/// Off the floor on foot, by nothing but `Input`: powder from the shopkeeper if it takes some, and the stair. Rubble may lie before that,
+/// and then it is a hole.
 fn leaves(w: &mut World, toll_first: bool) -> Result<(), String> {
     let depth = w.depth;
+    w.events.clear();
     // Veins show in the dark.
     if w.player.lamp_up { step(w, Input { lamp: true, ..Default::default() }); }
     for _ in 0..80 {
@@ -483,23 +515,41 @@ fn leaves(w: &mut World, toll_first: bool) -> Result<(), String> {
                 _ if w.player.gems >= BOMB_PRICE => { let i = stand(w, Goods::Bomb); works(w, i) }
                 _ => gem(w).is_some_and(|i| works(w, i)),
             } }
-        } else { let i = find(w, ThingKind::Stairs); works(w, i) };
+        } else {
+            let i = find(w, ThingKind::Stairs);
+            if fetch(w, |t| t.id == i).is_some() { works(w, i) } else { drops(w) }
+        };
         if !did { return Err(format!("{}: stuck at {:.1},{:.1}, {:?}, {:?}, {:?}", at(w), w.player.x, w.player.y, w.door_terms(), w.powder(), w.prompt)); }
     }
     Err(format!("{}: still here", at(w)))
 }
 
+/// With no gem and no bomb, off the floor on foot.
+fn leaves_with_nothing(w: &mut World) {
+    // Somebody may be holding what was thrown: they come away with nothing at all.
+    spent(w);
+    wasted(w);
+    let asked = w.toll + if w.depth == FLOORS { BOMB_PRICE } else { 0 };
+    if let Err(e) = leaves(w, true) { panic!("{e}"); }
+    assert_eq!((w.player.gems, w.player.owed), (0, owes(w, asked, asked)), "{}", at(w));
+}
+/// As it was made there is always a way through, and it is the stair.
+#[test]
+fn whoever_is_left_with_nothing_walks_out_of_an_intact_floor() {
+    each(4, |n, depth| {
+        let mut w = on(seed(n + 300), n % 2, depth);
+        let i = find(&w, ThingKind::Stairs);
+        assert!(fetch(&w, |t| t.id == i).is_some(), "{}: no walk to the stair", at(&w));
+        leaves_with_nothing(&mut w);
+        assert!(!w.events.iter().any(|e| e.kind == Ev::Lands), "{}: fell", at(&w));
+    });
+}
 #[test]
 fn whoever_is_left_with_nothing_walks_out_of_a_wrecked_floor() {
     each(4, |n, depth| {
         let mut w = on(seed(n + 300), n % 2, depth);
         for (_, wreck) in WRECKS { wreck(&mut w); wait(&mut w, 1.); }
-        // Somebody may be holding what was thrown: they come away with nothing at all.
-        spent(&mut w);
-        wasted(&mut w);
-        let owes = w.toll + if depth == FLOORS { BOMB_PRICE } else { 0 };
-        if let Err(e) = leaves(&mut w, true) { panic!("{e}"); }
-        assert_eq!((w.player.gems, w.player.owed), (0, owes), "{}", at(&w));
+        leaves_with_nothing(&mut w);
     });
 }
 
@@ -513,13 +563,14 @@ fn ruins(n: u32, depth: u32) -> World {
     }).clone()
 }
 
-/// What is counted can be fetched: whoever is only short of what lies about pays in full.
+/// What is counted can be fetched: whoever is only short of what lies about pays in full at the stair.
 #[test]
 fn whoever_finds_enough_in_the_ruins_owes_nothing() {
     each(4, |n, depth| {
         let mut w = ruins(n, depth);
+        let asked = w.toll;
         if let Err(e) = leaves(&mut w, true) { panic!("{e}"); }
-        assert_eq!(w.player.owed, 0, "{}", at(&w));
+        assert_eq!(w.player.owed, owes(&w, asked, 0), "{}", at(&w));
     });
 }
 
@@ -561,7 +612,7 @@ fn every_wreck_does_what_it_says() {
 
 #[test]
 fn the_bot_gets_out_of_wrecked_floors_too() {
-    each(3, |n, depth| {
+    let alone = each(3, |n, depth| {
         let mut w = on(seed(n + 500), 0, depth);
         // It does not know about planks, nor about the slate: all but those.
         for (name, wreck) in WRECKS { if !["barred", "spent", "purse", "wasted"].iter().any(|k| name.contains(k)) { wreck(&mut w); wait(&mut w, 1.); } }
@@ -575,9 +626,15 @@ fn the_bot_gets_out_of_wrecked_floors_too() {
             step(&mut w, i);
             w.events.clear();
         }
-        if w.phase != Phase::Play || w.depth != depth { return; }
-        panic!("{}: {} gems of {}, {:?}, {}, {:?}", at(&w), w.player.gems, w.toll, w.player.items, bot.goal_text(&w), w.way_on());
+        if w.phase != Phase::Play || w.depth != depth { return true; }
+        // It knows neither holes nor the slate. Where rubble has left nothing else, somebody who knows them gets out from where it stands.
+        let i = find(&w, ThingKind::Stairs);
+        let lost = fetch(&w, |t| t.id == i).is_none() || matches!(w.door_terms(), Terms::Owes(_));
+        assert!(lost, "{}: {} gems of {}, {:?}, {}, {:?}", at(&w), w.player.gems, w.toll, w.player.items, bot.goal_text(&w), w.way_on());
+        if let Err(e) = leaves(&mut w, true) { panic!("{e}"); }
+        false
     });
+    assert!(alone.contains(&true), "it gets out of none by itself");
 }
 
 /// Corners that can only be walked to over a flag that falls and stays fallen.

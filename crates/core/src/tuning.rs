@@ -775,14 +775,20 @@ pub mod shards {
     pub const CHIPS: f32 = 0.1;
     pub const PIECES: usize = 10;
     pub const WEARS: u8 = 2;
+    /// So often, in steps, roofing that lies there settles into the heaps while there are more pieces than there may be.
+    pub const SETTLES_EVERY: u32 = 6;
     /// What is heavy enough to do harm, and how heavy times how fast it takes to cost you a life.
     pub const HURTS: f32 = 250.;
     pub const HURTS_YOU: f32 = 2500.;
+    /// What is so far under the ground beside it is stopped by the side of that, and does not come up onto it, in tiles.
+    pub const BRINK: f32 = 0.45;
     /// How much room somebody needs over their feet.
     pub const TALL: f32 = 1.5;
     /// How high somebody steps without thinking of it; and seconds of leaning on it until it goes.
     pub const STEPS: f32 = 0.38;
     pub const GIVES: f32 = 1.6;
+    /// The furthest somebody is moved in one step out of what lies against them, however many pieces that is, in tiles.
+    pub const PUSHES: f32 = 0.08;
     /// What hangs this high over the floor is over everybody's head.
     pub const HEAD: f32 = 1.75;
     /// A piece that weighs so little against how much there is of it stays where it is in the air.
@@ -1242,6 +1248,8 @@ pub mod frame {
     pub const SHAKEN_MOST: f32 = 1.;
     /// Seconds before it lands that a slab lets go; how far about its middle it strikes; what flies off it.
     pub const LOOSENS: f32 = 0.5;
+    /// So often, in steps, one more lets go while the floor is full of pieces.
+    pub const CROWDED_EVERY: u32 = 30;
     pub const BAY_R: f32 = 0.75;
     pub const BAY_CRUMBS: usize = 60;
     pub const CRASH_EVERY: f32 = 0.35;
@@ -1984,6 +1992,29 @@ pub mod beings {
     /// How near, in tiles from side to side, is touching, and the seconds of that until two are one.
     pub const TOUCHES: f32 = 0.1;
     pub const REJOINS: f32 = 1.5;
+}
+
+/// The lumps of what runs: see `crate::clump`.
+pub mod clump {
+    /// The share of the grains from which a part is a lump, and how many lumps there are at most.
+    pub const LEAST: f32 = 0.025;
+    pub const MOST: usize = 32;
+    /// How quickly a lump goes to its place, in a second, for each cell its stuff runs in one; and the least and the most of that.
+    pub const PACE: f32 = 0.8;
+    pub const SLOW: f32 = 2.5;
+    pub const QUICK: f32 = 14.;
+    /// The share by which the foremost is quicker than the middle, and the hindmost slower.
+    pub const LEADS: f32 = 0.4;
+    /// How far from its place one can be, in tiles. A body that has gone further than `JUMP` in a step was put there.
+    pub const STRETCH: f32 = 0.35;
+    pub const JUMP: f32 = 0.5;
+    /// So near its place, in tiles, and so slow, in tiles a second, it is at rest.
+    pub const REST: f32 = 0.002;
+    pub const STILL: f32 = 0.02;
+    /// How often a lump is pushed out in a step: a corner has two sides.
+    pub const ROUNDS: usize = 2;
+    /// How near somebody has to be for it to matter, in tiles.
+    pub const SEEN: f32 = 14.;
 }
 
 /// Relics that do something to matter, what delvers bring of it, and what the shopkeeper is short of.

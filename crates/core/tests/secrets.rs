@@ -14,8 +14,17 @@ fn worlds(n: u32) -> impl Iterator<Item = World> { gem_asked::seeds(n).flat_map(
 fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { w.player.lives = 9; w.step(&Input { aim: Some(w.player.face), ..Default::default() }); w.audit().unwrap(); } }
 fn press(w: &mut World, i: Input, s: f32) { w.player.lives = 9; w.step(&Input { aim: Some(w.player.face), ..i }); wait(w, s); }
 fn hit(w: &mut World) { press(w, Input { attack: true, ..Default::default() }, 0.8); }
-/// The same, down at the side of a crate or a barrel a tile off: a level blow goes over it.
-fn hit_low(w: &mut World) { press(w, Input { attack: true, pitch: ((0.4 - tuning::EYE_H) / 0.65).atan(), ..Default::default() }, 0.8); }
+/// The same, down at a crate or a barrel a tile off: a level blow goes over it. The eyes are on the middle of what is left of it until
+/// the blow has landed: where the last ones took the wood away the next meets nothing.
+fn hit_low(w: &mut World, thing: usize) {
+    let mut parts = vec![];
+    let slots = &gem_matter::plan(props::stand(&w.floor.things[thing], 0., &mut parts).unwrap()).slots;
+    let left: Vec<_> = slots.iter().enumerate().filter(|(i, _)| w.prop(thing).is_none_or(|p| p.body.skin[*i].held)).map(|(_, s)| parts[s.part as usize].put(s.at)).collect();
+    let mid = |of: fn(&gem_matter::V) -> f32| left.iter().map(of).sum::<f32>() / left.len() as f32;
+    let far = (mid(|v| v.0) - w.player.x).hypot(mid(|v| v.1) - w.player.y);
+    let pitch = (mid(|v| v.2) - tuning::EYE_H).atan2(far);
+    for k in 0..48 { w.player.lives = 9; w.step(&Input { aim: Some(w.player.face), attack: k == 0, pitch, ..Default::default() }); w.audit().unwrap(); }
+}
 fn put(w: &mut World, x: f32, y: f32, at: (f32, f32)) { let p = &mut w.player; (p.x, p.y, p.px, p.py, p.face) = (x, y, x, y, (at.1 - y).atan2(at.0 - x)); }
 /// On the tile in front of a hollow, looking at it.
 fn before(w: &mut World, k: usize) -> (f32, f32) { let h = &w.secrets.hollows[k]; let (c, o) = (h.crack(), h.out); put(w, c.0 + o.0 as f32 * 0.7, c.1 + o.1 as f32 * 0.7, c); c }
@@ -315,8 +324,8 @@ fn what_is_in_a_thing_is_heard_and_comes_out_of_it_once() {
     // Kicked, and struck with a blade: a kick may well be the end of it, and what was in it comes out of it as well.
     for kind in ["Statue", "Pillar", "Crate", "Barrel"] { for kick in [true, false] {
         let (mut w, at) = World::lab_secret(1, kind);
-        let blow = if matches!(kind, "Crate" | "Barrel") { hit_low } else { hit };
         let s = *w.secrets.stowed.iter().find(|s| (w.floor.things[s.thing].x, w.floor.things[s.thing].y) == at).unwrap();
+        let blow = |w: &mut World| if matches!(kind, "Crate" | "Barrel") { hit_low(w, s.thing) } else { hit(w) };
         let near = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].into_iter().map(|d| (at.0 + d.0, at.1 + d.1)).find(|p| w.floor.tile(p.0, p.1).open() && w.floor.flags[w.floor.idx(p.0, p.1)] & SOLID == 0).unwrap();
         // A torch within reach would get the kick instead.
         for t in w.floor.things.iter_mut().filter(|t| is_alight(t) && (t.x - at.0).hypot(t.y - at.1) < 3.) { t.gone = true; }

@@ -269,13 +269,15 @@ fn cold_iron_splits_what_the_cold_has_hold_of() {
     let worn = |relics: &[Relic], cold: bool| {
         let mut w = with(relics);
         guard(&mut w, 9.5, 7.3, true);
-        let had = all(&w);
+        let (had, tried) = (all(&w), w.fate.tries());
         if cold { kick(&mut w, UP); }
         // Wherever he was thrown to.
         w.mobs[0].x = 9.5; w.mobs[0].y = 7.3;
         hold(&mut w);
         swing(&mut w, UP);
-        assert!((all(&w) - had).abs() < 0.05, "ether is only moved: {had} then {}", all(&w));
+        // Sparks off his plates are a find, and that is paid for.
+        let paid = (w.fate.tries() - tried) as f32 * tuning::fate::PAYS;
+        assert!((all(&w) - paid - had).abs() < 0.05, "ether is only moved: {had} then {}, and {paid} for what was found", all(&w));
         // The iron; what is quilted under it is not brittle.
         w.mobs[0].body.plated
     };

@@ -16,7 +16,7 @@ fn nobody_comes_in_with_a_limb_or_a_height_beyond_reckoning() {
     m.stand(1., &mut parts, &mut Default::default());
     m.limp = tumble::Limp::of(m.figure(), &m.body, &parts, gem_matter::V::default()).map(Box::new);
     assert!(m.limp.is_some() && World::party_unpack(&w.party_pack()).is_some(), "as it is it comes in");
-    let forged: [(&str, fn(&mut Mob)); 7] = [
+    let forged: [(&str, fn(&mut Mob)); 8] = [
         ("height", |m| m.h = 2e38),
         ("joint", |m| m.limp.as_mut().unwrap().limbs[1].here.2 = 2e38),
         ("turn", |m| m.limp.as_mut().unwrap().limbs[1].turn.0.0 = 2e38),
@@ -24,6 +24,7 @@ fn nobody_comes_in_with_a_limb_or_a_height_beyond_reckoning() {
         ("strength", |m| m.limp.as_mut().unwrap().firm = 2e38),
         ("weight", |m| m.limp.as_mut().unwrap().limbs[0].mass = 1e-40),
         ("bone", |m| m.limp.as_mut().unwrap().limbs[1].on = Some(200)),
+        ("side", |m| m.limp.as_mut().unwrap().round = 0.5),
     ];
     for (what, forge) in forged {
         let mut w = w.clone();

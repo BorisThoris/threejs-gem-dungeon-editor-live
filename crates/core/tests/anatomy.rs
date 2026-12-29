@@ -23,8 +23,13 @@ fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { w.player.lives =
 fn saw(w: &World, e: Ev) -> bool { w.events.iter().any(|x| x.kind == e) }
 fn all(w: &World) -> f32 { w.mobs.iter().map(ether::weight).sum::<f32>() + w.loose().1 + w.player.ether }
 /// One blow of the sword; the guard stands still for it.
-fn blow(w: &mut World, pitch: f32) {
-    for k in 0..60 { w.player.lives = 9; if let Some(m) = w.mobs.iter_mut().find(|m| m.mode != Mode::Dead) { m.set(Mode::Stagger); } w.step(&Input { aim: Some(UP), pitch, attack: k == 0, ..Default::default() }); w.audit().unwrap(); }
+fn blow(w: &mut World, pitch: f32) { for k in 0..60 { swing(w, pitch, k); } }
+/// The `k`th step of it.
+fn swing(w: &mut World, pitch: f32, k: u32) {
+    w.player.lives = 9;
+    if let Some(m) = w.mobs.iter_mut().find(|m| m.mode != Mode::Dead) { m.set(Mode::Stagger); }
+    w.step(&Input { aim: Some(UP), pitch, attack: k == 0, ..Default::default() });
+    w.audit().unwrap();
 }
 
 #[test]
@@ -45,7 +50,9 @@ fn armour_comes_off_before_the_bones_do() {
 fn whoever_is_struck_out_of_its_hand_comes_back_for_it() {
     let mut w = meet(true, 1.3);
     let (had, tried) = (all(&w), w.fate.tries());
-    for _ in 0..8 { if !w.lost.is_empty() { break; } w.mobs[0].hp = 9; blow(&mut w, 0.); }
+    // What runs out of him would catch from the sparks, and what has burnt is gone. So the floor is kept dry.
+    let dry = w.pools.clone();
+    for _ in 0..8 { if !w.lost.is_empty() { break; } w.mobs[0].hp = 9; for k in 0..60 { w.pools = dry.clone(); swing(&mut w, 0., k); } }
     assert!(saw(&w, Ev::Disarm) && w.lost.len() == 1, "a weapon is on the floor");
     assert!(w.mobs[0].disarmed());
     assert_eq!(w.mobs[0].body.share(Zone::Held), 0.);
@@ -53,7 +60,8 @@ fn whoever_is_struck_out_of_its_hand_comes_back_for_it() {
     (w.player.x, w.player.y) = (15.5, 10.5);
     let grip = w.mobs[0].can(Can::Grip) > 0.;
     w.mobs[0].set(Mode::Chase);
-    for _ in 0..30 { w.mobs[0].timer = 6.; wait(&mut w, 0.5); if saw(&w, Ev::Rearm) { break; } }
+    for _ in 0..30 { w.mobs[0].timer = 6.; for _ in 0..30 { w.pools = dry.clone(); wait(&mut w, 1. / 60.); } if saw(&w, Ev::Rearm) { break; } }
+    assert_eq!(w.mobs[0].body.hot, 0, "he is not alight");
     if grip { assert!(saw(&w, Ev::Rearm) && !w.mobs[0].disarmed() && w.lost.is_empty(), "it is armed again"); }
     // Sparks off its plates are a find, and what is found for the first time is paid for.
     let paid = (w.fate.tries() - tried) as f32 * tuning::fate::PAYS;

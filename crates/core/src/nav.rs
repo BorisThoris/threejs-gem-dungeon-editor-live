@@ -13,6 +13,7 @@ pub const FAR: u16 = u16::MAX;
 #[derive(Default, Clone)]
 pub struct Field { pub d: Vec<u16>, q: Vec<u32>, w: usize, /// Where feet can go, on a floor where that is not everywhere. Sound has none.
     pub feet: Option<Arc<Feet>>, /// For every tile, across which of its four sides the open leaf of a door comes to stand: see `doors::leaves_across`. Sound has none.
+    /// For somebody broad it is also where they would have to squeeze: see `broadens`.
     leaves: Vec<u8> }
 /// Only the tile it was last filled from. All the rest follows from that, the walls and the heights, which `rebuild` asks
 /// again whenever a way opens or shuts: see `again`.
@@ -31,10 +32,34 @@ impl Field {
     pub fn plain(f: &Floor) -> Self { let n = (f.w * f.h) as usize; Field { d: vec![FAR; n], q: vec![0; n], w: f.w as usize, feet: Feet::of(f), leaves: vec![] } }
     /// Whether a leaf comes to stand between that place and the next one on this side. None does on a deck.
     fn leaf(&self, place: usize, side: usize) -> bool { self.leaves.get(place).is_some_and(|l| l >> side & 1 != 0) }
+    /// Makes it one for somebody whose shoulders are broader than a tile. Where furniture leaves a gap of a single tile, their way
+    /// goes through it only if there is no other. To be done before it is filled.
+    pub(crate) fn broadens(&mut self, f: &Floor, walk: &[bool]) {
+        self.leaves = crate::doors::leaves_across(f);
+        self.leaves.resize(f.tiles.len(), 0);
+        for i in (0..f.tiles.len()).filter(|&i| !walk[i] && f.room_at[i] >= 0) {
+            for (side, (dx, dy)) in crate::heights::WAYS.iter().enumerate() {
+                let next = |i: usize, dx: i32, dy: i32| (i as i32 + dx + dy * f.w) as usize;
+                let j = next(i, *dx, *dy);
+                if walk[j] || f.room_at[j] != f.room_at[i] { continue; }
+                // What lies beside that step on its left and on its right.
+                let beside = [1, -1].map(|s| [i, j].map(|k| next(k, dy * s, dx * s)));
+                let tight = beside.iter().all(|b| b.iter().any(|&k| walk[k])) && beside.iter().flatten().any(|&k| walk[k] && f.tiles[k].open());
+                if tight { self.leaves[i] |= 1 << side; }
+            }
+        }
+    }
     /// One that has just been read is filled as it was, if what it says still `holds`. If not, whoever wants it fills it first.
-    pub(crate) fn again(&mut self, f: &Floor, blocked: &[bool], holds: bool) {
+    pub(crate) fn again(&mut self, f: &Floor, blocked: &[bool], holds: bool) { self.again_as(Field::new(f), blocked, holds); }
+    /// The same for the way of somebody broad.
+    pub(crate) fn again_broad(&mut self, f: &Floor, walk: &[bool], blocked: &[bool], holds: bool) {
+        let mut made = Field::new(f);
+        made.broadens(f, walk);
+        self.again_as(made, blocked, holds);
+    }
+    fn again_as(&mut self, made: Field, blocked: &[bool], holds: bool) {
         let from = self.q.first().copied().unwrap_or(0) as usize;
-        *self = Field::new(f);
+        *self = made;
         self.q[0] = from as u32;
         if holds { self.flood((from % self.w) as f32 + 0.5, (from / self.w) as f32 + 0.5, blocked, FAR - 1); }
     }
@@ -444,6 +469,26 @@ pub(crate) fn slide_at_with(f: &Floor, at: Point, dx: f32, dy: f32, r: f32, head
 mod tests {
     use super::*;
     use crate::{land::Soil, map::{Tile, blank}};
+
+    /// A row of furniture with a gap of one tile straight ahead, and one of two tiles further on.
+    #[test]
+    fn a_broad_one_goes_round_a_gap_it_would_stick_in_unless_there_is_no_other() {
+        let mut f = blank(0, 0, 9, 9, vec![]);
+        for y in 0..9 { for x in 0..9 {
+            let (i, inside) = (y * 9 + x, (1..8).contains(&x) && (1..8).contains(&y));
+            (f.tiles[i], f.flags[i], f.room_at[i]) = if inside { (Tile::Floor, 0, 0) } else { (Tile::Wall, SOLID | OPAQUE, -1) };
+        } }
+        for x in [1., 2., 4., 5.] { let i = f.idx(x, 4.); f.flags[i] |= SOLID; }
+        let ways = |f: &Floor| {
+            let walk: Vec<bool> = f.flags.iter().map(|g| g & SOLID != 0).collect();
+            let (mut slim, mut broad) = (Field::new(f), Field::new(f));
+            broad.broadens(f, &walk);
+            [&mut slim, &mut broad].map(|w| { w.flood(3.5, 5.5, &walk, FAR - 1); (w.at(3.5, 3.5), w.step(3.5, 3.5, false)) })
+        };
+        assert_eq!(ways(&f), [(2, Some((3.5, 4.5))), (8, Some((4.5, 3.5)))]);
+        for x in [6., 7.] { let i = f.idx(x, 4.); f.flags[i] |= SOLID; }
+        assert_eq!(ways(&f), [(2, Some((3.5, 4.5))); 2], "nothing else leads on");
+    }
 
     #[test]
     fn a_ray_meets_the_first_face_of_a_narrow_ridge() {

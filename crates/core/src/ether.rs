@@ -619,6 +619,7 @@ impl Mob {
     pub(crate) fn wants_pose(&self, ahead: f32, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {
         let at = (self.px + (self.x - self.px) * ahead, self.py + (self.y - self.py) * ahead);
         self.wants_pose_at(at, out, spare);
+        self.lays_lumps(ahead, out);
     }
 
     pub(crate) fn wants_pose_at(&self, (x, y): (f32, f32), out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {

@@ -112,7 +112,7 @@ fn footprints<'a>(leaf: &'a Placed<'_>, from: V, to: V, height: f32, radius: f32
     let raw = Placed { roof: f32::MAX, ..*leaf };
     // A flat transform still has a footprint, but has no inverse for the bin lookup.
     let all = nearby && scan.is_none();
-    let local = scan.into_iter().flat_map(|b| leaf.grains.near(b));
+    let local = scan.into_iter().flat_map(|b| leaf.grains.near(b)).map(|(i, _)| i);
     local.chain(leaf.grains.cells.iter().take(if all { leaf.grains.cells.len() } else { 0 }).map(|&(_, i)| i))
         .filter_map(move |i| {
             let corners = raw.grain(i)?.corners().map(|p| raw.part.put(p));

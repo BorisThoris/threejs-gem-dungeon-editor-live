@@ -33,17 +33,25 @@ fn suit(w: &mut World) { for _ in 0..12 { if w.mobs[0].armour() >= 1. { break; }
 /// The same one, in a room where nothing has been spilt.
 fn tidy(mut w: World) -> World { let mut to = World::lab(5); to.mobs.clear(); std::mem::swap(&mut to.mobs, &mut w.mobs); to }
 fn naked(w: &mut World) { let m = &mut w.mobs[0]; m.body = m.body.clone(); m.strip(&[Zone::Loose]); }
-fn blow(w: &mut World, off: (f32, f32), pitch: f32) -> i32 {
+fn blow(w: &mut World, off: (f32, f32), pitch: f32) -> i32 { blow_on(w, off, pitch, None) }
+/// The same, while it looks that way.
+fn blow_on(w: &mut World, off: (f32, f32), pitch: f32, face: Option<f32>) -> i32 {
     (w.player.x, w.player.y, w.player.ready_at) = (AT.0 + off.0, AT.1 + off.1, 0.);
     let had = w.mobs[0].hp;
     let aim = Some((-off.1).atan2(-off.0));
-    for k in 0..60 { for m in w.mobs.iter_mut().filter(|m| m.mode != Mode::Dead).take(1) { (m.x, m.y) = AT; m.set(Mode::Stagger); m.timer = 9.; } step(w, Input { attack: k == 0, pitch, aim, ..Default::default() }); }
+    for k in 0..60 { for m in w.mobs.iter_mut().filter(|m| m.mode != Mode::Dead).take(1) { (m.x, m.y) = AT; m.set(Mode::Stagger); m.timer = 9.; m.face = face.unwrap_or(m.face); } step(w, Input { attack: k == 0, pitch, aim, ..Default::default() }); }
     had - w.mobs.first().map_or(0, |m| m.hp)
 }
-fn blows(a: Weapon, mut w: World) -> u32 {
-    wield(&mut w, a);
+fn blows(a: Weapon, mut w: World) -> u32 { wield(&mut w, a); fells(a, w, None) }
+/// How many it takes while it looks that way all along.
+fn blows_on(a: Weapon, mut w: World, face: f32) -> u32 {
+    w.equip(a);
+    for _ in 0..60 { hold(&mut w); w.mobs[0].face = face; step(&mut w, Input::default()); }
+    fells(a, w, Some(face))
+}
+fn fells(a: Weapon, mut w: World, face: Option<f32>) -> u32 {
     let d = if a.info().balls > 0 { 3. } else { 1.2 };
-    for n in 1..=60 { w.player.charges = 9; blow(&mut w, (0., d), [-0.12, 0., -0.25][n as usize % 3]); if w.mobs.iter().all(|m| m.mode == Mode::Dead || m.gone) { return n; } }
+    for n in 1..=60 { w.player.charges = 9; blow_on(&mut w, (0., d), [-0.12, 0., -0.25][n as usize % 3], face); if w.mobs.iter().all(|m| m.mode == Mode::Dead || m.gone) { return n; } }
     60
 }
 fn stripped() -> World { let mut w = prism(); naked(&mut w); w }
@@ -113,7 +121,7 @@ fn whoever_has_the_ether_first_starves_it() {
     assert!(left > lit + 100 && left > looked + 150, "{left} {lit} {looked}");
 }
 
-/// Cut something else open beside it and it is the better for it.
+/// Cut something else open beside it and it is the better for it. The axe does not get as far as its plates from there.
 #[test]
 fn somebody_elses_blood_is_as_good() {
     let worn = |bleeds: bool| {
@@ -122,7 +130,7 @@ fn somebody_elses_blood_is_as_good() {
         let k = w.mobs.iter().position(|m| m.kind == MobKind::Bonehand).unwrap();
         w.mobs[k].set(Mode::Sleep);
         wield(&mut w, Weapon::Axe);
-        if bleeds { for _ in 0..7 { (w.player.x, w.player.y, w.player.ready_at) = (AT.0 + 2.4, AT.1, 0.); for i in 0..50 { w.player.ether = 99.9; hold(&mut w); step(&mut w, Input { attack: i == 0, aim: Some(std::f32::consts::PI), ..Default::default() }); } } }
+        if bleeds { for _ in 0..7 { (w.player.x, w.player.y, w.player.ready_at) = (AT.0 + 2.6, AT.1, 0.); for i in 0..50 { w.player.ether = 99.9; hold(&mut w); step(&mut w, Input { attack: i == 0, aim: Some(std::f32::consts::PI), ..Default::default() }); } } }
         (w.player.x, w.player.y) = (3.5, 11.);
         pin(&mut w, 10.);
         w.mobs.iter().find(|m| m.kind == MobKind::Prism).unwrap().body.worn
@@ -162,18 +170,27 @@ fn struck(a: Weapon, pitch: f32, beside: f32) -> (i32, u32, u32) {
     let m = &w.mobs[0];
     (had.0 - m.hp, had.1 - m.body.worn, had.2 - (m.body.left - m.body.worn))
 }
-/// Low on the breast there is a gap between the plates: an edge is stopped on both sides of it, and a point goes in.
+/// Low on the breast there is a gap between the plates: an edge is stopped on both sides of it, and a point goes in. A little higher and
+/// to the side there is none within its reach, and the plate turns it.
 #[test]
 fn a_point_finds_the_gap() {
-    let (gap, crown, edge) = (struck(Weapon::Spear, -0.5, 0.), struck(Weapon::Spear, 0.2, 0.), struck(Weapon::Sword, -0.5, 0.));
-    assert!(gap.0 >= 2 && crown.0 == 0 && edge.0 == 0, "{gap:?} {crown:?} {edge:?}");
+    let (gap, plate, edge) = (struck(Weapon::Spear, -0.5, 0.), struck(Weapon::Spear, -0.35, -0.1), struck(Weapon::Sword, -0.5, 0.));
+    assert!(gap.0 >= 2 && edge.0 == 0, "{gap:?} {edge:?}");
+    assert!(plate.0 == 0 && plate.1 > 0, "it met the plate, and that is all: {plate:?}");
 }
-/// Plain steel does for it, sooner the less it wears.
+/// Plain steel does for it, sooner the less it wears. From eight sides, for what covers it on one is not there on another.
 #[test]
 fn plain_fighting_is_enough() {
-    let (bare, met, full) = (blows(Weapon::Sword, stripped()), blows(Weapon::Sword, prism()), blows(Weapon::Sword, suited()));
-    println!("a sword: bare {bare}, as met {met}, in all its plates {full}");
-    assert!(bare < met && met < full && (4..=9).contains(&met) && full <= 14, "{bare} {met} {full}");
+    let mut all = (0, 0, 0);
+    let (bare, met, full) = (stripped(), prism(), suited());
+    for k in 0..8 {
+        let of = |w: &World| blows_on(Weapon::Sword, w.clone(), k as f32 * std::f32::consts::FRAC_PI_4);
+        let (bare, met, full) = (of(&bare), of(&met), of(&full));
+        println!("a sword, side {k}: bare {bare}, as met {met}, in all its plates {full}");
+        assert!(bare < met && met <= full && (4..=9).contains(&met) && full <= 14, "side {k}: {bare} {met} {full}");
+        all = (all.0 + bare, all.1 + met, all.2 + full);
+    }
+    assert!(all.0 < all.1 && all.1 < all.2, "{all:?}");
 }
 #[test]
 #[ignore = "a measurement"]

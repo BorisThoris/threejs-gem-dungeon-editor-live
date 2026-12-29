@@ -110,11 +110,13 @@ pub struct Mob {
     pub stuck: f32,
     /// The other piece of what it was, if it makes for one.
     pub rejoin: crate::beings::rejoin::Rejoin,
+    /// The lumps it is made of, while they are not where the figure has them.
+    pub clump: Option<Box<crate::clump::Clump>>,
 }
 pack!(Mob {
     id, kind, x, y, px, py, h, z, pz, vz, stood, face, mode, t, hp, max_hp, moving, hurt_until, room, gone, v, clad, was, since, tx, ty, timer, wounds, flag, wits,
     maw, fed, soul, shield, lungs, slips, flung, limp, stuck,
-} body { body: Some(if *clad { gem_matter::Figure::Ironhand } else { crate::ether::figure(*kind) }) } mob_drive { drive } mob_rejoin { rejoin });
+} body { body: Some(if *clad { gem_matter::Figure::Ironhand } else { crate::ether::figure(*kind) }) } mob_drive { drive } mob_rejoin { rejoin } mob_clump { clump });
 
 /// One burning tile. Heat 0..1 is how tall the flame stands.
 #[derive(Clone, Copy, Debug, Default)]

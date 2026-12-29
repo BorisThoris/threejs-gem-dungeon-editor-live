@@ -381,6 +381,7 @@ impl World {
         other.body = Body::of(m.figure(), false, 0);
         (other.h, other.z, other.pz, other.vz) = (m.h, m.z, m.pz, m.vz);
         (other.wits.sap, other.wits.icy, other.wits.mixed) = (m.wits.sap, m.wits.icy, m.wits.mixed);
+        other.clump = m.clump.clone();
         for i in held.into_iter().filter(|i| over[*i] != most) { let s = m.body.drop(&p.slots[i], i); other.body.put(p, i, s); other.body.inherits(&m.body, i); }
         // A side that has nothing under it any more does not hang in the air: it comes down in a lump.
         let floor = lowest(&had, &spots) + p.grain;

@@ -288,8 +288,8 @@ fn a_husk_puts_on_what_lies_about() {
         let mut w = World::lab(6);
         (w.floor.things, w.floor.made) = Default::default();
         w.mobs.clear();
-        dies(&mut w, 9.5, 6., clad);
-        dies(&mut w, 9.9, 6.2, clad);
+        // Both on one spot. Further apart no tile may have enough of them for a Husk until their swords have come apart too.
+        for _ in 0..2 { dies(&mut w, 9.5, 6., clad); }
         w.player.ether = 0.;
         place(&mut w, 15.5, 10.5);
         let had = all(&w);

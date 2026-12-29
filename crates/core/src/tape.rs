@@ -615,6 +615,8 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
             h.b(&[m.moving, m.gone, m.clad, m.flag]);
             if m.drive != (0., 0.) { h.f(&[m.drive.0, m.drive.1]); }
             if let Some(to) = m.rejoin.to { h.f(&[to.0, to.1, m.rejoin.touched]); }
+            if let Some(l) = m.limp.as_ref().filter(|l| l.round != 0.) { h.f(&[l.round]); }
+            if let Some(c) = &m.clump { h.f(&[c.root.0, c.root.1]); for l in &c.lumps { h.f(&[l.at.0, l.at.1, l.v.0, l.v.1]); } }
             let k = &m.wits;
             h.t(&(k.by, k.want, k.sap));
             h.t(&(k.heard, k.wants));

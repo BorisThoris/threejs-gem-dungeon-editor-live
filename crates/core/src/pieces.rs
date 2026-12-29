@@ -8,7 +8,7 @@
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
-use crate::bond::{self, Is, Meet, Stone, TILE, Yard, by_tile, dice, stands_out, without};
+use crate::bond::{self, Flat, Is, Meet, Stone, TILE, Yard, by_tile, dice, stands_out, without};
 use crate::map::{Floor, is_hung};
 use crate::paving::{Cut, Lay, Still};
 use crate::tuning::bond::{WAYS, Way};
@@ -270,6 +270,12 @@ impl<'a> Paver<'a> {
     }
 }
 
+/// Where two sides that look along `k` lie against each other, but for what of that is met before. Whichever of the two is asked, it comes in the same parts.
+fn shared(one: Flat, other: Flat, before: &[Flat], k: usize) -> Vec<Flat> {
+    let (from, upto) = ([0, 1, 2].map(|i| one.0[i].larger(other.0[i])), [0, 1, 2].map(|i| one.1[i].smaller(other.1[i])));
+    if (0..3).any(|i| i != k && from[i] >= upto[i]) { return vec![]; }
+    before.iter().fold(vec![(from, upto)], |left, b| left.into_iter().flat_map(|l| without(l, *b, k)).collect())
+}
 /// How far round its edges a stone is worn.
 fn worn(s: &Stone, way: &Way) -> f32 { (2 + dice(s.own, 20, way.corner + 1)) as f32 * GRAIN / 4. }
 /// What is off one of its corners: as much off a small one as looks right on it.
@@ -506,6 +512,42 @@ impl Floor {
     }
     /// The tiles of wall that something hangs on.
     pub(crate) fn hung(&self) -> Vec<(i32, i32)> { self.things.iter().filter(|t| is_hung(t.kind)).map(|t| { let o = t.out(); ((t.x - o.0 * 0.5).floor() as i32, (t.y - o.1 * 0.5).floor() as i32) }).collect() }
+    /// Where a stone ends at flags or slabs each of them is met by itself, and what is under or over them by itself: `bedded` tells of
+    /// the same places from the other side.
+    fn by_flags(paver: &mut Paver, s: &Stone, meets: Vec<Meet>) -> Vec<Meet> {
+        let (mut out, mut known): (Vec<Meet>, Vec<((u8, i32, i32), Vec<Flat>)>) = (vec![], vec![]);
+        for m in meets {
+            let (k, on) = along(m.side as usize);
+            if m.to.is_some() || k == 2 { out.push(m); continue; }
+            let (at, mut t) = (m.from[k], [m.from[0], m.from[1]]);
+            if !on { t[k] -= 1; }
+            let (x, y) = (t[0].div_euclid(TILE), t[1].div_euclid(TILE));
+            let n = known.iter().position(|a| a.0 == (m.side, x, y)).unwrap_or_else(|| {
+                let mut flags = paver.tile(x, y, false);
+                flags.extend(paver.tile(x, y, true));
+                flags.retain(|b| (if on { b.from[k] } else { b.to[k] }) == at);
+                // Of two that cross, the deeper is met.
+                flags.sort_by_key(|b| (b.from[2], b.id));
+                let flags: Vec<Flat> = flags.iter().map(|b| {
+                    let level = (b.level / GRAIN).round() as i32;
+                    let (mut lo, mut hi) = ([b.from[0], b.from[1], b.from[2] + level], [b.to[0], b.to[1], b.to[2] + level]);
+                    (lo[k], hi[k]) = (at, at);
+                    (lo, hi)
+                }).collect();
+                // Each is met on all that the two share, however other stones and flags part the rest of that side.
+                let (mut from, mut upto) = (s.from, s.to);
+                (from[k], upto[k]) = (at, at);
+                for face in by_tile((from, upto), k).into_iter().filter(|f| f.0[1 - k].div_euclid(TILE) == [x, y][1 - k]) {
+                    for (n, b) in flags.iter().enumerate() { out.extend(shared(face, *b, &flags[..n], k).into_iter().map(|(from, upto)| Meet { from, upto, ..m })); }
+                }
+                known.push(((m.side, x, y), flags));
+                known.len() - 1
+            });
+            let left = known[n].1.iter().fold(vec![(m.from, m.upto)], |left, b| left.into_iter().flat_map(|l| without(l, *b, k)).collect());
+            out.extend(left.into_iter().map(|(from, upto)| Meet { from, upto, ..m }));
+        }
+        out
+    }
     /// What a stone is joined to, and where it can be seen.
     fn joined(&self, meets: &[Meet], s: &Stone, to: &mut Vec<Joint>) {
         let (id, own) = (Id::new(s.x, s.y, 0, s.key as u32), WAYS[self.walls.plots[(s.y * self.w + s.x) as usize].style() as usize].joint);
@@ -528,7 +570,7 @@ impl Floor {
             m[k] += if on { 0.01 } else { -0.01 };
             let there = if next.is_some() { None } else { self.mass_at(m).map(|q| q.id) };
             // Beside its foot is the floor's edge, and beside its top the roof's.
-            let there = there.map(|id| if matches!(id.layer(), BELOW | BORE | ABOVE | PORT_ROOF) { paver.get_or_insert_with(|| Paver::new(self)).near(m).iter().map(|b| b.piece()).find(|b| b.holds(m)).map_or(id, |b| b.id) } else { id });
+            let there = there.map(|id| if matches!(id.layer(), BELOW | BORE | ABOVE | PORT_ROOF) { paver.get_or_insert_with(|| Paver::new(self)).near(m).iter().filter(|b| b.piece().holds(m)).min_by_key(|b| (b.from[2], b.id)).map_or(id, |b| b.id) } else { id });
             to.push(Joint { of: id, side, to: there, from, upto, wide: if there.is_some() { own as f32 * GRAIN } else { 0. }, open: if there.is_some() { open.map_or(0., |o| o.0) } else { 0. }, kept: open.is_some(), dead: open.is_some_and(|o| o.1) });
         }
     }
@@ -648,8 +690,8 @@ impl Floor {
         let mut yard = Yard::new(self);
         let (q, s) = self.piece_at(&mut yard, p, &self.hung())?;
         let mut all = vec![];
-        if let Some(s) = s { self.joined(&yard.meets(&s), &s, &mut all); } else {
-            let mut paver = Paver::new(self);
+        let mut paver = Paver::new(self);
+        if let Some(s) = s { self.joined(&Self::by_flags(&mut paver, &s, yard.meets(&s)), &s, &mut all); } else {
             if let Some(b) = paver.near(p).into_iter().find(|b| b.id == q.id) { self.bedded(&mut yard, &mut paver, &b, b.id.layer() == OVER, &mut all); }
         }
         Some((q, all))
@@ -725,26 +767,25 @@ impl Floor {
         } }
         // Where a joist crosses a beam it is the beam that whatever lies there lies on.
         near.sort_by_key(|o| (o.from[2], o.id));
+        let level = (me.level / GRAIN).round() as i32;
         for side in 0..6 {
             let ((k, on), (mut from, mut upto)) = (along(side), (me.from, me.to));
             let at = if on { me.to[k] } else { me.from[k] };
             (from[k], upto[k]) = (at, at);
-            let mut left = vec![(from, upto)];
             // Where it is let into something deeper it is that which meets the rest; of two as deep as each other the one `piece_at` finds.
-            if side != DOWN { for o in near.iter().filter(|o| (o.from[2], o.id) < (me.from[2], me.id) && if on { o.from[k] < at && at <= o.to[k] } else { o.from[k] <= at && at < o.to[k] }) {
-                let (mut a, mut b) = (o.from, o.to);
-                (a[k], b[k]) = (at, at);
-                left = left.into_iter().flat_map(|l| without(l, (a, b), k)).collect();
-            } }
-            for o in near.iter().filter(|o| (if on { o.from[k] } else { o.to[k] }) == at) {
-                let (mut a, mut b) = (o.from, o.to);
-                (a[k], b[k]) = (at, at);
-                for l in &left {
-                    let (from, upto) = ([0, 1, 2].map(|i| l.0[i].larger(a[i])), [0, 1, 2].map(|i| l.1[i].smaller(b[i])));
-                    if (0..3).all(|i| i == k || from[i] < upto[i]) { to.push(Joint { of: me.id, side: side as u8, to: Some(o.id), from: me.place(from), upto: me.place(upto), wide: GRAIN, open: 0., kept: false, dead: false }); }
-                }
-                left = left.into_iter().flat_map(|l| without(l, (a, b), k)).collect();
+            let into = |o: &Paved| side != DOWN && (o.from[2], o.id) < (me.from[2], me.id) && if on { o.from[k] < at && at <= o.to[k] } else { o.from[k] <= at && at < o.to[k] };
+            let ends = |o: &Paved| (if on { o.from[k] } else { o.to[k] }) == at;
+            let flat = |o: &Paved| { let (mut a, mut b) = (o.from, o.to); (a[k], b[k]) = (at, at); (a, b) };
+            let by: Vec<&Paved> = near.iter().filter(|o| into(o) || ends(o)).collect();
+            for (n, o) in by.iter().enumerate().filter(|(_, o)| ends(o)) {
+                let over: Vec<Flat> = by.iter().enumerate().filter(|(i, c)| *i < n || into(c)).map(|(_, c)| flat(c)).collect();
+                let mut met = |from, upto| to.push(Joint { of: me.id, side: side as u8, to: Some(o.id), from, upto, wide: GRAIN, open: 0., kept: false, dead: false });
+                if o.id.stone().is_none() { for (a, b) in shared((from, upto), flat(o), &over, k) { met(me.place(a), me.place(b)); } continue; }
+                // With a stone it is told of tile by tile and in the wall's own measures, as the stone tells of it.
+                let there = |p: [i32; 3]| [p[0], p[1], p[2] + level].map(|v| v as f32 * GRAIN);
+                for face in by_tile((from, upto), k) { for (a, b) in shared(face, flat(o), &over, k) { met(there(a), there(b)); } }
             }
+            let left = by.iter().filter(|o| into(o)).chain(by.iter().filter(|o| ends(o))).fold(vec![(from, upto)], |left, o| left.into_iter().flat_map(|l| without(l, flat(o), k)).collect());
             for (a, b) in left.into_iter().flat_map(|l| by_tile(l, k)) {
                 let (a, b) = (me.place(a), me.place(b));
                 let mut m = [0, 1, 2].map(|i| (a[i] + b[i]) / 2.);
@@ -756,8 +797,10 @@ impl Floor {
     }
     /// What stands in a box of the floor. It is worked out anew for whoever asks: ask once, by the room or the tile, and keep it
     /// for as long as `walls.rev` and `walls.wears` stay as they are. `mass`: rock, earth and decks too, a cube at a time.
-    pub fn stands_in(&self, from: [f32; 3], to: [f32; 3], mass: bool) -> Stands {
-        let (mut all, mut yard, hung) = (Stands::default(), Yard::new(self), self.hung());
+    pub fn stands_in(&self, from: [f32; 3], to: [f32; 3], mass: bool) -> Stands { self.stands_among(&mut Yard::new(self), from, to, mass) }
+    /// The same for whoever has laid out some of its stones already.
+    pub(crate) fn stands_among(&self, yard: &mut Yard, from: [f32; 3], to: [f32; 3], mass: bool) -> Stands {
+        let (mut all, hung) = (Stands::default(), self.hung());
         let into = |a: [f32; 3], b: [f32; 3]| (0..3).all(|k| b[k] > from[k] && a[k] < to[k]);
         let tiles: Vec<(i32, i32)> = (from[1].floor() as i32..to[1].ceil() as i32).flat_map(|y| (from[0].floor() as i32..to[0].ceil() as i32).map(move |x| (x, y))).collect();
         let mut had = gem_matter::same::Seen::new();
@@ -771,7 +814,7 @@ impl Floor {
                     let (from, to) = (lo.map(|v| v as f32 * GRAIN), hi.map(|v| v as f32 * GRAIN));
                     into(from, to).then_some(Piece { from, to, ..q })
                 }));
-                self.joined(&yard.meets(&s), &s, &mut all.joints);
+                self.joined(&Self::by_flags(&mut paver, &s, yard.meets(&s)), &s, &mut all.joints);
             }
             let mut own = vec![];
             for roof in [false, true] {
@@ -781,7 +824,7 @@ impl Floor {
                     if into(q.from, q.to) && laid.insert(q.id) {
                         if self.walls.has_paving_cuts() { all.pieces.extend(b.pieces(self).into_iter().filter(|p| into(p.from, p.to))); }
                         else { all.pieces.push(q); }
-                        self.bedded(&mut yard, &mut paver, &b, roof, &mut all.joints);
+                        self.bedded(yard, &mut paver, &b, roof, &mut all.joints);
                     }
                 }
             }

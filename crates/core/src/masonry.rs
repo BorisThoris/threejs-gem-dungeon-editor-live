@@ -150,7 +150,7 @@ pub struct Walls {
     hand: (f32, f32, f32), /// Every joint knows where the other one is: until another tile is kept, or one is laid anew.
     found: bool, /// The number of the first block of each tile, counted through all of them; and what every block was last seen to be held by.
     first: Vec<usize>, held: Vec<(u16, u16)>, /// The stones that have been laid out in this step, for the next tile that it bites into: one blast asks for the same ones many times.
-    laid: bond::Laid, /// Goes up with every change to a block; and which tiles have joints with each.
+    pub(crate) laid: bond::Laid, /// Goes up with every change to a block; and which tiles have joints with each.
     clock: u64, beside: Vec<Vec<usize>>,
     /// Missing wall grains and recessed paving columns. The high key bits distinguish the two paving faces from walls.
     removed: std::collections::BTreeMap<u32, Vec<[i32; 3]>>,

@@ -352,15 +352,17 @@ fn the_other_side_of_it_is_the_same_on_every_setting() {
             step(&mut w, Input { attack: k % 70 == 0, ..Default::default() });
             w.player.act = if k % 70 < 40 { w.player.act } else { Act::Idle };
             w.pools = dry.clone();
-            let mut n: Vec<(u32, i32, u32)> = w.mobs.iter().map(|m| (m.id, m.hp, m.body.left)).collect();
+            // Who, what they have left, and how many grains are off them: nothing is counted of whoever has not been touched yet.
+            let mut n: Vec<(u32, i32, u32)> = w.mobs.iter().map(|m| (m.id, m.hp, m.body.skin.len() as u32 - m.body.left)).collect();
             n.sort_unstable();
             went.push(n);
         }
         went
     };
     let off = fight(Bites::Off);
-    // Cut and still on their feet: of the dead there is nothing left to compare.
-    assert!(off.iter().flatten().any(|m| m.2 > 0 && m.1 > 0 && off[0].iter().any(|o| o.0 == m.0 && m.2 < o.2 && m.1 < o.1)), "somebody was cut: {:?}", off.last());
+    // Cut again, and still on their feet: of the dead there is nothing left to compare.
+    let cut = off.windows(2).filter(|k| k[1].iter().any(|m| m.1 > 0 && k[0].iter().any(|o| o.0 == m.0 && o.2 > 0 && m.2 > o.2 && m.1 < o.1))).count();
+    assert!(cut > 1, "somebody was cut {cut} times: {:?}", off.last());
     for b in [Bites::Light, Bites::Full] {
         let on = fight(b);
         if let Some(k) = (0..off.len()).find(|k| off[*k] != on[*k]) { panic!("{b:?}, step {k}: {:?} and without it {:?}", on[k], off[k]); }

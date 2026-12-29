@@ -164,10 +164,12 @@ impl Mob {
 
     pub(crate) fn contact_slots(&self) -> impl Iterator<Item = &Slot> { self.contact_grains().map(|(_, slot)| slot) }
 
-    pub(crate) fn contact_grains(&self) -> impl Iterator<Item = (usize, &Slot)> {
-        let posed = self.posed_contact();
+    pub(crate) fn contact_grains(&self) -> impl Iterator<Item = (usize, &Slot)> { self.outline(self.posed_contact()) }
+
+    /// The grains it has left without what it holds, and with what it wears if that is `clad`.
+    fn outline(&self, clad: bool) -> impl Iterator<Item = (usize, &Slot)> {
         plan(self.figure()).slots.iter().enumerate().filter(move |&(i, s)|
-            self.body.skin.get(i).is_none_or(|k| k.held) && s.zone != Zone::Held && (s.zone != Zone::Loose || posed && s.worn))
+            self.body.skin.get(i).is_none_or(|k| k.held) && s.zone != Zone::Held && (s.zone != Zone::Loose || clad && s.worn))
     }
 }
 
@@ -400,11 +402,11 @@ impl World {
         let ((s, c), (up, flat)) = ((self.player.face + lean.0).sine_cosine(), (self.sim.pitch + lean.1).sine_cosine());
         Eye { at: self.sight_eye(ground), ahead: V(c * flat, s * flat, up), right: V(-s, c, 0.), up: V(-c * up, -s * up, flat) }
     }
-    /// Which places of it are to be met, in the world, and whether that is one of its limbs.
+    /// Which places of it are to be met, in the world, and whether that is one of its limbs. What is worn is met before what is under it.
     fn bones_of(&mut self, m: &Mob, to: &mut Vec<(V, bool)>) {
         m.stand_with(&self.floor, &self.props, &self.building.leaves, self.time, 1., &mut self.sim.pose, &mut self.sim.spare);
         to.clear();
-        to.extend(m.contact_slots().map(|s| (self.sim.pose[s.part as usize].put(s.at), matches!(s.zone, Zone::ArmL | Zone::ArmR | Zone::LegL | Zone::LegR))));
+        to.extend(m.outline(true).map(|(_, s)| (self.sim.pose[s.part as usize].put(s.at), matches!(s.zone, Zone::ArmL | Zone::ArmR | Zone::LegL | Zone::LegR))));
     }
     /// How far the arm goes out of its way for `m`: not at all if one looks at some of it already.
     pub(crate) fn leans_to(&mut self, m: &Mob) -> (f32, f32) {
@@ -425,7 +427,9 @@ impl World {
     /// The same, and past what is already gone of it: a hand finds something to strike, a little higher or lower.
     pub(crate) fn arm_finds(&mut self, m: &Mob, reach: f32) -> (f32, f32) {
         let lean = self.leans_to(m);
-        ASTRAY.iter().map(|up| (lean.0, lean.1 + up)).find(|l| self.touches(m, reach, *l, (FROM, TO)).is_some()).unwrap_or(lean)
+        // It stands as it did when the arm leant: its spots are still there.
+        let spots = &self.sim.spots;
+        ASTRAY.iter().map(|up| (lean.0, lean.1 + up)).find(|l| self.swept_spots(spots, self.eye_on(m.z, *l), reach, (FROM, TO)).is_some()).unwrap_or(lean)
     }
     /// Where the blow meets `m`, between two moments of it: the first place it goes over that it is long enough for.
     pub(crate) fn touches(&mut self, m: &Mob, reach: f32, lean: (f32, f32), span: (f32, f32)) -> Option<Touch> {
@@ -455,11 +459,12 @@ impl World {
         let seen = |v: &V| { let d = *v - e.at; let x = d.dot(e.ahead); (x > 0.1).then(|| ((d.dot(e.right) / x, d.dot(e.up) / x), d.len())) };
         // An arm in its way does not take a blow that is meant for the rest: it goes through that as well.
         let between = |a: (f32, f32), b: (f32, f32), u: f32| (a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u);
-        [false, true].into_iter().find_map(|limbs| (a..b).find_map(|k| {
+        // Where each of them is seen is the same all the way along the blow.
+        let seen: [Vec<_>; 2] = [false, true].map(|limbs| spots.iter().filter(|v| v.1 == limbs).filter_map(|(at, _)| seen(at).map(|s| (at, s))).collect());
+        seen.iter().find_map(|seen| (a..b).find_map(|k| {
             let (l, n) = (&line[k], &line[k + 1]);
             let mut first: Option<(Touch, f32)> = None;
-            for (at, _) in spots.iter().filter(|v| v.1 == limbs) {
-                let Some((p, d)) = seen(at) else { continue };
+            for &(at, (p, d)) in seen {
                 let (was, is) = (off(l, p), off(n, p));
                 if was * is > 0. { continue; }
                 let part = if was != is { was / (was - is) } else { 1. };
@@ -636,7 +641,12 @@ impl World {
         let (_, motion) = self.sweeps()?;
         if !Self::met_by_grain(m) { return None; }
         let lean = if self.player.act == crate::state::Act::Attack { self.player.swing.lean } else { self.arm_finds(m, reach) };
-        Some(self.touches(m, reach, lean, stroke_span(motion)))
+        let touch = self.touches(m, reach, lean, stroke_span(motion));
+        // A cut that crosses several turns the shoulders with it, as far as its arc goes, and not only to the first of them.
+        let turns = motion != Act::Dive && crate::tuning::arms::follow(self.player.weapon, self.player.arms.beat).is_some_and(|q| q.6 > 1);
+        if touch.is_some() || !turns { return Some(touch); }
+        let aside = self.leans_to(m).0;
+        Some(self.touches(m, reach, (aside, lean.1), stroke_span(motion)))
     }
     /// The solid grains between the hand and the place the blow would go through.
     pub(crate) fn behind_cover(&mut self, m: &Mob, touch: Option<&Touch>) -> bool {
@@ -704,10 +714,12 @@ fn turned_spots(spots: &[(V, bool)], e: Eye, (reach, length, width): (f32, f32, 
     let (begin, end) = gem_matter::hands::TURN_SPAN;
     let step = (end - begin) / STEPS as f32;
     let angle = gem_matter::hands::turn_angle;
+    // The end is never nearer than the hand. Behind, it is drawn close under the eye, and the slope from there would bring the head down to
+    // the floor.
     let heights = path.grips.map(|grip| {
-        let p = tip(grip, path.end, length, width);
-        let slope = |v: V| v.2 / v.0.hypotenuse(v.1).larger(ARM) * SEEN;
-        (slope(grip.0), slope(p))
+        let end = tip(grip, path.end, length, width);
+        let hand = grip.0.0.hypotenuse(grip.0.1).larger(ARM);
+        (grip.0.2 / hand * SEEN, end.2 / end.0.hypotenuse(end.1).larger(hand) * SEEN)
     });
     let far = reach + GIVES;
     [false, true].into_iter().find_map(|limbs| {

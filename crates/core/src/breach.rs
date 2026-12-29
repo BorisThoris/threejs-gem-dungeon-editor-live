@@ -2897,11 +2897,37 @@ mod tests {
         assert!(w.links().hole_at(from, center.0, center.1), "seed {} floor {}: no opening over {roof_at:?}", w.seed, w.depth);
         w.sets_down(stand.0, stand.1);
         w.player.face = (dy as f32).arctangent2(dx as f32);
-        // This line through the shaft clears the fallen roof debris on the lower floor.
-        w.sim.pitch = -1.;
         let item = crate::data::Item::Bomb;
         w.player.put_in(item);
         let slot = w.player.find(item).unwrap();
+        // Where it lies as the fuse ends, and how high.
+        let lies = |mut w: World, look: f32| {
+            w.sim.pitch = look;
+            assert!(w.throw_item(slot, 1).is_empty());
+            let mut last = None;
+            for _ in 0..360 {
+                w.step(&Input::default());
+                let at = w.place_within(to, |w| {
+                    let i = w.floor.things.iter().position(crate::tossing::armed_bomb)?;
+                    let (x, y) = (w.floor.things[i].x, w.floor.things[i].y);
+                    Some((x, y, w.floor.ground_at(x, y) + w.bomb_height(i), w.floor.ceil[roof]))
+                }).flatten();
+                if at.is_none() && last.is_some() { break; }
+                last = at;
+            }
+            last.unwrap_or_else(|| panic!("thrown at {look}, the lit bomb reaches the lower room"))
+        };
+        // A blast is weaker by the way it goes and by the height of the roof, and the last of it takes no whole grain. So the throw is chosen
+        // by where the bomb lies, and not by what comes down.
+        let mut lay = vec![];
+        let look = [-1., -1.45, -1.48, -1.4, -1.35, -1.3].into_iter().find(|&look| {
+            let (x, y, z, top) = lies(w.clone(), look);
+            let far = (x - roof_at.0 as f32 - 0.5).hypotenuse(y - roof_at.1 as f32 - 0.5);
+            let left = 1. - far / crate::tuning::BOMB_RADIUS - (top - z) / crate::tuning::shove::ROOF_REACH;
+            lay.push((look, x, y, z, left));
+            left > 0.05
+        }).unwrap_or_else(|| panic!("seed {} from floor {}: no throw lies near enough to the roof {roof_at:?}: {lay:?}", w.seed, w.depth));
+        w.sim.pitch = look;
         assert!(w.throw_item(slot, 1).is_empty());
 
         let fuse = |w: &mut World| w.place_within(to, |w| {

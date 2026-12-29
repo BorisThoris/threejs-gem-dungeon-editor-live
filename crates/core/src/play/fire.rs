@@ -137,6 +137,11 @@ impl Fires {
         if at == p || h > 0 && h == self.on(w, p) { return false; }
         tile(m.x, m.y) == at || h > 0 && self.at(w, m.x, m.y) == h && (m.x - x).hypotenuse(m.y - y) < RUNS_TO
     }
+    /// Whether whoever is nearest lies or stands in what is alight and has not caught yet. A ball would only be before the fire.
+    fn has_them(&self, w: &World) -> bool {
+        let near = w.mobs.iter().filter(|m| foe(m) && seen(w, m.x, m.y)).min_by(|a, b| far(w, a.x, a.y).against(&far(w, b.x, b.y)));
+        near.is_some_and(|m| burnable(m.kind) && !m.burning() && far(w, m.x, m.y) > RUNS_TO && self.lit.contains(&self.at(w, m.x, m.y)))
+    }
     /// The first step of the shortest way from the player to somewhere `good` says, over ground `open` says; and whether there is one.
     fn nearest(&self, w: &World, open: impl Fn(f32, f32) -> bool, good: impl Fn(f32, f32) -> bool) -> Option<(f32, f32)> {
         let from = tile(w.player.x, w.player.y);
@@ -334,6 +339,7 @@ pub(super) fn reflex(h: &mut Habits, w: &World, i: &mut Input) {
     if fire.hold.is_none() && w.arena.is_none() && !fire.bites(w, w.player.x, w.player.y) {
         let _ = burn && light(fire, w, i) || flood && charge(fire, w, i) || breaks && topple(fire, w, i);
     }
+    if burn && fire.hold.is_none() && w.player.weapon.info().balls > 0 && fire.has_them(w) { i.attack = false; }
     if torch || burn || flood { careful(fire, w, i); }
     if breaks { from_under(w, i); }
 }

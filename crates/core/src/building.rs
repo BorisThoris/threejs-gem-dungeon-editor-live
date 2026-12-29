@@ -9,7 +9,7 @@ use crate::nav;
 use crate::rng::Rng;
 use crate::shove::Shove;
 use crate::state::*;
-use crate::tuning::{building::*, frame::LOOSENS};
+use crate::tuning::{building::*, frame::{CROWDED_EVERY, LOOSENS}};
 use crate::support::{Load, On, Rest, rests};
 use gem_matter::{Stuff, V};
 
@@ -457,7 +457,8 @@ impl World {
     /// What is on its way down trickles first, and then is there.
     pub(crate) fn building_step(&mut self, nearby: crate::links::NearbyFloors<'_>) {
         if self.building.falls.is_empty() { return; }
-        let mut room = 2;
+        // While the floor is full of pieces they come down more slowly, and all of them do: no roof hangs on for want of room.
+        let mut room = if self.pieces_crowd(&[], 0) { self.sim.beat.is_multiple_of(CROWDED_EVERY) as usize } else { 2 };
         for mut f in std::mem::take(&mut self.building.falls) {
             if !f.loose && self.mason_braces(f.x, f.y) { self.building.falls.push(f); continue; }
             if !f.loose && self.propped(f.x, f.y) {

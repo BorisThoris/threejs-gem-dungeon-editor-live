@@ -140,6 +140,15 @@ fn world_before_gathers() -> u64 {
     static SHAPE: OnceLock<u64> = OnceLock::new();
     *SHAPE.get_or_init(|| shape_now(Shape::ungathered::<World>()))
 }
+fn before_clump<T: Pack>() -> u64 { shape_now(Shape::unclumped::<T>()) }
+fn world_before_clump() -> u64 {
+    static SHAPE: OnceLock<u64> = OnceLock::new();
+    *SHAPE.get_or_init(before_clump::<World>)
+}
+fn place_before_clump() -> u64 {
+    static SHAPE: OnceLock<u64> = OnceLock::new();
+    *SHAPE.get_or_init(before_clump::<Lifted>)
+}
 
 /// The line of `save_sane` that said no last, for `save_why_not`.
 static NO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -188,7 +197,8 @@ impl World {
         let placed = no_drive || of == format!("{:016x}", place_before_pairs());
         let no_rejoin = placed || figure_shape_matches(of, &[place_before_wrought(), place_before_mob_rejoin()]);
         let dustless = no_rejoin || of == format!("{:016x}", place_before_dust());
-        if !dustless && of != format!("{:016x}", shape_asleep()) { return None; }
+        let no_clump = dustless || of == format!("{:016x}", place_before_clump());
+        if !no_clump && of != format!("{:016x}", shape_asleep()) { return None; }
         let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
         let mut i = In::new(&packed);
         i.before_ranged_arms = legacy;
@@ -197,6 +207,7 @@ impl World {
         i.before_pairs = placed;
         i.before_mob_rejoin = no_rejoin;
         i.before_dust = dustless;
+        i.before_clump = no_clump;
         let mut l = Lifted::get(&mut i).filter(|_| i.left.is_empty() && !i.other)?;
         if placed { crate::scrawl::reads_places(&mut l.floor); }
         self.place_sane(l).filter(|l| l.floor.place == id)
@@ -252,9 +263,10 @@ impl World {
         let no_rejoin = placed || figure_shape_matches(of, &[world_before_wrought(), world_before_mob_rejoin()]);
         let dustless = no_rejoin || of == format!("{:016x}", world_before_dust());
         let no_gathers = dustless || of == format!("{:016x}", world_before_gathers());
-        if !no_gathers && of != format!("{:016x}", shape()) { return World::resume_floor(start, above); }
+        let no_clump = no_gathers || of == format!("{:016x}", world_before_clump());
+        if !no_clump && of != format!("{:016x}", shape()) { return World::resume_floor(start, above); }
         let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
-        let (w, other) = World::save_unpack_version(&packed, old, no_motion, legacy, unlinked, no_drive, placed, no_rejoin, dustless, no_gathers);
+        let (w, other) = World::save_unpack_version(&packed, old, no_motion, legacy, unlinked, no_drive, placed, no_rejoin, dustless, no_gathers, no_clump);
         // The world has the shape of ours, but somebody's figure is drawn otherwise since.
         if other { return World::resume_floor(start, above); }
         let mut w = w?;
@@ -276,8 +288,8 @@ impl World {
         Some(w)
     }
     /// The world out of `save_pack`, and whether it holds a body of a blueprint that this build does not have.
-    pub fn save_unpack(packed: &[u8]) -> (Option<World>, bool) { Self::save_unpack_version(packed, false, false, false, false, false, false, false, false, false) }
-    fn save_unpack_version(packed: &[u8], old: bool, no_motion: bool, legacy: bool, unlinked: bool, no_drive: bool, placed: bool, no_rejoin: bool, dustless: bool, no_gathers: bool) -> (Option<World>, bool) {
+    pub fn save_unpack(packed: &[u8]) -> (Option<World>, bool) { Self::save_unpack_version(packed, false, false, false, false, false, false, false, false, false, false) }
+    fn save_unpack_version(packed: &[u8], old: bool, no_motion: bool, legacy: bool, unlinked: bool, no_drive: bool, placed: bool, no_rejoin: bool, dustless: bool, no_gathers: bool, no_clump: bool) -> (Option<World>, bool) {
         let mut i = In::new(packed);
         i.before_item_use = old;
         i.before_traversal = no_motion;
@@ -288,6 +300,7 @@ impl World {
         i.before_mob_rejoin = no_rejoin;
         i.before_dust = dustless;
         i.before_gathers = no_gathers;
+        i.before_clump = no_clump;
         let w = World::get(&mut i).and_then(|mut w| {
             if legacy {
                 let old = crate::data::Item::Bomb as usize + 1;
@@ -367,7 +380,7 @@ impl World {
         yes(self.mobs.iter().all(|m| room(m.room) && m.id < s.next_id && (m.gone || m.mode == Mode::Dead || m.maw.len() < GRAINS_MAX)))?;
         yes(self.mobs.iter().all(|m| m.wits.wants.is_none_or(|t| t < things) && m.wits.want.is_none_or(|a| a.row < crate::appetite::APPETITES.len() && on(a.x, a.y))))?;
         yes(self.mobs.iter().all(|m| m.wits.water.into_iter().chain(m.wits.balm).chain(m.wits.heard).chain(m.wits.turn.fire).chain(m.wits.turn.root).all(|p| on(p.0, p.1))))?;
-        yes(self.mobs.iter().all(|m| m.h.abs() < HIGH && m.limp.as_ref().is_none_or(|l| l.sane(m.figure()))))?;
+        yes(self.mobs.iter().all(|m| m.h.abs() < HIGH && m.limp.as_ref().is_none_or(|l| l.sane(m.figure())) && m.clump.as_ref().is_none_or(|c| c.sane())))?;
         yes(self.mobs.iter().all(|m| m.soul.home.into_iter().chain(m.soul.mark.map(|k| (k.x, k.y))).all(|p| near(p.0, p.1))))?;
         yes(self.mobs.iter().all(|m| m.wits.gropes.sane(near)) && s.bursts.iter().all(|b| on(b.0, b.1)))?;
         yes(self.mobs.iter().map(|m| m.body.ill).chain([p.ill]).all(|n| (0. ..=crate::tuning::poison::MOST).contains(&n)) && (0. ..=crate::tuning::poison::HEART).contains(&p.mends))?;
@@ -438,7 +451,7 @@ impl World {
         s.ear = crate::nav::Field::plain(f);
         s.ear.feet = None;
         s.to_player.again(f, &s.walk, s.player_key.1 == s.rev);
-        s.to_target.again(f, if s.target_key.2 { &s.thru } else { &s.shun }, s.target_key.1 == s.rev);
+        s.to_target.again_broad(f, &s.walk, if s.target_key.2 { &s.thru } else { &s.shun }, s.target_key.1 == s.rev);
         s.to_lure.again(f, &s.walk, s.lure_key.1 == s.rev);
         s.to_nest.again(f, &s.walk, s.nest_rev == s.rev);
         s.to_errand.again(f, &s.walk, s.errand_key.1 == s.rev);
@@ -654,16 +667,34 @@ mod version_tests {
     use crate::Delver;
 
     pub(super) fn without_mob_drive(out: &mut Out, field: &str, mobs: &[Mob]) { without_mob_tail(out, field, mobs, 2 * size_of::<f32>()); }
-    /// Put the rows as the old writer did, without what a piece makes for and `more` bytes before that. A mob list may have been stored as a
+    /// Put the rows as the old writer did, without its lumps, what a piece makes for and `more` bytes before that. A mob list may have been stored as a
     /// byte table. Doors go without the way they open, and a held blow without its side.
     pub(super) fn without_mob_tail(out: &mut Out, field: &str, mobs: &[Mob], more: usize) {
+        let tail = |m: &Mob| { let mut last = Out::default(); m.rejoin.put(&mut last); m.clump.put(&mut last); last.0.len() + more };
+        without_ends(out, field, mobs, tail);
+        for k in 0..out.1.as_ref().unwrap().len() {
+            let marks = out.1.as_mut().unwrap();
+            if !["Door.away", "Arms.drawn"].contains(&marks[k].1) { continue; }
+            // What a held blow has inside is marked as well, and goes with it.
+            let end = marks[k + 1..].iter().find(|m| !m.1.starts_with("Drawn.")).unwrap().0;
+            let gone = marks[k].0..end;
+            for (at, _) in &mut marks[k + 1..] { *at = std::cmp::max(*at, end) - gone.len(); }
+            out.0.drain(gone);
+        }
+        without_dust(out);
+    }
+    /// Without the lumps of any of these, and as `without_ends` has them.
+    fn without_clump(out: &mut Out, field: &str, mobs: &[Mob]) { without_ends(out, field, mobs, |m| { let mut last = Out::default(); m.clump.put(&mut last); last.0.len() }); }
+    /// The rows of a mob list, each without so many bytes at its end, nor the side it goes round by.
+    fn without_ends(out: &mut Out, field: &str, mobs: &[Mob], tail: impl Fn(&Mob) -> usize) {
         struct Before<'a>(&'a Mob, usize);
         impl Pack for Before<'_> {
             fn put(&self, out: &mut Out) {
-                let mut last = Out::default();
-                self.0.rejoin.put(&mut last);
-                self.0.put(out);
-                out.0.truncate(out.0.len() - last.0.len() - self.1);
+                let mut row = Out(vec![], Some(vec![]));
+                self.0.put(&mut row);
+                row.0.truncate(row.0.len() - self.1);
+                if let Some((at, _)) = row.1.unwrap().iter().find(|m| m.1 == "Limp.round") { row.0.drain(*at..at + size_of::<f32>()); }
+                out.0.extend(row.0);
             }
             fn get(_: &mut In) -> Option<Self> { unreachable!() }
             fn shape(_: &mut Shape) { unreachable!() }
@@ -673,19 +704,10 @@ mod version_tests {
         let range = marks[k].0..marks[k + 1].0;
         let mut old = Out::default();
         old.count(mobs.len() as u64);
-        let rows: Vec<_> = mobs.iter().map(|m| Before(m, more)).collect();
+        let rows: Vec<_> = mobs.iter().map(|m| Before(m, tail(m))).collect();
         crate::pack::column(rows.iter(), &mut old);
         for (at, _) in &mut marks[k + 1..] { *at = *at - range.len() + old.0.len(); }
         out.0.splice(range, old.0);
-        for k in 0..marks.len() {
-            if !["Door.away", "Arms.drawn"].contains(&marks[k].1) { continue; }
-            // What a held blow has inside is marked as well, and goes with it.
-            let end = marks[k + 1..].iter().find(|m| !m.1.starts_with("Drawn.")).unwrap().0;
-            let gone = marks[k].0..end;
-            for (at, _) in &mut marks[k + 1..] { *at = std::cmp::max(*at, end) - gone.len(); }
-            out.0.drain(gone);
-        }
-        without_dust(out);
     }
     /// The air as the old writer had it, a kind less.
     fn without_dust(out: &mut Out) {
@@ -721,14 +743,15 @@ mod version_tests {
         w.player.lives -= 1;
         let sleeping = &w.asleep.0[0];
         assert!([&w.smoke, &sleeping.smoke].iter().all(|s| s.any && s.others));
-        let written = |put: &dyn Fn(&mut Out)| {
+        let written = |put: &dyn Fn(&mut Out), field: &str, mobs: &[Mob]| {
             let mut out = Out(vec![], Some(vec![]));
             put(&mut out);
+            without_clump(&mut out, field, mobs);
             without_dust(&mut out);
             crate::writing::letters(&miniz_oxide::deflate::compress_to_vec(&out.0, 3))
         };
-        let asleep = format!("{}:{:016x}:{}", sleeping.floor.place.0, place_before_dust(), written(&|o| sleeping.put(o)));
-        let (of, packed, start) = (format!("{:016x}", world_before_dust()), written(&|o| w.put(o)), w.checkpoint_now());
+        let asleep = format!("{}:{:016x}:{}", sleeping.floor.place.0, place_before_dust(), written(&|o| sleeping.put(o), "Lifted.mobs", &sleeping.mobs));
+        let (of, packed, start) = (format!("{:016x}", world_before_dust()), written(&|o| w.put(o), "World.mobs", &w.mobs), w.checkpoint_now());
         assert_ne!(of, format!("{:016x}", shape()));
         let seal = sum(&[&of, &packed, &asleep, &start]);
         let back = World::resume(&format!("gem3 {of} {seal:016x} {packed} {asleep} {start}")).expect("the older exact save");
@@ -754,6 +777,7 @@ mod version_tests {
         w.player.lives -= 1;
         let mut out = Out(vec![], Some(vec![]));
         w.put(&mut out);
+        without_clump(&mut out, "World.mobs", &w.mobs);
         without_gathers(&mut out);
         let packed = crate::writing::letters(&miniz_oxide::deflate::compress_to_vec(&out.0, 3));
         let of = format!("{:016x}", world_before_gathers());
@@ -761,6 +785,37 @@ mod version_tests {
         let start = w.checkpoint_now();
         let seal = sum(&[&of, &packed, "", &start]);
         let old = World::resume(&format!("gem2 {of} {seal:016x} {packed} {start}")).expect("the older exact save");
+        assert_eq!(w.save_differs(&old), None);
+    }
+
+    #[test]
+    fn a_save_from_before_slimes_had_lumps_and_bodies_a_side_opens_at_the_same_step() {
+        use crate::clump::{Clump, Lump};
+        use gem_matter::V;
+        let mut w = World::new(7, Delver::Vagrant);
+        for _ in 0..12 { w.step(&Input::default()); }
+        w.player.lives -= 1;
+        let (x, y) = w.floor.start;
+        let m = w.spawn(crate::map::MobKind::Slime, x, y);
+        m.clump = Some(Box::new(Clump { lumps: vec![Lump { at: V(0.1, -0.05, 0.), was: V(0.12, 0., 0.), v: V(-1., 0.5, 0.) }; 11], root: (x, y) }));
+        let m = w.spawn(crate::map::MobKind::Rat, x, y);
+        let mut pose = vec![];
+        m.stand(1., &mut pose, &mut Default::default());
+        m.limp = crate::tumble::Limp::of(m.figure(), &m.body, &pose, V::default()).map(Box::new);
+        m.limp.as_mut().expect("a rat has bones").round = -1.;
+        let now = World::resume(&w.save_exact()).expect("the current exact save");
+        assert!(w.save_differs(&now).is_none() && now.mobs.iter().any(|m| m.clump.is_some()) && now.mobs.iter().any(|m| m.limp.as_ref().is_some_and(|l| l.round == -1.)));
+
+        let mut out = Out(vec![], Some(vec![]));
+        w.put(&mut out);
+        without_clump(&mut out, "World.mobs", &w.mobs);
+        let packed = crate::writing::letters(&miniz_oxide::deflate::compress_to_vec(&out.0, 3));
+        let of = format!("{:016x}", world_before_clump());
+        assert_ne!(of, format!("{:016x}", shape()));
+        let start = w.checkpoint_now();
+        let seal = sum(&[&of, &packed, "", &start]);
+        let old = World::resume(&format!("gem2 {of} {seal:016x} {packed} {start}")).expect("the older exact save");
+        for m in &mut w.mobs { m.clump = None; if let Some(l) = &mut m.limp { l.round = 0.; } }
         assert_eq!(w.save_differs(&old), None);
     }
 

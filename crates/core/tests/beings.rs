@@ -36,20 +36,24 @@ fn blow(w: &mut World, d: f32, pitch: f32) -> i32 {
     for k in 0..60 { for m in w.mobs.iter_mut().filter(|m| m.mode != Mode::Dead).take(1) { (m.x, m.y) = AT; m.set(Mode::Stagger); m.timer = 9.; } step(w, Input { attack: k == 0, pitch, ..Default::default() }); }
     had - w.mobs.first().map_or(0, |m| m.hp)
 }
-/// The middle of what one of them still has.
-fn middle(w: &World, id: u32) -> V {
+/// Where each grain is that one of them still has.
+fn held(w: &World, id: u32) -> Vec<V> {
     let m = w.mobs.iter().find(|m| m.id == id).unwrap();
     let mut at = vec![];
     m.stand(1., &mut at, &mut Default::default());
-    let (sum, n) = plan(m.figure()).slots.iter().enumerate().filter(|(i, _)| m.body.skin.get(*i).is_none_or(|k| k.held)).fold((V::default(), 0f32), |a, (_, s)| (a.0 + at[s.part as usize].put(s.at), a.1 + 1.));
-    sum * (1. / n)
+    plan(m.figure()).slots.iter().enumerate().filter(|(i, _)| m.body.skin.get(*i).is_none_or(|k| k.held)).map(|(_, s)| at[s.part as usize].put(s.at)).collect()
 }
+/// The middle of all that.
+fn middle(w: &World, id: u32) -> V { let at = held(w, id); at.iter().fold(V::default(), |a, q| a + *q) * (1. / at.len() as f32) }
 /// An upright edge through one of them, by somebody who looks from the side `from`, and `aside` tiles from its middle.
 fn sliced(w: &mut World, id: u32, from: f32, aside: f32) {
     let (s, c) = from.sin_cos();
     let mid = middle(w, id) + V(-s * aside, c * aside, 0.);
     let eye = V(mid.0 + c * 1.5, mid.1 + s * 1.5, tuning::EYE_H);
-    w.lab_harm(Harm::Cut, 1, std::f32::consts::FRAC_PI_2, None, &Aim { eye, dir: (mid - eye).norm(), spot: (mid.0, mid.1), room: None }).unwrap();
+    // Between the lumps of a small piece there may be nothing just there: then at the grain that is nearest to it.
+    let near = held(w, id).into_iter().min_by(|a, b| (*a - mid).len().total_cmp(&(*b - mid).len())).unwrap();
+    let mut cut = |at: V| w.lab_harm(Harm::Cut, 1, std::f32::consts::FRAC_PI_2, None, &Aim { eye, dir: (at - eye).norm(), spot: (at.0, at.1), room: None });
+    if cut(mid).is_err() { cut(near).unwrap(); }
     w.audit().unwrap();
 }
 fn living(w: &World) -> Vec<&Mob> { w.mobs.iter().filter(|m| m.mode != Mode::Dead && !m.gone).collect() }
@@ -520,6 +524,62 @@ fn frozen_it_stands_still_and_one_blow_is_enough() {
     wield(&mut w, Weapon::Sword);
     blow(&mut w, 1.2, -0.3);
     assert!(saw(&w, Ev::IceBreaks) && w.mobs.iter().all(|m| m.mode == Mode::Dead), "in pieces, and not in two");
+}
+
+/// Where in the room each grain is that it still has, but for those that lie on the floor.
+fn grains_of(w: &World, m: &Mob) -> Vec<V> {
+    let mut at = vec![];
+    m.stand_in(w, 1., &mut at, &mut Default::default());
+    let up = w.floor.ground_at(m.x, m.y);
+    plan(m.figure()).slots.iter().enumerate().filter(|(i, _)| m.body.skin.get(*i).is_none_or(|k| k.held)).map(|(_, s)| at[s.part as usize].put(s.at) + V(0., 0., up)).filter(|q| q.2 > up + 0.1).collect()
+}
+/// How far the lump is from its place that is furthest from it.
+fn apart(m: &Mob) -> f32 { m.clump.as_ref().map_or(0., |c| c.lumps.iter().map(|l| l.at.len()).fold(0., f32::max)) }
+
+/// A post stands between it and whoever it is after. Beside the post some of it is before that and some behind it, and past it it is whole.
+#[test]
+fn it_goes_round_a_post_on_both_sides_and_is_one_again() {
+    let mut w = with(MobKind::Slime);
+    let post = (9.5, 6.5);
+    w.lab_pillar(post.0, post.1);
+    (w.mobs[0].x, w.mobs[0].y) = (7., 6.6);
+    let (mut both, mut most, mut past) = (0, 0f32, false);
+    for _ in 0..60 * 5 {
+        (w.player.x, w.player.y) = (13.5, 6.5);
+        if w.mobs[0].x < 11. { w.mobs[0].set(Mode::Chase); w.mobs[0].timer = 9.; }
+        step(&mut w, Input::default());
+        let m = &w.mobs[0];
+        most = most.max(apart(m));
+        // As far to the side as the post itself reaches.
+        let beside: Vec<f32> = grains_of(&w, m).into_iter().filter(|q| (q.1 - post.1).abs() < 0.35).map(|q| q.0 - post.0).collect();
+        both = both.max(beside.iter().filter(|x| **x < 0.).count().min(beside.iter().filter(|x| **x > 0.).count()));
+        if m.x > 11. { past = true; break; }
+    }
+    assert!(past, "it has not come round: {} {}", w.mobs[0].x, w.mobs[0].y);
+    assert!(both > 20 && most > 0.05, "{both} grains on either side, and no lump further than {most} from its place");
+    // Nobody is there any more, and it stands in the open.
+    (w.player.x, w.player.y) = (3.5, 11.);
+    for _ in 0..60 * 2 { let m = &mut w.mobs[0]; m.set(Mode::Stagger); m.timer = 9.; step(&mut w, Input::default()); }
+    assert!(apart(&w.mobs[0]) < 0.02, "it is one again: {}", apart(&w.mobs[0]));
+}
+
+/// After somebody who goes along the walls and into the corners.
+#[test]
+fn none_of_it_is_ever_in_a_wall() {
+    for kind in [MobKind::Slime, MobKind::Gob] {
+        let mut w = with(kind);
+        let mut most = 0f32;
+        for k in 0..60 * 12 {
+            w.mobs[0].set(Mode::Chase); w.mobs[0].timer = 9.;
+            let a = k as f32 / 110.;
+            step(&mut w, Input { mx: a.cos(), my: a.sin(), ..Default::default() });
+            let m = &w.mobs[0];
+            most = most.max(apart(m));
+            let shut: Vec<V> = grains_of(&w, m).into_iter().filter(|q| !w.floor.tile(q.0, q.1).open()).collect();
+            assert!(shut.is_empty(), "{kind:?}, step {k}, at {} {}: {} of it in the wall, one at {:?}", m.x, m.y, shut.len(), shut[0]);
+        }
+        assert!(most > 0.05, "{kind:?}: its lumps never stirred: {most}");
+    }
 }
 
 // ------------------------------------------------------------ on watch
