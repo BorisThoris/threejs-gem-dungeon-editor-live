@@ -10,7 +10,7 @@ fn grain(p: V) -> f32 { let r = (p.0 * 9. + p.2 * 0.8).rem_euclid(1.); (if r < 0
 pub fn build(m: &mut Model, f: Figure, _: Act, _: f32) {
     if f != Figure::Lode { return; }
     let stone = mat(VIOLET).up(-0.7).pat(grain).of(Stuff::Stone);
-    let vein = if m.lit { mat(VIOLET).up(2.2).glow(1.).of(Stuff::Stone) } else { mt(VIOLET, -1.).of(Stuff::Stone) };
+    let vein = if m.lit { mat(VIOLET).up(2.2).glow(1.).of(Stuff::Lode) } else { mt(VIOLET, -1.).of(Stuff::Lode) };
     // Its foot, heaved up behind and pressed in before.
     m.put(stone.up(-0.4), Shape::Rock(v(0.38, 0.42, 0.22), 11), v(0., -0.02, 0.10));
     m.put(stone.up(-0.2), Shape::Rock(v(0.31, 0.33, 0.27), 12), v(0., -0.10, 0.28));
