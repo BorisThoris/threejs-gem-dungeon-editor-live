@@ -17,8 +17,10 @@ const ELBOW: f32 = 0.24;
 const RIM: f32 = 0.16;
 /// Where the cloth of the upper sleeve begins.
 const UPPER: f32 = 2.12;
-/// The tones a fold is dyed in, from the valley to the ridge.
-const TONES: [f32; 5] = [0.50, 0.64, 0.77, 0.90, 1.02];
+/// How dark the cloth is in the valley of a fold and on its ridge.
+const TONES: [f32; 2] = [0.70, 0.96];
+/// The grain of the cloth is that of the glove, which has so much of it to a tile.
+const GRAIN: f32 = 5.;
 
 /// One ring of the arm at rest: places in its own plane from the back of the hand towards the little finger.
 struct Cut { along: f32, at: Vec<(f32, f32)> }
@@ -28,7 +30,7 @@ struct Form {
     rim: Vec<u16>,
     skin: Vec<Cut>,
     sleeve: Vec<Cut>,
-    /// The tone of each piece of cloth between two rings and two columns.
+    /// The tone of the cloth at each of its places.
     tone: Vec<f32>,
     /// Where the elbow's point is, in turns.
     point: f32,
@@ -48,14 +50,7 @@ fn form() -> &'static Form {
         }).collect::<Vec<_>>();
         let (skin, sleeve) = (cuts(skins, around), cuts(rings, columns));
         let height = &FORM[FORM.len() - rings * columns..];
-        let tone = (0..(rings - 1) * columns).map(|i| {
-            let (row, j) = (i / columns * columns, i % columns);
-            let k = (j + 1) % columns;
-            let high = [row + j, row + k, row + columns + j, row + columns + k].iter().map(|&i| f32::from(height[i])).sum::<f32>() / 1020.;
-            // The weave takes the dye unevenly, a patch at a time.
-            let patch = ((i as u32).wrapping_mul(0x9e37_79b1) >> 24) as f32 / 255. - 0.5;
-            TONES[((high * 0.9 + patch * 0.22) * TONES.len() as f32).clamp(0., TONES.len() as f32 - 1.) as usize]
-        }).collect();
+        let tone = height.iter().map(|&h| TONES[0] + (TONES[1] - TONES[0]) * f32::from(h) / 255.).collect();
         Form { rim, skin, sleeve, tone, point }
     })
 }
@@ -215,14 +210,14 @@ impl Arm {
             v.color = rim[i % wide].color;
             v
         };
-        self.weave(out, form.skin.len(), wide, grown, |_, _| None);
-        let cloth: Vec<Vertex> = self.sheet(&form.sleeve, false).into_iter().map(put).collect();
+        self.weave(out, form.skin.len(), wide, grown, |_| [1.; 4]);
+        let cloth: Vec<Vertex> = self.sheet(&form.sleeve, false).into_iter().zip(&form.tone)
+            .map(|(v, &tone)| put(Vertex { color: [tone, tone, tone, 1.], ..v })).collect();
         let columns = form.sleeve[0].at.len();
-        self.weave(out, form.sleeve.len(), columns, |i| cloth[i], |row, j| {
+        self.weave(out, form.sleeve.len(), columns, |i| cloth[i], |row| {
             let along = (form.sleeve[row].along + form.sleeve[row + 1].along) * 0.5;
             let [r, g, b, gloss] = if along > UPPER { upper } else { lower };
-            let tone = form.tone[row * columns + j];
-            Some([r * tone, g * tone, b * tone, gloss])
+            [r, g, b, gloss]
         });
     }
 
@@ -230,23 +225,24 @@ impl Arm {
     fn sheet(&self, cuts: &[Cut], skin: bool) -> Vec<Vertex> {
         let at = self.rows(cuts, skin);
         let wide = cuts[0].at.len();
+        let across = self.girth * GRAIN;
         (0..at.len()).map(|i| {
             let (row, j) = (i / wide, i % wide);
             let [before, after] = [(j + wide - 1) % wide, (j + 1) % wide].map(|j| at[row * wide + j]);
             let [below, above] = [row.saturating_sub(1), (row + 1).min(cuts.len() - 1)].map(|row| at[row * wide + j]);
             let normal = (after - before).cross(above - below).norm() * self.side;
             let (x, y) = cuts[row].at[j];
-            Vertex { at: array(at[i]), normal: array(normal), local: [x * 0.4, y * 0.4, cuts[row].along * 2.5], color: [1.; 4], depth: super::CLOSE }
+            Vertex { at: array(at[i]), normal: array(normal), local: [x * across, y * across, cuts[row].along * GRAIN], color: [1.; 4], depth: super::CLOSE }
         }).collect()
     }
 
-    fn weave(&self, out: &mut Vec<Vertex>, rows: usize, wide: usize, vertex: impl Fn(usize) -> Vertex, dye: impl Fn(usize, usize) -> Option<[f32; 4]>) {
+    fn weave(&self, out: &mut Vec<Vertex>, rows: usize, wide: usize, vertex: impl Fn(usize) -> Vertex, dye: impl Fn(usize) -> [f32; 4]) {
         for row in 0..rows - 1 {
             for j in 0..wide {
                 let k = (j + 1) % wide;
                 let [a, b, c, d] = [row * wide + j, row * wide + k, (row + 1) * wide + k, (row + 1) * wide + j];
-                let color = dye(row, j);
-                out.extend(facing([a, b, c, d], self.side > 0.).map(|i| { let v = vertex(i); Vertex { color: color.unwrap_or(v.color), ..v } }));
+                let color = dye(row);
+                out.extend(facing([a, b, c, d], self.side > 0.).map(|i| { let mut v = vertex(i); for (c, dye) in v.color.iter_mut().zip(color) { *c *= dye; } v }));
             }
         }
     }

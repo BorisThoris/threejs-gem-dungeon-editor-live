@@ -172,7 +172,7 @@ b, s = frame(fore)
 outer = -inward
 point = math.atan2(float(outer @ s), float(outer @ b)) / TAU % 1.
 
-HEM, BAND = 1.075, 1.135
+HEM, BAND = 1.065, 1.140
 
 
 def wave(x):
@@ -189,11 +189,11 @@ def cloth(along, turns):
     gather = math.exp(-((along - BAND - .05) / .08) ** 2)
     fold = gather * wave(turns * 7. + along * 3.1 + .13 * math.sin(turns * TAU * 2.)) * .055
     run = smooth(1.18, 1.32, along) * (1. - smooth(1.74, 1.9, along))
-    fold += run * wave(turns * 2. - along * 8.3 + .16 * math.sin(turns * TAU + 1.)) * (.030 + .030 * under)
+    fold += run * wave(turns * 3. + along * 2.3 + .20 * math.sin(along * 9. + turns * TAU)) * (.026 + .022 * under)
     crook = math.exp(-((along - 2.) / .17) ** 2)
     fold += crook * wave(along * 11. + .25 * math.sin(turns * TAU + .6)) * (.022 + .050 * inner ** 2)
     fold += smooth(2.12, 2.3, along) * wave(turns * 2. + along * 3.7 + .2) * .040
-    return .085 + loose * (.05 + .055 * under) + gather * .075 + crook * .035 + fold, .5 + fold / .12
+    return .085 + loose * (.05 + .055 * under) + gather * .075 + crook * .035 + fold, .62 + fold / .12
 
 
 def ring(along, angles, lift):
@@ -207,8 +207,8 @@ def ring(along, angles, lift):
 even = [k / COLUMNS for k in range(COLUMNS)]
 skins = [ring(a, [angle(i) / TAU % 1. for i in rim], lambda t: 0.) for a in (1., 1.015, 1.035, 1.06, 1.09, 1.125)]
 # The sleeve begins inside its own hem, comes round it, and is tied down with a band.
-rows = [(HEM + .040, .012, .06), (HEM + .004, .020, .12), (HEM - .004, .055, .30), (HEM, .092, .62),
-        (HEM + .014, .105, .62), (BAND - .014, .105, .62), (BAND - .003, .080, .34), (BAND + .006, .062, .10)]
+rows = [(HEM + .040, .012, .0), (HEM + .004, .020, .0), (HEM - .004, .070, .20), (HEM, .125, .70),
+        (HEM + .012, .140, .45), (BAND - .030, .140, .45), (BAND - .014, .140, .45), (BAND - .004, .120, .0), (BAND + .003, .070, .0)]
 sleeve = [ring(a, even, lambda t: lift) for a, lift, _ in rows]
 shades = [[shade] * COLUMNS for *_, shade in rows]
 for a in [BAND + .022, *np.arange(BAND + .045, 2.30, .030), 2.40, 2.55, 2.75, 3.]:
