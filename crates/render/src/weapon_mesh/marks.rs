@@ -55,12 +55,11 @@ const ABOUT: usize = 4;
 struct Cell { about: [(u32, f32); ABOUT], rime: usize }
 
 impl Marks {
-    /// `limb`: one whole arm of the player as `gem_core::seen::limb_of` has it, in the same near view.
-    pub(super) fn of(limb: &Body) -> Marks {
+    /// `limb`: the player's arm on that side as `gem_core::seen::limb_of` has it, in the same near view.
+    pub(super) fn of(limb: &Body, zone: Zone) -> Marks {
         let slots = &plan(Figure::OwnLimbs).slots;
-        let marked = |i: usize| { let (s, g) = (&slots[i], &limb.skin[i]); g.held && (g.stuff != s.stuff || g.rgb != s.rgb || limb.state(i) != State::default()) };
+        let marked = |i: usize| { let (s, g) = (&slots[i], &limb.skin[i]); g.held && s.zone == zone && (g.stuff != s.stuff || g.rgb != s.rgb || limb.state(i) != State::default()) };
         // The way over the arm is looked up before anything lies on it, and not in the middle of a fight.
-        let Some(zone) = (0..slots.len()).find(|&i| limb.skin[i].held).map(|i| slots[i].zone) else { return Marks::default(); };
         let cells = cells(zone);
         if !(0..slots.len()).any(marked) { return Marks::default(); }
         let on: Vec<Option<Mark>> = (0..slots.len()).map(|i| {
@@ -362,7 +361,7 @@ mod tests {
         let mut w = World::lab(5);
         for (a, much) in wounds { w.lab_wound(*a, *much); }
         let _view = moves::near_view(seen::figure(w.delver));
-        Marks::of(&seen::limb_of(w.delver, &w.player, 0, zone))
+        Marks::of(&seen::limb_of(w.delver, &w.player, 0, zone), zone)
     }
     fn spots() -> impl Iterator<Item = Spot> {
         (0..90).flat_map(|i| (0..40).map(move |j| Spot { along: (i as f32 + 0.5) / 30., round: (j as f32 + 0.5) / 40. }))
@@ -407,7 +406,7 @@ mod tests {
         let mut w = World::lab(5);
         w.lab_limb(gem_core::limbs::Place::Hands, Stuff::Iron, 1.);
         let _view = moves::near_view(seen::figure(w.delver));
-        let of = |zone| Marks::of(&seen::limb_of(w.delver, &w.player, 0, zone));
+        let of = |zone| Marks::of(&seen::limb_of(w.delver, &w.player, 0, zone), zone);
         let (left, right) = (of(Zone::ArmL), of(Zone::ArmR));
         assert!(spots().filter(|s| left.stain(*s, CLOTH)[3] == shine(Stuff::Iron.row().gloss)).count() > 90 * 40 * 9 / 10);
         assert!(spots().all(|s| right.stain(s, CLOTH) == CLOTH));

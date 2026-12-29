@@ -452,7 +452,8 @@ impl Grains {
                 for (side, points) in gem_matter::hands::limb_anchors(f).into_iter().enumerate() {
                     let Some((palm, cuff)) = points else { continue };
                     let (Some(palm), Some(cuff)) = (one.get(palm), one.get(cuff)) else { continue };
-                    gem_matter::moves::arm_in_view(side, palm.at, *cuff, &mut eyes.parts);
+                    let wrist = fitted.or_else(|| grip::hold(f)).map_or(gem_matter::moves::Wrist::Set, |hold| hold.for_side(side).wrist());
+                    gem_matter::moves::arm_in_view(side, *palm, wrist, *cuff, &mut eyes.parts);
                     let mesh = grip.zip(eyes.sleeves[side].as_ref()).is_some_and(|(hold, sleeve)| {
                         sleeve.draw(&mut self.weapon_mesh, &mut eyes.mesh, hold.for_side(side), side,
                             *palm, *cuff, &eyes.parts, &go, eye, shift, string, (open[side], width, if side == 0 { fingers } else { (0., 0.) }))
