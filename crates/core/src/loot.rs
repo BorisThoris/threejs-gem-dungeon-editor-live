@@ -89,7 +89,7 @@ impl Loot {
     }
 }
 impl Player {
-    pub fn handling(&self) -> Stats { self.loot.get(self.weapon).map_or_else(Stats::default, |m| m.in_hand(self.weapon, self)) }
+    pub fn handling(&self) -> Stats { self.shown(self.weapon).map_or_else(Stats::default, |m| m.in_hand(self.weapon, self)) }
     pub fn working_arm(&self) -> WeaponInfo {
         let mut i = *self.holds();
         if let Some(k) = self.found().filter(|_| self.helping_hand()) { i.windup *= k.eased(); i.recovery *= k.eased(); }
@@ -120,7 +120,7 @@ impl World {
     pub(crate) fn stock_make(&self, w: Weapon) -> Make { Make::roll(self.mark("shop", w as u32), self.depth as usize, w) }
     pub(crate) fn kit_make(&mut self) {
         let w = self.player.weapon;
-        let m = Make::roll(self.mark("kit", self.player.arms.kit as u32), 1, w);
+        let m = Make::roll(crate::lent::kit_mark(self.seed, self.cycle, self.depth, self.player.arms.kit), 1, w);
         self.player.loot.put(w, m);
     }
     fn roll_arm(&self, seed: u32, preferred: Option<Weapon>, boss: bool) -> Find {

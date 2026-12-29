@@ -8,7 +8,7 @@ use gem_matter::same::Alike;
 use ironwork::Fitting;
 use crate::data::Weapon;
 use crate::arms_slots::WeaponSlots;
-use crate::arsenal::outfit::{QUIET_NAME, QUIET_WATCH, SUITS};
+use crate::arsenal::outfit::{QUIET_NAME, QUIET_WATCH, ROOT, ROOT_NAME, ROOT_STUFF, SUITS, uniform};
 use crate::coat_finish::{self, Work};
 use crate::ether::{Blow, Body, Grain, Skin};
 use crate::sim::angle_gap;
@@ -255,10 +255,11 @@ pub(crate) fn lining(f: Figure, b: &Body) -> u8 {
     let mut held = b.skin.iter().filter(|s| s.held);
     let Some(first) = held.next() else { return 0 };
     if first.worth != 0. || held.any(|s| s.stuff != first.stuff || s.worth != 0.) { return 0; }
+    if first.stuff == ROOT_STUFF { return ROOT; }
     SUITS.iter().position(|q| q.1 == first.stuff).map_or(0, |i| i as u8 + 1)
 }
 fn coat_name(f: Figure, b: &Body) -> Option<&'static str> {
-    b.finish.name().or_else(|| (lining(f, b) == QUIET_WATCH).then_some(QUIET_NAME))
+    b.finish.name().or_else(|| match lining(f, b) { QUIET_WATCH => Some(QUIET_NAME), ROOT => Some(ROOT_NAME), _ => None })
 }
 
 fn weave(k: &mut Skin, s: Stuff) {
@@ -269,7 +270,7 @@ fn weave(k: &mut Skin, s: Stuff) {
 }
 pub(crate) fn coat_material(cut: u8, i: usize) -> Option<Stuff> {
     if cut == QUIET_WATCH { quiet_materials().get(i).copied() }
-    else { SUITS.get(cut.wrapping_sub(1) as usize).map(|&(_, stuff)| stuff) }
+    else { uniform(cut).map(|(_, stuff)| stuff) }
 }
 
 /// A new grain for a missing place, raw even when the rest of the coat has been worked.
@@ -334,7 +335,7 @@ pub fn hand(f: Figure, w: Option<Weapon>, g: &Gear, rev: u32) -> Body {
     for &i in &worn[(worn.len() as f32 * g.armour()).ceil() as usize..] { b.drop(&p.slots[i], i); }
     if !worn.is_empty() && let Some((f, coat)) = &g.plates {
         let cut = lining(*f, coat);
-        let stuff = if cut == QUIET_WATCH { Some(Stuff::Cloth) } else { SUITS.get(cut.wrapping_sub(1) as usize).map(|&(_, s)| s) };
+        let stuff = if cut == QUIET_WATCH { Some(Stuff::Cloth) } else { uniform(cut).map(|(_, s)| s) };
         if let Some(stuff) = stuff {
             for &i in worn { if b.skin[i].held { weave(&mut b.skin[i], stuff); } }
         }
@@ -533,10 +534,12 @@ impl World {
         Some(match &self.player.gear.plates {
             None if l.body.finish.any() => "Put on the worked coat",
             None if lining(l.figure, &l.body) == QUIET_WATCH => "Put on the Quiet Watch coat",
+            None if lining(l.figure, &l.body) == ROOT => "Put on the Root Coat",
             None => "Put on these plates",
             Some(_) if self.patches_with(l) => "Patch your plates with these",
             _ if l.body.finish.any() => "Wear the worked coat and leave yours here",
             _ if lining(l.figure, &l.body) == QUIET_WATCH => "Wear the Quiet Watch coat and leave yours here",
+            _ if lining(l.figure, &l.body) == ROOT => "Wear the Root Coat and leave yours here",
             _ => "Change plates and leave yours here",
         })
     }
@@ -571,6 +574,7 @@ impl World {
         self.noise(x, y, crate::tuning::noise::HIT, true);
         if let Some(name) = self.player.gear.plates.as_ref().and_then(|(_, b)| b.finish.name()) { self.say(name); }
         else if coat == QUIET_WATCH { self.say("Quiet Watch coat. The iron still turns blows. Your steps carry less far."); }
+        else if coat == ROOT { self.say("Root Coat. Water mends it. Stand still, and it takes root."); }
         else { self.say(format!("{} armour. Plates turn blows, and everything hears you coming.", self.player.gear.armour_weight().name())); }
     }
     /// Out of them again. They lie where they are put.

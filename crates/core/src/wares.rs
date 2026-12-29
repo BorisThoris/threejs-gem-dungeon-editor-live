@@ -37,6 +37,15 @@ impl World {
         if self.still(at, BOOT_WIDE, BOOT_SECS, crate::tuning::kick::REACH) { self.emit(Ev::Freeze, at.0, at.1, 4.); }
     }
 
+    /// It has come down on the floor. What runs there is hard before the next step, and nobody stands fast on that.
+    pub(crate) fn cold_step(&mut self, x: f32, y: f32) {
+        if !self.has(Relic::Glove) { return; }
+        // Where the foot is going, or a slide would end beyond its own ice.
+        let (vx, vy) = (self.player.vx, self.player.vy);
+        let k = BOOT_AHEAD / vx.hypotenuse(vy).larger(1.);
+        self.frost(x + vx * k, y + vy * k, BOOT_TREADS, BOOT_STEP_SECS);
+    }
+
     // ------------------------------------------------------------ Flint Pommel
     /// A blow is over, and `met` of what it met was as hard as iron. The spark goes for whatever will burn: where it was struck,
     /// and then back along the blow to the feet of whoever struck it.

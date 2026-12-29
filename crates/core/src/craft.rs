@@ -99,7 +99,9 @@ impl Bound {
         let read = |s: Option<&str>| s.unwrap_or("").split(',').filter_map(|p| { let mut p = p.split(':'); let w = Weapon::from_index(p.next()?.parse().ok()?)?; Some((w as usize, named(p.next()?)?, p.next()?.parse::<u16>().ok().filter(|n| *n > 0)?)) }).filter(|k| Weapon::ALL[k.0].info().balls == 0).collect::<Vec<_>>();
         let mut b = Bound::default();
         for (w, stuff, left) in read(edges) { if stuff.hone().is_some() { b.edges[w] = Some(Edge { stuff, left: left.smaller(EDGE_TAKES) }); } }
-        for (w, stuff, left) in read(on) { if coats(stuff) { b.coats[w] = Some(Coat { stuff, left: left.smaller(COAT_LASTS as u16 * HOOK_GOES) as u8 }); } }
+        for (w, stuff, left) in read(on) { if coats(stuff) { b.coats[w] = Some(Coat { stuff, left: left.smaller(COAT_LASTS as u16 * HOOK_GOES) as u8 }); }
+            // What a blade is made of may be on it in any amount it holds.
+            else if stuff.row().flow.is_some() { b.coats[w] = Some(Coat { stuff, left: left.smaller(crate::tuning::uniques::LEECH_HOLDS as u16) as u8 }); } }
         b
     }
 }
@@ -292,8 +294,10 @@ impl World {
     pub(crate) fn coat_lands(&mut self, m: &mut Mob, lit: bool) {
         // What a blow cannot reach, the coat on the blade does not reach either.
         if self.floor.courtyard_ward(m.x, m.y) { return; }
+        if self.blade_drinks(m) { return; }
         let w = self.player.weapon as usize;
-        let Some(mut c) = self.player.gear.bound.coats[w] else { return };
+        // What a blade is made of does nothing to whoever has none of it.
+        let Some(mut c) = self.player.gear.bound.coats[w].filter(|c| coats(c.stuff)) else { return };
         if sickens(c.stuff) && !lit {
             c.left -= 1;
             self.player.gear.bound.coats[w] = (c.left > 0).then_some(c);

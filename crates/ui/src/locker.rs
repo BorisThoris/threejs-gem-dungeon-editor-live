@@ -36,7 +36,7 @@ impl Ui {
             rows.extend(packs);
             rows
         } else { w.locker_choices() };
-        if rows.is_empty() { pen.line(view, Al::Mid, "Nothing here", DIM, On::Shade); }
+        if rows.is_empty() { pen.line(view, Al::Mid, if self.locker_taking { "Nothing here" } else { "What you were given at the gate stays with you" }, DIM, On::Shade); }
         let width = view.w - 24.;
         let heights: Vec<_> = rows.iter().map(|(_, title)| height.max(pen.height(title, width) + 6.) + 2.).collect();
         let full = heights.iter().sum();

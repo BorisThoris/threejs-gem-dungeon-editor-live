@@ -127,6 +127,7 @@ impl World {
         let mut w = if self.ways.above { World::above_as(seed, delver, 0, Home { road: self.home.road, ..Default::default() }, Default::default()) } else { World::new(seed, delver) };
         w.set_breaks(self.breaks());
         w.home.lockers = std::mem::take(&mut self.home.lockers);
+        w.home.lockers.forgets_outfits();
         w.party.road_work = self.party.road_work.map(|mut work| { work.finished_at = None; work });
         for (k, d) in who.iter().enumerate().skip(1) { if let Some(d) = d { w.joins_at(k, *d); } }
         if who[0].is_none() { w.quits(0); }

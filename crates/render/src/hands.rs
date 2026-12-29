@@ -334,7 +334,7 @@ fn fitting_parts(p: &gem_core::Player, w: Weapon, act: Do, t: f32, parts: &mut V
 
 fn fitting_at(p: &gem_core::Player, w: Weapon, (at, turn): (V, R), parts: &mut Vec<gem_matter::Part>) -> Option<Figure> {
     let (head, open) = if w == Weapon::Staff { staff_head(p).map(|head| (head, false)) } else { p.gear.attachment(w) }?;
-    shaped_fitting((head, open), w, p.loot.get(w), (at, turn), parts);
+    shaped_fitting((head, open), w, p.shown(w), (at, turn), parts);
     Some(head)
 }
 
@@ -370,7 +370,7 @@ impl Hands {
     fn arm_in(&mut self, f: Figure, w: Option<Weapon>, p: &gem_core::Player, bled: u32, side: Hand) -> &Body {
         let g = &p.gear;
         let key = (f, f == Figure::ArmShield && side == Hand::Right);
-        let made = w.and_then(|a| p.loot.get(a));
+        let made = w.and_then(|a| p.shown(a));
         let w = w.filter(|a| a.info().balls == 0);
         let loaded = gear::chamber(f, p);
         let now = (w.map_or(0, |w| g.nicked(w)), g.plates.as_ref().map_or(0, |q| q.1.worn) ^ (p.arms.lining as u32) << 24 ^ (loaded as u32) << 28, g.cracked && f == Figure::ArmLantern || w == Some(Weapon::Found), (w.map_or(0, |w| g.look_of(w) | alight(g, w)), g.shield_in(side).filter(|_| f == Figure::ArmShield).map_or(0, |b| b.rev)), bled, p.limbs.look(), made);
@@ -726,7 +726,7 @@ impl Hands {
             out.held_on(f, self.arm(f, None, p, bled), Do::Idle, 0., grip, cam, 0., 0., left);
         }
         let (glow, hot) = (if lit { 0.1 } else { 0. }, if gun { 0. } else { p.blade_glows(time) });
-        let made = p.loot.get(weapon);
+        let made = p.shown(weapon);
         if let Some((pickup, phase)) = self.pickup.take().zip(lifting) {
             let dressed = (!away).then(|| (self.arm(f, Some(weapon), p, bled), made));
             pickup.draw(away, f, act, u, shift, cam, left, out, phase, dressed);
@@ -872,7 +872,7 @@ impl Hands {
                 pointed_grip(gem_matter::hands::grip(f, motion, u), tip, by)
             });
             let drawn = floor::HandPose { f, act: motion, u, shift, left: off_left };
-            let made = p.loot.get(other);
+            let made = p.shown(other);
             if stow.is_none() {
                 let fitted = aligned.or_else(|| (live > 0.).then(|| gem_matter::hands::grip(f, motion, u)));
                 self.last_held[off_hand.index()] = Some(if let Some((at, turn)) = fitted {

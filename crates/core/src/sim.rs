@@ -193,6 +193,19 @@ pub fn angle_gap(a: f32, b: f32) -> f32 {
 /// How high the middle of what is low lies over its feet: a rat, a barrel.
 const LOW_MIDDLE: f32 = 0.35;
 
+impl Player {
+    /// Somebody with what they start with.
+    pub(crate) fn arriving(delver: Delver) -> Player {
+        let d = delver.info();
+        Player {
+            lives: d.lives, max_lives: d.lives, gems: d.gems, items: d.items.to_vec(), slots: d.slots, relics: d.relics.to_vec(),
+            weapons: vec![Weapon::Sword, Weapon::Pistol], charges: CHARGES_START, oil: OIL_START, lamp_up: true, raise: 1., face: std::f32::consts::FRAC_PI_2,
+            known: if delver == Delver::Ratcatcher { Item::ALL.iter().copied().filter(|i| i.info().family == Family::Device).collect() } else { vec![] },
+            gear: crate::gear::Gear::brought(&d.kit), craft: crate::craft::Craft::brought(&d.kit), ether: d.kit.ether,
+            ..Default::default()
+        }
+    }
+}
 impl World {
     pub fn new(seed: u32, delver: Delver) -> World {
         World::knowing(seed, delver, None)
@@ -209,14 +222,7 @@ impl World {
     pub(crate) fn arriving(seed: u32, delver: Delver, floor: Floor) -> World {
         #[cfg(feature = "test-costs")]
         crate::test_costs::world();
-        let d = delver.info();
-        let player = Player {
-            lives: d.lives, max_lives: d.lives, gems: d.gems, items: d.items.to_vec(), slots: d.slots, relics: d.relics.to_vec(),
-            weapons: vec![Weapon::Sword, Weapon::Pistol], charges: CHARGES_START, oil: OIL_START, lamp_up: true, raise: 1., face: std::f32::consts::FRAC_PI_2,
-            known: if delver == Delver::Ratcatcher { Item::ALL.iter().copied().filter(|i| i.info().family == Family::Device).collect() } else { vec![] },
-            gear: crate::gear::Gear::brought(&d.kit), craft: crate::craft::Craft::brought(&d.kit), ether: d.kit.ether,
-            ..Default::default()
-        };
+        let player = Player::arriving(delver);
         let mut w = World { party: Default::default(),
             seed, cycle: 0, delver, floor, depth: 1, phase: Phase::Play, phase_t: 0., time: 0., dwell: 0.,
             player, grains: vec![], fires: vec![], pair: None, building: Default::default(), pools: Default::default(), caldera: Default::default(), icehouse: Default::default(), flesh: Default::default(), drift: Default::default(), props: vec![], lost: vec![], lying: vec![], bowled: vec![], stores: vec![], met: Default::default(), fallen: vec![], growth: Default::default(), roots: Default::default(), life: Default::default(), mobs: vec![], lights: vec![], secrets: Default::default(), hoard: vec![], wonder: None, odds: Default::default(), alarm: 0., heat: 0., warden_says: "", toll: 0, prompt: None, notice: String::new(), notice_at: -99.,
@@ -737,6 +743,8 @@ impl World {
         self.party_lights();
         self.each(|w| { if w.lies_down() { return; } if w.phase == Phase::Play { let now = w.target().map(|t| t.1); let was = std::mem::replace(&mut w.prompt, now); w.satchel_warns(was.as_ref()); } });
         self.each(|w| { w.fate_step(); });
+        self.each(World::uniques_step);
+        self.lying_blades_dry();
         self.flakes_step(said);
         self.crumbs_covered(false);
         self.why_mark("the rest");
@@ -750,6 +758,8 @@ impl World {
     }
 
     fn move_player(&mut self, input: &Input) {
+        let stays = Input { mx: 0., my: 0., jump: false, sprint: false, ..*input };
+        let input = if self.roots_hold(input) { &stays } else { input };
         let (time, band) = (self.time, self.band());
         let held = self.root_drags(self.player.x, self.player.y);
         let holds = self.grips(self.player.x, self.player.y);
@@ -865,6 +875,7 @@ impl World {
             self.sim.stride = 0.;
             self.emit(if wet { Ev::Splash } else { Ev::Step }, x, y, run as u8 as f32);
             self.tread_mine();
+            self.cold_step(x, y);
             if run { use crate::tuning::drifts::*; self.heaps_flung(x, y, KICK, KICKED, 1.6, Some(way)); }
             let r = if run { noise::SPRINT } else if wet { noise::SPLASH * 0.6 } else { noise::WALK };
             let soft = self.growth_hush(x, y) * self.green_hush(x, y);
@@ -1707,6 +1718,7 @@ impl World {
                 let mut names = names.join(", ");
                 let preferred = rng.chance(arms::CACHE).then(|| *rng.pick(&Weapon::ALL[Weapon::Maul as usize..=Weapon::Caster as usize]));
                 if let Some(name) = self.chest_arm(i, preferred) { names.push_str(", "); names.push_str(&name); }
+                if let Some(name) = self.unique_out_of(i) { names.push_str(", "); names.push_str(&name); }
                 self.say(match least { Some(s) => format!("Inside: {names}, some powder, and {s} enough for an edge."), None => format!("Inside: {names}, and some powder.") });
             }
             Brazier if self.floor.is_inn_hearth(&t) => self.inn_heard(),

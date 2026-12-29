@@ -1987,6 +1987,25 @@ pub mod beings {
 }
 
 /// Relics that do something to matter, what delvers bring of it, and what the shopkeeper is short of.
+pub mod uniques {
+    /// How many drops a blade of blood holds and how many it takes up with a cut. It loses them one by one, and all in the time a pool of it takes to dry.
+    pub const LEECH_HOLDS: u8 = 24;
+    pub const LEECH_DRINKS: u8 = 4;
+    /// Dry and full: how long it is, of what the smith made it, and what that adds to a blow, in whole blows.
+    pub const LEECH_SPAN: (f32, f32) = (0.7, 1.35);
+    pub const LEECH_HARM: (f32, f32) = (-1., 2.);
+    /// In tiles: how far before whoever holds it the point of a rod is, how far off it calls a charge, and how near the point one is struck.
+    pub const ROD_AHEAD: f32 = 1.6;
+    pub const ROD_CALLS: f32 = 12.;
+    pub const ROD_STRIKES: f32 = 0.9;
+    /// Seconds of standing still until a coat of roots has hold, and of pulling until it lets go.
+    pub const ROOTS_AFTER: f32 = 3.;
+    pub const ROOT_PULLS: f32 = 0.6;
+    /// In the wet it closes so many gaps every so many seconds, and takes so much of a puddle for it, in full cells.
+    pub const ROOT_BEAT: f32 = 0.25;
+    pub const ROOT_GROWS: usize = 5;
+    pub const ROOT_DRINKS: f32 = 0.05;
+}
 pub mod wares {
     /// How many times as far a stuff goes with the hook.
     pub const HOOK_GOES: u16 = 2;
@@ -1994,6 +2013,10 @@ pub mod wares {
     pub const BOOT_REACH: f32 = 1.3;
     pub const BOOT_WIDE: f32 = 1.1;
     pub const BOOT_SECS: f32 = 20.;
+    /// A step with it: how far before the foot the cold is, how far about that place it goes, in tiles, and how many seconds of cold it is.
+    pub const BOOT_AHEAD: f32 = 0.5;
+    pub const BOOT_TREADS: f32 = 1.1;
+    pub const BOOT_STEP_SECS: f32 = 2.5;
     /// How far off a blow with the pommel puts its spark, and how far about it what is brittle splits.
     pub const FLINT_REACH: f32 = 1.1;
     pub const SPLIT_REACH: f32 = 1.1;

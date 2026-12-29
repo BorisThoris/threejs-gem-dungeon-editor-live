@@ -116,7 +116,7 @@ impl World {
             // A dead one's is the player's as its grains are, for a look; or it lies there for whoever wants a weapon.
             let l = &lost[k];
             // An intact arm laid down by a player stays where it fell.
-            let keep = if l.t < crate::tuning::gear::SUIT_LASTS { self.waits(l) } else { l.placed_arm().is_some() };
+            let keep = if l.t < crate::tuning::gear::SUIT_LASTS { self.waits(l) } else { l.placed_arm().is_some() } || crate::uniques::lasts(l);
             if keep { k += 1; continue; }
             // A shield, or the end of the player's own blade: there is nothing in it for the purse, and it is left for whoever has a use for it.
             if l.t < crate::tuning::gear::SUIT_LASTS && l.owner == u32::MAX && (l.figure == Figure::Shield || l.suit.is_none()) && crate::ether::worth(l.figure) == 0. { k += 1; continue; }

@@ -3,7 +3,7 @@
 mod weaving;
 pub(crate) use weaving::reed_weave_cost;
 
-use crate::arsenal::outfit::{QUIET_NAME, QUIET_WATCH, SUITS};
+use crate::arsenal::outfit::{QUIET_NAME, QUIET_WATCH, ROOT, SUITS};
 use crate::craft::Store;
 use crate::gear::{coat_grain, coat_material, lining};
 use crate::state::{Ev, Player, World};
@@ -22,7 +22,7 @@ impl Patch {
     }
 
     pub(crate) fn offer(p: &Player) -> Option<Self> {
-        if !Self::damaged(p) { return None; }
+        if !Self::damaged(p) || p.arms.lining == ROOT { return None; }
         let cut = p.arms.lining;
         let name = if cut == QUIET_WATCH { QUIET_NAME } else { SUITS.get(cut.checked_sub(1)? as usize)?.0 };
         let (f, body) = p.gear.plates.as_ref()?;
