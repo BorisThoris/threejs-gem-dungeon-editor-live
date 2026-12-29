@@ -48,6 +48,7 @@ impl Renderer {
             ui_scale: self.fine().1, fine: self.fine().0, calm: settings.calm, weak: settings.touch_controls, struck: &[], broke: &[], dt, alpha };
         self.ether.frame(&self.gpu, &self.targets, &now, &[]);
 
+        self.heavens.frame(&self.gpu, Some(&w.sky), settings.calm);
         self.bytes.clear();
         self.lay_out(ui);
         let grains = self.bytes.len() as u64;
@@ -63,6 +64,8 @@ impl Renderer {
             out: [matches!(self.format, TextureFormat::Bgra8UnormSrgb | TextureFormat::Rgba8UnormSrgb) as u8 as f32, self.gpu.range, w.floor.w as f32, w.floor.h as f32],
             fine: [sw as f32, sh as f32, self.targets.div.0 as f32, self.targets.div.1 as f32],
             low: [0.96, 1.02, 1.10, 1.], high: [1.01, 1.00, 0.98, 1.20],
+            // All the stars are out, turned as they are over the land.
+            fill: [0., 0., 0., 1.], air: [0., 0., 0., w.hour() / 24. * TAU],
             clouds: [0., 0., 0., self.scale as f32 / self.dot as f32],
             ..bytemuck::Zeroable::zeroed()
         };

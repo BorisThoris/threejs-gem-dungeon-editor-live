@@ -16,3 +16,14 @@ blender --background --threads 2 --python-exit-code 1 --python scripts/bake-view
 ```
 
 The asset stores the open, Maul, Greatsword, Sword, Axe, Knife, Spear, Bill, Pick, Staff, Flail, Shield, Lantern, Torch, Bow, Nock, NockRelease, CrossbowTrigger, CrossbowBrace, CrossbowHook, CrossbowPinch and Fist poses in that order. Each vertex consists of three little-endian 16-bit coordinates at 100,000 units per meter and three signed 16-bit normal components at 32,767 units. Two unsigned 16-bit counts precede the vertex blocks. The dominant digit and fingertip marker occupy one byte per vertex after the pose blocks. The shared triangle indices are last.
+
+## The arm on Sword and Maul
+
+On Sword and Maul the forearm, elbow and upper arm grow out of the glove in a cloth sleeve. The other holds keep the plain sleeve in `grip.rs`. Nothing of the arm is baked: `weapon_mesh/arm.rs` says it in rules, and makes its rings from them once when the game first draws an arm.
+
+- **Form.** Three ovals give the bones at the wrist, below the elbow and above it, and pass smoothly into each other. Five muscles and bones stand out on them, each with its place along and round the arm, its length and its height.
+- **Sleeve.** The cloth lies on a rolled hem and a band. It hangs under the arm, puffs and gathers over the band, and creases on the inside of the elbow. A place that lies lower than the cloth about it is darker. The grain is that of the glove.
+- **Joint.** The arm finds the open edge of the glove at the wrist and takes its first ring from the hand as it has just been drawn, so there is no seam to open. The skin has one column for each corner of that edge, and the cloth has 28.
+- **Pose.** The rings are stretched between the joints of the pose. The wrist and the elbow are rounded, and the turn of the wrist is spread along the forearm.
+
+The numbers of the form were chosen by hand and by fitting these rules to the arm of the [MakeHuman base mesh](https://github.com/makehumancommunity/makehuman/tree/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data), which is [CC0 1.0](https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/LICENSE.ASSETS.md). No part of that mesh and none of the program's code is in the game. The hand itself is still `glove.bin`, which is baked and stands in row 65 of [what is still painted](ZERO.md).

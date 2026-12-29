@@ -40,9 +40,11 @@ fn the_wheel_floods_the_hollow_and_it_drains() {
     let before = w.pools.all_of(Stuff::Water);
     // The same floor with the gate shut: what lies in other rooms is no part of the flood.
     let (mut dry, _) = quiet(Made::Sluice);
+    let without = dry.pools.all_of(Stuff::Water);
     wait(&mut dry, 1.);
     wait(&mut w, 1.);
-    assert!(w.pools.all_of(Stuff::Water) <= before + 0.1, "it says so first");
+    let (more, without) = (w.pools.all_of(Stuff::Water) - before, dry.pools.all_of(Stuff::Water) - without);
+    assert!(more <= without + 0.1, "it says so first: {more} came, and {without} with the gate shut");
     wait(&mut w, 24.);
     wait(&mut dry, 24.);
     let ((all, low), other) = (lies(&w, Stuff::Water, -0.2), lies(&dry, Stuff::Water, -0.2));

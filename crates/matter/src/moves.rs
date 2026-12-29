@@ -242,44 +242,34 @@ pub(crate) fn own_blueprint() -> &'static grain::Blueprint {
     PLANS[who as usize - Figure::Vagrant as usize].get_or_init(|| crate::slow::now(grain::blueprint_at(who, true)))
 }
 
+/// How long the forearm is in the close view, where a hand is held two arms' lengths of the figure ahead of the eye.
+const VIEW_FOREARM: f32 = 1.0;
+/// The right shoulder in the close view: behind the eye, below it and to its side.
+const VIEW_SHOULDER: V = v(-0.45, 0.36, -0.75);
+
 /// The class's own arm meets a grip already posed by the weapon.
-pub fn arm_in_view(f: Figure, side: usize, palm: V, cuff: Part, out: &mut Vec<Part>) {
+pub fn arm_in_view(side: usize, palm: V, cuff: Part, out: &mut Vec<Part>) {
     let who = own_class();
     let size = scale(who);
     let k = 1. / size;
-    let reach = 2. * delvers::body(who).arm * size * 0.94;
-    let shoulder = view_shoulder(f, side, palm, cuff, reach);
+    let [shoulder, elbow] = view_joints(side, palm, cuff);
     grain::pose_by(own_blueprint(), size, |m| {
         delvers::wear_at(m, who, Pose::default(), 0., false, |j| {
-            (j.hand[side], j.shoulder[side]) = (palm * k, shoulder * k);
+            (j.hand[side], j.shoulder[side], j.elbow[side]) = (palm * k, shoulder * k, Some(elbow * k));
         });
     }, out);
 }
 
-fn view_shoulder(f: Figure, side: usize, palm: V, cuff: Part, reach: f32) -> V {
-    use std::sync::OnceLock;
-    type Rest = [(V, V); 2];
-    static MAUL: OnceLock<Rest> = OnceLock::new();
-    static GREATSWORD: OnceLock<Rest> = OnceLock::new();
-    let drawn = palm + cuff.turn.2.norm() * reach;
-    let rest = match f {
-        Figure::ArmMaul => &MAUL,
-        Figure::ArmGreatsword => &GREATSWORD,
-        _ => return drawn,
-    }.get_or_init(|| {
-        let mut parts = vec![];
-        crate::pose(f, crate::Act::Idle, 0., &mut parts);
-        crate::hands::limb_anchors(f).map(|anchors| {
-            let (palm, cuff) = anchors.expect("a heavy weapon has two grips");
-            (parts[palm].at, parts[cuff].turn.2.norm())
-        })
-    });
-    let (hand, direction) = rest[side];
-    // The shoulder stays with the delver through the turn and follows the hand as it reaches.
-    let easy = (hand + direction * reach).lerp(drawn, 0.18);
-    let flex = smooth(reach * 0.18, reach * 0.40, (easy - palm).len());
-    let by = drawn.lerp(easy, flex) - palm;
-    palm + by * (reach / by.len().larger(reach))
+/// The shoulder stays with the eye. The forearm keeps its length and leaves the wrist between where the hand was
+/// posed to have it and the way home, so that its elbow is out of the picture whenever the hand is at rest.
+fn view_joints(side: usize, palm: V, cuff: Part) -> [V; 2] {
+    let V(x, y, z) = VIEW_SHOULDER;
+    let home = v(x, if side == 0 { -y } else { y }, z);
+    let along = (cuff.turn.2.norm() + (home - palm).norm()).norm();
+    let elbow = palm + along * VIEW_FOREARM;
+    let back = home - elbow;
+    // A hand held close to the eye has its elbow near the shoulder: the upper arm never folds up to nothing.
+    [if back.len() < 0.3 { elbow + along * 0.3 } else { home }, elbow]
 }
 
 fn striking_leg(who: Figure, u: f32) -> KickingLeg {

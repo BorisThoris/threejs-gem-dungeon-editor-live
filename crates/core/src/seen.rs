@@ -99,14 +99,14 @@ fn visible_body(who: Delver, p: &Player, rev: u32, shows: impl Fn(Zone) -> bool)
     b
 }
 
-/// Leave what the hand holds and wears. Its bare arm comes from the class figure.
+/// Leave what the hand holds. The arm and what is worn on it are drawn round the class figure's own.
 pub fn clear_grip_limbs(f: Figure, b: &mut Body) {
     let arms = gem_matter::hands::limb_anchors(f);
     for (i, slot) in plan(f).slots.iter().enumerate() {
         // Pieces of the same glove can belong to the figure's heart for damage.
         // Their authored limb still tells the view which surface it is replacing.
         let side = match slot.over { Zone::ArmL => 0, Zone::ArmR => 1, _ => continue };
-        if !slot.worn && arms[side].is_some() { b.drop(slot, i); }
+        if arms[side].is_some() { b.drop(slot, i); }
     }
 }
 

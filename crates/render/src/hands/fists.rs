@@ -11,9 +11,13 @@ pub(super) fn figure(hand: Hand) -> Figure {
 #[derive(Clone, Copy)]
 pub(super) struct Bare { pub at: V, pub turn: R, pub open: f32 }
 
+/// A bare hand is drawn so many times as far from the eye as its gesture has it: in the same place on the screen,
+/// and nearer the size of a hand on a weapon.
+const FURTHER: f32 = 1.75;
+
 pub(super) fn draw(out: &mut Grains, cam: &Camera, hand: Hand, body: &gem_core::ether::Body, drift: V, bare: Bare) {
     let mut parts = std::mem::take(&mut out.spare[0]);
-    placed(hand, bare, &mut parts);
+    placed(hand, Bare { at: bare.at * FURTHER, ..bare }, &mut parts);
     out.held_fist(figure(hand), body, &parts, drift, cam, bare.open);
     out.spare[0] = parts;
 }

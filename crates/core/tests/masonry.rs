@@ -423,30 +423,35 @@ fn a_bomb_by_a_wall_is_no_landslide() {
 /// What a wall is built of says how long somebody is at it.
 #[test]
 fn every_kind_of_wall_has_its_price() {
+    // Blows that were really struck, each when the one before is over, from four beginnings: the middle of them.
     let price = |biome: Biome, with: Weapon| {
-        let mut w = World::lab_walls(5, biome, 1);
-        w.player.weapon = with;
-        let (from, mut blows) = (w.time, 0);
-        while !open(&w, 7, 8) && blows < 200 {
-            blows += 1;
-            (w.player.x, w.player.y) = (6.3, if blows % 4 < 2 { 8.25 } else { 8.75 });
-            let i = Input { aim: Some(0.), attack: true, pitch: [0f32, -0.35, -0.7, -0.95][blows % 7 % 4], ..Default::default() };
-            w.step(&i);
-            go(&mut w, &Input { attack: false, ..i }, with.info().recovery + 0.1);
-        }
-        let of = w.floor.walls.at(7, 8).map(|k| k.of);
-        println!("{biome:?}, {of:?}, {with:?}: {blows} blows, {:.0} s", w.time - from);
-        (blows, w.time - from)
+        let mut all = gem_asked::map(0..4, |way| {
+            let mut w = World::lab_walls(5, biome, 1);
+            w.player.weapon = with;
+            let (from, mut blows) = (w.time, 0);
+            while !open(&w, 7, 8) && blows < 100 {
+                blows += 1;
+                let k = blows + way as usize;
+                (w.player.x, w.player.y) = (6.3, if k % 4 < 2 { 8.25 } else { 8.75 });
+                let i = Input { aim: Some(0.), attack: true, pitch: [0f32, -0.35, -0.7, -0.95][k % 7 % 4], ..Default::default() };
+                w.step(&i);
+                while w.time <= w.player.ready_at || w.player.act == Act::Attack { go(&mut w, &Input { attack: false, ..i }, 1. / 60.); }
+            }
+            (blows, w.time - from)
+        });
+        all.sort_by_key(|a| a.0);
+        println!("{biome:?}, {with:?}: {all:?}");
+        all[2]
     };
     let all: Vec<(Biome, (usize, f32))> = [Biome::Timber, Biome::Stone, Biome::Moss, Biome::Cistern, Biome::Ember, Biome::Bone].into_iter().map(|b| (b, price(b, Weapon::Sword))).collect();
     let of = |b: Biome| all.iter().find(|a| a.0 == b).unwrap().1;
     assert!(all.iter().all(|a| a.1.0 >= 8), "a door is quicker: {all:?}");
-    assert!((18..=32).contains(&of(Biome::Timber).0) && of(Biome::Timber).0 < of(Biome::Stone).0, "wood is cut through before stone breaks: {all:?}");
+    assert!((9..=14).contains(&of(Biome::Timber).0) && of(Biome::Timber).0 as f32 <= of(Biome::Stone).0 as f32 * 0.65, "a blade goes through wood long before stone breaks: {all:?}");
     // Brick is sooner broken than stone, and no softer than timber.
     for b in [Biome::Cistern, Biome::Ember] { let k = of(b).0 as f32 / of(Biome::Stone).0 as f32; assert!(k < 0.95 && of(b).0 > of(Biome::Timber).0, "{b:?} {k}: {all:?}"); }
     for b in [Biome::Stone, Biome::Timber, Biome::Cistern] {
         let axe = price(b, Weapon::Axe);
-        assert!(axe.1 < of(b).1, "{b:?}: {axe:?} by axe, {:?} by sword", of(b));
+        assert!(axe.0 < of(b).0, "{b:?}: {axe:?} by axe, {:?} by sword", of(b));
     }
 }
 

@@ -262,8 +262,9 @@ fn kept_in(what: Made, s: f32) -> (World, u32, i32, f32) {
     w.mobs.retain(|m| m.id == id);
     assert!(w.pools.cells.iter().filter(|c| c.stuff == l.stuff).map(|c| w.pools.spot(c.at)).any(|p| w.floor.flags[w.floor.idx(p.0, p.1)] & SOLID == 0), "somewhere to stand in it");
     let (hp, iron) = (w.mobs[0].hp, w.mobs[0].armour());
-    // Beside what stands in the middle of it, on whichever side it runs to.
-    let l = [(0.55, 0.), (-0.55, 0.), (0., 0.55), (0., -0.55)].map(|o| (l.x + o.0, l.y + o.1)).into_iter().find(|p| w.pools.at(p.0, p.1).is_some_and(|q| q.0 == l.stuff)).expect("it lies about there");
+    // Beside what stands in the middle of it, as near as it runs to.
+    let l = w.pools.cells.iter().filter(|c| c.stuff == l.stuff).map(|c| w.pools.spot(c.at)).filter(|p| w.floor.flags[w.floor.idx(p.0, p.1)] & SOLID == 0)
+        .map(|p| (p, (p.0 - l.x).hypot(p.1 - l.y))).filter(|p| p.1 > 0.5).min_by(|a, b| a.1.total_cmp(&b.1)).filter(|p| p.1 < 2.).expect("it lies about there").0;
     for _ in 0..(s * 60.) as u32 { w.player.lives = 9; let Some(m) = w.mobs.iter_mut().find(|m| m.id == id) else { break }; if !m.fightable() { break; } m.set(Mode::Stagger); (m.x, m.y) = l; w.step(&Input::default()); }
     (w, id, hp, iron)
 }
