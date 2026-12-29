@@ -57,6 +57,14 @@ impl Floor {
         if self.slopes(i) { return crate::land::rise(self.corners(i as i32 % self.w, i as i32 / self.w), u, v); }
         rises(self.ground[i], self.steps_in(i), u, v)
     }
+    /// The same in the middle of each of the four sides of a tile, just within it.
+    fn rims(&self, i: usize) -> [f32; 4] {
+        let slope = self.slopes(i).then(|| self.corners(i as i32 % self.w, i as i32 / self.w));
+        WAYS.map(|(a, b)| {
+            let (u, v) = (0.5 + a as f32 * 0.499, 0.5 + b as f32 * 0.499);
+            slope.map_or_else(|| rises(self.ground[i], self.steps_in(i), u, v), |c| crate::land::rise(c, u, v))
+        })
+    }
     /// What bears a body whose feet are at `z`: the highest thing there that it can stand on without climbing.
     #[inline]
     pub fn bears(&self, x: f32, y: f32, z: f32) -> f32 {
@@ -83,14 +91,16 @@ impl Floor {
     }
     /// What feet can do between two neighbouring places: tiles, or the decks over them (see `decks`). Doors and furniture are not
     /// asked about, and `HEAD` has to be free.
-    pub fn feet(&self, from: usize, to: usize) -> Go {
+    pub fn feet(&self, from: usize, to: usize) -> Go { self.feet_over(from, to, |i, d| self.rims(i)[d]) }
+    /// The same for somebody who has the `rims` of the tiles.
+    fn feet_over(&self, from: usize, to: usize, bare: impl Fn(usize, usize) -> f32) -> Go {
         let (i, j) = (self.tile_of(from), self.tile_of(to));
         if !self.tiles[i].open() || !self.tiles[j].open() { return Go::Shut; }
         let w = self.w;
         let Some(d) = WAYS.iter().position(|d| i as i32 + d.0 + d.1 * w == j as i32) else { return Go::Shut };
         let decked = |p: usize| p.checked_sub(self.tiles.len());
         // On both sides of the border between them, in its middle.
-        let rim = |p: usize, d: usize| match decked(p) { Some(k) => self.deck_faces(k).1, None => { let (a, b) = WAYS[d]; self.bare_in(p, 0.5 + a as f32 * 0.499, 0.5 + b as f32 * 0.499) } };
+        let rim = |p: usize, d: usize| match decked(p) { Some(k) => self.deck_faces(k).1, None => bare(p, d) };
         // What is heaped there gives way to feet, and is in the way of heads: see `walls_off`.
         let heap = |p: usize, d: usize| if decked(p).is_some() { 0. } else { let (a, b) = WAYS[d]; self.heaps.over(p, 0.5 + a as f32 * 0.499, 0.5 + b as f32 * 0.499) };
         let mid = |p: usize| decked(p).map_or_else(|| self.ground[p], |k| self.deck_faces(k).1);
@@ -124,7 +134,7 @@ impl Feet {
         (to != NOWHERE).then_some(to as usize)
     }
     pub fn tile_of(&self, place: usize) -> usize { let n = self.ways.len() - self.decks.len(); if place < n { place } else { self.decks[place - n] as usize } }
-    fn across(f: &Floor, p: usize, (a, b): (i32, i32)) -> u32 {
+    fn across(f: &Floor, p: usize, (a, b): (i32, i32), bare: impl Fn(usize, usize) -> f32) -> u32 {
         let n = f.tiles.len();
         let i = f.tile_of(p);
         let (x, y) = (i as i32 % f.w + a, i as i32 / f.w + b);
@@ -133,7 +143,7 @@ impl Feet {
         // A door that is stone or shut now may open: the walls are for `blocked` to say.
         if p < n && (!f.tiles[i].open() || !f.tiles[j].open()) { return j as u32; }
         // Over there one may stand on the ground or on a deck, never both by the same step.
-        [Some(j), f.deck_over(j).map(|k| n + k)].into_iter().flatten().find(|&q| f.feet(p, q) == Go::Walk).map_or(NOWHERE, |q| q as u32)
+        [Some(j), f.deck_over(j).map(|k| n + k)].into_iter().flatten().find(|&q| f.feet_over(p, q, &bare) == Go::Walk).map_or(NOWHERE, |q| q as u32)
     }
     /// Any step into or out of this tile changed, including a step between ground and a deck.
     pub(crate) fn changed_at(&self, f: &Floor, tile: usize) -> bool {
@@ -141,7 +151,7 @@ impl Feet {
         if self.ways.len() != n + f.decks.len() { return true; }
         let changed = |i, d: usize| {
             [Some(i), f.deck_over(i).map(|k| n + k)].into_iter().flatten()
-                .any(|p| self.ways[p][d] != Self::across(f, p, WAYS[d]))
+                .any(|p| self.ways[p][d] != Self::across(f, p, WAYS[d], |i, d| f.rims(i)[d]))
         };
         WAYS.iter().enumerate().any(|(d, &(dx, dy))| {
             let (x, y) = (tile as i32 % f.w + dx, tile as i32 / f.w + dy);
@@ -151,7 +161,10 @@ impl Feet {
     pub fn of(f: &Floor) -> Option<std::sync::Arc<Feet>> {
         if !f.tall { return None; }
         let n = f.tiles.len();
-        let ways = (0..n + f.decks.len()).map(|p| WAYS.map(|d| Self::across(f, p, d))).collect();
+        // Eight questions are about the rims of the same tile, and a slope has to look round each of its corners for them.
+        let rims = vec![std::cell::OnceCell::new(); n];
+        let bare = |i: usize, d: usize| rims[i].get_or_init(|| f.rims(i))[d];
+        let ways = (0..n + f.decks.len()).map(|p| WAYS.map(|d| Self::across(f, p, d, bare))).collect();
         Some(std::sync::Arc::new(Feet { ways, decks: f.decks.iter().map(|d| d.tile).collect() }))
     }
 }

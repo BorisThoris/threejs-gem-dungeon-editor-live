@@ -230,12 +230,15 @@ impl Placed<'_> {
         (b.low.2 < b.high.2).then_some(b)
     }
 
-    fn push(&self, at: V, r: f32, from: V) -> Option<V> {
+    fn push(&self, at: V, r: f32, from: V) -> Option<V> { self.push_of::<false>(at, r, from) }
+    /// The deepest of what its grains push, or for somebody who only asks whether one does, the first.
+    fn push_of<const ANY: bool>(&self, at: V, r: f32, from: V) -> Option<V> {
         if at.2 - r >= self.roof || !self.bounds.overlaps(Bounds::around(at, r)) { return None; }
         let here = self.part.turn.back(at - self.part.at);
         let was = self.part.turn.back(from - self.part.at);
-        self.grains.near(Bounds::around(here, r)).filter(|(_, b)| !b.clears(here, r)).filter_map(|(i, _)| self.grain(i)?.push(here, r, was))
-            .max_by(|a, b| a.dot(*a).against(&b.dot(*b))).map(|by| self.part.turn.go(by))
+        let mut all = self.grains.near(Bounds::around(here, r)).filter(|(_, b)| !b.clears(here, r)).filter_map(|(i, _)| self.grain(i)?.push(here, r, was));
+        let by = if ANY { all.find(|by| by.dot(*by) > 0.) } else { all.max_by(|a, b| a.dot(*a).against(&b.dot(*b))) };
+        by.map(|by| self.part.turn.go(by))
     }
 
     fn crosses<const DEPARTS: bool>(&self, from: V, to: V, r: f32, until: Crossing) -> Crossing {
@@ -432,10 +435,10 @@ impl<'a> Room<'a> {
 
     /// The same for a patch whose grains are asked for one by one, with the parts of doors and furniture that any of them can meet.
     /// The box has to be wider than the grains by more than a sum rounds off. High over uneven ground none of them meets it.
-    fn near_with(&self, b: Bounds, beside: &mut Vec<usize>) -> bool {
+    fn near_with(&self, b: Bounds, bed: bool, beside: &mut Vec<usize>) -> bool {
         beside.clear();
         beside.extend(self.placed.iter().enumerate().filter(|(_, d)| d.bounds.overlaps(b)).map(|(i, _)| i));
-        !beside.is_empty() || self.near_tiles(b, |x, y, i| b.low.2 < self.tile_boxes.as_ref().map_or(f32::MAX, |c| c.top(self.f, i, x, y)) - SOLE)
+        !beside.is_empty() || self.near_tiles(b, |x, y, i| bed && b.low.2 < self.tile_boxes.as_ref().map_or(f32::MAX, |c| c.top(self.f, i, x, y)) - SOLE)
     }
 
     fn near_tiles(&self, b: Bounds, bed: impl Fn(i32, i32, usize) -> bool) -> bool {
@@ -529,9 +532,11 @@ impl<'a> Room<'a> {
         Some(if up < deep { V(0., 0., up) } else if dir.len() > 0. { dir * deep } else { V(deep, 0., 0.) })
     }
 
-    fn hit(&self, p: V, r: f32, from: V, bed: bool) -> Option<Hit> { self.hit_of(p, r, from, bed, self.placed.iter()) }
+    fn hit(&self, p: V, r: f32, from: V, bed: bool) -> Option<Hit> { self.hit_of::<false>(p, r, from, bed, self.placed.iter()) }
+    /// Whether there is a `hit` at all. It stops at the first and does not look for the deepest.
+    fn meets(&self, p: V, r: f32, from: V, bed: bool) -> bool { self.hit_of::<true>(p, r, from, bed, self.placed.iter()).is_some() }
 
-    fn hit_of<'b>(&'b self, p: V, r: f32, from: V, bed: bool, placed: impl Iterator<Item = &'b Placed<'a>>) -> Option<Hit> {
+    fn hit_of<'b, const ANY: bool>(&'b self, p: V, r: f32, from: V, bed: bool, placed: impl Iterator<Item = &'b Placed<'a>>) -> Option<Hit> {
         let f = self.f;
         let (mut by, mut surface) = (V::default(), Surface::Fixed);
         let probe = Bounds::around(p, r);
@@ -550,7 +555,8 @@ impl<'a> Room<'a> {
             }
         }
         for d in placed {
-            if let Some(push) = d.push(p, r, from) && push.dot(push) > by.dot(by) { (by, surface) = (push, d.surface); }
+            if ANY && by.len() > 0. { break; }
+            if let Some(push) = d.push_of::<ANY>(p, r, from) && push.dot(push) > by.dot(by) { (by, surface) = (push, d.surface); }
         }
         (by.len() > 0.).then_some(Hit { at: p, by, surface })
     }
@@ -616,12 +622,18 @@ impl<'a> Room<'a> {
             let path = PartPath::new(a, b);
             let middle = path.at(0.5);
             let scale = path.breadth();
+            let mut beside = vec![];
             cells.iter().all(|cell| {
                 // Three scaled axes bound the sweep even when their blended frame leans.
                 let reach = cell.reach * scale * 3f32.sqrt() + path.point_speed(cell.at) * 0.5;
                 if !self.near_obstacle(middle.put(cell.at), reach) { return true; }
                 path_clear(|t, half| {
                     let part = path.at(t);
+                    let speed = path.point_speed(cell.at) + path.shape_speed(V(cell.reach, cell.reach, cell.reach), V::default());
+                    // No grain of the patch leaves this box in the interval. If nothing is in it, none of them has to be asked.
+                    let all = Bounds::around(part.put(cell.at), cell.reach * scale.larger(breadth(&part)) * 3f32.sqrt() + speed * half + GRAIN);
+                    if !self.near_with(all, false, &mut beside) { return Some(true); }
+                    let shut = |at: V, r: f32| self.hit_of::<true>(at, r, at, false, beside.iter().map(|&i| &self.placed[i])).is_some();
                     let mut clear = true;
                     for &i in &cell.slots {
                         if body.skin.get(i).is_some_and(|g| !g.held) { continue; }
@@ -630,8 +642,8 @@ impl<'a> Room<'a> {
                         let at = part.put(s.at);
                         // The grain's full path in this interval stays inside this ball.
                         let around = grain * scale + path.point_speed(s.at) * half;
-                        if self.shut(at, (around - SEAM).larger(0.)) {
-                            if self.shut(at, (grain * breadth(&part) - SEAM).larger(0.)) { return Some(false); }
+                        if shut(at, (around - SEAM).larger(0.)) {
+                            if shut(at, (grain * breadth(&part) - SEAM).larger(0.)) { return Some(false); }
                             clear = false;
                         }
                     }
@@ -649,15 +661,15 @@ impl<'a> Room<'a> {
                 .flat_map(|c| &c.slots).any(|&i| {
                     let s = &p.slots[i];
                     body.skin.get(i).is_none_or(|g| g.held) &&
-                        self.hit(part.put(s.at) + base, p.grain * s.big * scale * SKIN, origin, bed).is_some()
+                        self.meets(part.put(s.at) + base, p.grain * s.big * scale * SKIN, origin, bed)
                 })
         })
     }
 
     pub(crate) fn near_ball(&self, at: V, radius: f32) -> bool { self.near(Bounds::around(at, radius), true) }
     pub(crate) fn near_obstacle(&self, at: V, radius: f32) -> bool { self.near(Bounds::around(at, radius), false) }
-    pub(crate) fn shut(&self, at: V, radius: f32) -> bool { self.contact(at, radius, at).is_some() }
-    pub(crate) fn shut_with_floor(&self, at: V, radius: f32) -> bool { self.hit(at, radius, at, true).is_some() }
+    pub(crate) fn shut(&self, at: V, radius: f32) -> bool { self.meets(at, radius, at, false) }
+    pub(crate) fn shut_with_floor(&self, at: V, radius: f32) -> bool { self.meets(at, radius, at, true) }
 
     /// The displacement that puts a probe outside the solid it meets. Ground support is asked by the caller.
     pub(crate) fn contact(&self, at: V, radius: f32, from: V) -> Option<V> { self.hit(at, radius, from, false).map(|h| h.by) }
@@ -682,7 +694,7 @@ impl<'a> Room<'a> {
     fn sweep_probe<const DEPARTS: bool>(&self, from: V, to: V, radius: f32, bed: bool) -> Option<(V, V, Surface)> {
         if from == to { return None; }
         let bounds = Bounds::along(from, to, radius);
-        let shut = |p| self.hit(p, radius, p, bed).is_some();
+        let shut = |p| self.meets(p, radius, p, bed);
         if !self.near(bounds, bed) || !DEPARTS && shut(from) { return None; }
         let mut until = Crossing { at: 1., normal: V::default(), surface: Surface::Fixed };
         let mut round = bed;
@@ -745,14 +757,14 @@ impl<'a> Fitting<'a> {
         let (mut zones, mut held_zones, mut beside) = (0, 0, vec![]);
         for c in &clusters(self.figure)[i] {
             // A patch with nothing near it has no grain that meets anything. Three scaled axes bound it even where a blended frame leans.
-            let near = self.room.near_with(Bounds::around(p.put(c.at), c.reach * stretch * 3f32.sqrt() + GRAIN), &mut beside);
+            let near = self.room.near_with(Bounds::around(p.put(c.at), c.reach * stretch * 3f32.sqrt() + GRAIN), true, &mut beside);
             for &k in &c.slots {
                 if self.body.skin.get(k).is_some_and(|s| !s.held) { continue; }
                 let s = &plan.slots[k];
                 held_zones |= 1 << s.zone as u8;
                 if !near { continue; }
                 let at = p.put(s.at);
-                if let Some(h) = self.room.hit_of(at, plan.grain * s.big * SKIN * stretch, self.root, true, beside.iter().map(|&i| &self.room.placed[i])) {
+                if let Some(h) = self.room.hit_of::<false>(at, plan.grain * s.big * SKIN * stretch, self.root, true, beside.iter().map(|&i| &self.room.placed[i])) {
                     zones |= 1 << s.zone as u8;
                     // Of two as deep the one that comes first in the plan, whichever patch it is in.
                     let deep = h.by.len();
@@ -797,14 +809,14 @@ impl<'a> Fitting<'a> {
     fn grain_meets<'b>(&'b self, p: Part, stretch: f32, k: usize, placed: impl Iterator<Item = &'b Placed<'a>>) -> bool {
         let plan = plan(self.figure);
         let s = &plan.slots[k];
-        self.body.skin.get(k).is_none_or(|s| s.held) && self.room.hit_of(p.put(s.at), plan.grain * s.big * SKIN * stretch, self.root, true, placed).is_some()
+        self.body.skin.get(k).is_none_or(|s| s.held) && self.room.hit_of::<true>(p.put(s.at), plan.grain * s.big * SKIN * stretch, self.root, true, placed).is_some()
     }
 
     fn part_meets(&self, i: usize, p: Part, joint: V) -> bool {
         if !self.room.near(self.shape.bounds[i].posed(p).and(joint), true) { return false; }
         let (stretch, mut beside) = (breadth(&p), vec![]);
         for c in &clusters(self.figure)[i] {
-            if !self.room.near_with(Bounds::around(p.put(c.at), c.reach * stretch * 3f32.sqrt() + GRAIN), &mut beside) { continue; }
+            if !self.room.near_with(Bounds::around(p.put(c.at), c.reach * stretch * 3f32.sqrt() + GRAIN), true, &mut beside) { continue; }
             if let Some(&k) = c.slots.iter().find(|&&k| self.grain_meets(p, stretch, k, beside.iter().map(|&i| &self.room.placed[i]))) { self.last.set((i, k)); return true; }
         }
         let holds = clusters(self.figure)[i].iter().flat_map(|c| &c.slots).any(|&k| self.body.skin.get(k).is_none_or(|s| s.held));
