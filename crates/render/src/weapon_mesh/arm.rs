@@ -306,6 +306,8 @@ mod tests {
 
     const HELD: [(Figure, Hold); 2] = [(Figure::ArmSword, Hold::Sword), (Figure::ArmMaul, Hold::Maul)];
     const DELVERS: [Figure; 5] = [Figure::Vagrant, Figure::Robber, Figure::Ratcatcher, Figure::Courier, Figure::Pilgrim];
+    /// The sharpest elbow that the sleeve is tried with.
+    const SHARP: f32 = 2.2;
     const STROKES: [Act; 6] = [Act::Attack, Act::Charge, Act::Open, Act::Stir, Act::Carry, Act::Dive];
 
     /// The hand and the arm as a moment of a stroke draws them, without a camera, and how many vertices of that are the hand's.
@@ -371,10 +373,32 @@ mod tests {
     }
 
     #[test]
+    fn no_stroke_bends_the_elbow_further_than_the_sleeve_is_asked_to_go() {
+        let mut most = 0f32;
+        let (mut posed, mut parts) = (vec![], vec![]);
+        for who in DELVERS {
+            let _view = moves::near_view(who);
+            for ((f, _), side) in HELD.into_iter().flat_map(|h| [(h, 0), (h, 1)]) {
+                let Some((palm, cuff)) = hands::limb_anchors(f)[side] else { continue };
+                let sleeve = Sleeve::of(&Body::whole(Figure::OwnLimbs), side).unwrap();
+                for (act, i) in STROKES.into_iter().chain([Act::Idle, Act::Walk, Act::Cast]).flat_map(|act| (0..=120).map(move |i| (act, i))) {
+                    pose(f, act, i as f32 / 120., &mut posed);
+                    moves::arm_in_view(side, posed[palm].at, posed[cuff], &mut parts);
+                    let [shoulder, elbow, wrist] = sleeve.places(&parts);
+                    let (lower, upper) = (elbow - wrist, shoulder - elbow);
+                    most = most.max(lower.cross(upper).len().atan2(lower.dot(upper)));
+                }
+            }
+        }
+        println!("bent by {most:.2} at most");
+        assert!(most < SHARP, "a stroke bends the elbow by {most:.2}");
+    }
+
+    #[test]
     fn a_sharp_elbow_never_turns_the_sleeve_inside_out() {
         let form = form();
         let wide = form.sleeve[0].at.len();
-        for (side, by, to) in (0..2).flat_map(|s| [0., 0.4, 1., 1.6, 2., 2.2].into_iter().flat_map(move |by| [0., 1.5, 3., 4.5].map(|to| (s, by, to)))) {
+        for (side, by, to) in (0..2).flat_map(|s| [0., 0.4, 1., 1.6, 2., SHARP].into_iter().flat_map(move |by| [0., 1.5, 3., 4.5].map(|to| (s, by, to)))) {
             let arm = bent(side, by, to);
             let at = arm.rows(&form.sleeve, false);
             // The first rings are the hem, which is folded in.

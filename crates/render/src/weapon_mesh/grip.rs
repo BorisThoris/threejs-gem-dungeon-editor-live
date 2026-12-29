@@ -325,6 +325,10 @@ impl Sleeve {
         parts[upper] = Part { at: parts[lower].at - back * self.long[0], turn: parts[lower].turn };
     }
 
+    /// The shoulder, the elbow and the wrist of a posed arm.
+    #[cfg(test)]
+    pub(super) fn places(&self, parts: &[Part]) -> [V; 3] { self.parts.map(|i| parts[i].at) }
+
     /// The wrist and both sleeves move with the same pose as the blade. Color and size come from the delver.
     pub(crate) fn draw(&self, out: &mut Vec<Vertex>, scratch: &mut Vec<Vertex>, hold: Hold, side: usize,
         palm: Part, cuff: Part, parts: &[Part], go: &impl Fn(V) -> V, eye: V, shift: V, string: Option<V>, (open, width, fingers): (f32, f32, (f32, f32))) -> bool
