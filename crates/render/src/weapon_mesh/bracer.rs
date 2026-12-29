@@ -16,7 +16,7 @@ const WIDE: usize = 6;
 /// From here to there it lies, as in `Spot`, and this much of the way round.
 const FROM: f32 = 1.16;
 const TO: f32 = 1.80;
-const ROUND: f32 = 0.66;
+const ROUND: f32 = 0.50;
 /// How far it stands off the arm, and how thick it is, in tiles.
 const CLEAR: f32 = 0.007;
 const THICK: f32 = 0.009;
@@ -105,7 +105,9 @@ impl Bracer {
             let ridge = if j == WIDE / 2 { RIDGE } else { 0. };
             let (s, c) = (TAU * turn(j)).sin_cos();
             let off = CLEAR + lip + ridge + up;
-            r.at + r.turn.0 * (c * (r.half.0 + off)) + r.turn.1 * (s * (r.half.1 + off))
+            // Its long edges are bent in to the arm, or they stand off it like rails.
+            let hug = if j == 0 || j == WIDE { 0.92 } else { 1. };
+            r.at + r.turn.0 * (c * (r.half.0 * hug + off)) + r.turn.1 * (s * (r.half.1 * hug + off))
         };
         let away = |i: usize, j: usize| {
             let r = &rings[i];
@@ -134,7 +136,7 @@ impl Bracer {
             for (a, b, there) in [(0, 1, (r - 1, c)), (1, 2, (r, c + 1)), (2, 3, (r + 1, c)), (3, 0, (r, c - 1))] {
                 if self.has(there.0, there.1) { continue; }
                 let border = !(0..LONG as isize).contains(&there.0) || !(0..WIDE as isize).contains(&there.1);
-                flat(out, [top[b], top[a], under[a], under[b]], [on[b], on[a], on[a], on[b]], lit(piece.finish, if border { 1.25 } else { 1.5 }));
+                flat(out, [top[b], top[a], under[a], under[b]], [on[b], on[a], on[a], on[b]], lit(piece.finish, if !border { 1.25 } else if there.0 == r { 0.55 } else { 1.1 }));
             }
         } }
         // Two straps close it under the arm, for as long as there is a piece at each end to hold them.
@@ -145,7 +147,7 @@ impl Bracer {
     }
 
     fn strap(&self, out: &mut Vec<Vertex>, [low, high]: [&Ring; 2]) {
-        const BITS: usize = 4;
+        const BITS: usize = 6;
         const LEATHER: Finish = [0.23, 0.15, 0.10, 0.20];
         const BRASS: Finish = [0.57, 0.41, 0.23, 0.62];
         let place = |t: f32, round: f32, up: f32| {
@@ -264,7 +266,7 @@ mod tests {
             let tops = |b: &Bracer| drawn(b).chunks(6).map(|q| q.iter().flat_map(|v| v.at).map(f32::to_bits).collect::<Vec<_>>()).collect::<Vec<_>>();
             let (before, after) = (tops(&whole), tops(&now));
             let gone = before.iter().filter(|q| !after.contains(q)).count();
-            assert!(gone >= 2 && gone <= 12, "{lost}: {gone} faces changed");
+            assert!(gone >= 2 && gone <= 14, "{lost}: {gone} faces changed");
         }
     }
 }
