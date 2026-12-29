@@ -13,8 +13,8 @@ cargo build -p gem_dungeon --example capture --release --features look
 C=target/release/examples/capture
 O=/mnt/d/agent-work/gem-dungeon/<date>-<task>; mkdir -p $O
 ```
-A change to a shader or to what is under `assets/` needs no second build: put `--from .` after the command, and it reads them from
-this checkout. `$C check --from .` says in a moment whether the shaders are right. A change to Rust needs the build.
+A change to a shader needs no second build: put `--from .` after the command, and it reads them from this checkout. `$C check --from .` says in
+a moment whether the shaders are right. A change to Rust needs the build.
 `$C list` has every room, biome, creature and thing there is a name for.
 
 ## 2. Draw

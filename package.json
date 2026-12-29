@@ -14,7 +14,6 @@
         "build:policy": "python3 scripts/ether-build.test.py && node --test --test-concurrency=1 scripts/build-queue.test.mjs scripts/check.test.mjs",
         "start": "node scripts/build-web.mjs --serve 4116",
         "dev": "node scripts/build-web.mjs --serve 4116",
-        "art": "cargo run -p gem_art --bin bake --release",
         "film": "cargo run -p gem_dungeon --release --example capture -- film project-media/.captures/run.mp4 --seed 7 --from 4 --seconds 32",
         "film:ether": "cargo run -p gem_dungeon --release --example capture -- lab project-media/.captures --script project-media/ether.lab --no-hud",
         "test": "python3 scripts/test-ether.py smoke",
