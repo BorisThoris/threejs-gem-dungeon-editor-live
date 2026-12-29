@@ -7,7 +7,7 @@ use crate::ether::Body;
 use crate::map::{Door, DoorKind, Floor, MobKind};
 use crate::pose_sweep::path_clear;
 use crate::state::{Mob, Player, World};
-use crate::tuning::crowd::{SEAM, TURN_REFINE};
+use crate::tuning::{DT, building::DOOR_OPEN_SPEED, crowd::{SEAM, TURN_REFINE}};
 use gem_matter::doors::DOOR_W;
 use gem_matter::same::{Alike, Same};
 use gem_matter::{Act, Figure, Part, R, V, plan, pose, yaw};
@@ -167,12 +167,39 @@ pub(crate) fn steps_out_of_swing(f: &Floor, leaves: &[Leaf], shut_at: &[f32], ti
     None
 }
 
+/// Whoever leans on a leaf that slides or lifts away under them holds it by what stands out from its face, and would for as long as they
+/// lean. They give way by as much as they meant to go, back from the face, until it has room for its next step. `None` where nothing of
+/// the kind is so near.
+fn gives_to_slide(f: &Floor, leaves: &[Leaf], shut_at: &[f32], time: f32, p: &Player, by: V) -> Option<(f32, f32)> {
+    let mut parts = vec![];
+    for (i, d) in f.doors.iter().enumerate() {
+        if d.open >= 1. || d.broken || d.locked || d.barred || !shut_at.get(i).is_some_and(|&t| t > time) { continue; }
+        let (x, y) = d.center();
+        if (p.x - x).hypotenuse(p.y - y) > DOOR_REACH || matches!(d.kind, DoorKind::Arch | DoorKind::Crack) { continue; }
+        let (middle, face) = placement(f, d, 0.);
+        let turn = yaw(face);
+        let offset = turn.back(V(p.x, p.y, 0.) - middle);
+        if offset.0 * turn.back(by).0 >= 0. || offset.1.abs() >= DOOR_W * 0.5 + RADIUS { continue; }
+        let skin = leaves.iter().find(|l| l.door == i).map(|l| &l.body);
+        let sweep = Sweep::of(f, d, skin, &mut parts);
+        // One that only draws itself aside goes nowhere.
+        if !matches!(sweep.travel, Travel::Along(way) if way.len() > 0.) { continue; }
+        let at = V(p.x, p.y, p.z);
+        let leans = Delver { at, height: p.headroom(), speed: sweep.travel.speed(at) };
+        if sweep.clear(&[], &[leans], (d.open + DOOR_OPEN_SPEED * DT).smaller(1.)) { continue; }
+        let back = turn.go(V(offset.0.signum() * by.len(), 0., 0.));
+        return Some((back.0, back.1));
+    }
+    None
+}
+
 /// A walking delver who is still clear of an opening swing can wait for its path to clear.
 pub(crate) fn wait_for_swing(f: &Floor, leaves: &[Leaf], shut_at: &[f32], time: f32, p: &Player, dx: f32, dy: f32) -> (f32, f32) {
     if dx == 0. && dy == 0. { return (dx, dy); }
     let from = V(p.x, p.y, 0.);
     let by = V(dx, dy, 0.);
     if let Some(back) = steps_out_of_swing(f, leaves, shut_at, time, V(p.x, p.y, p.z), RADIUS, by) { return back; }
+    if let Some(back) = gives_to_slide(f, leaves, shut_at, time, p, by) { return back; }
     let mut parts = vec![];
     let mut clear = 1.;
     for (i, d) in f.doors.iter().enumerate() {

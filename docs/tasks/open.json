@@ -105,5 +105,87 @@
   "risk": "",
   "value": 4,
   "status": "done"
+ },
+ {
+  "id": "open-08",
+  "title": "A door that slides does not stand half open for ever",
+  "why": "Party run of seed 12, floor 3. Two faults held a leaf there: a delver who leant on a sliding door caught on what stands out from its face, and a Reaper that had started to fall inside a wall stood for good in the pocket the leaf goes into. Bots pushed on for ever.",
+  "size": "M",
+  "needs": [],
+  "files": [
+   "crates/core/src/door_sweep.rs",
+   "crates/core/src/falls.rs",
+   "crates/core/tests/delver_door.rs",
+   "crates/core/tests/reaper.rs"
+  ],
+  "steps": [
+   "Whoever leans on a leaf that slides or lifts away gives way until it has room.",
+   "The Reaper has no feet and does not fall."
+  ],
+  "proof": "party::two_play_a_whole_run_in_one_world comes to an end on all three seeds; delver_door, door_contact, passage and tape stay green.",
+  "risk": "",
+  "value": 4,
+  "status": "done",
+  "owner": "s6"
+ },
+ {
+  "id": "open-09",
+  "title": "The glove in the hand is grains, and no mesh baked beforehand",
+  "why": "Nothing in the game may be painted or baked. The glove is read from glove.bin, which was made outside the game.",
+  "size": "L",
+  "needs": [],
+  "files": [
+   "crates/render/src/weapon_mesh/glove.rs",
+   "docs/VIEWMODEL-GLOVES.md",
+   "docs/ZERO.md"
+  ],
+  "steps": [
+   "Build the glove as a figure of grains in crates/matter, of the stuff it is made of.",
+   "Draw it by the way the other things in the hand are drawn.",
+   "Take glove.bin and its row out."
+  ],
+  "proof": "gem_matter zero holds without the row of glove.bin; pictures of the hand before and after, empty and with each weapon.",
+  "risk": "The fingers have to close on every shaft as they do now.",
+  "value": 3,
+  "status": "open"
+ },
+ {
+  "id": "open-10",
+  "title": "The far sky between floors shows what is there",
+  "why": "The firmament of the ether plane is noise and dice in a shader: its lights stand for nothing.",
+  "size": "M",
+  "needs": [],
+  "files": [
+   "crates/render/src/shaders/ether_plane.wgsl",
+   "crates/render/src/plane.rs",
+   "docs/ZERO.md"
+  ],
+  "steps": [
+   "Draw the lights from what the plane holds: floors, ether and those who are there.",
+   "Lower the rows of firmament, fs and plane.rs."
+  ],
+  "proof": "gem_matter zero holds with lower numbers; pictures of the plane before and after.",
+  "risk": "It is seen while a floor is made: it may not cost more than now.",
+  "value": 2,
+  "status": "open"
+ },
+ {
+  "id": "open-11",
+  "title": "What a weapon looks like in the hand is its own grains",
+  "why": "The shader of the weapon mesh rubs noise over metal and glove, so what is seen is not what the blade is made of.",
+  "size": "M",
+  "needs": [],
+  "files": [
+   "crates/render/src/shaders/weapon_mesh.wgsl",
+   "docs/ZERO.md"
+  ],
+  "steps": [
+   "Take grain, wear and wet of a point from the stuff that is there.",
+   "Take the noise and its row out."
+  ],
+  "proof": "gem_matter zero holds without the row; pictures of each weapon in the hand before and after.",
+  "risk": "A blade without any grain looks like plastic.",
+  "value": 2,
+  "status": "open"
  }
 ]

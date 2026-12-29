@@ -97,3 +97,30 @@ fn whoever_runs_in_a_ring_is_fetched_as_well() {
     assert!(came.is_some());
     assert_eq!(w.phase, Phase::Lost, "half an hour in a ring; the Reaper came after {came:?} s and struck {struck} times");
 }
+
+/// It has no feet: where the ground drops away inside a wall it goes on, and does not fall there for good.
+#[test]
+fn it_comes_through_a_wall_that_stands_on_a_step() {
+    let mut w = World::lab(5);
+    w.mobs.clear();
+    w.floor.tall = true;
+    w.floor.ceil.fill(8.);
+    let f = &mut w.floor;
+    for y in 0..f.h { for x in 0..f.w {
+        let k = (y * f.w + x) as usize;
+        if x < 7 { f.ground[k] = 0.6; }
+        if x == 6 || x == 7 { f.tiles[k] = Tile::Wall; f.flags[k] |= SOLID | OPAQUE; }
+    } }
+    (w.player.x, w.player.y, w.player.z) = (12.5, 6.5, 0.);
+    let id = w.lab_beast(MobKind::Reaper, 4.5, 6.5);
+    w.mobs.iter_mut().find(|m| m.id == id).unwrap().z = 0.6;
+    let mut least = f32::MAX;
+    for _ in 0..(20. / DT) as u32 {
+        w.player.lives = 3;
+        w.step(&Input::default());
+        w.events.clear();
+        let m = w.mobs.iter().find(|m| m.id == id).unwrap();
+        least = least.min((m.x - w.player.x).hypot(m.y - w.player.y));
+    }
+    assert!(least < 1.5, "it came no nearer than {least}");
+}

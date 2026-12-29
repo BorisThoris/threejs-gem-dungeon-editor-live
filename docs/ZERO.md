@@ -57,6 +57,7 @@ Every use of one of them, by the file that uses it, and the files they are baked
 | art/lib.rs color.png | 65 |
 | art/lib.rs shape.png | 65 |
 | game/lib.rs Sprite::Gem | 65 |
+| render/weapon_mesh/glove.rs glove.bin | 65 |
 | ui/art.rs Sprite::Bomb | 65 |
 | ui/art.rs Sprite::Courier | 65 |
 | ui/art.rs Sprite::Crown | 65 |
@@ -110,6 +111,8 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | compose.wgsl fs | 2 | 42 |
 | ether_mote.wgsl vs | 4 | 64 |
 | ether_mote.wgsl dust | 14 | 64 |
+| ether_plane.wgsl firmament | 7 | 56 |
+| ether_plane.wgsl fs | 1 | 56 |
 | ether_pour.wgsl rnd | 1 | 64 |
 | ether_pour.wgsl flow | 4 | 64 |
 | ether_pour.wgsl source | 2 | 64 |
@@ -125,7 +128,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | fx.wgsl fs | 13 | 52, 57, 61 |
 | grain.wgsl square | 4 | 20 |
 | grain.wgsl vs | 3 | 0 |
-| grain.wgsl vs_body | 15 | 20, 49, 52 |
+| grain.wgsl vs_body | 16 | 20, 49, 52 |
 | grass.wgsl vs | 1 | 24 |
 | land.wgsl lumps_at | 1 | 4 |
 | land.wgsl fs_land | 4 | 4 |
@@ -137,7 +140,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | level.wgsl broken | 7 | 14, 15 |
 | level.wgsl lying | 23 | 42 |
 | light.wgsl fs | 9 | 62 |
-| rock.wgsl fs_cave | 3 | 14, 15 |
+| rock.wgsl fs_cave | 4 | 14, 15 |
 | sky.wgsl lanterns | 7 | 55 |
 | sky.wgsl stars | 2 | 56 |
 | sky.wgsl heavens | 1 | 56 |
@@ -145,24 +148,34 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | swarm_draw.wgsl draw | 1 | 64 |
 | swarm_step.wgsl curl | 5 | 64 |
 | swarm_step.wgsl advance | 1 | 64 |
+| weapon_mesh.wgsl fs | 3 | 75 |
 | weather.wgsl lies | 4 | 45 |
 | broke.rs | 1 | 0 |
 | camera.rs | 9 | 0 |
-| ether.rs | 52 | 64 |
+| company/draw.rs | 5 | 0 |
+| courtyard.rs | 1 | 0 |
+| ether.rs | 55 | 64 |
 | flame.rs | 2 | 20 |
 | flies.rs | 13 | 45 |
-| company.rs | 2 | 0 |
-| glide.rs | 7 | 0 |
+| company.rs | 6 | 0 |
+| glide.rs | 8 | 0 |
 | flung.rs | 1 | 64 |
 | fx.rs | 19 | 61, 64 |
 | fx/ground.rs | 11 | 52, 61 |
 | grains.rs | 2 | 0 |
 | grass.rs | 2 | 24 |
-| hands.rs | 13 | 0, 75 |
+| hands.rs | 33 | 0, 75 |
+| hands/item.rs | 4 | 0 |
+| hands/returning.rs | 2 | 0 |
+| hands/support.rs | 1 | 0 |
 | level.rs | 9 | 0 |
-| lib.rs | 20 | 0 |
-| pack_motion.rs | 3 | 0 |
+| pack_hand.rs | 1 | 0 |
+| pack_motion.rs | 2 | 0 |
 | pages.rs | 1 | 0 |
-| scene.rs | 23 | 21, 52, 57, 59 |
+| plane.rs | 6 | 56, 64 |
+| scene.rs | 25 | 21, 52, 57, 59 |
+| scene/shaft_flight.rs | 2 | 0 |
+| scene_door_tests.rs | 2 | 0 |
+| shield.rs | 1 | 0 |
 | streams.rs | 10 | 0 |
 | swarm.rs | 7 | 0 |

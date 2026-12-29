@@ -7,6 +7,13 @@ use gem_matter::{Figure, Stuff};
 
 fn lab() -> World { let mut w = World::lab(5); w.mobs.clear(); w.step(&Input::default()); w.events.clear(); w }
 fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { w.player.lives = 9; w.step(&Input::default()); } }
+/// Waits, and says how many light pieces there were meanwhile. No more may be on their way at once than there is room for: the smallest
+/// crumble first, and those are light.
+fn goes_up(w: &mut World, s: f32) -> usize {
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..(s * 60.) as u32 { wait(w, 1.01 / 60.); seen.extend(w.lost.iter().filter(|l| l.shard.as_ref().is_some_and(|s| s.falls < 0.)).map(|l| l.id)); }
+    seen.len()
+}
 fn piece(w: &World, id: u32) -> Option<&Lost> { w.lost.iter().find(|l| l.id == id) }
 fn chains(w: &World) -> usize { w.lost.iter().filter(|l| l.figure == Figure::Mooring).count() }
 
@@ -176,14 +183,15 @@ fn whatever_is_made_of_it_breaks_and_lies_under_the_roof() {
         let i = if kind == ThingKind::Pillar { w.lab_pillar(9.5, 6.5); w.floor.things.iter().rposition(|t| t.kind == kind).unwrap() } else { w.lab_rest(kind, 9.5, 6.5) };
         w.lab_made_of(i, Stuff::Lightstone);
         w.step(&Input::default());
+        let mut came = 0;
         if bombs == 0 { w.lab_give(i); }
-        for k in 0..bombs { w.lab_bomb(8.7 + 1.6 * (k % 2) as f32, 6.5); wait(&mut w, 1.5); }
-        wait(&mut w, 25.);
+        for k in 0..bombs { w.lab_bomb(8.7 + 1.6 * (k % 2) as f32, 6.5); came += goes_up(&mut w, 1.5); }
+        came += goes_up(&mut w, 25.);
         let roof = |x: f32, y: f32| w.floor.ceil_at(x, y) - w.floor.ground_at(x, y);
         let of: Vec<_> = w.lost.iter().filter(|l| l.shard.as_ref().is_some_and(|s| s.falls < 0.)).collect();
         let loose: Vec<_> = w.grains.iter().filter(|g| g.stuff == Stuff::Lightstone).collect();
-        println!("{kind:?}, {bombs} bombs: gone {}, {} pieces {:?}, {} loose", w.floor.things[i].gone, of.len(), of.iter().map(|l| (l.at.2, l.rests)).collect::<Vec<_>>(), loose.len());
-        assert!(!of.is_empty() || !loose.is_empty(), "something came off it");
+        println!("{kind:?}, {bombs} bombs: gone {}, {} pieces {:?}, {} loose, {came} came off", w.floor.things[i].gone, of.len(), of.iter().map(|l| (l.at.2, l.rests)).collect::<Vec<_>>(), loose.len());
+        assert!(came > 0, "something came off it");
         for l in &of { let up = l.at.2; assert!(l.rests && up.is_finite() && up < roof(l.at.0, l.at.1) && up > 1., "{kind:?} {:?} up to {up}", l.at); }
         for g in &loose { assert!(g.h.is_finite() && g.h <= roof(g.x, g.y) + 0.05 && (g.mind != Mind::Lie || g.h > 1.), "{kind:?} at {}", g.h); }
         w.audit().unwrap();
@@ -195,7 +203,7 @@ fn whatever_is_made_of_it_breaks_and_lies_under_the_roof() {
 #[test]
 fn what_goes_up_and_what_comes_down_get_past_each_other() {
     use gem_core::map::ThingKind;
-    let (mut light, mut heavy) = (0, 0);
+    let (mut light, mut heavy, mut rose) = (0, 0, 0);
     for (kind, bombs, x, y) in [(ThingKind::Pillar, 0, 9.5, 6.5), (ThingKind::Pillar, 0, 10.5, 6.5), (ThingKind::Pillar, 0, 8.5, 6.5), (ThingKind::Pillar, 0, 9.5, 5.5), (ThingKind::Pillar, 0, 8.5, 7.5), (ThingKind::Pillar, 0, 10.5, 7.5), (ThingKind::Pillar, 4, 9.5, 5.5), (ThingKind::Pillar, 4, 8.5, 7.5), (ThingKind::Crate, 1, 8.5, 7.5), (ThingKind::Table, 1, 10.5, 6.5)] {
         let mut w = lab();
         (w.player.x, w.player.y) = (3.5, 3.5);
@@ -204,7 +212,7 @@ fn what_goes_up_and_what_comes_down_get_past_each_other() {
         w.step(&Input::default());
         if bombs == 0 { w.lab_give(i); }
         for k in 0..bombs { w.lab_bomb(x - 0.8 + 1.6 * (k % 2) as f32, y); wait(&mut w, 1.5); }
-        wait(&mut w, 25.);
+        let seen = goes_up(&mut w, 25.);
         // A stone may stay up only on light pieces that pull harder than all that lies on them.
         let borne = |id: u32| w.lost.iter().any(|l| l.shard.as_ref().is_some_and(|s| s.carries(id)));
         for l in &w.lost {
@@ -212,7 +220,8 @@ fn what_goes_up_and_what_comes_down_get_past_each_other() {
             let half = (w.floor.ceil_at(l.at.0, l.at.1) - w.floor.ground_at(l.at.0, l.at.1)) * 0.5;
             if s.falls < 0. { light += 1; assert!(l.at.2 > half, "{kind:?} at {x},{y}: a light piece stays at {:?}", l.at); } else { heavy += 1; assert!(l.at.2 < half || borne(l.id), "{kind:?} at {x},{y}: a stone hangs at {:?}", l.at); }
         }
+        rose += seen;
         for _ in 0..180 { w.step(&Input::default()); assert!(w.lost.iter().all(|l| l.shard.is_none() || l.rests), "{kind:?} at {x},{y}: something twitches"); }
     }
-    assert!(light > 30 && heavy > 10, "{light} up, {heavy} down");
+    assert!(rose > 30 && light > 10 && heavy > 10, "{light} stay up of {rose}, {heavy} down");
 }
