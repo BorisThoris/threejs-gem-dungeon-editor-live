@@ -60,7 +60,7 @@ fn off_the_edge(f: &Floor, at: Point, r: f32, blocked: &[bool]) -> (f32, f32) {
 
 impl Mob {
     /// Goes over an edge as if it were not there.
-    pub(crate) fn flies(&self) -> bool { matches!(self.kind, MobKind::Bats | MobKind::Moth | MobKind::Wisp) || self.kind == MobKind::Harrier && self.mode != Mode::Down && !self.flag }
+    pub(crate) fn flies(&self) -> bool { matches!(self.kind, MobKind::Bats | MobKind::Moth | MobKind::Wisp | MobKind::Reaper) || self.kind == MobKind::Harrier && self.mode != Mode::Down && !self.flag }
     /// Where its feet are, for `nav::slide_at`: what flies has none.
     pub(crate) fn feet_at(&self) -> Point { (self.x, self.y, if self.flies() { nav::NO_FEET } else { self.z }) }
     /// With nothing under it: it can do nothing about anything until it lands.
