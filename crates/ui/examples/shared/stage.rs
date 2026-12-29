@@ -23,30 +23,8 @@ pub fn png(w: u32, h: u32, px: &[u8]) -> Vec<u8> {
     e.write_header().unwrap().write_image_data(px).unwrap();
     out
 }
-/// The baked atlas if there is one, else a stand-in with blocks of about the right size.
-pub fn atlas() -> (Atlas, bool) {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/");
-    let read = |n: &str| std::fs::read(format!("{dir}{n}")).unwrap_or_default();
-    let (c, a, t) = (read("color.png"), read("shape.png"), read("atlas.bin"));
-    let frames: u32 = gem_art::SPECS.iter().map(gem_art::frame_count).sum();
-    if !c.is_empty() && !a.is_empty() && t.len() == frames as usize * 12 { return (Atlas::decode(&c, &a, &t), true); }
-    let mut px = vec![0u8; 256 * 256 * 4];
-    for y in 0..256usize { for x in 0..256usize {
-        let i = (y * 256 + x) * 4;
-        let c = if y < 120 && x < 160 { let e = (y / 12) % 2 * 10; if y % 12 == 0 || (x + e) % 20 == 0 { [70, 64, 74, 255] } else { [112, 104, 116, 255] } }
-            else if (170..194).contains(&x) && y < 36 { let (dx, dy) = (x as i32 - 182, y as i32); if (dy < 12 && dx * dx + (dy - 6) * (dy - 6) < 30) || (dy >= 11 && dx.abs() < 4 + dy / 5) { [150, 110, 84, 255] } else { [0; 4] } }
-            else if (200..214).contains(&x) && y < 16 { let (dx, dy) = (x as i32 - 207, y as i32 - 8); if dx * dx + dy * dy < 40 { [96, 150, 170, 255] } else { [0; 4] } } else { [0; 4] };
-        px[i..i + 4].copy_from_slice(&c);
-    } }
-    let mut table = vec![];
-    for s in gem_art::SPECS { for _ in 0..gem_art::frame_count(s) {
-        let v: [i16; 6] = if s.name.starts_with("floor_") || s.name.starts_with("top_") { [0, 0, 160, 120, 0, 0] } else if s.name.starts_with("wall_") { [0, 0, 160, 36, 0, 0] }
-            else if s.name == "stairs" { [0, 0, 60, 34, 30, 34] } else if s.dirs == 8 || s.name == "crown" || s.name == "keeper" { [170, 0, 24, 36, 12, 35] } else { [200, 0, 14, 16, 7, 15] };
-        for n in v { table.extend_from_slice(&n.to_le_bytes()); }
-    } }
-    let page = png(256, 256, &px);
-    (Atlas::decode(&page, &page, &table), false)
-}
+/// The pictures of the game, and that they are those.
+pub fn atlas() -> (Atlas, bool) { (Atlas::load(), true) }
 
 fn at(k: impl Fn(&mut Press)) -> Press { let mut p = Press::default(); k(&mut p); p }
 pub fn down() -> Press { at(|p| p.down = true) }

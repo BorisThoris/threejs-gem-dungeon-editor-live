@@ -10,6 +10,8 @@ doctest = false
 
 [dependencies]
 gem_matter = { workspace = true }
+
+[dev-dependencies]
 png = { workspace = true }
 
 [lints]

@@ -33,23 +33,15 @@ mod trace;
 
 pub use shell::run;
 
-/// The program's own icon, out of the game's own art: a gem at four times its size.
+/// The program's own icon: a gem, of the same grains as every other.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn icon() -> (u32, u32, Vec<u8>) {
-    use gem_art::{Atlas, Sprite};
-    let a = Atlas::load();
-    let r = a.rect(Sprite::Gem, 0, 0, 0);
-    let (w, h) = (r.w as u32, r.h as u32);
-    let k = (64 / w.max(h).max(1)).max(1);
-    let mut out = vec![0; 64 * 64 * 4];
-    let (ox, oy) = ((64 - w * k) / 2, (64 - h * k) / 2);
-    for y in 0..h * k { for x in 0..w * k {
-        let from = (((r.y as u32 + y / k) * a.w + r.x as u32 + x / k) * 4) as usize;
-        let to = (((oy + y) * 64 + ox + x) * 4) as usize;
-        out[to..to + 4].copy_from_slice(&a.color[from..from + 4]);
-        if out[to + 3] > 0 { out[to + 3] = 255; }
-    } }
-    (64, 64, out)
+    const SIDE: u32 = 64;
+    let p = gem_art::alone(gem_matter::Figure::Gem, SIDE);
+    let mut out = vec![0; (SIDE * SIDE * 4) as usize];
+    let (x, y) = ((SIDE - p.w) / 2, (SIDE - p.h) / 2);
+    for (row, from) in p.rgba.chunks_exact(p.w as usize * 4).enumerate() { let to = ((y as usize + row) * SIDE as usize + x as usize) * 4; out[to..to + from.len()].copy_from_slice(from); }
+    (SIDE, SIDE, out)
 }
 
 #[cfg(target_arch = "wasm32")]
