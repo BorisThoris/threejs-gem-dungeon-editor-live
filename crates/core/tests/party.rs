@@ -283,8 +283,8 @@ fn a_save_brings_back_the_party_and_only_one_that_can_go_on() {
 
 #[test]
 fn two_play_a_whole_run_in_one_world() {
-    let (mut over, mut deep, mut back) = (0, 0, 0);
-    for seed in [3, 7, 12] {
+    let runs = gem_asked::map(0..3, |k| {
+        let (seed, mut back) = ([3, 7, 12][k as usize], 0);
         let mut w = World::party(seed, &[Delver::ALL[0], Delver::ALL[1]]);
         let mut bots = [Mate::new(false), Mate::new(true)];
         let (mut n, mut stood) = (0, [true; 2]);
@@ -301,12 +301,12 @@ fn two_play_a_whole_run_in_one_world() {
             n += 1;
         }
         println!("seed {seed}: {:?} on floor {} after {} steps, {} gems, {:?}, {:?}", w.phase, w.depth, n, w.player.gems, w.ended_by, (0..2).map(|k| w.seat(k).lives).collect::<Vec<_>>());
-        over += matches!(w.phase, Phase::Won | Phase::Lost) as u32;
-        deep = deep.max(w.depth);
-    }
+        (matches!(w.phase, Phase::Won | Phase::Lost), w.depth, back)
+    });
+    let back: usize = runs.iter().map(|r| r.2).sum();
     println!("{back} brought back");
-    assert_eq!(over, 3, "every run comes to an end");
-    assert!(deep > 1, "they get down a stair together");
+    assert!(runs.iter().all(|r| r.0), "every run comes to an end");
+    assert!(runs.iter().any(|r| r.1 > 1), "they get down a stair together");
 }
 
 #[test]
