@@ -551,7 +551,7 @@ pub fn warm(budget: Duration) -> bool {
 }
 const BREATH: Duration = Duration::from_micros(100);
 /// Any moment: `t` runs 0..1 through what happens once and stays at the end, and wraps in what goes round.
-pub fn pose(f: Figure, act: Act, t: f32, out: &mut Vec<Part>) { if let Some(s) = sheet::of(f) { return s.pose(act, t, out); } grain::pose(made(f), f, act, t, out); }
+pub fn pose(f: Figure, act: Act, t: f32, out: &mut Vec<Part>) { if let Some(s) = sheet::of(f) { return s.pose(act, t, out); } grain::pose_again(made(f), f, act, t, out); }
 /// Whether it is the same all through, and no shell.
 pub fn solid(f: Figure) -> bool { grain::solid(f) }
 /// Whether it is what stands in a satchel, or one: made of finer grains, for it is looked at from near.
@@ -678,6 +678,21 @@ mod tests {
     }
 
     /// However often the work is put down, and whoever takes it up again, the figure is the one that is made in one go.
+    #[test]
+    fn a_pose_that_is_kept_is_the_one_that_would_be_made_now() {
+        let told = |p: &[Part]| p.iter().map(|p| format!("{p:?}")).collect::<Vec<_>>();
+        let (mut kept, mut made_now) = (vec![], vec![]);
+        // Twice round, and more moments than are kept: some are told again and some have been put away.
+        for _ in 0..2 { for who in [Figure::Vagrant, Figure::Robber] {
+            let _view = moves::near_view(who);
+            for f in [Figure::Bonehand, Figure::Rat, Figure::OwnLimbs] { for act in [Act::Idle, Act::Walk, Act::Attack] { for t in [0., 0.3, 0.3, 1.2] {
+                pose(f, act, t, &mut kept);
+                grain::pose(made(f), f, act, t, &mut made_now);
+                assert_eq!(told(&kept), told(&made_now), "{f:?} {act:?} at {t}, seen by {who:?}");
+            } } }
+        } }
+    }
+
     #[test]
     fn made_in_pieces_it_is_the_same_figure() {
         let told = |b: &grain::Blueprint| (format!("{:?}", b.plan.slots), b.plan.near.clone(), b.plan.thin.order.clone(), b.plan.thin.few, format!("{:?} {:?} {:?} {:?}", b.plan.parts, b.plan.size, b.plan.flame, b.rest));

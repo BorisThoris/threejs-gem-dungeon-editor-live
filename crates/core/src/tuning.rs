@@ -5724,6 +5724,8 @@ pub mod wall_pose {
     pub const FIT_MARGIN: f32 = 1.;
     pub const GAP: f32 = 0.001;
     pub const FITS: usize = 4;
+    /// How many of the last fits are kept with all they were asked. A body beside something takes about five of them in a step.
+    pub const FITS_KEPT: usize = 64;
     /// How far a delver shifts to one side to get past the edge of an open leaf, in tiles, and in how many tries that is looked for.
     /// As wide as they are: whoever makes for the middle of the tile that the leaf ends in gets round it.
     pub const EASES_PAST: f32 = 0.6;

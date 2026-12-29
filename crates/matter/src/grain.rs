@@ -53,6 +53,31 @@ pub fn pose(b: &Blueprint, f: Figure, act: Act, t: f32, out: &mut Vec<Part>) {
     if crate::tree::is(f) || crate::elder::is(f) { return crate::tree::pose(&b.rest, out); }
     SCENE.with_borrow_mut(|m| posed(m, &b.rest, f, act, t, out));
 }
+
+/// How many poses are kept. Those near each other in a fight take turns at about a dozen.
+const POSES: usize = 32;
+type Moment = (*const Blueprint, Figure, Act, u32);
+/// The last poses there were, each with the moment it is of, and which of them the next one takes the place of.
+#[derive(Default)]
+struct Kept { all: Vec<(Moment, Vec<Part>)>, next: usize }
+thread_local! { static KEPT: RefCell<Kept> = RefCell::default(); }
+
+/// The same as `pose`. The rules ask for one body dozens of times in a step, and a figure at the same moment to the bit is always the same.
+pub(crate) fn pose_again(b: &'static Blueprint, f: Figure, act: Act, t: f32, out: &mut Vec<Part>) {
+    // A tree has one pose, which is only copied, and in a trial the bank may read otherwise from one world to the next.
+    if f == Figure::RoofTile || crate::tree::is(f) || crate::elder::is(f) || crate::trial::on() { return pose(b, f, act, t, out); }
+    let now: Moment = (b, f, act, t.to_bits());
+    let known = KEPT.with_borrow(|k| k.all.iter().find(|(was, _)| *was == now).map(|(_, parts)| out.clone_from(parts)).is_some());
+    if known { return; }
+    pose(b, f, act, t, out);
+    KEPT.with_borrow_mut(|k| {
+        if k.all.len() < POSES { k.all.push((now, out.clone())); return; }
+        let old = &mut k.all[k.next];
+        old.0 = now;
+        old.1.clone_from(out);
+        k.next = (k.next + 1) % POSES;
+    });
+}
 fn posed(m: &mut Model, rest: &[V], f: Figure, act: Act, t: f32, out: &mut Vec<Part>) {
     figure(m, f, act, t);
     laid(m, rest, scale(f), out);

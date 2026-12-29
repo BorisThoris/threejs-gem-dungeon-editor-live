@@ -278,15 +278,18 @@ struct TileBoxes {
     x: i32, y: i32, w: i32, h: i32,
     boxes: std::cell::OnceCell<(Vec<usize>, Vec<Slab>)>, /// The corners of a tile that runs from corner to corner, and nothing for one that does not.
     slopes: Vec<std::cell::OnceCell<Option<[f32; 4]>>>, /// No ground of the tile is higher.
-    tops: Vec<std::cell::OnceCell<f32>> }
+    tops: Vec<std::cell::OnceCell<f32>>, /// Whether anybody asked for a tile outside it.
+    strayed: std::cell::Cell<bool> }
 
 impl TileBoxes {
     fn around(b: Bounds) -> Option<Self> {
         let (x, y) = (b.low.0.floor() as i32, b.low.1.floor() as i32);
         let (w, h) = ((b.high.0.floor() as i32).checked_sub(x)?.checked_add(1)?, (b.high.1.floor() as i32).checked_sub(y)?.checked_add(1)?);
         if w <= 0 || h <= 0 || w.checked_mul(h)? > TILE_CACHE { return None; }
-        Some(Self { x, y, w, h, boxes: std::cell::OnceCell::new(), slopes: vec![Default::default(); (w * h) as usize], tops: vec![Default::default(); (w * h) as usize] })
+        Some(Self { x, y, w, h, boxes: std::cell::OnceCell::new(), slopes: vec![Default::default(); (w * h) as usize], tops: vec![Default::default(); (w * h) as usize], strayed: Default::default() })
     }
+
+    fn has(&self, x: i32, y: i32) -> bool { x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h }
 
     /// The ground of an open tile, as `Floor::ground_in` has it. Every grain over a tile asks for the same four corners.
     fn ground_in(&self, f: &Floor, i: usize, x: i32, y: i32, u: f32, v: f32) -> f32 {
@@ -428,7 +431,46 @@ impl<'a> Room<'a> {
         }
     }
 
-    fn tile(&self, x: i32, y: i32) -> Option<usize> { (x >= 0 && y >= 0 && x < self.f.w && y < self.f.h).then_some((y * self.f.w + x) as usize) }
+    /// Everything that is asked about a tile begins here.
+    fn tile(&self, x: i32, y: i32) -> Option<usize> {
+        if let Some(c) = &self.tile_boxes && !c.has(x, y) { c.strayed.set(true); }
+        (x >= 0 && y >= 0 && x < self.f.w && y < self.f.h).then_some((y * self.f.w + x) as usize)
+    }
+
+    /// All that a fit can learn from this room inside its window of tiles, to the bit. Nothing if there is no window. Whoever makes
+    /// `near`, `hit` or `sweep` ask the floor for something new has to say it here too.
+    fn told(&self, key: &mut Vec<u32>) -> bool {
+        let Some(c) = &self.tile_boxes else { return false };
+        let f = self.f;
+        key.extend([c.x as u32, c.y as u32, c.w as u32, c.h as u32, f.w as u32, f.h as u32, f.is_land() as u32, self.placed.len() as u32]);
+        for d in &self.placed {
+            tell_which(d.grains, key);
+            tell_which(plan(d.figure), key);
+            tell_part(&d.part, key);
+            tell([d.roof], key);
+            key.push(d.skin.is_some() as u32);
+            if let Some(body) = d.skin { tell_held(body, key); }
+        }
+        for y in c.y..c.y + c.h { for x in c.x..c.x + c.w {
+            let i = self.tile(x, y);
+            let from = key.len();
+            key.push(0);
+            self.boxes(x, y, i, |s| { let Bounds { low, high } = s.bounds; tell([low.0, low.1, low.2, high.0, high.1, high.2], key); });
+            key[from] = (key.len() - from) as u32;
+            let Some(i) = i else { continue };
+            let (roof, deck) = (Self::roof_top(f, i), f.deck_over(i).map(|k| f.deck_faces(k)));
+            let slope = f.slopes(i).then(|| f.corners(x, y));
+            let heap = f.heaps.tile(i);
+            let is = [f.tiles[i].open(), Self::closed(f, i), f.walls.kept(i).is_some(), self.plain(i), f.flags[i] & ROUND != 0, roof.is_some(), deck.is_some(), slope.is_some(), heap.is_some()];
+            key.push(is.into_iter().fold(0u32, |all, one| all << 1 | one as u32) << 8 | f.treads.get(i).copied().unwrap_or(0) as u32);
+            tell([f.ground[i], f.ceil[i]], key);
+            tell(roof, key);
+            if let Some((under, top)) = deck { tell([under, top], key); }
+            tell(slope.into_iter().flatten(), key);
+            tell(heap.into_iter().flatten().copied(), key);
+        } }
+        true
+    }
 
     /// The cheap test against a posed grain box before any of its grains are read.
     fn near(&self, b: Bounds, bed: bool) -> bool { self.placed.iter().any(|d| d.bounds.overlaps(b)) || self.near_tiles(b, |_, _, i| bed && (!self.f.lies_level(i) || b.low.2 < self.f.ground[i] - SOLE)) }
@@ -743,6 +785,39 @@ fn rot(axis: V, a: f32) -> R {
 
 fn turn(q: Part, pivot: V, how: R) -> Part { Part { at: pivot + how.go(q.at - pivot), turn: how.then(q.turn) } }
 
+/// The last fits, each with all that it was asked. The muscles, the crowd and the blows want the same body in the same place
+/// within a step, and again at the start of the next. Nothing here is state: an answer is given again only to the same question to the bit.
+#[derive(Default)]
+struct Kept { fits: Vec<(Vec<u32>, Vec<Part>, u16)>, next: usize, key: Vec<u32> }
+thread_local! { static KEPT: std::cell::RefCell<Kept> = std::cell::RefCell::default(); }
+
+impl Kept {
+    fn finds(&self, key: &[u32], out: &mut Vec<Part>) -> Option<u16> {
+        let (_, parts, stopped) = self.fits.iter().find(|(k, _, _)| k == key)?;
+        out.clone_from(parts);
+        Some(*stopped)
+    }
+    fn keeps(&mut self, key: Vec<u32>, out: &[Part], stopped: u16) {
+        if self.fits.len() < FITS_KEPT { self.fits.push((key, out.to_vec(), stopped)); return; }
+        let old = &mut self.fits[self.next];
+        self.next = (self.next + 1) % FITS_KEPT;
+        self.key = std::mem::replace(&mut old.0, key);
+        old.1.clear();
+        old.1.extend_from_slice(out);
+        old.2 = stopped;
+    }
+}
+
+fn tell(of: impl IntoIterator<Item = f32>, key: &mut Vec<u32>) { key.extend(of.into_iter().map(f32::to_bits)); }
+fn tell_part(p: &Part, key: &mut Vec<u32>) { let R(a, b, c) = p.turn; for v in [p.at, a, b, c] { tell([v.0, v.1, v.2], key); } }
+/// Which grains are held, one bit for each.
+fn tell_held(body: &Body, key: &mut Vec<u32>) {
+    key.push(body.skin.len() as u32);
+    key.extend(body.skin.chunks(32).map(|c| c.iter().enumerate().fold(0u32, |all, (i, g)| all | (g.held as u32) << i)));
+}
+/// Which of the things that are built once it is. The draft of a figure can be built anew, and is another one then.
+fn tell_which<T>(of: &'static T, key: &mut Vec<u32>) { let at = std::ptr::from_ref(of) as usize as u64; key.extend([at as u32, (at >> 32) as u32]); }
+
 struct Fitting<'a> { room: Room<'a>, figure: Figure, shape: &'static Shape, body: &'a Body, root: V, /// The part and grain that met something last: the next bend most often fails on the same.
     last: std::cell::Cell<(usize, usize)> }
 
@@ -879,6 +954,19 @@ impl Mob {
         }
         let room = Room::of(floor, props, leaves, time, Bounds { low: b.low - V(FIT_MARGIN, FIT_MARGIN, FIT_MARGIN), high: b.high + V(FIT_MARGIN, FIT_MARGIN, FIT_MARGIN) }, doors);
         if !room.near(b, true) { return 0; }
+        let mut key = KEPT.with_borrow_mut(|k| std::mem::take(&mut k.key));
+        key.clear();
+        tell_which(shape, &mut key);
+        tell_which(plan(f), &mut key);
+        tell([x, y, z, self.h], &mut key);
+        key.push(out.len() as u32);
+        for p in out.iter() { tell_part(p, &mut key); }
+        tell_held(&self.body, &mut key);
+        let known = room.told(&mut key);
+        if known && let Some(stopped) = KEPT.with_borrow(|k| k.finds(&key, out)) {
+            KEPT.with_borrow_mut(|k| k.key = key);
+            return stopped;
+        }
 
         let fit = Fitting { room, figure: f, shape, body: &self.body, root: V(x, y, z + self.h), last: Default::default() };
         for p in out.iter_mut() { p.at = p.at + rise; }
@@ -928,7 +1016,11 @@ impl Mob {
             for p in out.iter_mut() { p.at = p.at + by + by.norm() * GAP; }
         }
         for p in out.iter_mut() { p.at = p.at - rise; }
-        stopped & ((1 << Zone::COUNT) - 1)
+        let stopped = stopped & ((1 << Zone::COUNT) - 1);
+        // What it met outside the window is not in the key.
+        let known = known && fit.room.tile_boxes.as_ref().is_some_and(|c| !c.strayed.get());
+        KEPT.with_borrow_mut(|k| if known { k.keeps(key, out, stopped) } else { k.key = key });
+        stopped
     }
 }
 
@@ -1012,6 +1104,45 @@ mod tests {
         assert!(room.refit_room(f, &body, &from, &to, away, away, still));
         body.skin[i].held = false;
         assert!(room.refit_room(f, &body, &from, &to, still, still, still));
+    }
+
+    #[test]
+    fn a_fit_that_is_kept_is_the_one_that_would_be_made_now() {
+        let mut w = World::lab(5);
+        w.mobs.clear();
+        w.floor.things.clear();
+        w.props.clear();
+        w.lab_guard(9.75, 6.5, false);
+        let wall = w.floor.idx(10.5, 6.5);
+        w.floor.tiles[wall] = crate::map::Tile::Wall;
+        let fit = |w: &World| {
+            let mut out = vec![];
+            let stopped = w.mobs[0].stand_in(w, 1., &mut out, &mut Default::default());
+            (out.iter().map(|p| format!("{p:?}")).collect::<Vec<_>>(), stopped)
+        };
+        let how_many = || KEPT.with_borrow(|k| k.fits.len());
+        let mut asks = |what: &str, change: &mut dyn FnMut(&mut World)| {
+            change(&mut w);
+            let kept = fit(&w);
+            let n = how_many();
+            assert!(n > 0 && fit(&w) == kept && how_many() == n, "{what}: the same question was worked out twice");
+            // What was fitted before each change is still kept here, and is not to be taken for this.
+            let all = KEPT.with_borrow_mut(std::mem::take);
+            assert_eq!(fit(&w), kept, "{what}: another fit was given for it");
+            KEPT.set(all);
+            kept
+        };
+        let beside = asks("a wall", &mut |_| {});
+        assert!(beside.1 != 0, "the guard does not touch the wall");
+        assert!(asks("a wall gone", &mut |w| w.floor.tiles[wall] = crate::map::Tile::Floor) != beside);
+        let mut thing = 0;
+        let crated = asks("a crate", &mut |w| thing = w.lab_rest(ThingKind::Crate, 10.2, 6.5));
+        assert!(asks("a crate with no grains", &mut |w| w.lab_lacks(thing, |_| true)) != crated);
+        asks("a deck", &mut |w| w.floor.lay_deck(wall, 1., gem_matter::Stuff::Wood, 1));
+        asks("a low roof", &mut |w| w.floor.ceil[wall] = 0.7);
+        asks("high ground", &mut |w| w.floor.ground[wall] = 0.3);
+        asks("a wall again", &mut |w| w.floor.tiles[wall] = crate::map::Tile::Wall);
+        asks("a body that lost half", &mut |w| for g in w.mobs[0].body.skin.iter_mut().step_by(2) { g.held = false; });
     }
 
     #[test]
