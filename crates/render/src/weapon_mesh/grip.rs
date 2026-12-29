@@ -366,6 +366,7 @@ impl Sleeve {
         let skin = leather(self.colors[2]);
         let from = origin(root);
         let hand = hold.hand(side, false);
+        let hand_at = out.len();
         // Open the grasp to the section of the hilt without scaling up the wrist or the fingers.
         let refit = |V(x, y, z): V| {
             let k = 1. + (width - 1.) * radius / x.hypot(y).max(radius);
@@ -416,6 +417,10 @@ impl Sleeve {
 
         let wrist_turn = bent.as_ref().map_or(grip, |wrist| grip.then(wrist.turn));
         let hem = root + grip.go(bent.as_ref().map_or(hem_at, |wrist| wrist.bend(hem_at).0));
+        if close && matches!(hold, Hold::Sword | Hold::Maul) {
+            super::arm::draw(out, hand_at, side, [shoulder, elbow], wrist_turn, self.radius, [self.colors[0], self.colors[1]], (origin(V::default()), fit(R::ID)));
+            return true;
+        }
         // Keep the cuff on the glove axis and round the rest of the sleeve back to the elbow.
         let join = ((hem - elbow).len() * 0.22).min(0.16);
         let cuff_at = if fitted { hem - wrist_turn.0 * join } else { hem.lerp(wrist, 0.55) };
@@ -707,6 +712,8 @@ mod tests {
             let body = Body::whole(Figure::OwnLimbs);
             for f in ARMS {
                 let hold = hold(f).unwrap_or(Hold::Fist);
+                // These two have the drawn arm, which `arm.rs` asks the same of.
+                if matches!(hold, Hold::Sword | Hold::Maul) { continue; }
                 pose(f, Act::Idle, 0., &mut posed);
                 for (side, anchor) in hands::limb_anchors(f).into_iter().enumerate() {
                     let Some((palm, cuff)) = anchor else { continue; };
@@ -765,11 +772,13 @@ mod tests {
                     mesh.clear();
                     assert!(sleeve.draw(&mut mesh, &mut scratch, hold, side, palm, posed[cuff], &parts,
                         &|v| v, V::default(), V::default(), None, (0., 1., (0., 0.))));
+                    assert!(mesh.iter().all(|v| vector(v.at).len().is_finite()));
+                    // Those two have an arm that grows out of the glove: `arm` asks that of it.
+                    if matches!(hold, Hold::Sword | Hold::Maul) { continue; }
                     let cap = scratch[scratch.len() - 3 * SIDES];
                     assert!(vector(cap.normal).dot(axis) > 0.999, "{f:?} {act:?} side {side} has a kink at the cuff");
                     let hem = root + rolled.go(wrist.bend(hem).0);
                     assert!((vector(cap.at) - hem).len() < 0.001, "{f:?} {act:?} side {side} misses the cuff");
-                    assert!(mesh.iter().all(|v| vector(v.at).len().is_finite()));
                 }
             }
         }
