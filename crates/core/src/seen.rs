@@ -30,6 +30,10 @@ pub struct Shows { who: Delver, weapons: [Option<Weapon>; 2], edge: [(u32, u32);
     marks: [u8; 3] }
 impl Shows {
     pub fn of(who: Delver, p: &Player) -> Shows { Shows { who, weapons: Hand::ALL.map(|h| p.visible_weapon_in(h)), edge: Hand::ALL.map(|h| p.visible_weapon_in(h).map_or((0, 0), |w| (p.gear.nicked(w), p.gear.look_of(w)))), lantern: lantern_in_hand(p), piece: p.gear.piece.as_ref().filter(|_| Hand::ALL.into_iter().any(|h| p.visible_weapon_in(h) == Some(Weapon::Found))).map_or((0, 0), |k| (k.figure as u32 + 1, k.body.skin.iter().filter(|s| s.held).count() as u32)), limbs: p.limbs.look(), plates: p.gear.plates.as_ref().map_or(0, |b| b.1.rev), cracked: p.gear.cracked, alight: alight(p), marks: [Ail::Bleed, Ail::Burn, Ail::Chill].map(|a| (p.wounds.of(a) * 8.).ceil() as u8) } }
+    /// What there is to go by for a limb alone, as `limb_of` has it: whose it is, what it is made of and what lies on it.
+    pub fn limb(&self) -> (Delver, u64, [u8; 3]) { (self.who, self.limbs, self.marks) }
+    /// And for what is worn on it.
+    pub fn worn(&self) -> u32 { self.plates }
 }
 
 /// Somebody's body, lantern and all. `rev`: newer than this.
