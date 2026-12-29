@@ -225,6 +225,38 @@ fn heavens(way: vec3f, dots: f32) -> vec3f {
     if (g.omens.w > 0.01) { c = bow(c, way, dots); }
     return c;
 }
+/// Sixteen trains of waves, one for every way the wind may blow, long and short by turns: how fast each climbs, in turns of a circle by the tile,
+/// east and south; and how far it comes on while the gusts go one on. On deep water a wave goes as fast as the root of its length, so the long
+/// ones overtake the short. All of them are whole tenths, for the way of the gusts begins again after ten rounds.
+const RUNS_X = array<vec4f, 4>(vec4f(0.483, 1.873, 3.418, 0.376), vec4f(0.000, -0.962, -2.777, -1.116), vec4f(-0.524, -1.707, -3.702, -0.343), vec4f(-0.000, 0.859, 2.962, 1.018));
+const RUNS_Y = array<vec4f, 4>(vec4f(0.000, 0.776, 3.418, 0.907), vec4f(0.598, 2.322, 2.777, 0.462), vec4f(0.000, -0.707, -3.702, -0.829), vec4f(-0.661, -2.073, -2.962, -0.422));
+const RUNS_ON = array<vec4f, 4>(vec4f(1.6, 3.2, 4.9, 2.2), vec4f(1.7, 3.5, 4.4, 2.5), vec4f(1.6, 3.0, 5.1, 2.1), vec4f(1.8, 3.3, 4.6, 2.3));
+/// How steep a train is once the wind has raised it as high as it can.
+const STEEP: f32 = 0.2;
+/// The face of the sea at a point: how it leans, east and south, and how rough it is by what is too fine to be seen from there.
+/// `wide`: what a pixel covers of it along the look and across it, in tiles.
+/// Wind drags on water and raises the waves that go its way, and none that run against it. It can only push a wave that is slower than itself, and
+/// a long wave is a fast one: so a breath makes ripples, a storm makes hills with ripples on them, and in a calm there is nothing. A wind that
+/// turns does not turn the waves, it lets them lie down and raises others. They come on with its gusts, and stand still when nothing blows.
+fn swell(p: vec2f, along: vec2f, wide: vec2f) -> vec3f {
+    if (g.wind.z < 0.01) { return vec3f(0.0); }
+    let to = g.wind.xy / g.wind.z;
+    // Under a gust the sea is rougher than beside it. Far out many gusts lie in one pixel.
+    let blow = mix(g.wind.z, length(blows_at(p)), exp(-0.06 * wide.x * wide.x));
+    var o = vec3f(0.0);
+    for (var k = 0; k < 4; k++) {
+        let x = RUNS_X[k]; let y = RUNS_Y[k]; let long2 = x * x + y * y; let long = sqrt(long2);
+        let with_it = max((x * to.x + y * to.y) / long, vec4f(0.0));
+        let high = STEEP * with_it * with_it * smoothstep(vec4f(0.3), vec4f(1.2), blow * sqrt(long / 9.8));
+        // What a pixel holds whole crests and troughs of is as good as level there, and only rough.
+        let a = (x * along.x + y * along.y) * wide.x; let b = (y * along.x - x * along.y) * wide.y;
+        let seen = high * exp(-0.18 * (a * a + b * b));
+        let s = x * p.x + y * p.y - RUNS_ON[k] * g.wind.w;
+        let lean = seen * cos(s) / long;
+        o += vec3f(dot(lean, x), dot(lean, y), 0.5 * (dot(high, high) - dot(seen, seen)));
+    }
+    return o;
+}
 /// All that is not land: the sky, and with `sea` the sea out to where they meet.
 fn beyond(eye: vec3f, way: vec3f, dots: f32, sea: bool) -> vec3f {
     if (!sea || way.z >= -0.0015) {
@@ -235,12 +267,17 @@ fn beyond(eye: vec3f, way: vec3f, dots: f32, sea: bool) -> vec3f {
     let b = blight_toward(way);
     let far = (eye.z - g.zenith.w) / -way.z;
     let p = eye.xy + way.xy * far;
-    let small = 1.0 / (1.0 + far * 0.03);
-    let wave = noise(p * vec2f(0.5, 1.1) * small + g.eye.w * vec2f(0.2, 0.35)) + 0.5 * noise(p * vec2f(1.7, 3.1) * small - g.eye.w * vec2f(0.3, 0.2));
-    let slant = 1.0 - clamp(-way.z, 0.0, 1.0);
-    let light = clamp(slant * slant * slant * 0.45 + (stepped(clamp(wave * 0.66, 0.0, 1.0), 4.0, dots) - 0.4) * 0.6, 0.0, 1.0);
-    var c = mix(tint(SEA_DEEP, b).rgb, tint(SEA_LIGHT, b).rgb, light);
-    let glint = max(dot(reflect(way, normalize(vec3f((wave - 0.75) * 0.3, (wave - 0.6) * 0.2, 1.0))), g.sun.xyz), 0.0);
-    c += g.sunlight.rgb * step(0.975, glint) * 0.55;
+    // A pixel is as wide as it is far, and the flatter one looks the longer it lies on the water.
+    let flat_ = max(length(way.xy), 0.001);
+    let wide = far * 2.0 * g.right.w / g.size.x;
+    let on = swell(p, way.xy / flat_, vec2f(wide / -way.z, wide));
+    let n = normalize(vec3f(-on.xy, 1.0));
+    // What leans to the eye shows the deep, and what leans away has the sky in it.
+    let slant = 1.0 - clamp(-dot(way, n), 0.0, 1.0);
+    let light = clamp(slant * slant * slant * slant * (0.75 - 1.5 * on.z), 0.0, 1.0);
+    var c = mix(tint(SEA_DEEP, b).rgb, tint(SEA_LIGHT, b).rgb, stepped(light, 9.0, dots));
+    // The sun is one bright spot on level water, and the rougher that is the wider it is strewn.
+    let glint = max(dot(reflect(way, n), g.sun.xyz), 0.0);
+    c += g.sunlight.rgb * stepped(exp((glint - 1.0) / (0.008 + 2.0 * on.z)), 4.0, dots) * 0.55;
     return mix(c, tint(SKY_LOW, b).rgb, (1.0 - exp(-far * 0.004)) * 0.7);
 }
