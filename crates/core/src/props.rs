@@ -157,7 +157,7 @@ impl World {
         stand(&self.floor.things[i], p.sunk, &mut self.sim.pose);
         let all = p.body.skin.len() as f32;
         let bite = if is_set(kind) { crate::tuning::secrets::SEAM_BITE[crate::secrets::Ore::of(&self.floor.things[i]) as usize] * all } else { crate::shards::bites(f, all) };
-        // A ball bores a small hole in ice. Most of its momentum leaves with the chips.
+        // A ball bores a small hole in ice. Most of the momentum of any blow leaves with the chips.
         let bores = kind == ThingKind::Icefast && matches!(cut, Cut::Ball { .. });
         let bite = if bores { bite.smaller(crate::tuning::icehouse::CHIP * all) } else { bite };
         // The ribs take the force and the heart yields under the edge. It still falls when the last connection is cut.
@@ -173,7 +173,7 @@ impl World {
         if !is_set(kind) {
             let face = yaw(stance(&self.floor.things[i]).expect("furniture").1);
             let roof = self.frame_on(i).unwrap_or(0.);
-            let knock = damage as f32 * KNOCKS * if bores { crate::tuning::icehouse::IMPULSE } else { yields };
+            let knock = damage as f32 * KNOCKS * if kind == ThingKind::Icefast { crate::tuning::icehouse::IMPULSE } else { yields };
             let weak = self.comes_apart(f, &mut p.body, face, V(angle.cosine(), angle.sine(), 0.), roof, knock);
             p.strain = weak.share;
             self.weakened(i, &weak);

@@ -526,7 +526,8 @@ fn mend_puts_plates_back_on_you_for_iron() {
 
 // ---------------------------------------------------------------- no way to get rich, and saves
 /// The same for somebody who is cut, made whole and cut again. What Mend grew back is owed before any more of it is kept, so there is never
-/// more of a stuff than was out of him at one time. What is gone out of his hands stays gone, and is had once.
+/// more of a stuff than was out of him at one time. What is gone out of his hands stays gone, and is had once. What chips out of the
+/// player's own blade is iron like any other: four grains with each nick, and no more than that comes on top.
 #[test]
 fn wounding_and_mending_an_enemy_fills_no_store() {
     let mut w = empty();
@@ -536,17 +537,19 @@ fn wounding_and_mending_an_enemy_fills_no_store() {
         m.body.skin.iter().zip(&plan(m.figure()).slots).filter(|(s, k)| !s.held && k.stuff == of && (k.zone == Zone::Held) == hand).count() as u32
     };
     let mut most = [0; Stuff::ALL.len()];
-    let mut had = 0;
+    let (mut had, mut chips) = (0, 0);
     for _ in 0..5 {
         // Every blow throws him back a little.
         (w.mobs[0].hp, w.mobs[0].max_hp, w.mobs[0].x, w.mobs[0].y) = (40, 40, 9.5, 7.2);
         swing(&mut w, 0.);
         for _ in 0..150 { w.mobs[0].set(Mode::Stagger); w.mobs[0].timer = 9.; step(&mut w, Input::default()); }
+        // `cast` forgets what has been heard, so every nick is counted once.
+        chips += 4 * w.events.iter().filter(|e| e.kind == Ev::Nick).count() as u32;
         for s in Stuff::ALL {
             let most = &mut most[s as usize];
             *most = (*most).max(out(&w, s, false));
-            let (has, may) = (w.player.craft.store.of(s) as u32, *most + out(&w, s, true));
-            assert!(has <= may, "{s:?}: {has} are kept, and {may} were out of him at most");
+            let (has, may) = (w.player.craft.store.of(s) as u32, *most + out(&w, s, true) + if s == Stuff::Iron { chips } else { 0 });
+            assert!(has <= may, "{s:?}: {has} are kept, and {may} were out of him and off the blade at most");
         }
         had = had.max(kept(&w));
         assert!(cast(&mut w, Power::Mend, UP, 0.), "{} {:?} {}", w.notice, (w.mobs[0].x, w.mobs[0].y, w.mobs[0].hp), w.player.ether);

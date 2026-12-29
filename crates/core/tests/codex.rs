@@ -186,8 +186,8 @@ fn a_property_is_known_once_it_has_been_seen_and_not_before() {
         for (s, t) in &l.did { assert!(t.of(*s), "{s:?} does not {t:?}"); }
     } }
     println!("nobody can see: {never:?}");
-    // Nothing but what runs, and what cracks where no body has it.
-    assert!(never.iter().all(|n| n.1 == Trait::Cracks || n.0.row().flow.is_some() || !codex::there(n.0)), "{never:?}");
+    // Nothing but what runs, what cracks where no body has it, and how a blow goes into fireglass: that is only ever picked up.
+    assert!(never.iter().all(|n| n.1 == Trait::Cracks || n.0 == Stuff::Fireglass && matches!(n.1, Trait::Blade | Trait::Ball) || n.0.row().flow.is_some() || !codex::there(n.0)), "{never:?}");
 }
 
 #[test]

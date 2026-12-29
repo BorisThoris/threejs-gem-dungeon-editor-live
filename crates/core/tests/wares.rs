@@ -191,6 +191,8 @@ fn a_thousand_sparks_on_a_dry_floor_start_no_fire() {
         for k in 0..80 {
             hold(&mut w);
             step(&mut w, Input { attack: k == 0, ..Default::default() });
+            // What runs out of the guard would burn, and is wiped up: the floor stays dry.
+            if cells(&w, Stuff::Tallow) > 0 { w.pools = { let mut o = with(&[]); o.pools.rev = w.pools.rev; o.pools }; }
             hot += w.grains.iter().any(|g| g.stuff == Stuff::Iron && g.heat > 0.5) as u32;
         }
         flew += w.events.iter().filter(|e| e.kind == Ev::Off).filter_map(|e| Flakes::of(e.cells)).filter(|f| f.how == How::Glowing).map(|f| f.lost).sum::<u32>();

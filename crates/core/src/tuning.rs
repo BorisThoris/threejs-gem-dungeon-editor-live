@@ -5463,7 +5463,8 @@ pub mod icehouse {
     pub const BLADE_WARMS: f32 = 18.;
     pub const EVERY: u32 = 15;
     pub const MELTS_TO: f32 = 5.;
-    /// A blow chips the surface of the block. A single ball cannot shear through every corner.
+    /// A blow chips the surface of the block: the most of it that one ball takes, and how much of any blow knocks against the rest.
+    /// No single ball or stroke of a sword shears through every corner.
     pub const CHIP: f32 = 0.01;
     pub const IMPULSE: f32 = 0.1;
     /// Nothing is worked out for a room further off than this, in tiles.

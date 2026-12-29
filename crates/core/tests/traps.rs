@@ -227,7 +227,9 @@ fn where_its_teeth_are_gone_it_bites_nobody() {
     let bitten = |w: &World, dx: f32| { let mut w = w.clone(); put(&mut w, 3.5, 10.5); let g = guard(&mut w, AT.0 + dx, AT.1); pin(&mut w, 0.8, Ev::Kill); dead(&w, g) };
     assert!(bitten(&w, -0.4) && bitten(&w, 0.4));
     let mut seen = false;
-    for _ in 0..30 { blow(&mut w, DOWN); if w.floor.things[i].state == DEAD { break; } seen |= bitten(&w, -0.4) != bitten(&w, 0.4); }
+    // At the half that is nearer: a blow goes in where it is looked at, and one at the middle takes as much from both.
+    let near = -(tuning::EYE_H / 0.9).atan();
+    for _ in 0..30 { blow(&mut w, near); if w.floor.things[i].state == DEAD { break; } seen |= bitten(&w, -0.4) != bitten(&w, 0.4); }
     assert!(seen, "there is a time when one half of it is safe");
 }
 #[test]

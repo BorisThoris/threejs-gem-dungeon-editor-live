@@ -303,8 +303,10 @@ fn whoever_is_struck_comes_towards_the_blow() {
         if broken { fell(&mut w, i); }
         // Across the pull, so that it neither helps nor hinders.
         let (cx, cy) = (-d.1, d.0);
-        // With room for a whole body beside that line: whoever is put half into the rock is held there by their own limbs.
-        let Some(me) = [(1.5, -1.), (1.5, 0.), (-1.5, -1.), (-1.5, 0.), (-2., -2.), (2., -1.), (2., 0.), (-2., -1.), (-2., 0.)].into_iter().map(|(u, v)| (at.0 + d.0 * u + cx * v, at.1 + d.1 * u + cy * v)).find(|p| (0..=20).all(|k| [-0.4, 0., 0.4].iter().all(|o| { let k = k as f32 * 0.2; open(&w, p.0 + cx * k + d.0 * o, p.1 + cy * k + d.1 * o) }))) else { continue };
+        // With room for a whole body beside that line: whoever is put half into the rock, or against a shelf on it, is held there by
+        // their own limbs.
+        let shelf = |x: f32, y: f32| w.floor.things.iter().any(|t| !t.gone && t.kind == ThingKind::Shelf && (t.x - x).hypot(t.y - y) < 0.8);
+        let Some(me) = [(1.5, -1.), (1.5, 0.), (-1.5, -1.), (-1.5, 0.), (-2., -2.), (2., -1.), (2., 0.), (-2., -1.), (-2., 0.)].into_iter().map(|(u, v)| (at.0 + d.0 * u + cx * v, at.1 + d.1 * u + cy * v)).find(|p| (0..=20).all(|k| [-0.4, 0., 0.4].iter().all(|o| { let k = k as f32 * 0.2; open(&w, p.0 + cx * k + d.0 * o, p.1 + cy * k + d.1 * o) }) && !shelf(p.0 + cx * k as f32 * 0.2, p.1 + cy * k as f32 * 0.2))) else { continue };
         stand(&mut w, me.0, me.1);
         let id = w.lab_guard(me.0 + cx * 1.9, me.1 + cy * 1.9, false);
         w.mobs[0].mode = Mode::Stagger; w.mobs[0].timer = 9.;
