@@ -979,7 +979,7 @@ impl Hands {
         if kicking {
             let u = gem_core::kick::pose_with(act_t, p.kick_windup());
             let shift = if p.motion.air_kick { V(0.10, 0., 0.13) * (1. - (2. * u - 1.).abs()) } else { V::default() };
-            if view.pitch >= crate::company::LOOK_AT_BODY {
+            if view.pitch >= crate::company::LOOK_AT_KICK {
                 let shows = gem_core::seen::Shows::of(self.who, p);
                 if self.leg.as_ref().is_none_or(|(was, _)| *was != shows) {
                     let body = gem_core::seen::limb_of(self.who, p, self.revs, gem_matter::Zone::LegR);

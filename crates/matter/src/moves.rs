@@ -242,44 +242,75 @@ pub(crate) fn own_blueprint() -> &'static grain::Blueprint {
     PLANS[who as usize - Figure::Vagrant as usize].get_or_init(|| crate::slow::now(grain::blueprint_at(who, true)))
 }
 
+/// How long the forearm is in the close view, where a hand is held two arms' lengths of the figure ahead of the eye.
+const VIEW_FOREARM: f32 = 1.0;
+/// The right shoulder in the close view: behind the eye, below it and to its side.
+const VIEW_SHOULDER: V = v(-0.45, 0.36, -0.75);
+
+/// What a hand may do about where its elbow is. With it goes where the elbow would be, beside the shortest way to the shoulder:
+/// ahead, out from the body and up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Wrist {
+    /// It turns round the haft it holds until its heel looks at the elbow. Then only what goes along the haft bends the wrist.
+    Rolls(V),
+    /// The fingers stay on a string or a trigger, and the wrist goes up and down between them and the elbow.
+    Bends(V),
+    /// It is drawn as it was posed, with the forearm in its own cuff.
+    Set,
+}
+/// How far from square to the haft the forearm may lie, as the sine of it: the haft crosses the palm aslant by some twenty-five
+/// degrees, and the wrist gives as much again. And how far it goes
+/// up or down, as the cosine and the sine: some fifty-five.
+const WRIST_SIDE: f32 = 0.74;
+const WRIST_BEND: (f32, f32) = (0.58, 0.81);
+
+/// How far an elbow closes, as cosine and sine: a hundred and twenty degrees from straight.
+const ELBOW_CLOSES: (f32, f32) = (-0.5, 0.866);
+
 /// The class's own arm meets a grip already posed by the weapon.
-pub fn arm_in_view(f: Figure, side: usize, palm: V, cuff: Part, out: &mut Vec<Part>) {
+pub fn arm_in_view(side: usize, palm: Part, wrist: Wrist, cuff: Part, out: &mut Vec<Part>) {
     let who = own_class();
     let size = scale(who);
     let k = 1. / size;
-    let reach = 2. * delvers::body(who).arm * size * 0.94;
-    let shoulder = view_shoulder(f, side, palm, cuff, reach);
+    let [shoulder, elbow] = view_joints(side, palm, wrist, cuff);
+    let palm = palm.at;
     grain::pose_by(own_blueprint(), size, |m| {
         delvers::wear_at(m, who, Pose::default(), 0., false, |j| {
-            (j.hand[side], j.shoulder[side]) = (palm * k, shoulder * k);
+            (j.hand[side], j.shoulder[side], j.elbow[side]) = (palm * k, shoulder * k, Some(elbow * k));
         });
     }, out);
 }
 
-fn view_shoulder(f: Figure, side: usize, palm: V, cuff: Part, reach: f32) -> V {
-    use std::sync::OnceLock;
-    type Rest = [(V, V); 2];
-    static MAUL: OnceLock<Rest> = OnceLock::new();
-    static GREATSWORD: OnceLock<Rest> = OnceLock::new();
-    let drawn = palm + cuff.turn.2.norm() * reach;
-    let rest = match f {
-        Figure::ArmMaul => &MAUL,
-        Figure::ArmGreatsword => &GREATSWORD,
-        _ => return drawn,
-    }.get_or_init(|| {
-        let mut parts = vec![];
-        crate::pose(f, crate::Act::Idle, 0., &mut parts);
-        crate::hands::limb_anchors(f).map(|anchors| {
-            let (palm, cuff) = anchors.expect("a heavy weapon has two grips");
-            (parts[palm].at, parts[cuff].turn.2.norm())
-        })
-    });
-    let (hand, direction) = rest[side];
-    // The shoulder stays with the delver through the turn and follows the hand as it reaches.
-    let easy = (hand + direction * reach).lerp(drawn, 0.18);
-    let flex = smooth(reach * 0.18, reach * 0.40, (easy - palm).len());
-    let by = drawn.lerp(easy, flex) - palm;
-    palm + by * (reach / by.len().larger(reach))
+/// The shoulder stays with the eye. The forearm keeps its length and leaves the hand as a wrist lets it, so that
+/// its elbow is out of the picture whenever the hand is at rest.
+fn view_joints(side: usize, Part { at: palm, turn }: Part, wrist: Wrist, cuff: Part) -> [V; 2] {
+    let mirror = |V(x, y, z): V| v(x, if side == 0 { -y } else { y }, z);
+    let home = mirror(VIEW_SHOULDER);
+    let along = (cuff.turn.2.norm() + (home - palm).norm()).norm();
+    let along = if let Wrist::Rolls(hangs) | Wrist::Bends(hangs) = wrist {
+        let to = (along + mirror(hangs)).norm();
+        // `turn.2` is what the hand is closed around, and its heel lies behind it.
+        let sideways = to.dot(turn.2);
+        let level = to - turn.2 * sideways;
+        // When the haft itself points to the elbow there is no side to turn to: for that moment the wrist gives more, or the
+        // elbow would leap from one side to the other.
+        let gives = 1. - (1. - WRIST_SIDE) * smooth(0., 0.3, level.len());
+        let sideways = sideways.clamp(-gives, gives);
+        let mut level = level.norm();
+        let heel = turn.0 * -1.;
+        if matches!(wrist, Wrist::Bends(_)) && level.dot(heel) < WRIST_BEND.0 {
+            level = heel * WRIST_BEND.0 + turn.1 * (if level.dot(turn.1) < 0. { -WRIST_BEND.1 } else { WRIST_BEND.1 });
+        }
+        level * (1. - sideways * sideways).larger(0.).sqrt() + turn.2 * sideways
+    } else { along };
+    let elbow = palm + along * VIEW_FOREARM;
+    let back = home - elbow;
+    // A hand held close to the eye has its elbow near the shoulder: the upper arm never folds up to nothing.
+    let back = if back.len() < 0.3 { along * 0.3 } else { back };
+    // Nor does an elbow close further than flesh lets it. The shoulder is out of sight, and gives way.
+    let folded = back.norm().dot(along);
+    let back = if folded < ELBOW_CLOSES.0 { ((back.norm() - along * folded).norm() * ELBOW_CLOSES.1 + along * ELBOW_CLOSES.0) * back.len() } else { back };
+    [elbow + back, elbow]
 }
 
 fn striking_leg(who: Figure, u: f32) -> KickingLeg {

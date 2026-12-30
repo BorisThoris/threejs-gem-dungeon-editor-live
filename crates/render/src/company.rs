@@ -14,7 +14,7 @@ use gem_core::wield::{DrawFrom, Hand, Support};
 use gem_core::takes::in_grip;
 use gem_core::{Act, Player, Weapon, World};
 use gem_matter::moves::{self, Grip, Moves};
-use gem_matter::{Figure, Part, R, V, plan};
+use gem_matter::{Figure, Part, R, V, Zone, plan};
 
 mod arms;
 mod crossbow;
@@ -32,8 +32,37 @@ const ARRIVE: f32 = 0.70;
 const STRIDE: (f32, f32) = (1.55, 2.9);
 /// Nearer than this the eyes are inside them, on the way past in a doorway: nothing of them is drawn, only their light and their shadow.
 const WITHIN: f32 = 0.5;
-/// Below this angle the eyes can see the coat and boots they are above.
-pub(crate) const LOOK_AT_BODY: f32 = -0.62;
+/// Below this angle the eyes may see the coat and boots they are above. Nothing of them is in the picture yet when they get there.
+const LOOK_AT_BODY: f32 = -0.15;
+/// And from here down a kick is their own leg's, not the one held up to the eye.
+pub(crate) const LOOK_AT_KICK: f32 = -0.62;
+/// Where the top of their own body is cut off, so far below the eye, and further down in the air.
+const OPEN_AT: (f32, f32) = (0.34, 0.14);
+
+/// Where one's own coat hangs from as they lean back, how much further behind it is than the legs, so that its hem leaves the
+/// boots to be seen, and how much further again when plates are to lie over it.
+const HIP: f32 = 0.55;
+const HEM: f32 = 0.16;
+const UNDER_PLATES: f32 = 0.05;
+
+/// One's own body as its eyes find it: the boots ahead, where a look down finds them, and the higher a part of the legs the
+/// further behind its own place. From the hips up it leans back in one piece, so that belt, coat and plates stay together.
+/// Who runs, stoops or jumps leans over further, and is leant back for it.
+fn lean_back(who: Figure, now: &Moves, under: f32, parts: &mut [Part]) {
+    let slope = 0.72 + 0.4 * (now.pace - 1.).clamp(0., 1.) + 0.7 * now.low + 0.26 * now.air;
+    let behind = |z: f32| V(slope * z.max(0.) - 0.35, 0., 0.);
+    let (hip, lean) = (V(0., 0., HIP), gem_matter::pitch(-slope.atan()));
+    let mut leg = vec![false; parts.len()];
+    for s in &plan(who).slots {
+        let k = s.part as usize;
+        leg[k] = matches!(s.zone, Zone::LegL | Zone::LegR) || s.zone == Zone::Loose && parts[k].at.2 < HIP && parts[k].at.1.abs() > 0.1;
+    }
+    for (q, leg) in parts.iter_mut().zip(leg) {
+        if leg { q.at = q.at - behind(q.at.2); continue; }
+        q.at = hip - behind(HIP) - V(HEM + under, 0., 0.) + lean.go(q.at - hip);
+        q.turn = lean.then(q.turn);
+    }
+}
 
 type Held = (Figure, Body, Option<(V, R)>);
 struct One { id: u32, own: bool, used: bool, arrival: f32, slung: [Option<Slung>; 3], at: (f32, f32), now: Moves, since: f32, weapon: Weapon, shows: Option<Shows>, body: Body, arms: arms::Arms, blades: [Option<Held>; 2], draws: draw::Draws, blades_in_motion: dual::Blades, support: support::Passes, brace: f32, caught: Option<(Weapon, Hand, f32)>, shield_jolt: [f32; 2], moved: [Option<(Weapon, Held)>; 2], held: [Option<(Weapon, Grip)>; 2], putting: Option<Transfer> }
@@ -80,7 +109,7 @@ impl Company {
                 if release.live(w) { one.putting = Some(release); }
             }
         } else { one.putting = None; }
-        if own && (cam.pitch >= LOOK_AT_BODY || p.act == Act::Dead) { return; }
+        if own && (cam.pitch >= if p.act == Act::Kick { LOOK_AT_KICK } else { LOOK_AT_BODY } || p.act == Act::Dead) { return; }
         let f = seen::figure(who);
         let shows = Shows::of(who, p);
         if one.shows != Some(shows) {
@@ -101,9 +130,7 @@ impl Company {
         let turn = |parts: &mut [Part]| {
             let r = gem_matter::yaw(face);
             for q in parts {
-                // In the close view the eyes look ahead of the chest and down past the knees.
-                let back = if own { 0.16 + (0.34 + 0.26 * one.now.air) * q.at.2.max(0.) } else { 0. };
-                q.at = r.go(q.at - V(back, 0., 0.)) + V(x, y, 0.);
+                q.at = r.go(q.at) + V(x, y, 0.);
                 q.turn = r.then(q.turn);
             }
         };
@@ -121,6 +148,8 @@ impl Company {
         if !own && let Some(raise) = guard {
             (pose.does, pose.u, pose.left) = (moves::Does::Guard, raise, active == Hand::Left);
         }
+        // What the arms do is seen in the hands before the eye, and does not swing the coat into it.
+        if own && pose.does != moves::Does::Kick { pose.does = moves::Does::Nothing; }
         let bob = (pose.foot * std::f32::consts::TAU * 2.).cos() * pose.pace * 0.017;
         let bag = item::satchel(f, &pose, bob);
         let using = p.using.filter(|_| !p.climbing() && !p.motion.swim
@@ -242,14 +271,16 @@ impl Company {
             }
         }
         let hands = moves::stand(f, &pose, &mut self.parts);
+        if own { lean_back(f, &one.now, if p.gear.plates.is_some() { UNDER_PLATES } else { 0. }, &mut self.parts); }
         turn(&mut self.parts);
         if own {
             let id = OTHERS | seat << 3 | 6;
-            let cut = cam.eye[2] - 0.34 - 0.14 * pose.air;
+            let cut = cam.eye[2] - OPEN_AT.0 - OPEN_AT.1 * pose.air;
             out.body(id, f, &one.body, g, 0., 0., |parts, _| std::mem::swap(parts, &mut self.parts));
             out.trim(cut);
             if let Some((armour, body)) = p.gear.plates.as_ref().filter(|(f, _)| *f == Figure::Ironhand) {
                 moves::clad(f, &pose, &mut self.parts);
+                lean_back(*armour, &one.now, 0., &mut self.parts);
                 turn(&mut self.parts);
                 out.body(id | 1, *armour, body, g, 0., 0., |parts, _| std::mem::swap(parts, &mut self.parts));
                 out.trim(cut);
@@ -552,6 +583,61 @@ mod tests {
             let travel = (a.at - b.at).len();
             let angle = (a.turn.2 - b.turn.2).len();
             assert!(travel < 0.04 && angle < 0.05, "frame {frame}: the knife changed the sword's return by {travel:.3} and {angle:.3}");
+        }
+    }
+
+    /// How much of the picture their own legs take, their coat, and what is under the coat, and how near the nearest of them comes: looked down on at `pitch`
+    /// through a lens so many degrees wide.
+    fn looked_down_on(who: Figure, now: &Moves, pitch: f32, fov: f32) -> ([f32; 3], f32) {
+        const SIZE: (usize, usize) = (96, 54);
+        let mut parts = vec![];
+        moves::stand(who, now, &mut parts);
+        lean_back(who, now, 0., &mut parts);
+        // Both are off the ground in a jump, by as much.
+        let eye = gem_core::tuning::EYE_H - gem_core::tuning::traversal::FOLD * now.low;
+        let tan = (fov.to_radians() * 0.5).tan() * 9. / 16.;
+        let (sin, cos) = pitch.sin_cos();
+        let mut seen = vec![(f32::INFINITY, 0); SIZE.0 * SIZE.1];
+        for slot in &plan(who).slots {
+            let what = match slot.zone { _ if slot.core => 3, Zone::LegL | Zone::LegR => 1, Zone::Torso | Zone::Heart => 2, _ => continue };
+            let part = parts[slot.part as usize];
+            let V(x, y, z) = part.put(slot.at);
+            if z > eye - OPEN_AT.0 - OPEN_AT.1 * now.air { continue; }
+            let (ahead, up) = (x * cos + (z - eye) * sin, (z - eye) * cos - x * sin);
+            if ahead < 0.05 { continue; }
+            let (u, v, r) = (y / ahead / tan * 9. / 16., up / ahead / tan, gem_matter::GRAIN * 0.7 / ahead / tan);
+            for (i, seen) in seen.iter_mut().enumerate() {
+                let (px, py) = ((i % SIZE.0) as f32 / SIZE.0 as f32 * 2. - 1., 1. - (i / SIZE.0) as f32 / SIZE.1 as f32 * 2.);
+                if (px - u).abs() < r * 9. / 16. && (py - v).abs() < r && ahead < seen.0 { *seen = (ahead, what); }
+            }
+        }
+        let share = |k| seen.iter().filter(|s| s.1 == k).count() as f32 / seen.len() as f32;
+        ([share(1), share(2), share(3)], seen.iter().map(|s| s.0).fold(f32::INFINITY, f32::min))
+    }
+
+    #[test]
+    fn a_look_down_finds_the_boots_and_then_the_coat_and_neither_fills_the_view() {
+        let still = Moves::default();
+        let all = [still, Moves { pace: 1., foot: 0.25, ..still }, Moves { pace: 1., foot: 0.75, ..still }, Moves { pace: 2., ..still }, Moves { pace: 2., foot: 0.4, ..still },
+            Moves { low: 1., ..still }, Moves { air: 1., ..still }, Moves { slide: 1., low: 1., ..still }];
+        for who in [Figure::Vagrant, Figure::Robber, Figure::Ratcatcher, Figure::Courier, Figure::Pilgrim] {
+            for now in &all {
+                for fov in [70., 90., 110.] {
+                    let ([legs, coat, _], _) = looked_down_on(who, now, LOOK_AT_BODY, fov);
+                    // A slide is over before anybody has looked down, and has the boots out ahead.
+                    assert!(now.slide > 0. || legs + coat < 0.02, "{who:?} {now:?}: {legs:.3} of legs and {coat:.3} of coat come in at once at {fov}");
+                    for pitch in [-0.7, -1., -1.3] {
+                        let ([legs, coat, under], near) = looked_down_on(who, now, pitch, fov);
+                        assert!(near > 0.2, "{who:?} {now:?} at {pitch}: something is {near:.2} from the eye");
+                        assert!(under < 0.002, "{who:?} {now:?} at {pitch}, {fov}: {under:.3} of what the coat should cover");
+                        // Whoever squats sees their knees, but never only their coat.
+                        assert!(coat < 0.45 && legs + coat < 0.7, "{who:?} {now:?} at {pitch}, {fov}: {legs:.2} of legs and {coat:.2} of coat");
+                    }
+                }
+            }
+            let at = |pitch| looked_down_on(who, &still, pitch, 90.).0;
+            assert!(at(-0.85).iter().sum::<f32>() > 0.02, "{who:?} sees nothing of themselves: {:?}", at(-0.85));
+            assert!(at(-1.15).iter().sum::<f32>() > 0.07, "{who:?} sees little of themselves: {:?}", at(-1.15));
         }
     }
 }
