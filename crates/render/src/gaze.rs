@@ -290,6 +290,20 @@ mod tests {
         assert!(blinked < stared * 0.5, "{blinked} left with lids and {stared} without");
     }
 
+    /// Whoever wants nothing to stir gets clear eyes all the same.
+    #[test]
+    fn dust_goes_where_nothing_is_to_stir() {
+        let (w, mut g) = (lab(), Gaze::default());
+        let mut had = 0.;
+        for k in 0..60 * 30 {
+            let of = [flies(&w, Stuff::Stone, [128, 118, 108])];
+            g.frame(&Seen { still: true, ..seen(&w, if k == 0 { &of } else { &[] }) }, SIZE);
+            if k == 0 { had = g.pane.holds()[2]; }
+        }
+        let left = g.pane.holds()[2];
+        assert!(had > 60. && left < had * 0.25, "{left} left of {had} after {} blinks", g.blinks);
+    }
+
     /// A cut throws back what runs in whoever is cut: nothing of a husk, and nothing from out of reach.
     #[test]
     fn a_cut_throws_back_what_they_bleed() {

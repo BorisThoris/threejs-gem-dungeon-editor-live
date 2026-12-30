@@ -21,6 +21,8 @@ const HOLDS: f32 = 640.;
 const CLINGS: f32 = 700.;
 /// What holds a drop that moves already, of what holds one that does not.
 const SLIDES: f32 = 0.55;
+/// How many of all bodies a blink takes away where nothing is to be seen moving.
+const TAKES: f32 = 0.4;
 /// How warm a face is, and how much sooner what is on one warms to it than what lies on a floor. And how much sooner it dries.
 const FACE: f32 = 32.;
 const WARMS: f32 = 14.;
@@ -161,7 +163,8 @@ impl Pane {
             }
             if runs { b.much -= (0.12 + b.much / b.of.row().flow.map_or(60., |f| f.lasts.clamp(4., 90.)) * DRIES) * (1. + m.warm / 12.) * STEP; }
             if b.much < 0.5 { return false; }
-            if m.still { return true; }
+            // Where nothing is to stir, a lid that is not seen to fall takes some of it away from where it lies.
+            if m.still { return !sweeps.is_some_and(|(a, z)| b.at[1] >= a - 1. && b.at[1] < z) || self.any() > TAKES; }
             // The lid takes it along, and loses hold of some of it on the way.
             if let Some((a, z)) = sweeps && b.at[1] >= a - 1. && b.at[1] < z {
                 if self.any() < 0.8 { b.at[1] = z + 0.5; b.v[1] = b.v[1].max(40.); b.much *= 0.94; b.ran = 0.; if !runs && self.any() < 0.12 { return false; } }
