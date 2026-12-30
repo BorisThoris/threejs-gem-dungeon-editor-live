@@ -244,8 +244,10 @@ impl Arms {
         let placed = arm.bent.put(root);
         let chain = Chain::of(&placed, &load);
         pull(&mut arm.bent, &mut arm.speed, &chain, placed, &want, &along, carried, self.tone * lerp(LIMP, 1., has) * has.larger(LEAST), couple, dt);
-        // Held to the line of the rules, the more the nearer the edge is to touching.
-        let held = if loose || turns < 1. { 0. } else { ask.held * (1. - way) };
+        // Held to the line of the rules, the more the nearer the edge is to touching. Where it goes over from something else it is taken hold
+        // of little by little, and not all at once in the end.
+        let over = 1. - (self.turns / TURNS_TO).smaller(1.);
+        let held = if loose { 0. } else { ask.held * (1. - way) * over * over };
         let mut share = (live / (live + (1. - live) * LETS_ASTRAY)).larger(held / (held + (1. - held) * LETS_LAG));
         let (p, to) = (arm.bent.put(root), want.put(root));
         let end = |p: &Placed| p.fist + p.hand.go(grasp.2) * (tool.end.2 - self.slide);

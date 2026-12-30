@@ -108,6 +108,14 @@ impl Player {
         else { (w.windup, w.recovery) };
         (start, end * self.gear.recovery(self.weapon))
     }
+    /// How long the head of this stroke is on its way, in seconds: the windup without what only draws the weapon back. Links and specials have
+    /// times of their own, and nothing is taken off those.
+    pub(crate) fn comes_in(&self) -> f32 {
+        let wind = self.swing_times().0;
+        if self.arms.special() || follow(self.weapon, self.arms.beat).is_some() { return wind; }
+        let times = if self.arms.charged() { CHARGE_WIND } else if self.arms.quick { 0.5 } else { 1. };
+        wind - drawn_back(self.weapon) * times * self.working_arm().windup / self.weapon.info().windup
+    }
     /// The same for a plain blow, whatever this arm is doing now.
     pub fn plain_times(&self) -> (f32, f32) { let w = self.working_arm(); (w.windup, w.recovery * self.gear.recovery(self.weapon)) }
     pub fn crossbow_loaded(&self) -> bool {

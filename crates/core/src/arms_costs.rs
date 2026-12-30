@@ -50,6 +50,9 @@ pub const HEAD_BACKED: f32 = 1900.;
 /// A windup longer than this many seconds only gathers, and so many more go by before the head is there.
 pub const GATHERS: f32 = 0.32;
 pub const COMES: f32 = 0.1;
+/// How much of the windup of a light blow only draws the weapon back, in seconds. The rest is what brings its head forward, and that alone says
+/// how hard it lands.
+pub fn drawn_back(w: Weapon) -> f32 { match w { Sword => 0.09, Greatsword => 0.11, Maul => 0.21, _ => 0. } }
 /// No head comes faster, in tiles a second. How far one falls that was raised overhead, in degrees.
 pub const HEAD_FASTEST: f32 = 12.;
 pub const FALLS: f32 = 110.;

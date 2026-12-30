@@ -18,7 +18,7 @@ impl World {
         let turn = 2. * arc.to_radians();
         let turn = if p.arms.special() && !p.points_first() { turn.larger(FALLS.to_radians()) } else { turn };
         // Whoever gathers for longer does not come slower for it.
-        let speed = (reach * turn.larger(1.) / (p.swing_times().0.smaller(GATHERS) + COMES)).smaller(HEAD_FASTEST);
+        let speed = (reach * turn.larger(1.) / (p.comes_in().smaller(GATHERS) + COMES)).smaller(HEAD_FASTEST);
         // In a drawn blow and in a whole turn all of the body goes along. A light haft passes little of that on.
         let share = if heavy || arc >= 180. { 1. } else { BODY_BEHIND };
         (head + share * self.player_heft() * (head / HEAD_BACKED).smaller(1.).raised(2), speed)

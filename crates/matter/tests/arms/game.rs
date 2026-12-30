@@ -109,11 +109,11 @@ impl Clip {
 pub fn clips(f: Figure) -> Vec<Clip> {
     let c = |act, name, wind, back| Clip { act, name, wind, back };
     if f == Figure::ArmMaul {
-        vec![c(Act::Carry, "parry", 0.17, 0.17), c(Act::Attack, "blow 1", 0.24, 0.58), c(Act::Stir, "blow 2 (return)", 0.30, 0.41), c(Act::Open, "special", 0.78, 1.10),
-            c(Act::Charge, "charged", 0.414, 0.70), c(Act::Fell, "charged from above", 0.414, 0.70)]
+        vec![c(Act::Carry, "parry", 0.17, 0.17), c(Act::Attack, "blow 1", 0.45, 0.58), c(Act::Stir, "blow 2 (return)", 0.30, 0.41), c(Act::Open, "special", 0.78, 1.10),
+            c(Act::Charge, "charged", 0.6975, 0.70), c(Act::Fell, "charged from above", 0.6975, 0.70)]
     } else {
-        vec![c(Act::Carry, "parry", 0.17, 0.17), c(Act::Attack, "blow 1", 0.14, 0.50), c(Act::Stir, "blow 2 (return)", 0.16, 0.26), c(Act::Open, "special (thrust)", 0.32, 0.62),
-            c(Act::Charge, "charged", 0.279, 0.60), c(Act::Reap, "charged from its own side", 0.279, 0.60)]
+        vec![c(Act::Carry, "parry", 0.17, 0.17), c(Act::Attack, "blow 1", 0.23, 0.50), c(Act::Stir, "blow 2 (return)", 0.16, 0.26), c(Act::Open, "special (thrust)", 0.32, 0.62),
+            c(Act::Charge, "charged", 0.4005, 0.60), c(Act::Reap, "charged from its own side", 0.4005, 0.60)]
     }
 }
 /// One tick of the rules, four steps, ending at `t`.

@@ -186,7 +186,7 @@ impl Piece {
             // What has no iron in it is no great harm to anybody.
             damage: if iron == 0. { 1 } else { ((HARM * k.weight.larger(0.).sqrt() * (1. - BLUNTER * k.blunt)).round() as i32).clamp(1, Weapon::Axe.info().damage) },
             reach: ARM + (1. - fist) * long, arc: if thrust { Weapon::Spear.info().arc } else if like == Weapon::Axe { Weapon::Axe.info().arc } else { Weapon::Sword.info().arc },
-            windup: Weapon::Sword.info().windup * pace, recovery: Weapon::Sword.info().recovery * pace,
+            windup: Weapon::Found.info().windup * pace, recovery: Weapon::Found.info().recovery * pace,
         };
         Some(Piece { figure, body, is, like, stuff, grip, force: k, at, iron: ends, fist, haft, strikes, swings, holds })
     }

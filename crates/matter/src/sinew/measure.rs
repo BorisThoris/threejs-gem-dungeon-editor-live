@@ -81,9 +81,8 @@ pub const BICEPS: (f32, f32) = (79.5, 60.5);
 pub const TURNS: (f32, f32) = (10., 10.);
 /// To the back of the hand and to the palm, to the thumb and to the little finger. Measured.
 pub const WRIST: [(f32, f32); 2] = [(14., 25.6), (11., 9.5)];
-/// The arms of a delver against those measured. A blow lands so soon after it was asked for that no smaller number is true.
-/// Reckoned: 2.7 for the sword, 3 to 4 for the maul.
-pub const STRENGTH: f32 = 3.;
+/// The arms of a delver against those measured. They are no stronger: a blow leaves them the time a real one takes.
+pub const STRENGTH: f32 = 1.;
 /// What one hand pushes against the other along a haft, in newtons. Estimated.
 pub const COUPLE: f32 = 300.;
 /// Without load a joint turns so fast, in radians a second: the shoulder, the elbow, the forearm, the wrist. The elbow measured at
@@ -191,7 +190,7 @@ pub const ELBOWS: f32 = 2.;
 /// How fast an elbow comes round the line from the shoulder to the hand in a blow before it looks like a leap, in radians a second: 15
 /// degrees a frame. And what it costs to be as fast again.
 pub const SWIVELS: f32 = degrees(900.);
-pub const FLASH: f32 = 12.;
+pub const FLASH: f32 = 24.;
 /// A plan by which a weapon is once further than this from the line of the rules, as seen one tile ahead, is not one to strike with yet. Half of
 /// what the arms are held to, since a blow is not always looked at in the same moments. Estimated.
 pub const SOUND: f32 = 0.002;

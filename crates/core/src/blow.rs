@@ -57,8 +57,7 @@ impl World {
                     (reach * s.reach, arc * s.arc)
                 } else { (w.reach, w.arc) };
                 let way = reach * (2. * arc.to_radians()).larger(1.);
-                let wind = if p.arms.heavy() || p.arms.quick { p.swing_times().0 } else { w.windup };
-                (if p.loot.get(p.weapon).is_some() { self.blade_is() } else { by }, energy(weight * self.heft() * p.handling().mass, way / (wind + COMES)))
+                (if p.loot.get(p.weapon).is_some() { self.blade_is() } else { by }, energy(weight * self.heft() * p.handling().mass, way / (p.comes_in() + COMES)))
             }
             Cut::None => (Stuff::Flesh, HAND),
             _ => (Stuff::Iron, energy(HARM.0 * damage.clamp(1, 8) as f32, HARM.1)),
