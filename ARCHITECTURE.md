@@ -6,7 +6,7 @@ is made of grains.
 ```
 gem_matter   blueprints: figures as shapes in code, sampled into places for grains, and posed at any moment. No dependencies.
 gem_core     the rules: floors, creatures, grains, fire, noise. 60 steps a second, the same everywhere, no I/O.
-gem_art      the atlas (stone, wood, icons, hands) and the baker that draws it. Pictures only of things that never move.
+gem_art      the pictures in the menus: taken of the figures, grain by grain, when the game starts. Nothing is drawn beforehand.
 gem_render   wgpu 31: surfaces, light and shadow, grains, screen pours. Reads a World, changes nothing.
 gem_ui       the HUD and every screen, as quads on the same virtual pixels. Returns actions.
 gem_audio    sounds put together live out of short recordings and made notes, creatures that babble what they say, the rooms that answer, and music.
@@ -84,7 +84,7 @@ Software rendering is refused in every tool that measures or captures.
 | what a creature can do, and with what | `matter/src/anatomy.rs` |
 | pools; furniture in pieces; weapons on the floor | `core/src/wet.rs`, `props.rs`, `lost.rs` |
 | a creature's behaviour | `core/src/mobs.rs` |
-| what something looks like or how it moves | `crates/matter/src` (figures), `crates/art/src/bin/bake` (surfaces, icons) |
+| what something looks like or how it moves | `crates/matter/src` (figures), `crates/art/src/taken.rs` (their pictures in the menus) |
 | a sound | `crates/audio/src` |
 | a screen or the words on it | `crates/ui/src` |
 | a key | `crates/game/src/keys.rs`, `hands.rs` |

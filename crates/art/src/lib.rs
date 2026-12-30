@@ -1,143 +1,86 @@
-//! What every picture in the game is called, how it is laid out, and the baked atlas itself.
+//! The pictures of things in the menus. Each is taken once, when the game starts, of the grains of the figure itself: nothing here is
+//! kept in a file, and who is made of something else looks it here as well.
 //!
-//! The pages are baked by `cargo run -p gem_art --bin bake --release`, from `gem_matter`'s models and the surface painters:
-//! one model gives every frame, its lighting normals and its depth. The satchel takes its tools from living figures. Creatures,
-//! furniture and doors are not pictures any more: the game builds them out of grains.
+//! `taken` says how a thing is looked at, `scenery` has the wall, the ground, the stair and the torch behind the title, and `tools` what
+//! somebody holds.
 
+mod scenery;
+mod taken;
 mod tools;
 
-// ------------------------------------------------------------------ sizes (the bake and the renderer must agree)
-/// Pixels per world unit (one tile), for walls, floors, ceilings and what is laid on them alike.
-///
-/// Whatever stands is seen straight on: a point `right`, `h` above its feet lands at `anchor + (right, -h) * PPU`.
-/// Whatever lies flat, and every floor and ceiling, is seen from straight above with north up.
-/// Hung things and doors are seen face-on, right as the viewer sees it, with the anchor at the foot of the wall.
+use gem_matter::{Act, Figure};
+use taken::{Eye, Shot};
+pub use taken::{Picture, alone};
+
+/// Pixels per world unit.
 pub const PPU: f32 = 32.;
-/// Direction index for sprites with 8 directions: 0 faces the viewer's right, 1 right and towards them, 2 straight at
-/// them, 3 left and towards, 4 left, 5 left and away, 6 straight away, 7 right and away. So for something facing
-/// `face`, seen along a line of sight pointing `sight`: `dir8(face - sight - PI / 2)`.
-pub fn dir8(angle: f32) -> usize { ((angle / std::f32::consts::FRAC_PI_4).round() as i32).rem_euclid(8) as usize }
+/// The same for the five who go down: they are drawn twice as large on their cards, and that is all there is room for.
+const STANDS: f32 = PPU / 1.2;
 
-pub struct AnimSpec { pub name: &'static str, pub frames: u32, pub fps: f32, pub looped: bool }
-pub struct SpriteSpec { pub name: &'static str, pub dirs: u32, pub anims: &'static [AnimSpec] }
-
-const fn a(name: &'static str, frames: u32, fps: f32, looped: bool) -> AnimSpec { AnimSpec { name, frames, fps, looped } }
-const STILL: &[AnimSpec] = &[a("idle", 1, 1., true)];
-const V4: &[AnimSpec] = &[a("v0", 1, 1., true), a("v1", 1, 1., true), a("v2", 1, 1., true), a("v3", 1, 1., true)];
-/// Delvers are only ever seen on cards: facing the viewer, and falling (the last frame lies still).
-const DELVER: &[AnimSpec] = &[a("idle", 4, 5., true), a("dead", 4, 8., false)];
-
-macro_rules! sprites {
-    ($($(#[$m:meta])* $v:ident $name:literal $dirs:literal $anims:expr;)+) => {
-        #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-        #[repr(u16)]
-        pub enum Sprite { $($(#[$m])* $v),+ }
-        impl Sprite {
-            pub const ALL: &'static [Sprite] = &[$(Sprite::$v),+];
-            pub fn spec(self) -> &'static SpriteSpec { &SPECS[self as usize] }
-        }
-        pub static SPECS: &[SpriteSpec] = &[$(SpriteSpec { name: $name, dirs: $dirs, anims: $anims }),+];
-    };
-}
-// A thing stands on its anchor. Things hung on walls have their anchor at the wall's foot and the picture above it.
-sprites! {
-    // What is left after the world went over to grains: cards, icons, marks on floors and walls, and the surfaces.
-    Vagrant "vagrant" 1 DELVER; Robber "robber" 1 DELVER; Ratcatcher "ratcatcher" 1 DELVER; Courier "courier" 1 DELVER; Pilgrim "pilgrim" 1 DELVER;
-    /// The boss, on the title card.
-    Crown "crown" 1 &[a("idle", 4, 5., true)];
-    // Items and loot, standing, as the menus show them.
-    Rattle "rattle" 1 STILL; Bomb "bomb" 1 STILL; Ward "ward" 1 STILL; Snare "snare" 1 STILL; Gem "gem" 1 STILL;
-    /// Potion colours: cloudy, amber, inky, green.
-    Potion "potion" 1 V4; Scroll "scroll" 1 STILL;
-    // In Weapon order, then in Relic order.
-    WSword "w_sword" 1 STILL; WSpear "w_spear" 1 STILL; WAxe "w_axe" 1 STILL; WPistol "w_pistol" 1 STILL; WBlunderbuss "w_blunderbuss" 1 STILL;
-    RChit "r_chit" 1 STILL; RHook "r_hook" 1 STILL; RGlove "r_glove" 1 STILL; RFlint "r_flint" 1 STILL; RCant "r_cant" 1 STILL; RCut "r_cut" 1 STILL;
-    WPick "w_pick" 1 STILL;
-    // Flat on the floor, seen from above, at most one tile across; the anchor is the tile's centre.
-    Flag "flag" 1 &[a("whole", 1, 1., true), a("cracked", 1, 1., true), a("fallen", 1, 1., true)];
-    /// Glowing marks laid over a plate: four runes and the pips 1..=6.
-    Glyph "glyph" 1 &[a("rune0", 1, 1., true), a("rune1", 1, 1., true), a("rune2", 1, 1., true), a("rune3", 1, 1., true), a("pip1", 1, 1., true), a("pip2", 1, 1., true), a("pip3", 1, 1., true), a("pip4", 1, 1., true), a("pip5", 1, 1., true), a("pip6", 1, 1., true)];
-    /// Soot where something burnt.
-    Scorch "scorch" 1 V4;
-    // Hung on a wall, seen face-on; the anchor is at the wall's foot. The stair's arch is 3 wide and 2.6 high. The crack
-    // is only a crack, to lay over a wall.
-    Torch "torch" 1 &[a("idle", 6, 10., true)]; Writing "writing" 1 STILL; Stairs "stairs" 1 STILL; CrackFace "crack_face" 1 STILL;
-    // Seamless surfaces, in Biome order; anchors are top-left. Floors and ceilings are 8 x 8 units = 256 x 256 px, wrapping
-    // both ways, column = east and row = south for both. Walls are 8 units along by 4 high = 256 x 128 px, wrapping along;
-    // the bottom row is the wall's foot, and above 4 units it starts again from the bottom.
-    FloorTimber "floor_timber" 1 STILL; FloorStone "floor_stone" 1 STILL; FloorMoss "floor_moss" 1 STILL; FloorCistern "floor_cistern" 1 STILL; FloorEmber "floor_ember" 1 STILL; FloorBone "floor_bone" 1 STILL;
-    WallTimber "wall_timber" 1 STILL; WallStone "wall_stone" 1 STILL; WallMoss "wall_moss" 1 STILL; WallCistern "wall_cistern" 1 STILL; WallEmber "wall_ember" 1 STILL; WallBone "wall_bone" 1 STILL;
-    CeilTimber "ceil_timber" 1 STILL; CeilStone "ceil_stone" 1 STILL; CeilMoss "ceil_moss" 1 STILL; CeilCistern "ceil_cistern" 1 STILL; CeilEmber "ceil_ember" 1 STILL; CeilBone "ceil_bone" 1 STILL;
-}
-
-/// One frame's place on the atlas. (ax, ay) is the anchor, measured from the rect's top-left corner; it may lie outside.
+/// One picture's place on the page. (ax, ay) is the anchor, measured from the rect's top-left corner; it may lie outside.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect { pub x: u16, pub y: u16, pub w: u16, pub h: u16, pub ax: i16, pub ay: i16 }
 
-/// Three same-sized pages sharing one layout.
-///
-/// * `color`: RGB albedo, A = 0 where the pixel is empty and 255 elsewhere.
-/// * `aux`: R, G = normal, `n * 0.5 + 0.5`: R towards the picture's right, G towards its top; the third component faces
-///   the viewer and is never negative. (On a floor that is east, north, up; on a ceiling east, north, down.)
-///   B = how far that point stands out towards the viewer from the anchor's plane, in units: `128 + round(d * 32)`.
-///   A = how strongly the pixel gives off its own albedo.
-///   Sprites only the interface draws, everything before `Flag` and the torch, have nothing on this page.
-pub struct Atlas { pub w: u32, pub h: u32, pub color: Vec<u8>, pub aux: Vec<u8>, frames: Vec<Rect>, first: Vec<u32>, tools: Vec<Rect> }
+/// One of the five who go down: facing the viewer, facing away, and lying where they fell.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Delver { pub front: [Rect; 4], pub back: [Rect; 4], pub fallen: Rect }
+
+/// The page they all lie on: RGB, and A = 0 where the pixel is empty.
+#[derive(Default)]
+pub struct Atlas { pub w: u32, pub h: u32, pub color: Vec<u8>, /// Whether the Crown is on it: see `first`.
+    pub whole: bool, pub delvers: [Delver; 5], pub crown: [Rect; 4], pub torch: [Rect; 6], pub stairs: Rect, pub wall: Rect, pub floor: Rect,
+    /// What lies about and is carried, by figure.
+    things: Vec<Rect>,
+    /// Where the next picture goes: along, down, and how high this row is.
+    next: (u32, u32, u32) }
+
+/// Who can be chosen, in their order.
+const DELVERS: [Figure; 5] = [Figure::Vagrant, Figure::Robber, Figure::Ratcatcher, Figure::Courier, Figure::Pilgrim];
+/// What is carried in a satchel or won.
+const THINGS: [Figure; 15] = { use Figure::*; [Potion0, Potion1, Potion2, Potion3, Scroll, Snare, Rattle, Ward, Bomb, RChit, RHook, RGlove, RFlint, RCant, RCut] };
+const WIDE: u32 = 1024;
+/// The room that is kept for the Crown: how wide and how high, in pixels, and where in it its feet are.
+const CROWN: (u32, u32, i32, i32) = (100, 118, 50, 116);
+/// The Crown as it stands there at one of four moments, as large as the room that is kept for it.
+pub fn crown(i: usize) -> Picture { taken::within(CROWN, &Shot::default().take(Figure::Crown, Act::Idle, i as f32 / 4., Eye::FRONT)) }
 
 impl Atlas {
-    /// The atlas baked into the binary.
-    pub fn load() -> Atlas {
-        Atlas::decode(include_bytes!("../../../assets/color.png"), include_bytes!("../../../assets/shape.png"), include_bytes!("../../../assets/atlas.bin"))
-    }
-
-    pub fn decode(color: &[u8], aux: &[u8], table: &[u8]) -> Atlas {
-        let read = |bytes: &[u8]| {
-            let mut d = png::Decoder::new(std::io::Cursor::new(bytes));
-            d.set_transformations(png::Transformations::EXPAND);
-            let mut r = d.read_info().expect("atlas page");
-            let mut out = vec![0; r.output_buffer_size().expect("atlas page size")];
-            let info = r.next_frame(&mut out).expect("atlas page pixels");
-            assert_eq!(info.color_type, png::ColorType::Rgba, "atlas pages are RGBA8");
-            (info.width, info.height, out)
-        };
-        let (w, h, color) = read(color);
-        let (_, _, aux) = read(aux);
-        let mut frames = Vec::with_capacity(table.len() / 12);
-        for c in table.as_chunks::<12>().0 {
-            let u = |i: usize| u16::from_le_bytes([c[i], c[i + 1]]);
-            frames.push(Rect { x: u(0), y: u(2), w: u(4), h: u(6), ax: u(8) as i16, ay: u(10) as i16 });
+    /// Takes them all.
+    pub fn load() -> Atlas { Atlas::take(&[0, 1, 2, 3].map(crown)) }
+    /// All but the Crown, whose place on the page is kept. It has more grains than all the others together, and nobody meets it in a menu
+    /// before its figure has long been made: then `crown` takes it, and it goes where `Atlas::crown` says.
+    pub fn first() -> Atlas { Atlas::take(&[]) }
+    fn take(crowns: &[Picture]) -> Atlas {
+        let mut a = Atlas { w: WIDE, whole: !crowns.is_empty(), things: vec![Rect::default(); Figure::ALL.len()], ..Default::default() };
+        a.crown = std::array::from_fn(|i| a.lay(crowns.get(i).unwrap_or(&taken::room(CROWN))));
+        let mut shot = Shot::default();
+        for (f, k) in DELVERS.into_iter().zip(0..) {
+            // Whatever hangs out over the ground is above what is written under it.
+            let mut down = shot.take(f, Act::Dead, 1., Eye::BESIDE.at(STANDS));
+            (down.ax, down.ay) = (down.w as i32 / 2, down.h as i32);
+            let mut take = |act, t, eye: Eye| a.lay(&shot.take(f, act, t, eye.at(STANDS)));
+            let front = std::array::from_fn(|i| take(Act::Idle, i as f32 / 4., Eye::FRONT));
+            let back = std::array::from_fn(|i| take(Act::Idle, i as f32 / 4., Eye::BACK));
+            a.delvers[k] = Delver { front, back, fallen: a.lay(&down) };
         }
-        let mut first = Vec::with_capacity(SPECS.len());
-        let mut n = 0;
-        for s in SPECS {
-            first.push(n);
-            n += frame_count(s);
+        for f in THINGS { a.things[f as usize] = a.lay(&shot.take(f, Act::Idle, 0., Eye::of(f))); }
+        a.scenery(&mut shot);
+        a.stock();
+        a
+    }
+    /// Puts one on the page, beside the last.
+    fn lay(&mut self, p: &Picture) -> Rect {
+        if self.next.0 + p.w > self.w { self.next = (0, self.next.1 + self.next.2 + 1, 0); }
+        let (x, y, high) = self.next;
+        self.next = (x + p.w + 1, y, high.max(p.h));
+        self.h = self.h.max(y + p.h);
+        self.color.resize((self.w * self.h * 4) as usize, 0);
+        for (row, from) in p.rgba.chunks_exact(p.w as usize * 4).enumerate() {
+            let to = ((y as usize + row) * self.w as usize + x as usize) * 4;
+            self.color[to..to + from.len()].copy_from_slice(from);
         }
-        assert_eq!(n as usize, frames.len(), "atlas.bin does not match the sprite table: run the bake");
-        let mut atlas = Atlas { w, h, color, aux, frames, first, tools: vec![Rect::default(); gem_matter::Figure::ALL.len()] };
-        atlas.stock();
-        atlas
+        Rect { x: x as u16, y: y as u16, w: p.w as u16, h: p.h as u16, ax: p.ax as i16, ay: p.ay as i16 }
     }
-
-    /// Frames are stored sprite by sprite, anim by anim, direction by direction.
-    pub fn rect(&self, s: Sprite, anim: usize, dir: usize, frame: usize) -> Rect {
-        let spec = s.spec();
-        let before: u32 = spec.anims[..anim].iter().map(|a| a.frames * spec.dirs).sum();
-        let an = &spec.anims[anim];
-        let frame = (frame as u32).min(an.frames - 1);
-        self.frames[(self.first[s as usize] + before + (dir as u32 % spec.dirs) * an.frames + frame) as usize]
-    }
-
-    /// The frame showing `t` seconds into an animation.
-    pub fn at(&self, s: Sprite, anim: usize, angle: f32, t: f32) -> Rect {
-        let an = &s.spec().anims[anim];
-        let f = (t.max(0.) * an.fps) as u32;
-        self.rect(s, anim, dir8(angle), if an.looped { f % an.frames } else { f.min(an.frames - 1) } as usize)
-    }
-}
-
-pub fn frame_count(s: &SpriteSpec) -> u32 { s.anims.iter().map(|a| a.frames * s.dirs).sum() }
-/// Index of an animation by name. Panics on a name the table does not have, which a test would catch.
-pub fn anim(s: Sprite, name: &str) -> usize {
-    s.spec().anims.iter().position(|a| a.name == name).unwrap_or_else(|| panic!("{} has no {name}", s.spec().name))
+    /// What lies about, or what somebody holds.
+    pub fn thing(&self, f: Figure) -> Rect { self.things[f as usize] }
 }

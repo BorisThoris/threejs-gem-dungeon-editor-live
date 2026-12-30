@@ -10,16 +10,12 @@ fn tools() -> impl Iterator<Item = Figure> {
 }
 
 impl Atlas {
-    pub fn weapon(&self, f: Figure) -> Rect { self.tools[f as usize] }
-
     pub(crate) fn stock(&mut self) {
         let w = self.w as usize;
         let across = w / SPACE;
-        if across == 0 { return; }
         let top = self.h as usize;
         self.h += (tools().count().div_ceil(across) * SPACE) as u32;
         self.color.resize(w * self.h as usize * 4, 0);
-        self.aux.resize(self.color.len(), 0);
         let mut parts = vec![];
         for (i, f) in tools().enumerate() {
             let (x, y) = (i % across * SPACE + 1, top + i / across * SPACE + 1);
@@ -66,7 +62,7 @@ impl Atlas {
             let cols: Vec<usize> = (0..SIDE).filter(|&px| (0..SIDE).any(|py| drawn(px, py))).collect();
             let (Some(&x0), Some(&x1), Some(&y0), Some(&y1)) = (cols.first(), cols.last(), rows.first(), rows.last()) else { continue };
             let (wide, tall) = (x1 - x0 + 1, y1 - y0 + 1);
-            self.tools[f as usize] = Rect { x: (x + x0) as u16, y: (y + y0) as u16, w: wide as u16, h: tall as u16, ax: (wide / 2) as i16, ay: (tall - 1) as i16 };
+            self.things[f as usize] = Rect { x: (x + x0) as u16, y: (y + y0) as u16, w: wide as u16, h: tall as u16, ax: (wide / 2) as i16, ay: (tall - 1) as i16 };
         }
     }
 }
@@ -79,7 +75,7 @@ mod tests {
         let a = Atlas::load();
         let mut pictures = vec![];
         for f in tools() {
-            let r = a.weapon(f);
+            let r = a.thing(f);
             assert!(r.w >= r.h, "{f:?} lies on its page, and is no higher than wide: {r:?}");
             assert!(r.w > 0 && r.h > 0 && u32::from(r.x + r.w) <= a.w && u32::from(r.y + r.h) <= a.h, "{f:?} {r:?}");
             let mut image = vec![];

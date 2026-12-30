@@ -14,22 +14,24 @@ fn cloud_tint(v: f32, rim: f32, blight: f32) -> vec3f {
     let dark = mix(tint(CLOUD_HEAVY, blight).rgb * (1.0 - 0.2 * g.clouds.z), tint(CLOUD_SHADE, blight).rgb, min(v * 3.0, 1.0));
     return mix(mix(dark, tint(CLOUD_LIT, blight).rgb, clamp((v - 0.28) / 0.55, 0.0, 1.0)) * (1.0 - 0.3 * g.clouds.z), tint(CLOUD_RIM, blight).rgb, rim);
 }
-/// Rain that hangs under a cloud far off: streaks, leaning the way the wind blows, thicker the more of it one looks through.
+/// Rain that hangs under a cloud far off: under each column that lets go of its water as much as that gives, leaning the way the wind blows,
+/// thicker the more of it one looks through.
 fn showers(way: vec3f, under: vec3f, blight: f32, dots: f32) -> vec3f {
     if (g.clouds.z <= 0.0 || way.z > 0.4) { return under; }
-    let end = min((LOFT - g.eye.z) / max(way.z, 0.02), 260.0);
     let lean = g.wind.xy * 0.09;
-    var much = 0.0;
+    var much = 0.0; var far = 40.0;
+    // Out to 260 tiles, each look a fifth further than the last. It stays by the same columns from one pixel to the next, so that each is seen to hang there.
     for (var k = 0; k < 10; k++) {
-        let far = 40.0 + (end - 40.0) * (f32(k) + dots) / 10.0;
         let p = g.eye.xyz + way * far;
+        if (p.z > LOFT) { break; }
         // What is low has been falling for longer, and the wind has had it.
-        let c = vec2i(floor((p.xy - lean * (LOFT - p.z) - g.clouds.xy) / PUFF));
-        much += textureLoad(ground, vec2i(256 + (c.x & 127), CLOUDS + (c.y & 127)), 0).r;
+        let at = (p.xy - lean * (LOFT - p.z) - g.clouds.xy) / PUFF;
+        let c = vec2i(floor(at)); let off = at - floor(at) - 0.5;
+        // A grain is round, so most comes down under its middle and none under its corners. By 2.5 it is as much in all as over the whole square.
+        much += textureLoad(ground, vec2i(256 + (c.x & 127), CLOUDS + (c.y & 127)), 0).r * max(1.0 - 4.0 * dot(off, off), 0.0) * 2.5 * far * 0.2;
+        far *= 1.206;
     }
-    let to = atan2(way.y, way.x);
-    let streak = hash(floor(vec2f(to * 160.0, way.z * 9.0 + g.horizon.w * 1.4)));
-    let thick = (1.0 - smoothstep(0.18, 0.4, way.z)) * (1.0 - exp(-much / 10.0 * max(end - 40.0, 0.0) * 0.012 * (0.55 + 0.9 * streak)));
+    let thick = (1.0 - smoothstep(0.18, 0.4, way.z)) * (1.0 - exp(-much * 0.012));
     return mix(under, tint(CLOUD_HEAVY, blight).rgb, floor(thick * 8.0 + dots) / 8.0 * 0.85);
 }
 fn tone_at(c: vec3i) -> f32 { return f32((grains_at(c) >> (u32(c.z % 7) * 4u)) & 15u); }
@@ -53,9 +55,8 @@ fn clouded(way: vec3f, under: vec3f, blight: f32, dots: f32) -> vec3f {
         let half = grains_at(cell);
         let tone = (half >> (u32(cell.z % 7) * 4u)) & 15u;
         if (tone > 0u) {
-            // A grain is a ball a little too big for its place, none quite in the middle of it, cut off where the next one begins.
-            let own = fract(dot(vec3f(cell & vec3i(127)), vec3f(0.618, 0.3247, 0.7549)));
-            let o = vec3f(cell) + 0.5 + (fract(own * vec3f(1.0, 57.0, 131.0)) - 0.5) * 0.3 - from_; let k = dot(o, way);
+            // A grain is a ball a little too big for its place, cut off where the next one begins.
+            let o = vec3f(cell) + 0.5 - from_; let k = dot(o, way);
             let d = 0.62 - (dot(o, o) - k * k);
             if (d > 0.0) {
                 at = from_ + way * (k - sqrt(d));
@@ -90,8 +91,15 @@ fn clouded(way: vec3f, under: vec3f, blight: f32, dots: f32) -> vec3f {
 /// How much of the sun gets past the clouds to a point of the land: 1 for all of it.
 fn cloud_shade(p: vec3f) -> f32 {
     let to = g.sun.xyz / max(g.sun.z, 0.2);
-    // The rim of a shadow is mixed, as the steps of light are.
-    let rim = (hash(floor(p.xy * 8.0)) - 0.5) * PUFF * 0.8;
-    let at = (p.xy + to.xy * (LOFT + PUFF - p.z) + rim - g.clouds.xy) / PUFF;
-    return select(1.0, 0.42, (grains_at(vec3i(vec2i(floor(at)), 0)) & 0x0fffffffu) != 0u);
+    let at = (p.xy + to.xy * (LOFT + PUFF - p.z) - g.clouds.xy) / PUFF - 0.5;
+    let c = vec2i(floor(at)); let f = at - floor(at);
+    let here = grains_at(vec3i(c, 0));
+    // Blue sky all round.
+    if ((here >> 28u) > 1u) { return 1.0; }
+    // A grain is round, and thin at its rim: how much cloud is over a point goes over from each column to the next.
+    var much = select(0.0, (1.0 - f.x) * (1.0 - f.y), (here << 4u) != 0u);
+    if ((grains_at(vec3i(c + vec2i(1, 0), 0)) << 4u) != 0u) { much += f.x * (1.0 - f.y); }
+    if ((grains_at(vec3i(c + vec2i(0, 1), 0)) << 4u) != 0u) { much += (1.0 - f.x) * f.y; }
+    if ((grains_at(vec3i(c + vec2i(1, 1), 0)) << 4u) != 0u) { much += f.x * f.y; }
+    return mix(1.0, 0.42, smoothstep(0.2, 0.8, much));
 }

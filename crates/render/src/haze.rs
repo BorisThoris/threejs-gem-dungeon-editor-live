@@ -58,6 +58,7 @@ impl Haze {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gem_core::smoke::{HANGS, KINDS, only_air};
 
     #[test]
     fn smoke_goes_up_and_comes_down_and_never_looks_like_a_wall() {
@@ -91,10 +92,25 @@ mod tests {
         let (air, common) = (include_str!("shaders/air.wgsl"), include_str!("shaders/common.wgsl"));
         let said = |text: &str, from: &str| -> Vec<f32> { text.split_once(from).expect(from).1.split_once(';').unwrap().0.trim_end_matches(')').split(',').map(|v| v.trim().parse().unwrap()).collect() };
         for (k, v) in said(air, "GAS_TAKES: vec4f = vec4f(").iter().enumerate() { assert!((v - TAKES * airs(k + 1).hides).abs() < 1e-4, "{}: {v}", airs(k + 1).name); }
+        for (k, v) in said(air, "GAS_SPREADS: vec4f = vec4f(").iter().enumerate() { assert_eq!(*v, airs(k + 1).spreads, "{}", airs(k + 1).name); }
+        for (says, k) in [("SMOKE_SPREADS: f32 = ", 0), ("DUST_SPREADS: f32 = ", DUST)] { assert_eq!(said(air, says)[0], airs(k).spreads, "{says}"); }
         assert!((said(air, "GAS_DUST: f32 = ")[0] - TAKES * airs(DUST).hides).abs() < 1e-4);
         assert!((said(common, "const TAKES: f32 = ")[0] - TAKES * airs(0).hides).abs() < 1e-4);
         let says = format!("return {MIST:?} * g.fall.z * exp(-{:?} * max(z - on - {MIST_DEEP:?}, 0.0) - {:?} * max(on - g.zenith.w, 0.0));", MIST_THINS.0, MIST_THINS.1);
         assert!(common.contains(&says), "{says}");
+    }
+
+    /// Whether what hangs there is a solid in small pieces. What runs is a vapour, and so is what is nothing but air.
+    fn grainy(k: usize) -> bool { let s = HANGS[k]; s.row().flow.is_none() && !only_air(s) }
+    /// Nobody needs a colour to tell dust from bad air: the one is specks, the other none.
+    #[test]
+    fn what_hangs_there_in_grains_is_seen_as_specks_and_vapour_is_not() {
+        let air = include_str!("shaders/air.wgsl");
+        let said = |from: &str| -> Vec<f32> { air.split_once(from).expect(from).1.split_once(';').unwrap().0.trim_end_matches(')').split(',').map(|v| v.trim().parse().unwrap()).collect() };
+        let all = [said("const SMOKE_GRAINS: f32 = "), said("const GAS_GRAINS: vec4f = vec4f("), said("const DUST_GRAINS: f32 = ")].concat();
+        assert_eq!(all.len(), KINDS);
+        for (k, v) in all.iter().enumerate() { assert_eq!(*v > 0., grainy(k), "{}", airs(k).name); }
+        assert!((0..KINDS).any(grainy) && !(0..KINDS).all(grainy));
     }
 
     #[test]

@@ -460,7 +460,8 @@ impl Gpu {
         let surfaces = [flat(true), flat(false), wall(true), wall(false)];
         let globals = d.create_buffer(&BufferDescriptor { label: Some("globals"), size: size_of::<Globals>() as u64, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST, mapped_at_creation: false });
         let blank = view(&image(d, &queue, "blank", 1, 1, TextureFormat::Rgba8Unorm, &[0; 4]));
-        let pages = [view(&image(d, &queue, "atlas colour", atlas.w, atlas.h, TextureFormat::Rgba8UnormSrgb, &atlas.color)), view(&image(d, &queue, "atlas aux", atlas.w, atlas.h, TextureFormat::Rgba8Unorm, &atlas.aux))];
+        // Nothing on it has a shape for the light to fall on.
+        let pages = [view(&image(d, &queue, "atlas colour", atlas.w, atlas.h, TextureFormat::Rgba8UnormSrgb, &atlas.color)), blank.clone()];
         let sheet = view(&image(d, &queue, "ui sheet", sheet.0, sheet.1, TextureFormat::Rgba8Unorm, sheet.2));
         let map_tex = image(d, &queue, "ui map", 1, 1, TextureFormat::Rgba8Unorm, &[0; 4]);
         let map = (view(&map_tex), (1, 1));
@@ -539,6 +540,12 @@ impl Gpu {
             self.common = common(&self.device, &self.shared, &self.globals, &self.atlas, &self.ground, &self.sheet, &self.map.0, &self.samplers, &self.surfaces);
         }
         send(&self.queue, &self.map_tex, w, h, rgba);
+    }
+
+    /// Puts a picture that was taken later in its place on the page of them.
+    pub fn picture(&self, x: u32, y: u32, p: &gem_art::Picture) {
+        let to = TexelCopyTextureInfo { origin: Origin3d { x, y, z: 0 }, ..self.atlas[0].texture().as_image_copy() };
+        self.queue.write_texture(to, &p.rgba, TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(p.w * 4), rows_per_image: None }, Extent3d { width: p.w, height: p.h, depth_or_array_layers: 1 });
     }
 
     /// Forgets the last scene: whatever is sent only when it changes would else stay for the next one. All fields are named here,

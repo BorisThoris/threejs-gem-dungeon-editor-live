@@ -12,7 +12,7 @@
 //!
 //!     capture list            (every room, biome, creature and thing there is a name for)
 //!     capture check --from CHECKOUT      (are its shaders right? no graphics card)
-//!     ... --from CHECKOUT     (its shaders and pictures instead of the ones built in: needs `--features look`)
+//!     ... --from CHECKOUT     (its shaders instead of the ones built in: needs `--features look`)
 //!     capture scenes <folder> --script FILE [--only WORD]     (many scenes on one device, each as if it were alone: `capture/scenes.rs`; `scripts/eyes.mjs` runs it)
 //!     capture names                                           (every creature, stuff and room there is, for scripts)
 //!     capture film  <out.mp4> --tape FILE [--from S] [--seconds S]      (a run that was recorded: see `gem_core::tape`)
@@ -42,7 +42,7 @@ struct Args(Vec<String>);
 impl Args {
     fn get(&self, k: &str) -> Option<&str> { self.0.iter().position(|a| a == k).and_then(|i| self.0.get(i + 1)).map(|s| s.as_str()) }
     fn num(&self, k: &str, or: f32) -> f32 { self.get(k).and_then(|s| s.parse().ok()).unwrap_or(or) }
-    /// Whose shaders and pictures. A film's `--from` is a time, and that is a number.
+    /// Whose shaders. A film's `--from` is a time, and that is a number.
     fn checkout(&self) -> Option<&str> { self.get("--from").filter(|f| f.parse::<f32>().is_err()) }
     fn has(&self, k: &str) -> bool { self.0.iter().any(|a| a == k) }
     fn size(&self) -> (u32, u32) { self.get("--size").unwrap_or("1920x1080").split_once('x').map(|(w, h)| (w.parse().unwrap(), h.parse().unwrap())).unwrap() }
@@ -59,7 +59,7 @@ fn told(w: &World) {
 
 /// The game as these words ask for it, before anything has been drawn.
 fn opened(a: &Args) -> Game {
-    let mut game = Game::new(&look::atlas(a.checkout().map(std::path::Path::new)), a.get("--data").map_or(Store::Nowhere, |d| { std::fs::create_dir_all(d).unwrap(); Store::Folder(d.into()) }));
+    let mut game = Game::new(&gem_art::Atlas::load(), a.get("--data").map_or(Store::Nowhere, |d| { std::fs::create_dir_all(d).unwrap(); Store::Folder(d.into()) }));
     game.settings.shake = !a.has("--steady");
     if a.has("--no-music") { game.settings.music = 0.; }
     game.settings.quality = a.num("--quality", 0.) as u32;
@@ -105,8 +105,7 @@ impl Studio {
         // Dozen, the only way to the card from inside WSL, does not claim to be all of Vulkan.
         if cfg!(target_os = "linux") { d.flags |= wgpu::InstanceFlags::ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER; }
         let (w, h, px) = Ui::sheet();
-        let from = a.checkout().map(std::path::Path::new);
-        let gfx = pollster::block_on(Renderer::with_atlas(&wgpu::Instance::new(d.with_env()), None, size.0, size.1, (w, h, &px), look::atlas(from))).expect("a renderer");
+        let gfx = pollster::block_on(Renderer::with_atlas(&wgpu::Instance::new(d.with_env()), None, size.0, size.1, (w, h, &px), gem_art::Atlas::load())).expect("a renderer");
         // Never film on a software renderer.
         assert!(gfx.info().contains("NVIDIA") || a.has("--any-gpu"), "not the graphics card: {}", gfx.info());
         let mut game = opened(a);

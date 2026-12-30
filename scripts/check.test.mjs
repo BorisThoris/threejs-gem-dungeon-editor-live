@@ -124,7 +124,6 @@ test('the prefix goes before cargo and nothing else', () => {
 const real = world();
 test('this repository: its edges are found', { skip: !real.crates.length && 'no cargo here' }, () => {
   const names = (f) => choose([f], real).steps.map((s) => s.name);
-  assert.ok(names('assets/color.png').some((n) => n.startsWith('clippy') && n.includes('gem_art') && n.includes('gem_ui')), 'pictures are read by two crates');
   assert.ok(names('crates/render/src/shaders/ui.wgsl').includes('tests, gem_dungeon gem_render'));
   assert.ok(names('crates/ui/examples/shared/stage.rs').some((n) => n.startsWith('tests, ') && n.includes('gem_ui')));
   assert.ok(names('build/icon.ico').some((n) => n === 'clippy, gem_dungeon'));
