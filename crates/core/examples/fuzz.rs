@@ -139,7 +139,7 @@ impl Play {
                 let aim = self.aim(-0.5 + 0.3 * (self.w.time * 1.7).sin());
                 match self.bench.act(&mut self.w, &aim) {
                     Done::Go(at) => { let rows = self.w.trial(); (self.w, self.place) = (World::lab_at(self.seed, at), at); self.w.lab_rows(rows); }
-                    Done::Keep(_) => self.kept = Some(self.line()?),
+                    Done::Keep(_) => if self.w.lab_stands(self.seed, self.place) { self.kept = Some(self.line()?) },
                     Done::Bring(_) => if let Some(t) = &self.kept { let Some((w, s, p)) = World::lab_read(t) else { return Err(format!("a line that was kept cannot be brought back: {t}")) }; (self.w, self.seed, self.place) = (w, s, p); },
                     Done::Load(l) => { let rows = self.w.trial(); (self.w, self.place) = (World::lab(self.seed), Place::Own); self.w.lab_rows(rows); self.w.lab_do(|w| w.lab_load(l)); }
                     _ => {}
@@ -424,7 +424,7 @@ fn play_recording(from: &Start, mut tape: Option<&mut Vec<Op>>, watch: Watch, mu
         seen.secs = p.w.stats.seconds;
         if watch.marks { seen.marks.push((at, check::sums(&p.w))); }
         // Whoever beat the Crown there and went on is on a floor that is no place of the lab.
-        if p.lab && p.w.phase == Phase::Play && p.w.cycle == cycle { p.line()?; }
+        if p.lab && p.w.phase == Phase::Play && p.w.cycle == cycle && p.w.lab_stands(p.seed, p.place) { p.line()?; }
         Ok(())
     });
     seen.steps = at;

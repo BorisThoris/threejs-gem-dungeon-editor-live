@@ -13,7 +13,7 @@ use crate::map::*;
 use crate::nav;
 use crate::rng::Rng;
 use crate::state::*;
-use crate::tuning::{DT, ether::CRUMBS, shards::*, snow::LANDS, tossing::{STAR_FLIGHT, STAR_HARM, STAR_HIT_MIN}};
+use crate::tuning::{DT, ether::{CRUMBS, GRAINS_MAX}, shards::*, snow::LANDS, tossing::{STAR_FLIGHT, STAR_HARM, STAR_HIT_MIN}};
 use crate::wounds::Strike;
 use gem_matter::arms::Force;
 use gem_matter::breaks::Breaks;
@@ -847,6 +847,12 @@ impl World {
                 body.put(p, i, crate::ether::Skin { stuff, rgb, held: true, heat: 0, glow: 0, frail: 0, worth: 0. });
             }
             let v = V(d.between(-0.15, 0.15), d.between(-0.15, 0.15), -0.5);
+            // A wide blast lets go of every beam in a room at once. What is more than there may be of pieces comes down as loose grains.
+            // No wood goes missing while there is room for them, and on a floor that is full of those too dust makes room, as it always does.
+            if self.pieces_crowd(&[], 1) {
+                if group.len() <= GRAINS_MAX.saturating_sub(self.grains.len()) { self.roof_chips(&mut body, p, &parts, &group, v); } else { self.crumbs(&mut body, p, &parts, &group, v, 1.); }
+                continue;
+            }
             let spin = V(d.between(-0.9, 0.9), d.between(-0.9, 0.9), d.between(-0.4, 0.4));
             self.cast_body(f, body, parts.to_vec(), R::ID, &group, v, spin, 0);
         }
