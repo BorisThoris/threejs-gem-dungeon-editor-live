@@ -166,22 +166,30 @@ fn the_alarm_holds_still() {
     assert!(w.alarm > 3.);
 }
 
-/// The alarm holds still, the clock does not. Nobody waits for ever.
+/// What walks through walls does not come in either, from the corner of the room or from its door. A leaf is no more to it than to anybody
+/// who hunts, so it takes planks. The player never turns to it.
 #[test]
-fn what_comes_in_the_end_comes_in() {
-    let (mut w, _) = held(1).remove(0);
-    let mut came = None;
-    for k in 0..60 * 60 * 11 {
-        step(&mut w, Input::default());
-        w.events.clear();
-        let Some(m) = w.mobs.iter().find(|m| m.kind == MobKind::Reaper) else { continue };
-        came.get_or_insert(k);
-        // It reaches through a wall as well as it walks through one: whoever is touched is not safe, wherever it stands.
-        if (m.x - w.player.x).hypot(m.y - w.player.y) >= REAPER_TOUCH { continue; }
-        assert!(!w.haven.holds && w.haven.level == 0., "it is over as soon as somebody is in it: {:?}", w.haven);
-        return;
+fn what_comes_through_the_wall_is_kept_out() {
+    for (w, r) in held(4) {
+        let of = &w.floor.rooms[r];
+        for (x, y) in [((of.x as f32 - 3.).max(1.5), (of.y as f32 - 3.).max(1.5)), outside(&w, door(&w, r), 2.5)] {
+            let mut w = w.clone();
+            for i in 0..w.floor.doors.len() { if w.floor.doors[i].room == r { w.lab_bar(i, true, 0.); } }
+            wakes(&mut w, MobKind::Reaper, x, y, Mode::Chase);
+            let mut near = f32::MAX;
+            for k in 0..60 * 60 {
+                let m = &w.mobs[0];
+                near = near.min((w.player.y - m.y).hypot(w.player.x - m.x));
+                let away = (w.player.y - m.y).atan2(w.player.x - m.x);
+                step(&mut w, Input { aim: Some(away), ..Default::default() });
+                let at = (w.mobs[0].x, w.mobs[0].y, w.mobs[0].mode);
+                assert!(w.haven.holds && !w.in_haven(at.0, at.1), "seed {} from {x},{y} after {} s: {:?}, it is at {at:?}", w.seed, k / 60, w.haven);
+                assert!(!w.events.iter().any(|e| e.kind == Ev::ReaperStrikes), "seed {}: it struck", w.seed);
+                w.events.clear();
+            }
+            println!("seed {} from {x},{y}: it came as near as {near}", w.seed);
+        }
     }
-    panic!("came at {came:?} and never got there: {:?}, player {:?}, {:?}", w.haven, (w.player.x, w.player.y, w.time, w.phase), w.mobs.iter().map(|m| (m.kind, m.mode, m.x, m.y, m.v, m.gone)).collect::<Vec<_>>());
 }
 
 /// What lies in heaps is only floor, and what runs is not.

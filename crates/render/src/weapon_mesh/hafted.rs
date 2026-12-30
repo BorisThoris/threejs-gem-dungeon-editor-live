@@ -154,7 +154,8 @@ pub(super) fn draw(out: &mut Vec<Vertex>, f: Figure, parts: &[Part], share: f32,
     let clean = [tint[0], tint[1], tint[2], 1. - (1. - share) * 2.];
     let mut draw = |mesh: &[Vertex], part: Part, origin: V| {
         let at = part.at - part.turn.go(origin);
-        out.extend(mesh.iter().map(|&v| grip::set(v, at, part.turn, if v.color[3] > 0.6 { clean } else { [1.; 4] })));
+        let put = grip::Put::new(at, part.turn);
+        out.extend(mesh.iter().map(|&v| put.on(v, if v.color[3] > 0.6 { clean } else { [1.; 4] })));
     };
     draw(model.meshes, shaft, V(0., 0., model.butt));
     if f == Figure::ArmFlail {

@@ -35,8 +35,8 @@ impl Haven {
     pub fn wavers(&self) -> bool { self.holds && !self.asks.all() }
 }
 
-/// Means harm, awake or not. People do not, and a Reaper that has sat down has not come for anybody.
-fn foe(m: &Mob) -> bool { !m.gone && m.mode != Mode::Dead && (m.kind == MobKind::Sentry || m.kind == MobKind::Reaper && m.mode != Mode::Kneel || m.fightable() && !crate::folk::is(m.kind) && !crate::appetite::small(m.kind)) }
+/// Means harm, awake or not. People do not.
+fn foe(m: &Mob) -> bool { !m.gone && m.mode != Mode::Dead && (matches!(m.kind, MobKind::Sentry | MobKind::Reaper) || m.fightable() && !crate::folk::is(m.kind) && !crate::appetite::small(m.kind)) }
 /// Is after somebody now.
 fn hunts(m: &Mob) -> bool { foe(m) && matches!(m.mode, Mode::Chase | Mode::Windup | Mode::Attack) }
 
@@ -46,7 +46,7 @@ impl World {
         let stone = self.warded(room);
         Asks { shut: stone || self.room_leaks(room).is_none(), lit: stone || self.room_lit(room), dry: stone || self.room_dry(room), empty: self.room_empty(room) }
     }
-    fn room_empty(&self, room: usize) -> bool { !self.mobs.iter().any(|m| foe(m) && (self.in_or_at(room, m.x, m.y) || m.kind == MobKind::Reaper && self.in_walls(room, m.x, m.y))) }
+    fn room_empty(&self, room: usize) -> bool { !self.mobs.iter().any(|m| foe(m) && self.in_or_at(room, m.x, m.y)) }
     /// A Ward Stone lies in it, and answers for all that is not somebody.
     fn warded(&self, room: usize) -> bool { self.sim.wards.iter().any(|w| w.0 == room) }
     /// The Warden goes by.
@@ -54,11 +54,6 @@ impl World {
     fn in_or_at(&self, room: usize, x: f32, y: f32) -> bool {
         let i = self.floor.idx(x, y);
         self.floor.room_at[i] == room as i16 || usize::try_from(self.floor.door_at[i]).is_ok_and(|d| self.floor.doors[d].room == room)
-    }
-    /// In a room or in the rock around it, which is no way off for what walks through rock.
-    fn in_walls(&self, room: usize, x: f32, y: f32) -> bool {
-        let (r, near) = (&self.floor.rooms[room], crate::tuning::REAPER_TOUCH);
-        x > r.x as f32 - near && x < (r.x + r.w) as f32 + near && y > r.y as f32 - near && y < (r.y + r.h) as f32 + near
     }
     /// In the haven there is, if there is one.
     pub fn in_haven(&self, x: f32, y: f32) -> bool { self.havens().any(|h| h.holds && self.in_or_at(h.room as usize, x, y)) }
@@ -138,7 +133,7 @@ impl World {
             self.sim.dirty = true;
             self.emit(if h.holds { Ev::HavenHolds } else { Ev::HavenGoes }, x, y, 0.);
             // Above, nothing comes.
-            if h.holds && !self.is_above() && !std::mem::replace(&mut self.haven.told, true) { self.say("You are safe in here while the door is shut and the fire burns. Stay too long, and something will come for you."); }
+            if h.holds && !self.is_above() && !std::mem::replace(&mut self.haven.told, true) { self.say("You are safe in here while the door is shut and the fire burns. Stay too long on a floor, and something comes up behind you: turn round and look at it."); }
             if !h.holds && !h.asks.empty && h.room == here { self.say("You are not alone in here any more."); }
         }
         if h.wavers() && !was.wavers() && h.room == here {
@@ -150,10 +145,10 @@ impl World {
             else { self.say("The floor is wet. You will not be safe here for long."); }
         }
     }
-    /// Whoever hunts does not get over the sill of a haven. Only the Reaper does.
+    /// Whoever hunts does not get over the sill of a haven.
     pub(crate) fn haven_turns(&self, mobs: &mut [Mob]) {
         if !self.havens().any(|h| h.holds) { return; }
-        for m in mobs.iter_mut().filter(|m| foe(m) && m.kind != MobKind::Reaper) {
+        for m in mobs.iter_mut().filter(|m| foe(m)) {
             if self.in_haven(m.x, m.y) && !self.in_haven(m.px, m.py) { (m.x, m.y) = (m.px, m.py); m.room = self.floor.room_of(m.x, m.y); }
         }
     }

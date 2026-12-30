@@ -664,6 +664,15 @@ pub(super) fn spots(side: usize) -> &'static [Spot] {
     })
 }
 
+/// For every place in that list, the first place that has the same vertex.
+pub(super) fn first_corners(side: usize) -> &'static [u32] {
+    static FIRST: [OnceLock<Vec<u32>>; 2] = [const { OnceLock::new() }; 2];
+    FIRST[side].get_or_init(|| {
+        let mut seen = vec![u32::MAX; hand().skin.at.len()];
+        corners(side).enumerate().map(|(i, k)| { let first = &mut seen[k as usize]; if *first == u32::MAX { *first = i as u32; } *first }).collect()
+    })
+}
+
 /// The four corners of a face, on the sheet of the finger that has most of it.
 fn on_sheet(face: &[usize; 4], side: usize) -> [Spot; 4] {
     let hand = hand();
@@ -690,12 +699,14 @@ fn on_sheet(face: &[usize; 4], side: usize) -> [Spot; 4] {
 
 /// Where a place lies on the open right hand, in tiles in the frame of the grip. It is nowhere if that is on the arm.
 pub(super) fn rest(at: Spot, side: usize) -> Option<V> {
+    // Each in the order of how far along they are, and those that are as far in the order of the skin.
     static SHEET: OnceLock<[Vec<(Spot, V)>; THUMB + 2]> = OnceLock::new();
     let sheets = SHEET.get_or_init(|| {
         let mut sheets = [const { vec![] }; THUMB + 2];
         for f in &hand().skin.faces {
             for (s, &i) in on_sheet(f, 1).iter().zip(f) { sheets[s.on_digit().map_or(0, |(n, _)| n + 1)].push((*s, hand().open[i])); }
         }
+        for s in &mut sheets { s.sort_by(|a, b| a.0.along.total_cmp(&b.0.along)); }
         sheets
     });
     let digit = at.on_digit();
@@ -703,7 +714,18 @@ pub(super) fn rest(at: Spot, side: usize) -> Option<V> {
     let round = if side == 0 { -at.round } else { at.round };
     // What is nearest on that sheet, with the hand twice as long as it is far round, and the fingers too.
     let far = |s: &Spot| { let by = s.round - round; ((s.along - at.along) * 2.).hypot(by - by.round()) };
-    sheets[digit.map_or(0, |(n, _)| n + 1)].iter().min_by(|a, b| far(&a.0).total_cmp(&far(&b.0))).map(|(_, at)| *at)
+    let sheet = &sheets[digit.map_or(0, |(n, _)| n + 1)];
+    let from = sheet.partition_point(|s| s.0.along < at.along);
+    // Both ways from there, until the way along is by itself longer than the best.
+    let mut best = (f32::INFINITY, None);
+    let mut nearer = |(s, to): &(Spot, V)| {
+        if (s.along - at.along).abs() * 2. > best.0 { return false; }
+        if far(s) < best.0 { best = (far(s), Some(*to)); }
+        true
+    };
+    for s in &sheet[from..] { if !nearer(s) { break; } }
+    for s in sheet[..from].iter().rev() { if !nearer(s) { break; } }
+    best.1
 }
 
 /// For each of those the finger it is on, counted from 1 with the thumb at last, and whether it is past the last joint.
@@ -807,5 +829,21 @@ mod tests {
         }
         assert!(rest(Spot::BACK, 1).unwrap().1 > rest(Spot::PALM, 1).unwrap().1 + 0.03);
         assert!(rest(Spot { along: 1.4, round: 0. }, 1).is_none());
+    }
+
+    #[test]
+    fn whatever_is_bent_once_for_six_triangles_is_the_same_vertex_in_all_of_them() {
+        for side in 0..2 {
+            let first = first_corners(side);
+            for open in [false, true] {
+                let all = vertices(Shape::Sword, side, open, 0.034);
+                assert_eq!(first.len(), all.len());
+                for (i, &k) in first.iter().enumerate() {
+                    let (a, b) = (&all[i], &all[k as usize]);
+                    assert!(k as usize <= i && (a.at, a.normal, a.local, a.color) == (b.at, b.normal, b.local, b.color));
+                }
+            }
+            assert!(first.iter().enumerate().filter(|(i, k)| *i == **k as usize).count() * 4 < first.len());
+        }
     }
 }

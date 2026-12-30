@@ -332,7 +332,8 @@ impl Arm {
             v.color = rim[i % wide].color;
             v
         };
-        self.weave(out, form.skin.len(), wide, grown, |_| [1.; 4]);
+        let grown: Vec<Vertex> = (0..form.skin.len() * wide).map(grown).collect();
+        self.weave(out, form.skin.len(), wide, |i| grown[i], |_| [1.; 4]);
         let cloth: Vec<Vertex> = self.sheet(&form.sleeve, false).into_iter().zip(&form.tone)
             .map(|(v, &tone)| put(Vertex { color: [tone, tone, tone, 1.], ..v })).collect();
         let columns = form.sleeve[0].at.len();
@@ -389,7 +390,8 @@ pub(super) fn draw(out: &mut Vec<Vertex>, hand: usize, side: usize, joints: [V; 
     let back = |p: V| V(p.dot(b.cross(c)), p.dot(c.cross(a)), p.dot(a.cross(b))) * whole;
     let at: Vec<V> = rim.iter().map(|v| back(vector(v.at) - eye)).collect();
     let arm = Arm::new(&at, turn, joints, side, radius);
-    arm.draw(out, &rim, colors, |v| super::grip::set(v, eye, fit, [1.; 4]));
+    let put = super::grip::Put::new(eye, fit);
+    arm.draw(out, &rim, colors, |v| put.on(v, [1.; 4]));
     arm
 }
 

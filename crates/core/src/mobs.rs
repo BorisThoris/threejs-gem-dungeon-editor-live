@@ -862,20 +862,37 @@ impl World {
         }
     }
 
-    /// No walls, no doors, no patience. Slower than a sprint and nothing stops it.
-    /// `v` is how long it has been out, and that does not start again when it has struck.
+    /// It goes through walls, slower than a walk, and only behind somebody's back. Whoever looks at it drives it off, and whoever has looked
+    /// long enough is rid of it. `v` is how long it has been looked at.
     fn reaper(&mut self, m: &mut Mob) {
-        m.v += DT;
+        if m.gone { return; }
+        // Older saves can have one that has been out for minutes, and nothing in it says that nobody looked.
+        if m.v >= REAPER_BEARS { m.v = 0.; }
         let (d, dir) = self.to_player(m);
         m.h = 0.3 + (self.time * 2.).sine() * 0.1;
-        if m.mode == Mode::Idle { if m.t > 2. { m.set(Mode::Chase); } return; }
+        let open = self.floor.flags[self.floor.idx(m.x, m.y)] & SOLID == 0;
+        let shy = self.anybody(|p| self.reaper_met(m, p));
+        if shy {
+            m.v += DT;
+            if m.mode != Mode::Away { m.v += REAPER_FLINCHES; m.set(Mode::Away); self.emit(Ev::ReaperComes, m.x, m.y, 0.); }
+            if m.v >= REAPER_BEARS { m.gone = true; return; }
+        } else if m.t > if m.mode == Mode::Away { REAPER_WAITS } else { 2. } && m.mode != Mode::Chase { m.set(Mode::Chase); }
+        if m.mode == Mode::Idle { return; }
         let back = m.mode == Mode::Away;
-        if back && m.t > 3. { m.set(Mode::Chase); }
         if !back { m.face = dir; }
-        let s = if back { -1.5 } else { reaper_speed(m.v) };
-        m.x = (m.x + dir.cosine() * s * DT).clamp(0.5, self.floor.w as f32 - 0.5);
-        m.y = (m.y + dir.sine() * s * DT).clamp(0.5, self.floor.h as f32 - 0.5);
-        if !back && d < REAPER_TOUCH { self.emit(Ev::ReaperStrikes, m.x, m.y, 0.); self.struck("the thing that comes when you stay", m.x, m.y, crate::wounds::Strike::SCYTHE); m.set(Mode::Away); }
+        let s = if back { -REAPER_BACKS } else { REAPER_SPEED };
+        let (x, y) = (m.x + dir.cosine() * s * DT, m.y + dir.sine() * s * DT);
+        (m.x, m.y) = (x.clamp(0.5, self.floor.w as f32 - 0.5), y.clamp(0.5, self.floor.h as f32 - 0.5));
+        // Never out of a wall, nor from the level above or below: there nobody could have seen it.
+        if !back && open && d < REAPER_TOUCH && self.mob_above(m).abs() < crate::tuning::falls::REACH_UP { self.emit(Ev::ReaperStrikes, m.x, m.y, 0.); self.struck("the thing behind you", m.x, m.y, crate::wounds::Strike::SCYTHE); m.set(Mode::Away); }
+    }
+    /// Whether somebody has it before their eyes. Close by it is felt through a wall as well.
+    fn reaper_met(&self, m: &Mob, p: &Player) -> bool {
+        if p.lives <= 0 { return false; }
+        let (dx, dy) = (m.x - p.x, m.y - p.y);
+        let d = dx.hypotenuse(dy);
+        d < REAPER_SEEN && angle_gap(dy.arctangent2(dx), p.face) < crate::tuning::fair::SEEN
+            && (d < REAPER_FELT || nav::sees(&self.floor, (p.x, p.y, p.z + p.eyes()), (m.x, m.y, m.z + m.h + 1.2), false))
     }
 
     // ------------------------------------------------------------ being hurt

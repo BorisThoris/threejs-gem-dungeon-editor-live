@@ -532,7 +532,7 @@ impl Sleeve {
         let grip = if rest < 1. && hold.seat(side).is_some() { toward_elbow(palm.turn, root, elbow, hem_at).blend(grip, rest) } else { grip };
         let slant = Slant::new(hem_at, if !hold.fixed_contact() { grip.back(elbow - root) } else { V(-1., hem_at.1, hem_at.2) }, palm_side);
         let bent = Wrist::new(hem_at, slant.turn.back(grip.back(elbow - root)));
-        let turn = fit(grip);
+        let put = Put::new(from, fit(grip));
         let draw = |mut v: Vertex| {
             let at = refit(vector(v.at));
             v.at = array(at);
@@ -544,7 +544,7 @@ impl Sleeve {
             }
             v.at = array(slant.lay(to, share));
             v.normal = array(slant.lay(normal, share).norm());
-            set(v, from, turn, skin)
+            put.on(v, skin)
         };
         let contact = root + palm.turn.go(gem_matter::hands::STRING_HOOK);
         let t = if matches!(hold, Hold::Nock) {
@@ -555,17 +555,26 @@ impl Sleeve {
             normal: array(vector(base.normal).lerp(vector(other.normal), weight).norm()),
             ..base
         };
+        // Six triangles meet in a vertex of the glove. It is bent for the first of them, and the others take it from there.
+        let corners = super::glove::first_corners(side);
+        let mut lays = |of: &dyn Fn(usize) -> Vertex| for i in 0..hand.len() {
+            let first = corners[i] as usize;
+            let v = if first < i { out[hand_at + first] } else { draw(of(i)) };
+            out.push(v);
+        };
         if hook + pinch > 0. {
             let [hooked, pinched] = hold.others().map(|other| other.hand(side, false));
-            out.extend(hand.iter().zip(hooked).zip(pinched).map(|((&brace, hook_mesh), pinch_mesh)| {
+            lays(&|i| {
+                let (brace, hook_mesh, pinch_mesh) = (hand[i], &hooked[i], &pinched[i]);
                 let at = vector(brace.at) * rest + vector(hook_mesh.at) * hook + vector(pinch_mesh.at) * pinch;
                 let normal = vector(brace.normal) * rest + vector(hook_mesh.normal) * hook + vector(pinch_mesh.normal) * pinch;
-                draw(Vertex { at: array(at), normal: array(normal.norm()), ..brace })
-            }));
+                Vertex { at: array(at), normal: array(normal.norm()), ..brace }
+            });
         } else if t > 0. {
-            out.extend(hand.iter().zip(hold.hand(side, true)).map(|(&closed, open)| draw(blend(closed, open, t))));
+            let opened = hold.hand(side, true);
+            lays(&|i| blend(hand[i], &opened[i], t));
         } else {
-            out.extend(hand.iter().copied().map(draw));
+            lays(&|i| hand[i]);
         }
         say(&mut out[hand_at..], of);
         let sleeve_of = |part: usize| { let [r, g, b, gloss] = self.colors[part]; [r, g, b, lying(self.stuffs[part].lies() as u8 as f32, gloss)] };
@@ -586,7 +595,8 @@ impl Sleeve {
             if let Some(bracer) = &self.bracer {
                 scratch.clear();
                 bracer.draw(scratch, &arm.rings());
-                out.extend(scratch.iter().map(|v| set(*v, origin(V::default()), fit(R::ID), [1.; 4])));
+                let put = Put::new(origin(V::default()), fit(R::ID));
+                out.extend(scratch.iter().map(|v| put.on(*v, [1.; 4])));
             }
             return true;
         }
@@ -624,10 +634,9 @@ impl Sleeve {
             let [r, g, b, gloss] = sleeve_of(part);
             [r * shade, g * shade, b * shade, gloss]
         });
-        let turn = fit(R::ID);
-        let from = origin(V::default());
+        let put = Put::new(origin(V::default()), fit(R::ID));
         let tube_at = out.len();
-        out.extend(scratch.iter().map(|v| set(*v, from, turn, [1.; 4])));
+        out.extend(scratch.iter().map(|v| put.on(*v, [1.; 4])));
         // The seam runs along the side of the hand, a quarter of a turn from its back.
         let round = |j: usize| { let (s, c) = (TAU * j as f32 / SIDES as f32).sin_cos(); (-palm_side * c).atan2(-palm_side * s) / TAU };
         self.marks.lay(usize::MAX - side, out, tube_at, looks, |v| {
@@ -645,7 +654,7 @@ impl Sleeve {
             }).collect();
             scratch.clear();
             bracer.draw(scratch, &rings);
-            out.extend(scratch.iter().map(|v| set(*v, from, turn, [1.; 4])));
+            out.extend(scratch.iter().map(|v| put.on(*v, [1.; 4])));
         }
         true
     }
@@ -653,15 +662,24 @@ impl Sleeve {
 
 pub(crate) struct HoldAt { pub hold: Hold, pub grip: gem_matter::moves::Grip, pub side: usize, pub open: f32 }
 
-pub(super) fn set(mut v: Vertex, at: V, turn: R, finish: Finish) -> Vertex {
-    let R(a, b, c) = turn;
-    let x = b.cross(c);
-    let sign = if a.dot(x) < 0. { -1. } else { 1. };
-    let V(nx, ny, nz) = vector(v.normal);
-    v.normal = array((x * nx + c.cross(a) * ny + a.cross(b) * nz).norm() * sign);
-    v.at = array(at + turn.go(vector(v.at)));
-    for (v, k) in v.color.iter_mut().zip(finish) { *v *= k; }
-    v
+pub(super) fn set(v: Vertex, at: V, turn: R, finish: Finish) -> Vertex { Put::new(at, turn).on(v, finish) }
+
+/// Where a mesh is put, with what its normals need for it worked out once for all of them.
+pub(super) struct Put { at: V, turn: R, normals: R, sign: f32 }
+
+impl Put {
+    pub(super) fn new(at: V, turn: R) -> Put {
+        let R(a, b, c) = turn;
+        let x = b.cross(c);
+        Put { at, turn, normals: R(x, c.cross(a), a.cross(b)), sign: if a.dot(x) < 0. { -1. } else { 1. } }
+    }
+    #[inline]
+    pub(super) fn on(&self, mut v: Vertex, finish: Finish) -> Vertex {
+        v.normal = array(self.normals.go(vector(v.normal)).norm() * self.sign);
+        v.at = array(self.at + self.turn.go(vector(v.at)));
+        for (v, k) in v.color.iter_mut().zip(finish) { *v *= k; }
+        v
+    }
 }
 
 #[cfg(test)]

@@ -29,7 +29,7 @@ impl Placed<'_> {
 
     fn delver_grains(&self, from: V, to: V, height: f32, radius: f32) -> impl Iterator<Item = Bounds> + '_ {
         let lane = lane(from, to, height, radius);
-        self.grains.near(lane).filter_map(|(i, _)| self.grain(i)).filter_map(move |mut grain| {
+        self.grains.near(lane).filter_map(|(i, b)| self.grain(i, b)).filter_map(move |mut grain| {
             if !lane.overlaps(grain) { return None; }
             (grain.low.2, grain.high.2) = (-1., 1.);
             Some(grain)

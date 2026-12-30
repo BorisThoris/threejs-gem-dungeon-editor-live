@@ -114,6 +114,20 @@ impl WallProbes {
         Self { by }
     }
 
+    /// The parts of the room that any probe of this bone can meet between the two places.
+    fn beside<'a>(&self, k: usize, room: &Room<'a>, base: V, from: Limb, to: Limb) -> Option<Vec<crate::wall_pose::Placed<'a>>> {
+        let (mut low, mut high) = (V(f32::MAX, f32::MAX, f32::MAX), V(f32::MIN, f32::MIN, f32::MIN));
+        for &(q, r) in &self.by[k] {
+            let at = to.put(q);
+            let r = r + (at - from.put(q)).len();
+            let at = at + base;
+            low = V(low.0.smaller(at.0 - r), low.1.smaller(at.1 - r), low.2.smaller(at.2 - r));
+            high = V(high.0.larger(at.0 + r), high.1.larger(at.1 + r), high.2.larger(at.2 + r));
+        }
+        if low.0 > high.0 { return None; }
+        room.beside(low, high)
+    }
+
     fn near<'a>(&'a self, k: usize, room: &'a Room<'_>, base: V, from: Limb, to: Limb) -> impl Iterator<Item = (V, f32)> + 'a {
         self.by[k].iter().copied().filter(move |&(q, r)| {
             let at = to.put(q);
@@ -447,15 +461,18 @@ impl Limp {
             room.sweep_hit(from, at, r).map(|(p, n)| n * (p - at).dot(n).larger(0.)).or_else(|| room.contact(at, r, from))
                 .filter(|d| d.dot(*d) > 1e-10)
         };
+        let began_in: Vec<Vec<std::cell::OnceCell<bool>>> = probes.by.iter().map(|b| vec![Default::default(); b.len()]).collect();
         let mut contacts = Vec::<(usize, V, V, f32)>::new();
         let wall = |limbs: &[Limb], contacts: &[(usize, V, V, f32)]| contacts.iter().find(|c| c.2.2 < BEARS_UP).map(|c| limbs[c.0].put(c.1));
         for pass in 0..=WALL_CHECKS {
             let mut found = false;
             for (k, (&last, &l)) in was.iter().zip(&self.limbs).enumerate() {
                 if l.mass <= 0. { continue; }
-                let stop = probes.near(k, room, base, last, l).filter_map(|(q, r)| {
-                    let at = l.put(q);
-                    hit(at, last.put(q), r).map(|d| (q, at, d))
+                let Some(beside) = probes.beside(k, room, base, last, l) else { continue };
+                let stop = probes.by[k].iter().zip(&began_in[k]).filter_map(|(&(q, r), shut)| {
+                    let (at, from) = (l.put(q), last.put(q));
+                    if !room.near_beside(at + base, r + (at - from).len(), &beside) { return None; }
+                    room.stops(from + base, at + base, r, &beside, shut).filter(|d| d.dot(*d) > 1e-10).map(|d| (q, at, d))
                 }).max_by(|a, b| a.2.dot(a.2).against(&b.2.dot(b.2)));
                 if let Some((q, at, by)) = stop {
                     let n = by.norm();
