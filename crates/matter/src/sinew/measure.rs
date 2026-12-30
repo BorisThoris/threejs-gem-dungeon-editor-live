@@ -203,3 +203,9 @@ pub const TRUNK_TURNS: f32 = degrees(900.);
 pub const GRAVITY: f32 = 9.81;
 /// So many steps a second, four to a tick of the rules.
 pub const STEPS: f32 = 240.;
+
+/// A picture of 90 degrees and 16 to 9 is so wide and so high, one tile ahead, and half a gloved fist is so big. What a blow pays for a fist that
+/// is not whole in it: nobody hides the hand that strikes, if the joints let it be seen. Two hands on one haft have not the room for it. Estimated.
+pub const PICTURE: (f32, f32) = (1., 9. / 16.);
+pub const HALF_FIST: f32 = 0.05;
+pub const HIDDEN: f32 = 100.;

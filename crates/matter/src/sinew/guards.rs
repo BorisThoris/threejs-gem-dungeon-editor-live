@@ -11,14 +11,15 @@ use crate::sdf::*;
 /// metres, and `other` the left one, where it takes two.
 pub struct Guard { pub trunk: f32, pub hand: V, pub along: V, pub edge: V, pub slide: f32, pub other: f32 }
 
-/// Meyer's straight parry: the arm out, the long edge to the other, the point up. A sword rests in it.
-pub const STRAIGHT_PARRY: Guard = Guard { trunk: -20., hand: V(50., 0., 2.), along: V(0.60, -0.08, 0.79), edge: V(0.79, 0.02, -0.60), slide: 0., other: 0. };
+/// Meyer's straight parry: the arm out, the long edge to the other, the point up. A sword rests in it, and turned by a third of a right angle,
+/// as a hand lies about a grip that is not clenched. So one sees the breadth of the blade as well.
+pub const STRAIGHT_PARRY: Guard = Guard { trunk: -20., hand: V(50., 0., 2.), along: V(0.60, -0.08, 0.79), edge: V(0.67, -0.48, -0.56), slide: 0., other: 0. };
 /// Meyer's iron gate: the hilt low before the knee, the point to the face.
 pub const IRON_GATE: Guard = Guard { trunk: -15., hand: V(38., -10., -32.), along: V(0.85, -0.18, 0.50), edge: V(0.51, 0., -0.86), slide: 0., other: 0. };
 /// The ox: the hilt before the brow, the point hanging toward the face.
 pub const OX: Guard = Guard { trunk: -15., hand: V(44., 10., 18.), along: V(0.89, -0.35, -0.30), edge: V(0.30, 0.10, 0.95), slide: 0., other: 0. };
 /// The strong of the blade is put out across what comes: the straight parry carried on to the left. Ours, not a book's.
-pub const PUT_ACROSS: Guard = Guard { trunk: -25., hand: V(48., -10., 5.), along: V(0.25, -0.85, 0.46), edge: V(0.95, 0.20, -0.15), slide: 0., other: 0. };
+pub const PUT_ACROSS: Guard = Guard { trunk: -25., hand: V(48., -10., 5.), along: V(0.25, -0.85, 0.46), edge: V(0.86, 0.42, 0.31), slide: 0., other: 0. };
 /// Meyer's upper guard with a staff, brought down for a short haft: the butt before the belly, the head up. The left hand is far below
 /// what an eye sees that looks ahead.
 pub const UPPER_GUARD: Guard = Guard { trunk: 12., hand: V(50., 0., 5.), along: V(0.45, 0.15, 0.88), edge: V(0.89, 0., -0.45), slide: 0.10, other: -0.27 };

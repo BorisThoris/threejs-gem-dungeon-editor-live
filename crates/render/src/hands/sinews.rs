@@ -270,7 +270,7 @@ impl Shown {
             p.turn = R(self.turn.go(turn.back(p.turn.0)), self.turn.go(turn.back(p.turn.1)), self.turn.go(turn.back(p.turn.2)));
         }
     }
-    pub fn grown(&self) -> Grown { Grown { at: self.at + self.turn.2 * self.cross, way: self.turn.2, by: self.grows - 1. } }
+    pub fn grown(&self) -> Grown { Grown { at: self.at + self.turn.2 * self.cross, way: self.turn.2, by: self.grows - 1., side: self.turn.0 } }
     pub fn open(&self) -> f32 { if self.limb.holds { 0. } else { self.share } }
     pub fn whole(&self) -> bool { self.share >= 1. }
 }

@@ -97,10 +97,18 @@ impl Strike {
 
 /// A blade that is longer than its figure has it: from `at` on each length of `way` is so much more than one.
 #[derive(Clone, Copy)]
-pub(crate) struct Grown { pub at: V, pub way: V, pub by: f32 }
+pub(crate) struct Grown { pub at: V, pub way: V, pub by: f32, /// Which way its two edges lie.
+    pub side: V }
+
+/// How much narrower a real blade is than the figure has it, at so much of its length: it tapers evenly from 5 cm at the cross to 2 near the
+/// point. Measured from the Knight of Albion, a sword of type XII, 80 cm long and 2 inches wide at its base.
+const TAPER: [(f32, f32); 6] = [(0., 1.), (0.105, 0.94), (0.385, 0.81), (0.656, 0.67), (0.836, 0.69), (0.946, 1.)];
+fn tapers(at: f32) -> f32 { TAPER.windows(2).find(|w| at < w[1].0).map_or(1., |w| w[0].1 + (w[1].1 - w[0].1) * ((at - w[0].0) / (w[1].0 - w[0].0)).max(0.)) }
+/// How long the blade of the figure is from the cross on.
+const BLADE_LONG: f32 = 1.;
 
 impl Grown {
-    pub(crate) fn placed(self, place: impl Fn(V) -> V, go: impl Fn(V) -> V) -> Grown { Grown { at: place(self.at), way: go(self.way), ..self } }
+    pub(crate) fn placed(self, place: impl Fn(V) -> V, go: impl Fn(V) -> V) -> Grown { Grown { at: place(self.at), way: go(self.way), side: go(self.side), ..self } }
     /// The grains go by their parts and the surface by itself, since one part of it bears the hilt as well.
     /// Of the surface only what looks at the eye is left: in a blow its depth changes so much along so little of it that the far side would
     /// come through.
@@ -116,7 +124,9 @@ impl Grown {
         for v in &mut mesh[first..] {
             let (at, n) = (vector(v.at), vector(v.normal));
             if (at - self.at).dot(self.way) <= 0. { continue; }
-            v.at = array(at + more(at - self.at));
+            let (d, wide) = (at - self.at, self.side.dot(self.side));
+            let slim = self.side * (d.dot(self.side) / wide * (tapers(d.dot(self.way) / long / BLADE_LONG) - 1.));
+            v.at = array(at + more(d) + slim);
             v.normal = array((n - self.way * (n.dot(self.way) * less)).norm());
         }
         let mut kept = first;

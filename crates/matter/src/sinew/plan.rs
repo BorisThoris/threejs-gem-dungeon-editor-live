@@ -244,7 +244,8 @@ impl Planning {
         let far = asks.iter().enumerate().fold(0., |sum, (side, a)| sum + a.map_or(0., |(root, ask)| {
             let far = (ask.fist - root).len();
             let off = if side == self.lead { (far - body.reach) * REACHED } else { 0. };
-            off * off + (far - (UPPER + FORE + FIST) * STRETCH * NEARLY).larger(0.) * BEYOND
+            let hidden = if self.tool.other.is_none() { hidden(ask.fist) } else { 0. };
+            off * off + hidden * hidden * HIDDEN + (far - (UPPER + FORE + FIST) * STRETCH * NEARLY).larger(0.) * BEYOND
         }));
         let round = k.trunk - body.trunk;
         let slid = self.tool.other.map_or(0., |(low, high)| {
@@ -415,6 +416,8 @@ impl Planning {
     }
 }
 fn level(a: V, n: V) -> V { a - n * a.dot(n) }
+/// How far a fist is out of the picture, one tile ahead.
+fn hidden(V(x, y, z): V) -> f32 { let one = 1. / x.larger(0.05); ((y.abs() + HALF_FIST) * one - PICTURE.0).larger((z.abs() + HALF_FIST) * one - PICTURE.1).larger(0.) }
 fn depth(d: usize) -> f32 { 0.20 + 0.08 * d as f32 }
 
 impl Plan {
