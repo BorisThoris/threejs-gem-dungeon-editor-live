@@ -4,6 +4,7 @@
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
+use crate::passage::Terms;
 use crate::data::*;
 use crate::map::*;
 use crate::nav::{self, FAR, Field, clear};
@@ -121,7 +122,9 @@ impl Bot {
             let d = d.saturating_sub(e.worth);
             if best.is_none_or(|b| d < b.0) { best = Some((d, Goal { what: What::Errand(e), x: e.x, y: e.y, near: e.near })); }
         }
-        if best.is_none() && ready { return self.leave(w); }
+        // Whoever is short, with no more to be had, is let down all the same and owes the rest.
+        let owes = (kept.is_none() || bombs > 0 || kept.is_some_and(|m| m.mode == Mode::Kneel)) && matches!(w.door_terms(), Terms::Owes(_));
+        if best.is_none() && (ready || owes) { return self.leave(w); }
         // Whoever has used up the bombs, and still has the Keeper on the stair before them, asks for another at the counter.
         if best.is_none() && p.items.len() < p.slots && w.powder().is_some_and(|q| q.ready()) && let Some(t) = w.floor.things.iter().find(|t| t.kind == ThingKind::Shopkeeper && !t.gone && !skip.contains(&t.id)) && self.route(w, t.x, t.y) != FAR {
             return Some(Goal { what: What::Thing(t.id), x: t.x, y: t.y, near: 1.3 });
@@ -221,7 +224,7 @@ impl Bot {
             self.to.step(p.x, p.y, false).map(|a| self.to.step(a.0, a.1, false).filter(|b| self.straight(w, *b)).unwrap_or(a)).or((d < 2.5).then_some((g.x, g.y)))
         };
         if there { match g.what {
-            What::Thing(id) => { if w.prompt.as_ref().is_some_and(|q| q.ok && (q.x - g.x).abs() < 0.1 && (q.y - g.y).abs() < 0.1) { i.use_ = self.think % 6 == 0; } else if w.floor.things[id].kind != ThingKind::Stairs || d > 0.5 { to = Some((g.x, g.y)); } }
+            What::Thing(id) => { if w.prompt.as_ref().is_some_and(|q| q.ok && (q.x - g.x).abs() < 0.1 && (q.y - g.y).abs() < 0.1) { i.use_ = self.think % 6 == 0 && (w.floor.things[id].kind != ThingKind::Shopkeeper || w.powder().is_some_and(|q| q.ready())); } else if w.floor.things[id].kind != ThingKind::Stairs || d > 0.5 { to = Some((g.x, g.y)); } }
             What::Suit(_) => { if w.prompt.as_ref().is_some_and(|q| q.ok && (q.x - g.x).abs() < 0.1 && (q.y - g.y).abs() < 0.1) { i.use_ = self.think % 6 == 0; } else { to = Some((g.x, g.y)); } }
             What::Bomb => if let Some(k) = p.find(Item::Bomb) { if w.time > self.bombed { i.slot = k as u8 + 1; self.bombed = w.time + 4.; self.last = (p.x, p.y); } },
             What::Errand(e) => self.habits.arrived(w, &e, &mut i),
