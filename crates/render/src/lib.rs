@@ -242,6 +242,8 @@ impl Renderer {
     pub fn recall(&mut self, found: (u32, usize, f32)) { self.kept = Some(found); }
     /// How many pixels the scene has.
     pub fn bow_focus(&mut self, held: bool) { self.bow_focus = held; }
+    /// Whether the arms before the eye are worked out from their bones and joints, for the weapons that can be held so. Otherwise all are posed.
+    pub fn simulate_arms(&mut self, on: bool) { self.hands.simulated = on; }
 
     pub fn drawn(&self) -> (u32, u32) { self.targets.grid }
     /// Pixels of the picture to one of the game's, and to one of the interface's.

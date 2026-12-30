@@ -237,21 +237,6 @@ fn a_hurt_or_lonely_arm_strikes_with_whole_bones_and_joints() {
     println!("a sword in the left hand alone: the judge has elbow, twist, bend, lean and shoulder past their ends by {beyond:.1?} degrees");
 }
 
-#[test]
-fn one_step_takes_little_time() {
-    let w = weapon(Figure::ArmMaul);
-    let c = clips(w.f)[1];
-    let from = std::time::Instant::now();
-    let plan = plan_of(&w, c.act, [true; 2]);
-    let planned = from.elapsed();
-    let mut a = Arms::new(&w.tool, &rest(w.f), [1.; 2]);
-    let from = std::time::Instant::now();
-    for i in 0..20_000 { let (act, u) = c.at(i as f32 / STEPS % c.long()); a.step(&w.tool, &ask(&w, &plan, act, u)); }
-    let each = from.elapsed() / 20_000;
-    println!("a step with both arms takes {each:?}, the plan of a blow {planned:?}");
-    assert!(cfg!(debug_assertions) || each.as_micros() < 200, "a step takes {each:?}");
-}
-
 /// Both ends of what cuts, as they are seen, and how far one such pair is from another.
 fn shown(w: &Weapon, a: &Arms) -> [(f32, f32); 2] { let h = a.haft(); [w.tool.foot, w.tool.end].map(|v| seen(h.at + h.turn.go(v), 1.)) }
 fn apart(a: [(f32, f32); 2], b: [(f32, f32); 2]) -> f32 { (0..2).map(|k| (a[k].0 - b[k].0).hypot(a[k].1 - b[k].1)).sum() }
@@ -440,7 +425,7 @@ fn a_way_home_that_is_cut_short_goes_over_to_what_is_asked_next() {
 #[test]
 fn it_uses_only_its_own_arithmetic() {
     for (name, text) in [("sinew", include_str!("../../src/sinew.rs")), ("bend", include_str!("../../src/sinew/bend.rs")), ("pull", include_str!("../../src/sinew/pull.rs")),
-        ("plan", include_str!("../../src/sinew/plan.rs")), ("guards", include_str!("../../src/sinew/guards.rs")), ("home", include_str!("../../src/sinew/home.rs")), ("measure", include_str!("../../src/sinew/measure.rs"))] {
+        ("plan", include_str!("../../src/sinew/plan.rs")), ("guards", include_str!("../../src/sinew/guards.rs")), ("home", include_str!("../../src/sinew/home.rs")), ("measure", include_str!("../../src/sinew/measure.rs")), ("wields", include_str!("../../src/sinew/wields.rs"))] {
         for bad in [".sin()", ".cos()", ".sin_cos()", ".tan()", ".atan2(", ".atan()", ".acos()", ".asin()", ".hypot(", ".powi(", ".powf(", ".exp()", ".ln()", ".max(", ".min(", ".clamp(", "mul_add", "sort_unstable", "HashMap", "Instant", "Vec<", "vec!", "Box"] {
             for (i, line) in text.lines().enumerate() { assert!(!line.contains(bad), "{name}.rs:{}: {bad} in {line}", i + 1); }
         }

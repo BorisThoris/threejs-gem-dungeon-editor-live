@@ -4,7 +4,7 @@
 use crate::camera::Camera;
 use bytemuck::{Pod, Zeroable};
 use crate::grains::Grains;
-use crate::weapon_mesh::Strike;
+use crate::weapon_mesh::{Strike, grip::HoldAt};
 use gem_matter::{Act as Do, Figure, R, V, aim, plan, pose, span};
 use gem_core::ether::Body;
 use gem_core::make::Make;
@@ -30,6 +30,7 @@ mod power;
 pub(crate) mod crossbow;
 mod place;
 mod returning;
+mod sinews;
 pub(crate) mod parry;
 pub(crate) mod item;
 
@@ -62,9 +63,12 @@ pub struct Hands {
     placement: Option<place::Placement>, last_held: [Option<place::Seen>; 2],
     pub muzzle: Option<[f32; 3]>,
     pub(crate) ready_shaft: Option<crate::scene::ReadyShaft>,
+    /// Whether the arm is worked out from its joints where that can be done. Off, everything is drawn as it is posed.
+    pub simulated: bool,
+    sinews: sinews::Sinews,
 }
 type Worn = (u32, u32, bool, (u32, u32), u32, u64, Option<Make>);
-impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., bow_loosed: None, lever: 0., up: 0., rest: 0., tight: [0.; 2], motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, who: Delver::ALL[0], leg: None, found: None, shield: [0.; 2], jolt: [0.; 2], torch: [0.; 2], support_pass: None, torch_key: support::TORCH_KEYS, blaze: Flames::default(), bed: vec![], parried: None, parry_contact: None, fired: None, pickup: None, worked: None, crossing: None, let_go: 0., returning: [None; 2], placement: None, last_held: [None; 2], muzzle: None, ready_shaft: None } } }
+impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., bow_loosed: None, lever: 0., up: 0., rest: 0., tight: [0.; 2], motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, who: Delver::ALL[0], leg: None, found: None, shield: [0.; 2], jolt: [0.; 2], torch: [0.; 2], support_pass: None, torch_key: support::TORCH_KEYS, blaze: Flames::default(), bed: vec![], parried: None, parry_contact: None, fired: None, pickup: None, worked: None, crossing: None, let_go: 0., returning: [None; 2], placement: None, last_held: [None; 2], muzzle: None, ready_shaft: None, simulated: false, sinews: Default::default() } } }
 
 /// Dress only the weapon. Bands run round the actual grip axis, across the joins between parts.
 pub(crate) fn inlay(b: &mut Body, f: Figure, m: Make) {
@@ -355,7 +359,7 @@ pub(crate) fn fist_pose(p: &gem_core::Player, side: Hand, age: f32) -> (f32, f32
 }
 
 impl Hands {
-    pub fn forget(&mut self) { self.held = None; self.since = -99.; self.draw = 0.; self.bow_loosed = None; self.lever = 0.; self.up = 0.; self.tight = [0.; 2]; self.parried = None; self.parry_contact = None; self.fired = None; self.muzzle = None; self.ready_shaft = None; self.pickup = None; self.worked = None; self.crossing = None; self.let_go = 0.; self.motion.forget_lead(); self.support_pass = None; self.torch_key = support::TORCH_KEYS; self.prepare_placement(None, &[], 0.); }
+    pub fn forget(&mut self) { self.held = None; self.since = -99.; self.draw = 0.; self.bow_loosed = None; self.lever = 0.; self.up = 0.; self.tight = [0.; 2]; self.parried = None; self.parry_contact = None; self.fired = None; self.muzzle = None; self.ready_shaft = None; self.pickup = None; self.worked = None; self.crossing = None; self.let_go = 0.; self.motion.forget_lead(); self.sinews.forget(); self.support_pass = None; self.torch_key = support::TORCH_KEYS; self.prepare_placement(None, &[], 0.); }
 
     /// The body of an arm, made again when what it holds or has on has changed.
     pub(crate) fn arm(&mut self, f: Figure, w: Option<Weapon>, p: &gem_core::Player, bled: u32) -> &Body {
@@ -416,6 +420,7 @@ impl Hands {
     pub fn hold(&mut self, w: &World, events: &[Event], cam: &Camera, out: &mut Grains, size: (f32, f32), time: f32, dt: f32, bob: bool, flashes: bool, casting: Option<(gem_core::Item, u8)>) {
         self.grips.clear();
         self.flame = None;
+        self.sinews.begins();
         if self.who != w.delver { self.who = w.delver; self.arms.clear(); }
         let p = &w.player;
         for e in events.iter().copied() {
@@ -733,6 +738,29 @@ impl Hands {
         let shaped = made.is_some() || matches!(weapon, Weapon::Greatsword | Weapon::Maul);
         let mut string = None;
         let mut carried = None;
+        let shows = present && !planted && !stowed;
+        let bones = (self.simulated && shows && weapon == Weapon::Sword && f == Figure::ArmSword && weapon == p.weapon && !away && !dual && out.sleeved(1)).then(|| {
+            use sinews::{Does, Now};
+            let now = |does, age| Some(Now { does, age, wind, recover });
+            let now = if counter.is_some() || kicking || reaching || p.act == Act::Dead { None }
+                else if p.act == Act::Parry { now(Does::Wards, act_t) }
+                else if guard > 0. { now(Does::Caught(guard), 0.) }
+                else if drawing { let (wind, recover) = p.plain_times(); (act == Do::Attack).then_some(Now { does: Does::Draws, age: act_t, wind, recover }) }
+                else if t >= whole { now(Does::Rests, 0.) }
+                // What is answered with and what is struck with full weight is still drawn as it is posed.
+                else if matches!(act, Do::Attack | Do::Stir) && !p.arms.heavy() && !p.arms.quick { now(Does::Strikes(act), t) }
+                else { None };
+            let strikes = (p.act == Act::Attack).then_some((t, wind));
+            self.sinews.step(p, f, weapon, made, now, strikes, (time, dt), 1. - 0.5 * shaken)
+        }).flatten();
+        if shows && bones.is_none() { self.sinews.posed(); }
+        let posed = (fit, grip, shift);
+        let own = bones.map(|own| {
+            // The arm hangs by itself where it is hurt, and all that moves the pose besides moves it as well.
+            let moved = (drift + V(0., 0., sag)) * (1. - live) + V(-0.15 * jolt, 0., -low) + draw_shift + pull(main_tight);
+            sinews::Shown::new(own, (fit, grip.unwrap_or_else(|| gem_matter::hands::grip(f, act, u)), shift), moved)
+        });
+        let (fit, grip, shift) = own.map_or(posed, |own| (own.fit, Some((own.at, own.turn)), V::default()));
         out.fit = Some(fit);
         // One that is only held back is at rest. The less room there is, the more it stays in front of the wall.
         let deep = if p.act == Act::Charge && weapon == p.weapon { 0. } else { live * (1. - main_tight) };
@@ -740,9 +768,9 @@ impl Hands {
             gem_core::make::proportions(weapon, made).0, blow_reach(p, weapon), deep);
         if present && !planted && !stowed {
             if guard > 0. && events.iter().any(|e| e.parry() == Some((w.seated(), draw_hand, weapon))) {
-                self.parry_contact = parry::contact(f, weapon, u, shift, cam, left, side, made);
+                self.parry_contact = parry::contact(f, weapon, u, own.and(grip), shift, (cam, if own.is_some() { fit } else { Fit::of(f, cam.tan) }), left, side, made);
             }
-            let drawn = floor::HandPose { f, act, u, shift, left };
+            let drawn = floor::HandPose { f, act, u, shift: posed.2, left };
             let fitted = grip.or_else(|| (live > 0.).then(|| gem_matter::hands::grip(f, act, u)));
             self.last_held[draw_hand.index()] = Some(if let Some((at, turn)) = fitted {
                 let part = Grains::fitted_part(fit, gem_matter::Part { at, turn }, shift, cam, left);
@@ -766,7 +794,7 @@ impl Hands {
                 else { pose(f, act, u, &mut parts); }
                 let before = carried.and_then(|_| crate::weapon_mesh::bow_nock(&parts));
                 if shaped {
-                    if let Some(grip) = grip { shape_at(&mut parts, weapon, made, grip, true); }
+                    if let Some(grip) = posed.1 { shape_at(&mut parts, weapon, made, grip, true); }
                     else { shape(&mut parts, weapon, made, act, u, true); }
                 }
                 if bow { string = crate::weapon_mesh::bow_nock(&parts); }
@@ -775,7 +803,15 @@ impl Hands {
                     let shift = draw_shift + V(0., 0., if support_stowing { 1. } else { 0. });
                     strap::release_grip(f, &mut parts, open, shift);
                 }
-                if crossbow { out.held_crossbow_on(b, &parts, shift, cam, left, open, (act, u), (glow, hot)); }
+                if let Some(own) = own {
+                    let (at, turn, joints) = own.arm(if own.whole() { None } else { out.posed_arm(f, &parts, 1) });
+                    let hold = crate::weapon_mesh::grip::Hold::Sword;
+                    out.holds(HoldAt { hold, grip: gem_matter::moves::Grip { at, turn }, side: 1, open: own.open() }, joints, crate::weapon_mesh::grip_width(f, &parts), cam, left);
+                    own.carry(posed.1.unwrap_or_else(|| gem_matter::hands::grip(f, act, u)), &mut parts);
+                    out.grown = Some(own.grown());
+                    out.held_mesh(f, f, b, &parts, shift, cam, glow, hot, left, 0);
+                    out.grown = None;
+                } else if crossbow { out.held_crossbow_on(b, &parts, shift, cam, left, open, (act, u), (glow, hot)); }
                 else if nocking.is_some() {
                     out.held_bow_nocking_on(b, &parts, shift, cam, left, (fingers, carried.map(|p| p.at)), (glow, hot));
                 } else { out.held_gripping_on(f, f, b, &parts, shift, cam, glow, hot, left, open); }

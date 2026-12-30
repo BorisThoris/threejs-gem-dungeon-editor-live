@@ -131,6 +131,8 @@ pub struct Grains {
     pub(crate) fit: Option<Fit>,
     /// The blow that what is held next is in the middle of: its edge is drawn as deep as it reaches.
     pub(crate) strike: Option<crate::weapon_mesh::Strike>,
+    /// How much longer than its figure what is held next is, and from where on.
+    pub(crate) grown: Option<crate::weapon_mesh::Grown>,
     eyes: Option<Eyes>,
     one: Vec<Part>, rest: Rest, pub spare: [Vec<Part>; 2], blows: Vec<(V, f32)>,
     figs: Vec<Option<Fig>>, slots: Vec<[u32; 4]>, sent: usize,
@@ -416,6 +418,27 @@ impl Grains {
         sleeve.reach(&mut self.weapon_mesh, &mut eyes.mesh, at, joints, size, V(cam.eye[0], cam.eye[1], cam.eye[2]))
     }
 
+    /// Whether an own arm can be drawn where it was worked out to be. Where nobody has dressed the arms none are drawn, and that is no hindrance.
+    pub(crate) fn sleeved(&self, side: usize) -> bool {
+        self.lens == Lens::Off && self.eyes.as_ref().is_none_or(|e| e.frame != self.frame || e.sleeves[side].is_some())
+    }
+    /// One of the player's own arms before the eye with its joints where they were worked out to be, in the space `fit` is of.
+    pub(crate) fn holds(&mut self, at: grip::HoldAt, joints: [V; 2], width: f32, cam: &crate::camera::Camera, left: bool) {
+        let (Some(fit), Some(eyes)) = (self.fit, self.eyes.as_mut().filter(|e| e.frame == self.frame)) else { return };
+        let Some(sleeve) = &eyes.sleeves[at.side] else { return };
+        let (eye, go) = held_frame(fit, cam, left);
+        sleeve.before_eye(&mut self.weapon_mesh, &mut eyes.mesh, at, joints, width, &go, eye);
+    }
+    /// Where the hand of a posed arm is and how it is turned, and its shoulder and elbow.
+    pub(crate) fn posed_arm(&mut self, f: Figure, one: &[Part], side: usize) -> Option<(V, gem_matter::R, [V; 2])> {
+        let eyes = self.eyes.as_mut().filter(|e| e.frame == self.frame)?;
+        let (palm, cuff) = gem_matter::hands::limb_anchors(f)[side]?;
+        let (palm, cuff, hold) = (*one.get(palm)?, *one.get(cuff)?, grip::hold(f)?.for_side(side));
+        gem_matter::moves::arm_in_view(side, palm, hold.wrist(side, grip::away(f, side, palm)), cuff, &mut eyes.parts);
+        let [shoulder, elbow, _] = eyes.sleeves[side].as_ref()?.places(&eyes.parts);
+        Some((grip::root(hold, side, palm), palm.turn, [shoulder, elbow]))
+    }
+
     pub fn held_as_on(&mut self, arm: Figure, f: Figure, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32, left: bool) -> Option<(f32, f32)> {
         self.held_gripping_on(arm, f, body, one, shift, cam, glow, hot, left, 0.)
     }
@@ -493,7 +516,7 @@ impl Grains {
         self.held_mesh(arm, f, body, one, shift, cam, 0., 0., left, ((1 + limb) << 23) | (gem_matter::moves::own_class() as u32) << 10);
     }
 
-    fn held_mesh(&mut self, arm: Figure, f: Figure, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32, left: bool, skin_key: u32) -> Option<(f32, f32)> {
+    pub(crate) fn held_mesh(&mut self, arm: Figure, f: Figure, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32, left: bool, skin_key: u32) -> Option<(f32, f32)> {
         let fit = self.fitted(arm, cam);
         let side = if left { -1. } else { 1. };
         let (e, go) = held_frame(fit, cam, left);
@@ -504,6 +527,9 @@ impl Grains {
         let hidden = if self.lens == Lens::Off {
             crate::weapon_mesh::draw_near(&mut self.weapon_mesh, f, body, &self.parts[from as usize..], glow, hot)
         } else { 0 };
+        if let Some(grown) = self.grown.filter(|_| arm == f) {
+            grown.placed(|v| e + go(v + shift), &go).grow(&mut self.parts[from as usize..], &mut self.weapon_mesh, solid, e);
+        }
         // The weapon alone: hands and sleeves have been drawn before it, and what is fitted to it is no edge.
         if let Some(strike) = self.strike.filter(|_| arm == f) {
             strike.placed(|v| e + go(v + shift), &go).sink(&mut self.weapon_mesh[solid..], cam);

@@ -222,7 +222,7 @@ impl Seat {
 }
 
 /// The middle of what a fist was posed around.
-fn root(hold: Hold, side: usize, palm: Part) -> V {
+pub(crate) fn root(hold: Hold, side: usize, palm: Part) -> V {
     palm.at - palm.turn.go(V(-0.012, (hold.radii().0 + 0.045) * if side == 0 { -1. } else { 1. }, 0.))
 }
 
@@ -443,8 +443,7 @@ impl Sleeve {
     }
 
     /// The shoulder, the elbow and the wrist of a posed arm.
-    #[cfg(test)]
-    pub(super) fn places(&self, parts: &[Part]) -> [V; 3] { self.parts.map(|i| parts[i].at) }
+    pub(crate) fn places(&self, parts: &[Part]) -> [V; 3] { self.parts.map(|i| parts[i].at) }
 
     /// The wrist and both sleeves move with the same pose as the blade. Color and size come from the delver.
     pub(crate) fn draw(&self, out: &mut Vec<Vertex>, scratch: &mut Vec<Vertex>, hold: Hold, side: usize,
@@ -489,6 +488,18 @@ impl Sleeve {
             eye, V::default(), None, (open, 1., (0., 0.)), true);
         super::worn::soak(&mut out[first..], self.wet);
         for vertex in &mut out[first..] { vertex.depth = 1.; }
+        drawn
+    }
+
+    /// The one before the eye with its hand, its shoulder and its elbow where they were worked out to be, and not where a figure has them.
+    pub(crate) fn before_eye(&self, out: &mut Vec<Vertex>, scratch: &mut Vec<Vertex>, HoldAt { hold, grip, side, open }: HoldAt,
+        [shoulder, elbow]: [V; 2], width: f32, go: &impl Fn(V) -> V, eye: V) -> bool
+    {
+        let hand = if side == 0 { -1. } else { 1. };
+        let palm = Part { at: grip.at + grip.turn.go(V(-0.012, (hold.radii().0 + 0.045) * hand, 0.)), turn: grip.turn };
+        let first = out.len();
+        let drawn = self.draw_arm(out, scratch, hold, side, palm, [shoulder, elbow, grip.at], go, eye, V::default(), None, (open, width, (0., 0.)), true);
+        super::worn::soak(&mut out[first..], self.wet);
         drawn
     }
 

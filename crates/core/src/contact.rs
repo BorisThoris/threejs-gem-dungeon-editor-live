@@ -63,11 +63,18 @@ fn tip((at, turn): (V, R), end: V, length: f32, width: f32) -> V {
     at + turn.go(V(end.0 * width, end.1 * width, end.2 * length))
 }
 
-fn line(grip @ (at, turn): (V, R), end: V, length: f32, width: f32) -> Line {
-    Line {
-        hand: seen(at + turn.go(V(0., 0., GUARD * length * end.2.signum()))),
-        tip: seen(tip(grip, end, length, width)),
-    }
+/// The foot of an edge, a little before the hand, and its end.
+fn ends(grip @ (at, turn): (V, R), end: V, length: f32, width: f32) -> [V; 2] {
+    [at + turn.go(V(0., 0., GUARD * length * end.2.signum())), tip(grip, end, length, width)]
+}
+fn line(grip: (V, R), end: V, length: f32, width: f32) -> Line {
+    let [hand, tip] = ends(grip, end, length, width).map(seen);
+    Line { hand, tip }
+}
+/// Both ends of the edge at a moment of a stroke, before the eye as the figure has them. The line of the rules goes through them, and whoever
+/// draws an arm of their own puts the weapon on it. The view widens what is held by `SEEN`, which is not in this.
+pub fn edge(f: Figure, act: Act, u: f32, length: f32, width: f32) -> [V; 2] {
+    ends(gem_matter::hands::grip(f, act, u), path(f, act).end, length, width)
 }
 fn path(f: Figure, act: Act) -> &'static Path {
     static ALL: [[OnceLock<Path>; 7]; Figure::ALL.len()] = [const { [const { OnceLock::new() }; 7] }; Figure::ALL.len()];

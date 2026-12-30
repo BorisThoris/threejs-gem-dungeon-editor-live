@@ -3,9 +3,10 @@
 use gem_matter::hands::{BLOW_LANDS, LIVE_SPAN, grip};
 use gem_matter::{Act, Figure, Part, V, Zone, plan, pose};
 use gem_matter::sinew::guards::{self, Sight, Stance};
-use gem_matter::sinew::plan::{Beats, Plan, Planning};
 use gem_matter::sinew::measure::{STEPS, UNIT};
-use gem_matter::sinew::{Arms, Ask, Stroke, Tool};
+use gem_matter::sinew::plan::{Beats, Plan, Planning};
+use gem_matter::sinew::wields::{Wields, beats};
+use gem_matter::sinew::{Arms, Ask, Tool};
 
 pub const SEEN: f32 = 1.34375;
 const GUARD: f32 = 0.16;
@@ -15,10 +16,7 @@ const END: f32 = 0.16;
 pub struct Weapon { pub f: Figure, pub name: &'static str, pub tool: Tool, /// The foot of the edge and the end as the rules have them, which are not
     /// drawn any longer: only the two rays to them count.
     pub ruled: [V; 2], /// Where the butt is.
-    pub butt: f32, size: (f32, f32) }
-/// The true lengths, in metres: the blade of an arming sword, and the haft of a maul from its butt to the middle of its head.
-pub const BLADE: f32 = 0.80;
-pub const HAFT: f32 = 1.00;
+    pub butt: f32, pub wields: Wields }
 /// How long and how wide the drawn weapon is against its figure, `make::proportions`.
 fn size(f: Figure) -> (f32, f32) { if f == Figure::ArmMaul { (1.22, 1.28) } else { (1., 1.) } }
 pub fn end(f: Figure, act: Act) -> V {
@@ -30,22 +28,12 @@ pub fn end(f: Figure, act: Act) -> V {
     let (sum, n) = held.iter().filter(|v| v.2 > long - END).fold((V::default(), 0.), |a, v| (a.0 + *v, a.1 + 1.));
     sum * (1. / f32::max(n, 1.))
 }
-/// What they weigh is estimated: a sword of 1.1 kg that balances 9 cm before its cross, and a maul of 3 kg with 2.2 of them in its head.
-/// A sword keeps its hilt, which fits the hand as it is, and its blade grows from the cross. A maul grows from the grip both ways.
 pub fn weapon(f: Figure) -> Weapon {
     let size = size(f);
     let e = end(f, Act::Attack);
-    let end = V(e.0 * size.1, e.1 * size.1, e.2 * size.0) * UNIT;
-    let foot = V(0., 0., GUARD * size.0 * UNIT);
-    let (name, butt, tool) = match f {
-        Figure::ArmSword => ("Sword", -0.081, Tool { mass: 1.1, middle: 0.16, across: 0.060, about: 0.0008, foot, end: V(end.0, end.1, foot.2 + BLADE), other: None, round: 0.70, rolls: 1.6 }),
-        Figure::ArmMaul => {
-            let k = HAFT / (end.2 + 0.279);
-            ("Maul", -0.279 * k, Tool { mass: 3.0, middle: 0.49, across: 0.20, about: 0.008, foot: foot * k, end: V(end.0, end.1, end.2 * k), other: Some((-0.31, 0.10)), round: 1.4, rolls: 0.5 })
-        }
-        _ => unimplemented!(),
-    };
-    Weapon { f, name, tool, ruled: [foot, end], butt, size }
+    let ruled = [V(0., 0., GUARD * size.0), V(e.0 * size.1, e.1 * size.1, e.2 * size.0)];
+    let wields = Wields::of(f, ruled, 1., 1.).unwrap();
+    Weapon { f, name: if f == Figure::ArmMaul { "Maul" } else { "Sword" }, tool: wields.tool, ruled: ruled.map(|v| v * UNIT), butt: wields.butt, wields }
 }
 
 /// How far the weapon is off the line of the rules as seen from the eye, one tile ahead: its end from theirs, and the foot of theirs from it.
@@ -78,15 +66,9 @@ pub fn live_share(u: f32) -> f32 {
 }
 pub fn stroke_phase(age: f32, wind: f32, recover: f32) -> f32 { if age < wind { age / wind * BLOW_LANDS } else { BLOW_LANDS + (age - wind) / recover * 4. / 7. } }
 
-pub fn rest(f: Figure) -> Stance { if f == Figure::ArmMaul { guards::ASLANT.stance() } else { guards::STRAIGHT_PARRY.stance() } }
-fn parry(f: Figure) -> Stance { if f == Figure::ArmMaul { guards::CROSS.stance() } else { guards::PUT_ACROSS.stance() } }
-/// How a blow goes that takes so long to land and so long after it, in seconds.
-pub fn beats(wind: f32, back: f32) -> Beats { Beats { from: LIVE_SPAN.0, lands: BLOW_LANDS, through: LIVE_SPAN.1, ends: 5. / 7., wind: wind / BLOW_LANDS, back: back * 7. / 4. } }
+pub fn rest(f: Figure) -> Stance { weapon(f).wields.rest }
 pub fn beats_of(w: &Weapon, act: Act) -> Beats { let c = clips(w.f).into_iter().find(|c| c.act == act).unwrap(); beats(c.wind, c.back) }
-pub fn body(w: &Weapon, act: Act) -> &'static guards::Blow {
-    match (w.f, act) { (Figure::ArmMaul, Act::Stir) => &guards::BACK_UP, (Figure::ArmMaul, Act::Charge) => &guards::SWEEP, (Figure::ArmMaul, _) => &guards::HEAVE,
-        (_, Act::Open) => &guards::THRUST, _ => &guards::CUT }
-}
+pub fn body(w: &Weapon, act: Act) -> &'static guards::Blow { w.wields.body(act) }
 pub fn edge(w: &Weapon, act: Act, u: f32) -> V { let e = grip(w.f, act, u).1.0; V(e.0, e.1 * SEEN, e.2 * SEEN) }
 pub fn plan_of(w: &Weapon, act: Act, has: [bool; 2]) -> Plan {
     // A sword in the left hand has the left side of the trunk behind it. With a maul the right shoulder is back already.
@@ -100,20 +82,18 @@ pub fn sound(p: &Planning, w: &Weapon, act: Act) -> bool { p.sound(|u| ruled(w, 
 pub fn ruled(w: &Weapon, act: Act, u: f32) -> (Sight, V) { (sight(w, act, u), edge(w, act, u)) }
 pub fn ask(w: &Weapon, plan: &Plan, act: Act, u: f32) -> Ask { ask_with(w, plan, act, u, rest(w.f)) }
 pub fn ask_with(w: &Weapon, plan: &Plan, act: Act, u: f32, stance: Stance) -> Ask {
+    let held = Wields { rest: stance, ..w.wields };
+    let through = LIVE_SPAN.1;
     match act {
-        Act::Idle => return Ask { stance, held: 0., blow: None, home: None },
-        Act::Carry => return Ask { stance: stance.toward(&parry(w.f), u), held: u, blow: None, home: None },
-        _ => {}
+        Act::Idle => held.stands(),
+        Act::Carry => held.wards(u),
+        // Once the edge is through the arms find their own way home, and are there when the rules let the player act again.
+        _ if u > through => held.returns((u - through) / (1. - through)),
+        _ => held.strikes(plan, u, live_share(u), |u| ruled(w, act, u)),
     }
-    let b = beats(1., 1.);
-    // Once the edge is through the arms find their own way home, and are there when the rules let the player act again.
-    if u > b.through { return Ask { stance, held: 0., blow: None, home: Some((u - b.through) / (1. - b.through)) }; }
-    let at = u.max(b.from);
-    let (sight, edge) = ruled(w, act, at);
-    Ask { stance, held: 0., blow: Some(Stroke { sight, edge, knot: plan.at(at), way: b.out(u, &w.tool), live: live_share(u) }), home: None }
 }
 /// After an edge has met something that stops it the arms go home from there: `met` is when that was, in seconds, and `t` is now.
-pub fn ask_back(w: &Weapon, c: &Clip, met: f32, t: f32) -> Ask { Ask { stance: rest(w.f), held: 0., blow: None, home: Some((t - met) / (c.long() - met)) } }
+pub fn ask_back(w: &Weapon, c: &Clip, met: f32, t: f32) -> Ask { w.wields.returns((t - met) / (c.long() - met)) }
 
 #[derive(Clone, Copy)]
 pub struct Clip { pub act: Act, pub name: &'static str, pub wind: f32, pub back: f32 }

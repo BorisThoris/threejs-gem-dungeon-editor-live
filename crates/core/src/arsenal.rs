@@ -108,6 +108,8 @@ impl Player {
         else { (w.windup, w.recovery) };
         (start, end * self.gear.recovery(self.weapon))
     }
+    /// The same for a plain blow, whatever this arm is doing now.
+    pub fn plain_times(&self) -> (f32, f32) { let w = self.working_arm(); (w.windup, w.recovery * self.gear.recovery(self.weapon)) }
     pub fn crossbow_loaded(&self) -> bool {
         self.weapon == Crossbow && self.arms.draw >= 1. && self.arms.arrows > 0
     }
