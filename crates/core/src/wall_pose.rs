@@ -159,8 +159,12 @@ pub(crate) fn breadth(p: &Part) -> f32 { p.turn.0.len().larger(p.turn.1.len()).l
 /// The grains nearest a probe, kept in squares two grains wide so places in a far corner are never read.
 #[derive(Default)]
 struct Bin { cells: Vec<([i32; 3], usize)>, /// The box round each of them, in the same order, before a roof cuts any.
-    boxes: Vec<Bounds>, widest: f32 }
-fn cell(p: V) -> [i32; 3] { [p.2, p.1, p.0].map(|v| (v / (2. * GRAIN)).floor() as i32) }
+    boxes: Vec<Bounds>, widest: f32, /// The box round all of them, the first and the last square of each way, and where each row of squares begins.
+    all: Bounds, low: [i32; 3], high: [i32; 3], rows: Vec<u32> }
+impl Default for Bounds { fn default() -> Self { Self::empty() } }
+fn cell(p: V) -> [i32; 3] { [p.2, p.1, p.0].map(|v| below(v / (2. * GRAIN))) }
+/// The whole number below, as `floor` has it. Where the machine has no instruction for that, `floor` is a call, and this is asked all the time.
+fn below(v: f32) -> i32 { let n = v as i32; if n as f32 > v { n.saturating_sub(1) } else { n } }
 
 impl Bin {
     fn new(f: Figure, of: &[usize]) -> Self {
@@ -169,23 +173,28 @@ impl Bin {
         let mut cells: Vec<_> = of.iter().map(|&i| (cell(p.slots[i].at), i)).collect();
         cells.sort_unstable();
         let boxes = cells.iter().map(|&(_, i)| Bounds::around(p.slots[i].at, p.grain * p.slots[i].big * SKIN)).collect();
-        Self { cells, boxes, widest }
+        let mut all = Bounds::empty();
+        for b in &boxes { let b: &Bounds = b; all.add(b.low); all.add(b.high); }
+        let (mut low, mut high) = ([i32::MAX; 3], [i32::MIN; 3]);
+        for (c, _) in &cells { for k in 0..3 { low[k] = low[k].smaller(c[k]); high[k] = high[k].larger(c[k]); } }
+        let mut rows = vec![];
+        if !cells.is_empty() {
+            for z in low[0]..=high[0] { for y in low[1]..=high[1] { rows.push(cells.partition_point(|([a, b, _], _)| (*a, *b) < (z, y)) as u32); } }
+            rows.push(cells.len() as u32);
+        }
+        Self { cells, boxes, widest, all, low, high, rows }
     }
 
-    /// Row after row, and from the last place of one straight to the next that has any.
+    /// Row after row, and in each only the squares within reach.
     fn near(&self, b: Bounds) -> impl Iterator<Item = (usize, Bounds)> + '_ {
         let fringe = V(self.widest, self.widest, self.widest);
         let (low, high) = (cell(b.low - fringe), cell(b.high + fringe));
-        let mut n = self.cells.partition_point(|(k, _)| *k < low);
-        std::iter::from_fn(move || loop {
-            let &(k @ [z, y, x], i) = self.cells.get(n)?;
-            if k > high { return None; }
-            let next = if y > high[1] || y == high[1] && x > high[2] { [z + 1, low[1], low[2]] }
-                else if y < low[1] { [z, low[1], low[2]] }
-                else if x > high[2] { [z, y + 1, low[2]] }
-                else if x < low[2] { [z, y, low[2]] }
-                else { n += 1; return Some((i, self.boxes[n - 1])); };
-            n += self.cells[n..].partition_point(|(k, _)| *k < next);
+        let across = self.high[1].wrapping_sub(self.low[1]).wrapping_add(1);
+        let reach = move |k: usize| low[k].larger(self.low[k])..=high[k].smaller(self.high[k]);
+        let sides = if high[2] < self.low[2] || low[2] > self.high[2] { 1..=0 } else { reach(0) };
+        sides.flat_map(move |z| reach(1).map(move |y| ((z - self.low[0]) * across + y - self.low[1]) as usize)).flat_map(move |row| {
+            let (from, to) = (self.rows[row] as usize, self.rows[row + 1] as usize);
+            self.cells[from..to].iter().zip(&self.boxes[from..to]).skip_while(move |((k, _), _)| k[2] < low[2]).take_while(move |((k, _), _)| k[2] <= high[2]).map(|(&(_, i), &b)| (i, b))
         })
     }
 }
@@ -209,7 +218,7 @@ fn shape(f: Figure) -> &'static Shape {
 }
 
 #[derive(Clone, Copy)]
-struct Placed<'a> {
+pub(crate) struct Placed<'a> {
     figure: Figure,
     part: Part,
     bounds: Bounds,
@@ -220,23 +229,27 @@ struct Placed<'a> {
 }
 
 impl Placed<'_> {
-    fn grain(&self, i: usize) -> Option<Bounds> {
+    /// The box round a grain as `Bin` keeps it, if the grain is still held, up to the roof.
+    fn grain(&self, i: usize, mut b: Bounds) -> Option<Bounds> {
         if self.skin.and_then(|b| b.skin.get(i)).is_some_and(|s| !s.held) { return None; }
-        let p = plan(self.figure);
-        let s = &p.slots[i];
-        let h = p.grain * s.big * SKIN;
-        let mut b = Bounds::around(s.at, h);
         if self.roof != f32::MAX { b.high.2 = b.high.2.smaller(self.roof - self.part.at.2); }
         (b.low.2 < b.high.2).then_some(b)
     }
 
-    fn push(&self, at: V, r: f32, from: V) -> Option<V> { self.push_of::<false>(at, r, from) }
+    /// Whether a grain pushes at all, be it by nothing.
+    fn touches(&self, at: V, r: f32) -> bool {
+        if at.2 - r >= self.roof || !self.bounds.overlaps(Bounds::around(at, r)) { return false; }
+        let here = self.part.turn.back(at - self.part.at);
+        !self.grains.all.clears(here, r)
+            && self.grains.near(Bounds::around(here, r)).any(|(i, b)| !b.clears(here, r) && self.grain(i, b).is_some_and(|b| b.push(here, r, here).is_some()))
+    }
     /// The deepest of what its grains push, or for somebody who only asks whether one does, the first.
     fn push_of<const ANY: bool>(&self, at: V, r: f32, from: V) -> Option<V> {
         if at.2 - r >= self.roof || !self.bounds.overlaps(Bounds::around(at, r)) { return None; }
         let here = self.part.turn.back(at - self.part.at);
+        if self.grains.all.clears(here, r) { return None; }
         let was = self.part.turn.back(from - self.part.at);
-        let mut all = self.grains.near(Bounds::around(here, r)).filter(|(_, b)| !b.clears(here, r)).filter_map(|(i, _)| self.grain(i)?.push(here, r, was));
+        let mut all = self.grains.near(Bounds::around(here, r)).filter(|(_, b)| !b.clears(here, r)).filter_map(|(i, b)| self.grain(i, b)?.push(here, r, was));
         let by = if ANY { all.find(|by| by.dot(*by) > 0.) } else { all.max_by(|a, b| a.dot(*a).against(&b.dot(*b))) };
         by.map(|by| self.part.turn.go(by))
     }
@@ -247,8 +260,9 @@ impl Placed<'_> {
         let b = self.part.turn.back(to - self.part.at);
         let mut met = until;
         let way = Bounds::along(a, b, r);
+        if !self.grains.all.overlaps(way) { return until; }
         for (i, all) in self.grains.near(Bounds::along(a, a.lerp(b, until.at), r)) {
-            if all.overlaps(way) && let Some(grain) = self.grain(i) && (!DEPARTS || !grain.departing(a, b, r))
+            if all.overlaps(way) && let Some(grain) = self.grain(i, all) && (!DEPARTS || !grain.departing(a, b, r))
                 && let Some(crossing) = grain.crosses(a, b, r, met.at)
             {
                 met = Crossing { normal: self.part.turn.go(crossing.normal), surface: self.surface, ..crossing };
@@ -283,8 +297,8 @@ struct TileBoxes {
 
 impl TileBoxes {
     fn around(b: Bounds) -> Option<Self> {
-        let (x, y) = (b.low.0.floor() as i32, b.low.1.floor() as i32);
-        let (w, h) = ((b.high.0.floor() as i32).checked_sub(x)?.checked_add(1)?, (b.high.1.floor() as i32).checked_sub(y)?.checked_add(1)?);
+        let (x, y) = (below(b.low.0), below(b.low.1));
+        let (w, h) = ((below(b.high.0)).checked_sub(x)?.checked_add(1)?, (below(b.high.1)).checked_sub(y)?.checked_add(1)?);
         if w <= 0 || h <= 0 || w.checked_mul(h)? > TILE_CACHE { return None; }
         Some(Self { x, y, w, h, boxes: std::cell::OnceCell::new(), slopes: vec![Default::default(); (w * h) as usize], tops: vec![Default::default(); (w * h) as usize], strayed: Default::default() })
     }
@@ -484,8 +498,8 @@ impl<'a> Room<'a> {
     }
 
     fn near_tiles(&self, b: Bounds, bed: impl Fn(i32, i32, usize) -> bool) -> bool {
-        let (x0, x1) = (b.low.0.floor() as i32, b.high.0.floor() as i32);
-        let (y0, y1) = (b.low.1.floor() as i32, b.high.1.floor() as i32);
+        let (x0, x1) = (below(b.low.0), below(b.high.0));
+        let (y0, y1) = (below(b.low.1), below(b.high.1));
         for y in y0..=y1 { for x in x0..=x1 {
             let Some(i) = self.tile(x, y) else { return true };
             let f = self.f;
@@ -505,8 +519,8 @@ impl<'a> Room<'a> {
 
     /// Which tiles can meet this probe, including the wall past the edge of the floor.
     fn tiles(&self, b: Bounds) -> impl Iterator<Item = (i32, i32, Option<usize>)> + '_ {
-        let (x0, x1) = (b.low.0.floor() as i32, b.high.0.floor() as i32);
-        let (y0, y1) = (b.low.1.floor() as i32, b.high.1.floor() as i32);
+        let (x0, x1) = (below(b.low.0), below(b.high.0));
+        let (y0, y1) = (below(b.low.1), below(b.high.1));
         (y0..=y1).flat_map(move |y| (x0..=x1).map(move |x| (x, y, self.tile(x, y))))
     }
 
@@ -724,6 +738,29 @@ impl<'a> Room<'a> {
         self.sweep_probe::<false>(from, to, radius, false).map(|(at, n, _)| (at, n))
     }
 
+    /// What one bone can meet anywhere on its way: the parts of doors and furniture beside it, in the order they stand in the room.
+    /// Nothing if neither they nor a tile come near.
+    pub(crate) fn beside(&self, low: V, high: V) -> Option<Vec<Placed<'a>>> {
+        let by = V(GRAIN, GRAIN, GRAIN);
+        let b = Bounds { low: low - by, high: high + by };
+        let placed: Vec<_> = self.placed.iter().filter(|d| d.bounds.overlaps(b)).copied().collect();
+        (!placed.is_empty() || self.near_tiles(b, |_, _, _| false)).then_some(placed)
+    }
+
+    /// `near_obstacle` for whoever has asked `beside` already.
+    pub(crate) fn near_beside(&self, at: V, radius: f32, beside: &[Placed<'a>]) -> bool {
+        let b = Bounds::around(at, radius);
+        beside.iter().any(|d| d.bounds.overlaps(b)) || self.near_tiles(b, |_, _, _| false)
+    }
+
+    /// Where a probe is stopped on its way, or else how far it has to come out of what it is in. Whether it began in something is asked
+    /// once for all the ways that begin there.
+    pub(crate) fn stops(&self, from: V, at: V, radius: f32, beside: &[Placed<'a>], began: &std::cell::OnceCell<bool>) -> Option<V> {
+        let shut = || *began.get_or_init(|| self.hit_of::<true>(from, radius, from, false, beside.iter()).is_some());
+        self.sweep_beside::<false>(from, at, radius, false, beside, shut).map(|(p, n, _)| n * (p - at).dot(n).larger(0.))
+            .or_else(|| self.hit_of::<false>(at, radius, from, false, beside.iter()).map(|h| h.by))
+    }
+
     /// The hull in flight can meet the ground beneath it as well as a wall or a roof.
     pub(crate) fn sweep_with_floor(&self, from: V, to: V, radius: f32) -> Option<(V, V)> {
         self.sweep_probe::<false>(from, to, radius, true).map(|(at, n, _)| (at, n))
@@ -734,10 +771,14 @@ impl<'a> Room<'a> {
     }
 
     fn sweep_probe<const DEPARTS: bool>(&self, from: V, to: V, radius: f32, bed: bool) -> Option<(V, V, Surface)> {
+        self.sweep_beside::<DEPARTS>(from, to, radius, bed, &self.placed, || self.meets(from, radius, from, bed))
+    }
+
+    fn sweep_beside<const DEPARTS: bool>(&self, from: V, to: V, radius: f32, bed: bool, beside: &[Placed<'a>], began: impl FnOnce() -> bool) -> Option<(V, V, Surface)> {
         if from == to { return None; }
         let bounds = Bounds::along(from, to, radius);
-        let shut = |p| self.meets(p, radius, p, bed);
-        if !self.near(bounds, bed) || !DEPARTS && shut(from) { return None; }
+        let shut = |p| self.hit_of::<true>(p, radius, p, bed, beside.iter()).is_some();
+        if !(beside.iter().any(|d| d.bounds.overlaps(bounds)) || self.near_tiles(bounds, |_, _, i| bed && (!self.f.lies_level(i) || bounds.low.2 < self.f.ground[i] - SOLE))) || !DEPARTS && began() { return None; }
         let mut until = Crossing { at: 1., normal: V::default(), surface: Surface::Fixed };
         let mut round = bed;
         for (x, y, i) in self.tiles(bounds) {
@@ -748,7 +789,7 @@ impl<'a> Room<'a> {
                 { until = Crossing { surface, ..hit }; }
             });
         }
-        for d in &self.placed { until = d.crosses::<DEPARTS>(from, to, radius, until); }
+        for d in beside { until = d.crosses::<DEPARTS>(from, to, radius, until); }
         let length = (to - from).len();
         let safe = if until.at == 1. { 1. } else { (until.at - GAP / length.larger(GAP)).larger(0.) };
         if round {
@@ -761,7 +802,7 @@ impl<'a> Room<'a> {
                         let q = clear.lerp(p, 0.5);
                         if shut(q) { p = q; } else { clear = q; }
                     }
-                    let (n, surface) = self.hit(p, radius, clear, bed)
+                    let (n, surface) = self.hit_of::<false>(p, radius, clear, bed, beside.iter())
                         .map_or_else(|| ((from - to).norm(), Surface::Fixed), |h| (h.by.norm(), h.surface));
                     return Some((clear, n, surface));
                 }
