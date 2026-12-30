@@ -1602,7 +1602,7 @@ mod tests {
             assert!(!b.warning && b.beat == 0, "the fight waits for somebody to arrive");
 
             let (x, y) = (b.x, b.y);
-            w.crown_blasted(x - 1., y);
+            w.crown_blasted(x - 1., y, crate::tuning::BOMB_RADIUS);
             assert!(w.events.iter().any(|e| e.kind == crate::Ev::Hit), "remote physical damage reaches the Crown");
             let at = w.mobs.iter().position(|m| m.kind == MobKind::Crown).unwrap();
             let mut m = w.mobs.remove(at);

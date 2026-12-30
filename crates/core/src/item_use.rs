@@ -3,7 +3,7 @@
 use gem_matter::same::Alike;
 use crate::{Act, Ev, Input, Item, Phase, World};
 use crate::data::{Charge, Family};
-use crate::map::{RoomKind, ThingKind};
+use crate::map::ThingKind;
 use crate::tuning::{item_use::*, *};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,7 +102,7 @@ impl World {
             Item::Swiftness => { self.player.swift_until = lasts(SWIFT_S); self.player.mire_until = 0.; }
             Item::Mire => { self.player.mire_until = lasts(MIRE_S); self.player.swift_until = 0.; }
             Item::Gloom => { self.player.gloom_until = lasts(GLOOM_S); self.player.lamp_up = false; self.player.raise = 0.; }
-            Item::Mapping => { self.mapped = true; for r in &mut self.floor.rooms { if r.kind != RoomKind::Secret { r.charted = true; } } }
+            Item::Mapping => self.charts(),
             Item::Dread => { self.rouse(2.); self.lure_far(ECHO_S * 0.7); }
             Item::Echoes => self.lure_far(ECHO_S * charge.scale()),
             Item::Banish => { self.rouse(-3. * charge.scale()); self.banish_warden(); }

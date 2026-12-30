@@ -44,6 +44,8 @@ pub struct Hidden {
     pub bought: [bool; 4], pub heat_band: usize,
     /// It is the room for trying things in, where nobody is hunted.
     pub lab: bool,
+    /// Nothing takes a life or leaves a wound, for as long as whoever tries things out says so: see `might`.
+    pub unharmed: bool,
     /// Whatever wounds the player closes as it opens, which only a test asks for: it leaves the run as one without wounds.
     pub(crate) closes: bool,
     /// What the shopkeeper is short of on this floor.
@@ -155,7 +157,7 @@ crate::pack::pack!(Hidden {
     // The floor below is its seed and nothing else, and is drawn again when it is wanted.
     below: Below(None),
     // The lab's, and the lab is not saved.
-    why: None, trial: None, draft: None, room: None,
+    why: None, trial: None, draft: None, room: None, unharmed: false,
     // Only for whoever draws what fell between two steps: what has no line in it is drawn where it is.
     trail: Default::default(), door_motion: Default::default(), delver_motion: Default::default(), mob_motion: Default::default(),
     // Between two steps the player is somewhere.
@@ -292,7 +294,7 @@ impl World {
         self.sim = Hidden {
             rng: Some(Rng::named(self.seed, &format!("play{depth}:{}", self.cycle))), dirty: true, books_used: old.books_used, lore_seed: old.lore_seed, stolen: old.stolen,
             to_player: f(), to_target: f(), to_lure: f(), to_nest: f(), ear: Field::plain(&self.floor), to_errand: f(), errand_key: (usize::MAX, 0), next_id: 1, door_shut_at: vec![0.; self.floor.doors.len()],
-            player_key: (usize::MAX, 0), target_key: (usize::MAX, 0, false), why: old.why, trial: old.trial, lab: old.lab, falls_free: old.falls_free, draft: old.draft, room: old.room, closes: old.closes, links: old.links,
+            player_key: (usize::MAX, 0), target_key: (usize::MAX, 0, false), why: old.why, trial: old.trial, lab: old.lab, unharmed: old.unharmed, falls_free: old.falls_free, draft: old.draft, room: old.room, closes: old.closes, links: old.links,
             surface_cuts: old.surface_cuts, surface_openings: old.surface_openings, cave_openings: old.cave_openings, bore_cuts: old.bore_cuts, shaft_exits: old.shaft_exits, ..Default::default()
         };
         // Sound goes over edges.
@@ -1363,7 +1365,7 @@ impl World {
     /// The same, and what it was that hit: past what is held in front, then past the plates, and what is left is a wound.
     /// Says whether it got as far as the player.
     pub(crate) fn struck(&mut self, by: &'static str, fx: f32, fy: f32, s: crate::wounds::Strike) -> bool {
-        if self.time < self.player.safe_until || self.lies_down() || self.phase != Phase::Play || self.under_courtyard_ward() { return false; }
+        if self.time < self.player.safe_until || self.lies_down() || self.phase != Phase::Play || self.spared() { return false; }
         if self.shielded(&s, fx, fy) { return false; }
         let n = self.turned_aside(power(self.cycle).smaller(self.player.lives), fx, fy);
         if n > 0 { self.bleeds_out(n, fx, fy); }
@@ -1378,7 +1380,7 @@ impl World {
     }
     /// Something heavy came down on the player. One fall is one heart, however much of it there is.
     pub(crate) fn felled_on(&mut self, by: &'static str, fx: f32, fy: f32, s: crate::wounds::Strike) {
-        if self.time < self.player.safe_until || self.lies_down() || self.time < self.sim.fell_on || self.phase != Phase::Play || self.under_courtyard_ward() { return; }
+        if self.time < self.player.safe_until || self.lies_down() || self.time < self.sim.fell_on || self.phase != Phase::Play || self.spared() { return; }
         self.sim.fell_on = self.time + crate::tuning::building::ONE_FALL;
         if self.shielded(&s, fx, fy) { return; }
         let n = self.turned_aside(1.smaller(self.player.lives), fx, fy);
@@ -1387,7 +1389,7 @@ impl World {
     }
     /// The same from what iron does not stop.
     pub(crate) fn sear(&mut self, by: &'static str, fx: f32, fy: f32) {
-        if self.time < self.player.safe_until || self.lies_down() || self.phase != Phase::Play || self.under_courtyard_ward() { return; }
+        if self.time < self.player.safe_until || self.lies_down() || self.phase != Phase::Play || self.spared() { return; }
         self.fate.seared = true;
         self.lose(power(self.cycle).smaller(self.player.lives), by, gem_matter::Stuff::Ash, fx, fy);
         self.ails(crate::wounds::Ail::Burn, crate::tuning::wounds::FIRE_BURNS);
@@ -1397,7 +1399,7 @@ impl World {
     pub(crate) fn falls_hard(&mut self, hearts: i32) { if self.phase == Phase::Play { let n = hearts.smaller(self.player.lives); self.lose(n, "a long fall", gem_matter::Stuff::Stone, self.player.x, self.player.y); } }
     /// `by` is how it is told, and `of` the stuff that did it.
     pub(crate) fn lose(&mut self, n: i32, by: &'static str, of: gem_matter::Stuff, fx: f32, fy: f32) {
-        if self.under_courtyard_ward() { return; }
+        if self.spared() { return; }
         self.fate_lost(n, by, fx, fy);
         if self.player.act == Act::Kick { self.caught_kicking(fx, fy); }
         let p = &mut self.player;
@@ -2103,9 +2105,9 @@ impl World {
                     t.t -= DT;
                     if t.t <= 0. {
                         t.gone = true;
-                        let trap = t.n == 1;
+                        let (trap, reach) = (t.n == 1, crate::might::blast_reach(t));
                         let h = self.bomb_height(i);
-                        self.explosion(x, y, h, trap, nearby);
+                        self.explosion((x, y, h), reach, trap, nearby);
                     }
                     else if (was * 2.).floor() != (t.t * 2.).floor() { let n = t.t; self.emit(Ev::BombTick, x, y, n); }
                 }
@@ -2184,16 +2186,16 @@ impl World {
     }
 
     #[cfg(test)]
-    pub(crate) fn boom(&mut self, x: f32, y: f32) { self.explosion(x, y, 0.3, false, Default::default()); }
-    fn explosion(&mut self, x: f32, y: f32, h: f32, trap: bool, nearby: crate::links::NearbyFloors<'_>) {
+    pub(crate) fn boom(&mut self, x: f32, y: f32) { self.explosion((x, y, 0.3), BOMB_RADIUS, false, Default::default()); }
+    fn explosion(&mut self, (x, y, h): (f32, f32, f32), reach: f32, trap: bool, nearby: crate::links::NearbyFloors<'_>) {
         if self.floor.courtyard_ward(x, y) { return; }
-        self.emit(Ev::Boom, x, y, BOMB_RADIUS);
+        self.emit(Ev::Boom, x, y, reach);
         self.bomb_smokes(x, y);
-        self.shatter(x, y, BOMB_RADIUS);
-        self.chars(x, y, BOMB_RADIUS * 0.6, 255.);
+        self.shatter(x, y, reach);
+        self.chars(x, y, reach * 0.6, 255.);
         self.noise(x, y, noise::BOMB, false);
         let up = |w: &World, bx: f32, by: f32| if w.floor.tall { w.floor.ground_at(bx, by) - w.floor.ground_at(x, y) } else { 0. };
-        let hits = |w: &World, bx: f32, by: f32| !w.floor.courtyard_ward(bx, by) && (bx - x).hypotenuse(by - y).hypotenuse(up(w, bx, by)) < BOMB_RADIUS && clear(&w.floor, x, y, bx, by, true);
+        let hits = |w: &World, bx: f32, by: f32| !w.floor.courtyard_ward(bx, by) && (bx - x).hypotenuse(by - y).hypotenuse(up(w, bx, by)) < reach && clear(&w.floor, x, y, bx, by, true);
         self.each(|w| { if hits(w, w.player.x, w.player.y) { w.struck_and(if trap { "a bomb from a wall bow" } else { "your own bomb" }, x, y, crate::wounds::Strike::BLAST, crate::wounds::Ail::Burn, crate::tuning::wounds::FLASH_BURNS); } });
         let room = self.floor.room_of(x, y);
         let mut mobs = std::mem::take(&mut self.mobs);
@@ -2211,20 +2213,20 @@ impl World {
         }
         mobs.append(&mut self.mobs);
         self.mobs = mobs;
-        self.crown_blasted(x, y);
-        let push = self.shove(x, y, BOMB_RADIUS);
+        self.crown_blasted(x, y, reach);
+        let push = self.shove(x, y, reach);
         self.shards_blown(&push);
-        self.root_blown(x, y, BOMB_RADIUS);
+        self.root_blown(x, y, reach);
         let blast_height = self.floor.ground_at(x, y) + h;
         self.ground_blown(&push, true);
         self.blast_terrain(&push, blast_height, nearby);
-        self.ropes_blown(x, y, BOMB_RADIUS);
+        self.ropes_blown(x, y, reach);
         self.frame_shaken(x, y, frame::BLAST_FAR, frame::BLAST_SHAKES);
         self.beds_shaken(x, y, frame::BLAST_FAR);
         for i in 0..self.floor.things.len() {
             let t = &self.floor.things[i];
             if self.floor.courtyard_ward(t.x, t.y) { continue; }
-            if crate::elder::is_elder(t.kind) { if !t.gone { self.elder_blown(i, x, y, BOMB_RADIUS); } continue; }
+            if crate::elder::is_elder(t.kind) { if !t.gone { self.elder_blown(i, x, y, reach); } continue; }
             if t.gone || push.on(t.x, t.y).is_none() { continue; }
             if t.kind == ThingKind::Coffer { self.coffer_bursts(i, true); self.smashed(i, Some((x, y))); }
             else if crate::perches::is_perch(t.kind) { let a = (t.y - y).arctangent2(t.x - x); if is_alight(t) { self.spill(i, a); } else { self.perch_goes(i, a); } }
@@ -2240,30 +2242,36 @@ impl World {
             else if t.kind == ThingKind::Bomb && t.on && t.t > 0.12 { self.floor.things[i].t = 0.12; }
         }
         for i in 0..self.floor.doors.len() {
-            let d = &mut self.floor.doors[i];
-            let (cx, cy) = d.center();
-            if (cx - x).hypotenuse(cy - y) > BOMB_RADIUS + 0.6 { continue; }
-            if d.kind == DoorKind::Crack && d.open == 0. {
-                (d.open, d.seen) = (1., true);
-                for (tx, ty) in self.floor.doors[i].tiles() { self.floor.open_up(tx, ty, -1, 0.); }
-                self.emit(Ev::WallOpen, cx, cy, 0.);
-                let secret = [self.floor.doors[i].room, self.floor.doors[i].other].iter().any(|r| self.floor.rooms[*r].kind == RoomKind::Secret);
-                self.say(if secret { "The wall comes down. There was a room behind it." } else { "The wall comes down. There is a way through behind it." });
-            }
+            let (cx, cy) = self.floor.doors[i].center();
+            if (cx - x).hypotenuse(cy - y) > reach + 0.6 { continue; }
+            self.crack_opens(i);
             let d = &mut self.floor.doors[i];
             // Behind the door above there is only the stair, and that is for the other floor.
             if d.locked && !(self.landing.on && i == self.landing.above) { d.locked = false; self.emit(Ev::Unlock, cx, cy, 0.); }
             self.floor.doors[i].grate_until = 0.;
             self.floor.doors[i].barred = false;
-            if (cx - x).hypotenuse(cy - y) < DOOR_BLAST { self.burst(i, (cy - y).arctangent2(cx - x)); }
+            if (cx - x).hypotenuse(cy - y) < DOOR_BLAST * (reach / BOMB_RADIUS) { self.burst(i, (cy - y).arctangent2(cx - x)); }
         }
         // Doors have gone and walls opened since, and what was behind them does not feel this one.
         self.blast(&push, blast_height);
-        self.snow_flung(x, y, BOMB_RADIUS, 1., 6.);
-        self.heaps_flung(x, y, BOMB_RADIUS, crate::tuning::drifts::BLOWN, 6., None);
+        self.snow_flung(x, y, reach, 1., 6.);
+        self.heaps_flung(x, y, reach, crate::tuning::drifts::BLOWN, 6., None);
         self.litter_flung(&push, 5.);
         self.traps_blown(&push);
         self.sim.dirty = true;
+    }
+
+    /// A cracked way through comes down, if that is what it is and it still stands.
+    pub(crate) fn crack_opens(&mut self, i: usize) -> bool {
+        let d = &mut self.floor.doors[i];
+        if d.kind != DoorKind::Crack || d.open != 0. { return false; }
+        let (cx, cy) = d.center();
+        (d.open, d.seen) = (1., true);
+        for (tx, ty) in self.floor.doors[i].tiles() { self.floor.open_up(tx, ty, -1, 0.); }
+        self.emit(Ev::WallOpen, cx, cy, 0.);
+        let secret = [self.floor.doors[i].room, self.floor.doors[i].other].iter().any(|r| self.floor.rooms[*r].kind == RoomKind::Secret);
+        self.say(if secret { "The wall comes down. There was a room behind it." } else { "The wall comes down. There is a way through behind it." });
+        true
     }
 
     fn start_arena(&mut self, plinth: usize) {

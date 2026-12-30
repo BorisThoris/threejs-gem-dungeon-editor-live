@@ -128,7 +128,7 @@ impl World {
     /// nothing wears off while it is still being added to.
     pub(crate) fn ails(&mut self, a: Ail, much: f32) {
         let k = self.bitten();
-        if k == 0. || self.phase != Phase::Play || self.under_courtyard_ward() || much.is_nan() || much <= 0. { return; }
+        if k == 0. || self.phase != Phase::Play || self.spared() || much.is_nan() || much <= 0. { return; }
         let had = self.player.wounds.of(a);
         let worse = if a == Ail::Burn && had > 0. { TENDER } else { 1. };
         let gear = &self.player.gear;
@@ -216,7 +216,7 @@ impl World {
         if o.bites != Bites::Full { return; }
         let w = &mut self.player.wounds;
         w.bled = (w.bled + much * DT).smaller(BLEEDS_OUT);
-        if w.bled < BLEEDS_OUT || self.player.lives <= 1 { return; }
+        if w.bled < BLEEDS_OUT || self.player.lives <= 1 || self.sim.unharmed { return; }
         self.player.wounds.bled = 0.;
         self.fate_lost(1, "a wound left open", x, y);
         self.player.lives -= 1;

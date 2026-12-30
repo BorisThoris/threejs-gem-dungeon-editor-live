@@ -1622,6 +1622,13 @@ pub mod lab {
     /// Steps of the thermometer to each one of strength, and how far round the spot it goes in.
     pub const HEAT_STEPS: u8 = 12;
     pub const HEAT_REACH: f32 = 0.2;
+    /// How many tiles a big bomb can be made to reach, and seconds until it goes off.
+    pub const BLASTS: [i32; 5] = [5, 8, 11, 14, 18];
+    pub const BLAST_FUSE: f32 = 0.5;
+    /// How many tiles across a dig can be. How far off one can be made, and how much of the ground one takes, in tiles.
+    pub const DIGS: [i32; 4] = [1, 2, 3, 5];
+    pub const DIG_FAR: f32 = 30.;
+    pub const DIG_DEEP: f32 = 1.;
 }
 
 /// Fire carried in a hand. See `crate::torches`.

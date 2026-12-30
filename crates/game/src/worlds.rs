@@ -19,9 +19,8 @@ pub struct Kept { id: u32, pub counted: i32, pub name: String, pub note: String 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Worlds(Vec<Kept>);
 
-/// Where a run stands, in a line.
-pub fn stands(w: &World) -> String { format!("{}, {} {}", w.place().0, w.player.lives, if w.player.lives == 1 { "life" } else { "lives" }) }
-pub fn note(w: &World) -> String { format!("{}: {}", w.delver.info().name, stands(w)) }
+/// Who is down there, and where the run stands.
+pub fn note(w: &World) -> String { format!("{}: {}", w.delver.info().name, crate::game::kept_as(w)) }
 
 impl Kept {
     fn key(&self, what: &str) -> String { if self.id == 1 { what.into() } else { format!("{what}-{}", self.id) } }

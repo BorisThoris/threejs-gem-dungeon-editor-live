@@ -854,6 +854,10 @@ the same harm as before, to the grain, and the older tests were not changed to p
   is written only in the lab. The Bank page changes a row for the lab alone (`matter/src/trial.rs`) and prints it to paste. A set-up
   is one line of text (`scene.rs`): keep it on a shelf, or start with `--lab-scene "lab1 .."`. A new stuff is on every page by itself;
   a new creature needs a place in `tries::MOBS`, and the compiler asks for it. `capture lab` draws all of it.
+- *Getting about in a run:* F1 in a run of one's own opens the same workbench on its tools page, in hand (`core/src/bench/might.rs`,
+  rules in `core/src/might.rs`): a big bomb, a dig through walls and floors, god mode, and a few errands. A click uses the tool, the
+  wheel changes it, a kick goes to the next row. Looking and choosing change nothing. The first thing done keeps the run as it stood,
+  and from there on it is the lab: nothing is counted, and over again or Continue goes back to the run. In a party there are no tools.
 
 **Creatures and rooms from sheets.** A creature can be a text file in `crates/matter/sheets`: which body it is like,
 then strokes in order (`paint`, `wear`, `bare`, `belong`, `cut`, `bear`), what its parts can do, what it bleeds and

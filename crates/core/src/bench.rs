@@ -4,6 +4,7 @@
 
 mod body;
 mod meets;
+mod might;
 mod mind;
 mod room;
 
@@ -18,10 +19,12 @@ use gem_matter::{Stuff, Zone, bank::{Meet, carries, sears, slick}};
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Page { /// What is under the crosshair: the inspector's own.
     #[default] Look, Paint, SetDown, Harm, Why, Bank, Scene, Cost, /// From here on each is a `Leaf` in a file of its own.
-    Body, Meets, Room, Mind }
+    Body, Meets, Room, Mind,
+    Might }
 impl Page {
-    pub const ALL: [Page; 12] = [Page::Look, Page::Paint, Page::SetDown, Page::Harm, Page::Why, Page::Bank, Page::Scene, Page::Cost, Page::Body, Page::Meets, Page::Room, Page::Mind];
-    pub fn name(self) -> &'static str { match self { Page::Look => "look", Page::Paint => "paint", Page::SetDown => "set down", Page::Harm => "harm", Page::Why => "why", Page::Bank => "bank", Page::Scene => "scene", Page::Cost => "cost", Page::Body => "creature", Page::Meets => "meetings", Page::Room => "room", Page::Mind => "mind" } }
+    pub const ALL: [Page; 13] = [Page::Look, Page::Paint, Page::SetDown, Page::Harm, Page::Why, Page::Bank, Page::Scene, Page::Cost, Page::Body, Page::Meets, Page::Room, Page::Mind,
+        Page::Might];
+    pub fn name(self) -> &'static str { match self { Page::Look => "look", Page::Paint => "paint", Page::SetDown => "set down", Page::Harm => "harm", Page::Why => "why", Page::Bank => "bank", Page::Scene => "scene", Page::Cost => "cost", Page::Body => "creature", Page::Meets => "meetings", Page::Room => "room", Page::Mind => "mind", Page::Might => "tools" } }
 }
 /// How far a dab goes to each side, in tiles.
 const BRUSHES: [f32; 6] = [0.06, 0.12, 0.25, 0.5, 1., 2.];
@@ -59,10 +62,10 @@ trait Leaf {
     fn act(&mut self, _w: &mut World, _aim: &Aim) -> Done { Done::Nothing }
 }
 #[derive(Default)]
-struct Leaves { body: body::Body, meets: meets::Meets, room: room::Room, mind: mind::Mind }
+struct Leaves { body: body::Body, meets: meets::Meets, room: room::Room, mind: mind::Mind, might: might::Might }
 impl Leaves {
-    fn of(&self, p: Page) -> Option<&dyn Leaf> { Some(match p { Page::Body => &self.body, Page::Meets => &self.meets, Page::Room => &self.room, Page::Mind => &self.mind, _ => return None }) }
-    fn of_mut(&mut self, p: Page) -> Option<&mut dyn Leaf> { Some(match p { Page::Body => &mut self.body, Page::Meets => &mut self.meets, Page::Room => &mut self.room, Page::Mind => &mut self.mind, _ => return None }) }
+    fn of(&self, p: Page) -> Option<&dyn Leaf> { Some(match p { Page::Body => &self.body, Page::Meets => &self.meets, Page::Room => &self.room, Page::Mind => &self.mind, Page::Might => &self.might, _ => return None }) }
+    fn of_mut(&mut self, p: Page) -> Option<&mut dyn Leaf> { Some(match p { Page::Body => &mut self.body, Page::Meets => &mut self.meets, Page::Room => &mut self.room, Page::Mind => &mut self.mind, Page::Might => &mut self.might, _ => return None }) }
 }
 
 pub struct Bench { pub page: Page, at: [usize; Page::ALL.len()],
@@ -86,6 +89,14 @@ impl Bench {
     pub fn on(page: Page) -> Bench { Bench { page, ..Bench::default() } }
     pub fn next_page(&mut self, by: i32) { let mut i = self.page as usize; turn(&mut i, by, Page::ALL.len()); self.page = Page::ALL[i]; }
     pub fn next_row(&mut self, w: &World) { let n = self.leaves.of(self.page).map_or(self.rows().len(), |l| l.rows(w).len()); turn(&mut self.at[self.page as usize], 1, n); }
+    /// Whether nothing is to harm the player. Whoever runs the world tells it so in every step, for places and copies of it change.
+    pub fn unharmed(&self) -> bool { self.leaves.might.unharmed }
+    /// Another run: things harm again.
+    pub fn harms(&mut self) { self.leaves.might.unharmed = false; }
+    /// Whether what the page does goes on for as long as it is held down.
+    pub fn goes_on(&self) -> bool { self.page == Page::Paint || self.page == Page::Might && self.leaves.might.goes_on() }
+    /// Whether turning the row under the hand changes the world, and not only what the page would do to it.
+    pub fn turning_tells(&self) -> bool { match self.page { Page::Bank | Page::Body | Page::Meets | Page::Room => true, Page::Might => self.at[self.page as usize] == 2, _ => false } }
     pub fn stuff(&self) -> Stuff { Stuff::ALL[self.stuff] }
     /// Goes to a page and turns a row of it to this, for scripts and tests. False when it cannot be.
     pub fn set(&mut self, w: &mut World, page: Page, row: &str, to: &str) -> bool {

@@ -72,8 +72,8 @@ pub struct Game {
     /// Who listens to those who have words, for the player; and how many lines of theirs are in the records.
     pub ears: Option<gem_talk::Ears>, spoken: usize, yard_voice: crate::yard_voice::YardVoice,
     /// Whether runs are put on tape, and the one that is, or was last.
-    taping: bool, tape: Option<Recorder>, /// The day whose dungeon this is, as long as the run counts.
-    day: Option<u32>, /// The step of drawing that was found for this device, and the patience with it.
+    taping: bool, pub(crate) tape: Option<Recorder>, /// The day whose dungeon this is, as long as the run counts.
+    pub(crate) day: Option<u32>, /// The step of drawing that was found for this device, and the patience with it.
     step: Option<(u32, usize, f32)>, /// Whether the run that is saved goes on below ground.
     below: bool,
     primary_down: bool,
@@ -84,6 +84,9 @@ pub struct Game {
     /// The run set aside for a visit to the practice yard.
     pub(crate) waiting: Option<Box<Game>>,
 }
+
+/// How the run that is saved is told of at the title.
+pub(crate) fn kept_as(w: &World) -> String { format!("{}, {} {}", w.place().0, w.player.lives, if w.player.lives == 1 { "life" } else { "lives" }) }
 
 impl Game {
     pub fn new(atlas: &gem_art::Atlas, store: Store) -> Game { Self::from_ui(Ui::new(atlas), store) }
@@ -221,7 +224,7 @@ impl Game {
     pub(crate) fn keep_scene(&self, slot: usize, text: &str) { self.store.put(&format!("lab{}", slot + 1), text); }
     pub(crate) fn kept_scene(&self, slot: usize) -> String { self.store.get(&format!("lab{}", slot + 1)) }
     /// Whether what is played is no run of one's own that could be gone on with: the lab, and what several play.
-    fn untraced(&self) -> bool {
+    pub(crate) fn untraced(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         if self.party.is_some() { return true; }
         self.lab
@@ -242,7 +245,7 @@ impl Game {
         self.no_room = failed;
         self.notes();
     }
-    fn save(&mut self) {
+    pub(crate) fn save(&mut self) {
         if !self.keeps_all() { return self.save_line(true); }
         (self.due, self.since, self.writes) = (false, 0., None);
         if self.untraced() { return; }
@@ -294,7 +297,7 @@ impl Game {
         self.save();
         if self.no_room || self.saved.is_empty() { self.ui.say("This run could not be written down, so you are still in it."); return; }
         self.tape();
-        self.ui.kept = self.world.as_ref().map(worlds::stands).unwrap_or_default();
+        self.ui.kept = self.world.as_ref().map(kept_as).unwrap_or_default();
         (self.world, self.paused, self.writes) = (None, false, None);
     }
     /// Whether what is played can be left and come back to.
@@ -570,10 +573,13 @@ impl Game {
         if playing && self.bot.is_none() && hands.input.use_ && w.bench_asks().is_some() { self.pending = Input::default(); self.paused = true; return self.ui.open_forge(); }
         // One-shot presses wait for the next step, however many frames that takes.
         self.pending = if fitting { Input { bench: self.pending.bench, aim: Some(view.yaw), pitch: view.pitch, ..Input::default() } } else { pressed(w, view, &self.pending, hands, playing, self.settings.assist) };
-        if self.lab { let mut p = std::mem::take(&mut self.pending); self.hand(&mut p); self.pending = p; }
+        if self.benched() { let mut p = std::mem::take(&mut self.pending); self.hand(&mut p); self.pending = p; }
+        let benched = self.benched();
         let (Some(w), p, view) = (&mut self.world, &mut self.pending, &mut self.view) else { return };
         // A blow that lands holds the world still for a moment.
         let clock = &mut self.tools;
+        // Between floors there is no panel to let go of it with.
+        if self.lab && w.phase == Phase::Descend { clock.still = false; }
         let mut left = dt;
         if fitting {
             (self.held, self.owed, left) = (0., 0., DT);
@@ -605,6 +611,7 @@ impl Game {
             let depth = w.depth;
             if self.lab && self.waiting.is_none() { clock.past.keep(w); }
             w.set_bites(self.settings.wounds);
+            if self.lab { w.lab_unharmed(clock.bench.unharmed()); }
             #[cfg(not(target_arch = "wasm32"))]
             let since = self.trace.as_ref().map(|_| web_time::Instant::now());
             #[cfg(feature = "diagnostics")] { self.evidence.steps += 1; self.evidence.tick += 1; self.evidence.consumed |= p.attack; }
@@ -643,7 +650,7 @@ impl Game {
                 *view = follow(*view, w.player.face);
             }
             if let Some(r) = &mut self.tape { r.step(p, Some(*view), w); }
-            let held = playing && self.bot.is_none() && !(self.lab && clock.shown && clock.hand);
+            let held = playing && self.bot.is_none() && !(benched && clock.shown && clock.hand);
             *p = still_down(p, &hands.press, held);
             for e in &w.events {
                 // Creatures bite each other all over the floor, and what nobody sees holds nothing.
@@ -697,6 +704,17 @@ impl Game {
         self.over = ended;
     }
 
+    /// Goes on with the run that is saved. False when there is none.
+    pub(crate) fn resume(&mut self) -> bool {
+        let Some(w) = World::resume_as(&self.saved, self.home.clone(), Shown::of(&self.records)) else { return false };
+        let (from, runs) = (self.saved.clone(), w.phase == Phase::Play && w.time > 0.);
+        self.lab = false;
+        self.enter(w);
+        if runs { (self.held, self.alpha) = (crate::keep::BREATH, 1.); }
+        self.roll(Start::From(from));
+        true
+    }
+
     pub fn act(&mut self, a: Action) {
         #[cfg(not(target_arch = "wasm32"))]
         if self.party_acts(&a) { return; }
@@ -710,13 +728,7 @@ impl Game {
             // The lab only ever leads back to itself, or out.
             (Action::Start { .. }, Some(_)) if self.lab => self.again(),
             (Action::Start { delver, seed }, _) => self.start(delver, seed),
-            (Action::Resume, _) => if let Some(w) = World::resume_as(&self.saved, self.home.clone(), Shown::of(&self.records)) {
-                let (from, runs) = (self.saved.clone(), w.phase == Phase::Play && w.time > 0.);
-                self.lab = false;
-                self.enter(w);
-                if runs { (self.held, self.alpha) = (crate::keep::BREATH, 1.); }
-                self.roll(Start::From(from));
-            },
+            (Action::Resume, _) => { self.resume(); }
             (Action::Pause(on), _) => self.paused = on,
             (Action::Quit, _) => {
                 // Walking away from a run in progress ends it; the summary screen has already done so.
@@ -867,7 +879,7 @@ impl Game {
 fn taken_up(store: &Store, worlds: &mut Worlds, ui: &mut Ui) -> (String, home::Home, bool) {
     let saved = store.get(&worlds.run());
     let kept = World::resume(&saved);
-    ui.kept = kept.as_ref().map(worlds::stands).unwrap_or_default();
+    ui.kept = kept.as_ref().map(kept_as).unwrap_or_default();
     worlds.here().note = kept.as_ref().map(worlds::note).unwrap_or_default();
     shows(worlds, ui);
     let mut home = home::Home::from_text(&store.get(&worlds.above()));
