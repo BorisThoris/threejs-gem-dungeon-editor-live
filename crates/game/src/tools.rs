@@ -145,7 +145,8 @@ impl Game {
             Done::Say(s) => self.ui.say(&s),
             Done::Go(_) | Done::Keep(_) | Done::Bring(_) | Done::Load(_) if k.run => self.ui.say("That is for the lab itself, and not for a run"),
             Done::Go(at) => { let seed = k.seed; self.lab_place(seed, at); }
-            Done::Keep(slot) => { let t = w.lab_text(k.seed, k.place); self.keep_scene(slot, &t); self.ui.say(&format!("Kept on shelf {}", slot + 1)); self.asks.push(Ask::Print(t)); }
+            Done::Keep(_) if !w.lab_stands(k.seed, k.place) => self.ui.say("This is another floor than the lab's, and cannot be kept"),
+            Done::Keep(slot) => { let t = w.lab_text(k.seed, k.place); if World::lab_read(&t).is_none() { self.ui.say("This cannot be kept as it is"); return; } self.keep_scene(slot, &t); self.ui.say(&format!("Kept on shelf {}", slot + 1)); self.asks.push(Ask::Print(t)); }
             Done::Bring(slot) => { let t = self.kept_scene(slot); let ok = self.lab_scene(&t); self.ui.say(&if ok { format!("As it was on shelf {}", slot + 1) } else { format!("Nothing to use on shelf {}", slot + 1) }); }
             Done::Load(l) => { let seed = k.seed; self.lab_place(seed, Place::Own); if let Some(w) = &mut self.world { w.lab_do(|w| w.lab_load(l)); } }
             Done::Print(t) => { self.ui.say("Printed, to paste into bank.rs"); self.asks.push(Ask::Print(t)); }

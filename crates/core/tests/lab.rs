@@ -403,7 +403,7 @@ fn the_biggest_bomb_leaves_a_floor_that_holds_together() {
         let mut longest = 0f64;
         for _ in 0..3 {
             b.act(&mut w, &at);
-            for _ in 0..60 { let t = std::time::Instant::now(); w.step(&Input::default()); longest = longest.max(t.elapsed().as_secs_f64()); w.audit().unwrap(); }
+            for _ in 0..60 { let t = std::time::Instant::now(); w.step(&Input::default()); longest = longest.max(t.elapsed().as_secs_f64()); w.audit().unwrap(); gem_core::play::check::room(&w).unwrap_or_else(|e| panic!("{seed}: {e}")); }
         }
         println!("{seed}: {:.1} ms at most", longest * 1e3);
         assert!(longest < 2., "{seed}: {longest} s");
@@ -436,6 +436,34 @@ fn a_dig_goes_through_walls() {
             assert!(dug > 2, "{size} {seed}: {dug}");
         }
     }
+}
+
+/// The line opens what was dug before it looks where the player stands, and it only ever tells of the one floor.
+#[test]
+fn a_set_up_is_kept_from_inside_a_dug_way_and_not_from_another_floor() {
+    // The edge of the lab's own room is laid to stay, and other rooms have walls between them.
+    let (mut w, place, x, y) = Place::ALL.into_iter().find_map(|place| {
+        let w = World::lab_at(5, place);
+        (0..w.floor.tiles.len()).filter(|&i| !w.floor.tiles[i].open()).find_map(|i| {
+            let (x, y) = ((i as i32 % w.floor.w) as f32 + 0.5, (i as i32 / w.floor.w) as f32 + 0.5);
+            [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].into_iter().find_map(|d| {
+                let from = (x + d.0 * 1.5, y + d.1 * 1.5);
+                if from.0 < 1. || from.1 < 1. || !w.floor.tile(from.0, from.1).open() || !w.floor.tile(x + d.0, y + d.1).open() { return None; }
+                let mut v = w.clone();
+                stand(&mut v, from.0, from.1);
+                let at = aim(&v, x, y, EYE_H);
+                v.lab_do(|v| v.lab_dig(1, &at)).ok()?;
+                v.floor.tile(x, y).open().then_some((v, place, x, y))
+            })
+        })
+    }).expect("a wall of some room that can be dug");
+    assert!(w.lab_stands(5, place), "a dug wall makes it no other floor");
+    stand(&mut w, x, y);
+    let (back, ..) = World::lab_read(&w.lab_text(5, place)).expect("the line of whoever stands in the dug way");
+    assert!(back.floor.tile(x, y).open() && (back.player.x, back.player.y) == (x, y));
+    w.lab_do(World::lab_down).unwrap();
+    run(&mut w, 240);
+    assert!(!w.lab_stands(5, place), "one floor down is another floor");
 }
 
 /// Where floors break a pit is a way down, and whoever stands in it takes it.
