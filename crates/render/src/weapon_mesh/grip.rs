@@ -1,6 +1,6 @@
 //! Close hands on the weapon's grip, with sleeves following the delver's posed bones.
 
-use super::{Vertex, array, vector, bracer::Bracer, marks::Marks, own::{lying, most, say}, spot::{Ring, Spot}};
+use super::{Vertex, array, vector, bracer::Bracer, firearms, glove::SHAPES, held::Held, marks::Marks, own::{lying, most, say}, spot::{Ring, Spot}};
 use gem_core::ether::Body;
 use gem_matter::{Figure, Part, R, Stuff, V, Zone, aim, moves, plan};
 use std::f32::consts::TAU;
@@ -27,8 +27,9 @@ const ALONG: [f32; ROWS] = [3., 2.4, 2., 1.85, 1.68, 1.51, 1.36, 1.25, 1.16, 1.1
 type Finish = [f32; 4];
 type Row = (V, f32, f32);
 
+/// A gun is held as wide as it is there, so its two know which one it is.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Hold { Sword, Axe, Knife, Greatsword, Maul, Bow, Nock, Trigger, GunSupport, CrossbowTrigger, CrossbowBrace, Shield, Lantern, CrossbowHook, CrossbowPinch, Spear, Bill, Pick, Staff, Flail, Torch, Fist }
+pub(crate) enum Hold { Sword, Axe, Knife, Greatsword, Maul, Bow, Nock, Trigger(Figure), GunSupport(Figure), Horn, Rod, CrossbowTrigger, CrossbowBrace, Shield, Lantern, CrossbowHook, CrossbowPinch, Spear, Bill, Pick, Staff, Flail, Torch, Fist }
 
 pub(crate) fn hold(f: Figure) -> Option<Hold> {
     Some(match f {
@@ -46,7 +47,7 @@ pub(crate) fn hold(f: Figure) -> Option<Hold> {
         Figure::ArmCrossbow => Hold::CrossbowTrigger,
         Figure::ArmShield => Hold::Shield,
         Figure::ArmLantern => Hold::Lantern,
-        Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmBailiff | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster => Hold::Trigger,
+        Figure::ArmPistol | Figure::ArmBlunderbuss | Figure::ArmBailiff | Figure::ArmSurveyor | Figure::ArmRam | Figure::ArmCaster => Hold::Trigger(f),
         _ => return None,
     })
 }
@@ -68,7 +69,7 @@ impl Hold {
     pub(crate) fn for_side(self, side: usize) -> Self {
         match (self, side) {
             (Self::Bow, 1) => Self::Nock,
-            (Self::Trigger, 0) => Self::GunSupport,
+            (Self::Trigger(f), 0) => Self::GunSupport(f),
             (Self::CrossbowTrigger, 0) => Self::CrossbowBrace,
             _ => self,
         }
@@ -84,8 +85,10 @@ impl Hold {
             Self::Maul => (0.045, 0.046),
             Self::Bow => (0.038, 0.038),
             Self::Nock => (0.01, 0.01),
-            Self::Trigger => (0.048, 0.048),
-            Self::GunSupport => (0.030, 0.034),
+            Self::Trigger(_) => (0.048, 0.048),
+            Self::GunSupport(_) => (0.030, 0.034),
+            Self::Horn => (0.030, 0.056),
+            Self::Rod => (0.030, 0.016),
             Self::CrossbowTrigger => (0.043, 0.043),
             Self::CrossbowBrace | Self::CrossbowHook | Self::CrossbowPinch => (0.038, 0.038),
             Self::Shield => (0.022, 0.024),
@@ -101,15 +104,32 @@ impl Hold {
     }
 
     fn hand(self, side: usize, open: bool) -> &'static [Vertex] {
-        const HOLDS: usize = Hold::Fist as usize + 1;
-        static HANDS: [[[OnceLock<Vec<Vertex>>; 2]; 2]; HOLDS] = [const { [const { [const { OnceLock::new() }; 2] }; 2] }; HOLDS];
-        HANDS[self as usize][side][usize::from(open)]
-            .get_or_init(|| self.mesh(side, open))
+        type Hands = [[OnceLock<Vec<Vertex>>; 2]; 2];
+        static HANDS: [Hands; SHAPES] = [const { [const { [const { OnceLock::new() }; 2] }; 2] }; SHAPES];
+        // On a gun each hand is another for each of them.
+        static ON_GUNS: [[OnceLock<Vec<Vertex>>; 2]; Figure::ALL.len()] = [const { [const { OnceLock::new() }; 2] }; Figure::ALL.len()];
+        match self {
+            Self::Trigger(f) | Self::GunSupport(f) if !open => &ON_GUNS[f as usize][side],
+            _ => &HANDS[self.glove() as usize][side][usize::from(open)],
+        }.get_or_init(|| match self.seat(side) {
+            Some(seat) if !open => super::glove::closed_on(self.glove(), side, self.radii().1, &seat.held),
+            _ => super::glove::vertices(self.glove(), side, open, self.radii().1),
+        })
     }
 
-    fn glove(self) -> Option<super::glove::Shape> {
+    /// Where a hand lies on the gun it holds.
+    fn seat(self, side: usize) -> Option<Seat> {
+        static SEATS: [[OnceLock<Option<Seat>>; 2]; Figure::ALL.len()] = [const { [const { OnceLock::new() }; 2] }; Figure::ALL.len()];
+        let (Self::Trigger(f) | Self::GunSupport(f)) = self else { return None; };
+        *SEATS[f as usize][side].get_or_init(|| Seat::new(f, side, self))
+    }
+
+    /// What a hand does besides what it does at rest: the two others it goes over into.
+    fn others(self) -> [Hold; 2] { if matches!(self, Self::GunSupport(_)) { [Self::Horn, Self::Rod] } else { [Self::CrossbowHook, Self::CrossbowPinch] } }
+
+    fn glove(self) -> super::glove::Shape {
         use super::glove::Shape;
-        Some(match self {
+        match self {
             Self::Maul => Shape::Maul,
             Self::Greatsword => Shape::Greatsword,
             Self::Sword => Shape::Sword,
@@ -130,13 +150,16 @@ impl Hold {
             Self::CrossbowBrace => Shape::CrossbowBrace,
             Self::CrossbowHook => Shape::CrossbowHook,
             Self::CrossbowPinch => Shape::CrossbowPinch,
-            _ => return None,
-        })
+            Self::Trigger(_) => Shape::Trigger,
+            Self::GunSupport(_) => Shape::GunSupport,
+            Self::Horn => Shape::Horn,
+            Self::Rod => Shape::Rod,
+        }
     }
 
     fn fixed_contact(self) -> bool {
         matches!(self, Self::Bow | Self::Nock | Self::CrossbowTrigger | Self::CrossbowBrace
-            | Self::CrossbowHook | Self::CrossbowPinch | Self::Fist)
+            | Self::CrossbowHook | Self::CrossbowPinch | Self::Trigger(_) | Self::GunSupport(_) | Self::Fist)
     }
 
     /// What its wrist does about where the elbow is, and where that is: down and out from the body.
@@ -144,7 +167,9 @@ impl Hold {
     pub(crate) fn wrist(self, side: usize, away: f32) -> moves::Wrist {
         use moves::Wrist;
         match self {
-            _ if self.glove().is_none() => Wrist::Set,
+            // The hand under a barrel is turned by that, and its forearm stays where it was posed.
+            Self::GunSupport(_) | Self::Horn | Self::Rod => Wrist::Set,
+            Self::Trigger(_) => Wrist::Bends(V(-3., 0.3, -0.8)),
             // One hand is at the end of the haft and the other further up.
             Self::Maul | Self::Greatsword => Wrist::Rolls(if side == 0 { V(0.5, 2.6, -1.6) } else { V(0.2, 2., -2.4) }),
             Self::Shield => Wrist::Rolls(V(-2., -0.7, -1.5)),
@@ -157,14 +182,68 @@ impl Hold {
         }
     }
     /// The hand as it is rolled round what it holds, for an elbow there.
-    fn turned(self, palm: R, root: V, elbow: V, hem: V) -> R { if self.fixed_contact() { palm } else { toward_elbow(palm, root, elbow, hem) } }
-
-    fn mesh(self, side: usize, open: bool) -> Vec<Vertex> {
-        if let Some(shape) = self.glove() {
-            return super::glove::vertices(shape, side, open, self.radii().1);
-        }
-        hand(self, if side == 0 { -1. } else { 1. }, open)
+    fn turned(self, side: usize, palm: R, root: V, elbow: V, hem: V) -> R {
+        if let Some(seat) = self.seat(side) { palm.then(seat.turn) } else if self.fixed_contact() { palm } else { toward_elbow(palm, root, elbow, hem) }
     }
+}
+
+/// Where a hand lies on a gun, against where it was posed: how far off, and how it is turned. `held`: the gun as that hand has it.
+/// `palm`: where the hand is in the gun's own frame.
+#[derive(Clone, Copy)]
+struct Seat { by: V, turn: R, held: Held, palm: V }
+
+impl Seat {
+    /// How far the hand under a barrel comes up on its far side, as an angle.
+    const CRADLES: f32 = 0.15;
+    /// How far the hand at the trigger goes round behind the grip.
+    const BEHIND: f32 = 0.75;
+
+    fn new(f: Figure, side: usize, hold: Hold) -> Option<Seat> {
+        let mut parts = vec![];
+        gem_matter::pose(f, gem_matter::Act::Idle, 0., &mut parts);
+        let palm = *parts.get(gem_matter::hands::limb_anchors(f)[side]?.0)?;
+        let (at, gun) = firearms::frame(f, &parts)?;
+        let (lofts, trigger) = firearms::held(f)?;
+        let left = side == 0;
+        // Under a barrel the palm looks up at it, and the fingers come up beyond it.
+        let turn = if left {
+            let (s, c) = Self::CRADLES.sin_cos();
+            let across = gun.1 * c - gun.0 * s;
+            let up = gun.2.cross(across);
+            R(palm.turn.back(across), palm.turn.back(up), palm.turn.back(gun.2))
+        } else { gem_matter::yaw(-Self::BEHIND) };
+        let held = Held { lofts, at: gun.back(root(hold, side, palm) - at), turn: { let t = palm.turn.then(turn); R(gun.back(t.0), gun.back(t.1), gun.back(t.2)) },
+            left, trigger: (!left).then_some(trigger) };
+        let by = super::glove::settled(&held, hold.glove(), hold.radii().1);
+        Some(Seat { by: turn.go(V(by.0, if left { -by.1 } else { by.1 }, by.2)), turn, held: held.moved(by), palm: gun.back(palm.at - at) })
+    }
+}
+
+/// The middle of what a fist was posed around.
+fn root(hold: Hold, side: usize, palm: Part) -> V {
+    palm.at - palm.turn.go(V(-0.012, (hold.radii().0 + 0.045) * if side == 0 { -1. } else { 1. }, 0.))
+}
+
+/// How much of the hand under a gun is round the powder horn, and how much round the rod, while the gun is loaded. What is left of
+/// it lies on the gun.
+pub(crate) fn loading(f: Figure, parts: &[Part]) -> (f32, f32) {
+    static HORN: [OnceLock<Option<V>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
+    let Some(Hold::Trigger(_)) = hold(f) else { return (0., 0.); };
+    let palm = |parts: &[Part]| -> Option<V> {
+        let (at, gun) = firearms::frame(f, parts)?;
+        // A gun that was forged longer has its hand further out, and that is the same place on it.
+        let V(x, y, z) = gun.back(parts.get(gem_matter::hands::limb_anchors(f)[0]?.0)?.at - at);
+        Some(V(x / gun.0.dot(gun.0), y / gun.1.dot(gun.1), z / gun.2.dot(gun.2)))
+    };
+    let horn = HORN[f as usize].get_or_init(|| {
+        let mut posed = vec![];
+        gem_matter::pose(f, gem_matter::Act::Open, 2. / 7., &mut posed);
+        palm(&posed)
+    });
+    let (Some(at), Some(horn)) = (palm(parts), *horn) else { return (0., 0.); };
+    let off = Hold::GunSupport(f).seat(0).filter(|_| gem_matter::hands::two_handed(f)).map_or(1., |seat| gem_matter::smooth(0.02, 0.16, (at - seat.palm).len()));
+    let pours = off * (1. - gem_matter::smooth(0.05, 0.16, (at - horn).len()));
+    (pours, off - pours)
 }
 
 /// A smooth, closed surface along a bent finger or a cloth sleeve.
@@ -202,65 +281,6 @@ fn tube(mesh: &mut Vec<Vertex>, rows: &[Row], edge: impl Fn(usize) -> V, finish:
             mesh.extend([cap, Vertex { normal, ..points[a] }, Vertex { normal, ..points[b] }]);
         }
     }
-}
-
-fn hand(hold: Hold, side: f32, open: bool) -> Vec<Vertex> {
-    let r = hold.radii().1;
-    let trigger = matches!(hold, Hold::Trigger);
-    let mut mesh = vec![];
-    let p = |x, y: f32, z| V(x, y * side, z);
-    let coat = [0.94, 0.93, 0.92, 0.23];
-    let pinch = [0.84, 0.81, 0.79, 0.20];
-    let edge = V(0., 0., 1.);
-    let palm = [
-        (p(-0.166, r + 0.041, -0.033), 0.023, 0.020),
-        (p(-0.140, r + 0.041, -0.033), 0.036, 0.026),
-        (p(-0.105, r + 0.041, -0.024), 0.057, 0.035),
-        (p(-0.056, r + 0.044, -0.008), 0.087, 0.045),
-        (p(0.005, r + 0.046, 0.003), 0.095, 0.044),
-        (p(0.058, r + 0.039, 0.002), 0.089, 0.033),
-        (p(0.082, r + 0.028, 0.005), 0.078, 0.025),
-    ];
-    tube(&mut mesh, &palm, |_| edge, |_| coat);
-
-    // Knuckles go over the handle. Each fingertip returns under it, with a different reach.
-    for (i, size) in [1., 1.05, 0.96, 0.81].into_iter().enumerate() {
-        let finger = |x, y, z| p(x, y, 0.075 - i as f32 * 0.049 + z);
-        let mut rows = [
-            (finger(0.028, r + 0.044, 0.004), 0.023 * size, 0.025 * size),
-            (finger(r + 0.047, r + 0.024, 0.), 0.024 * size, 0.023 * size),
-            (finger(r + 0.039, r * 0.20, -0.004), 0.022 * size, 0.022 * size),
-            (finger(r + 0.021, -r * 0.75 - 0.018, -0.006), 0.021 * size, 0.020 * size),
-            (finger(0.019, -r - 0.022, -0.014), 0.019 * size, 0.017 * size),
-            (finger(-0.016 * size, -r - 0.018, -0.018), 0.013 * size, 0.012 * size),
-            (finger(-0.024 * size, -r - 0.016, -0.021), 0.004, 0.005),
-        ];
-        if trigger && i == 0 {
-            // The forefinger lies along the guard and curls in past it.
-            for (j, row) in rows.iter_mut().enumerate().skip(2) {
-                let t = (j as f32 - 1.) / 5.;
-                row.0 = finger(r + 0.047 + t * 0.088, r + 0.024 - t * (r + 0.030), t * 0.025);
-            }
-        } else if open {
-            // The little finger stays closer to the palm as the grip opens.
-            for (j, row) in rows.iter_mut().enumerate().skip(2) {
-                let reach = (j - 1) as f32 * size;
-                row.0 = finger(0.055 + reach * 0.027, r + 0.025 - reach * 0.008, reach * 0.003);
-            }
-        }
-        tube(&mut mesh, &rows, |_| edge, |j| if i == 3 || j >= 4 { pinch } else { coat });
-    }
-    let thumb = [
-        (p(-0.049, r + 0.044, 0.059), 0.011, 0.012),
-        (p(-0.073, r + 0.026, 0.050), 0.035, 0.036),
-        (p(-r - 0.036, 0.008, 0.081), 0.032, 0.033),
-        (p(-r - 0.015, -r - 0.014, 0.087), 0.027, 0.025),
-        (p(-0.009, -r - 0.029, 0.084), 0.023, 0.019),
-        (p(0.017, -r - 0.023, 0.073), 0.015, 0.015),
-        (p(0.023, -r - 0.019, 0.067), 0.006, 0.007),
-    ];
-    tube(&mut mesh, &thumb, |_| edge, |i| if i > 3 { pinch } else { coat });
-    mesh
 }
 
 /// Roll the glove around the handle toward the forearm, however far that is. The fingers keep their distance from the haft.
@@ -333,12 +353,12 @@ pub(crate) struct Sleeve {
 }
 
 /// Bare hands go down in dark leather that keeps their own cast, so that they stand out from the wood they hold.
-/// A glove that is as dark already stays as it is.
+/// A glove that is as dark already stays as it is. The shape of the hand says only where it is lighter and darker: how brown it is, is said here.
 fn leather([r, g, b, gloss]: Finish) -> Finish {
     let light = 0.30 * r + 0.59 * g + 0.11 * b;
     let k = 0.87 * (LEATHER / light.max(0.01)).min(1.);
-    let own = |c: f32| gem_matter::lerp(light, c, 0.7) * k;
-    [own(r), own(g), own(b), gloss]
+    let own = |c: f32, warm: f32| gem_matter::lerp(light, c, 0.7) * k * warm;
+    [own(r, 0.76), own(g, 0.66), own(b, 0.56), gloss * 0.23]
 }
 
 impl Sleeve {
@@ -440,9 +460,12 @@ impl Sleeve {
     {
         if (elbow - shoulder).len() < 0.06 || (wrist - elbow).len() < 0.06 { return false; }
 
-        let (posed, radius) = hold.radii();
+        let (_, radius) = hold.radii();
         let palm_side = if side == 0 { -1. } else { 1. };
-        let root = palm.at - palm.turn.go(V(-0.012, (posed + 0.045) * palm_side, 0.));
+        // How much of the hand is where it rests, and not at what else it does.
+        let (hook, pinch) = fingers;
+        let rest = 1. - hook - pinch;
+        let root = root(hold, side, palm) + hold.seat(side).map_or(V::default(), |seat| palm.turn.go(seat.by) * rest);
         let fit = |r: R| R(go(r.0), go(r.1), go(r.2));
         let origin = |p| eye + go(p + shift);
         let skin = leather(self.colors[2]);
@@ -455,27 +478,23 @@ impl Sleeve {
             V(x * k, y * k, z)
         };
         let glove = hold.glove();
-        let fitted = glove.is_some();
-        let hem_at = if let Some(shape) = glove { V(-0.138, (radius + 0.044) * palm_side, 0.011 * shape.along()) }
-            else { V(-0.124, (radius + 0.041) * palm_side, -0.031) };
-        let hem_at = refit(hem_at);
-        let grip = if fitted { hold.turned(palm.turn, root, elbow, hem_at) } else { palm.turn };
-        let slant = Slant::new(hem_at, if fitted && !hold.fixed_contact() { grip.back(elbow - root) } else { V(-1., hem_at.1, hem_at.2) }, palm_side);
-        let bent = fitted.then(|| Wrist::new(hem_at, slant.turn.back(grip.back(elbow - root))));
+        let hem_at = refit(V(-0.138, (radius + 0.044) * palm_side, 0.011 * glove.along()));
+        let grip = hold.turned(side, palm.turn, root, elbow, hem_at);
+        let grip = if rest < 1. && hold.seat(side).is_some() { toward_elbow(palm.turn, root, elbow, hem_at).blend(grip, rest) } else { grip };
+        let slant = Slant::new(hem_at, if !hold.fixed_contact() { grip.back(elbow - root) } else { V(-1., hem_at.1, hem_at.2) }, palm_side);
+        let bent = Wrist::new(hem_at, slant.turn.back(grip.back(elbow - root)));
         let turn = fit(grip);
         let draw = |mut v: Vertex| {
             let at = refit(vector(v.at));
             v.at = array(at);
-            if let Some(bent) = &bent {
-                let share = slant.share(at);
-                let (mut to, mut normal) = (at, vector(v.normal));
-                if at.0 < bent.heel.0 {
-                    let (at, flex) = bent.bend(at);
-                    (to, normal) = (at, normal.lerp(bent.turn.go(normal), flex));
-                }
-                v.at = array(slant.lay(to, share));
-                v.normal = array(slant.lay(normal, share).norm());
+            let share = slant.share(at);
+            let (mut to, mut normal) = (at, vector(v.normal));
+            if at.0 < bent.heel.0 {
+                let (at, flex) = bent.bend(at);
+                (to, normal) = (at, normal.lerp(bent.turn.go(normal), flex));
             }
+            v.at = array(slant.lay(to, share));
+            v.normal = array(slant.lay(normal, share).norm());
             set(v, from, turn, skin)
         };
         let contact = root + palm.turn.go(gem_matter::hands::STRING_HOOK);
@@ -487,12 +506,9 @@ impl Sleeve {
             normal: array(vector(base.normal).lerp(vector(other.normal), weight).norm()),
             ..base
         };
-        let (hook, pinch) = fingers;
         if hook + pinch > 0. {
-            let hooked = Hold::CrossbowHook.hand(side, false);
-            let pinched = Hold::CrossbowPinch.hand(side, false);
+            let [hooked, pinched] = hold.others().map(|other| other.hand(side, false));
             out.extend(hand.iter().zip(hooked).zip(pinched).map(|((&brace, hook_mesh), pinch_mesh)| {
-                let rest = 1. - hook - pinch;
                 let at = vector(brace.at) * rest + vector(hook_mesh.at) * hook + vector(pinch_mesh.at) * pinch;
                 let normal = vector(brace.normal) * rest + vector(hook_mesh.normal) * hook + vector(pinch_mesh.normal) * pinch;
                 draw(Vertex { at: array(at), normal: array(normal.norm()), ..brace })
@@ -504,18 +520,17 @@ impl Sleeve {
         }
         say(&mut out[hand_at..], self.stuffs[2]);
         let sleeve_of = |part: usize| { let [r, g, b, gloss] = self.colors[part]; [r, g, b, lying(self.stuffs[part].lies() as u8 as f32, gloss)] };
-        // The baked glove keeps where each vertex was on the open hand, five times as large.
+        // The glove keeps where each vertex is on the open hand, five times as large. That is the same whatever it holds, so what
+        // lies on the hand stays where it is when the weapon changes.
         // The arm grows onto the hand's own vertices, so the hand is marked after it.
-        let which = (hold as usize * 2 + usize::from(close)) * 2 + side;
+        let which = usize::from(close) * 2 + side;
         let looks = close.then_some(eye);
-        let hand_spot = |i: usize| {
-            let V(x, y, z) = vector(hand[i].local) * 0.2;
-            Spot { along: ((0.196 - x) / 0.343).clamp(0., 0.9999), round: (-z * palm_side).atan2(y - 0.09) / TAU }
-        };
+        let places = super::glove::spots(side);
+        let hand_spot = |i: usize| places[i];
 
-        let wrist_turn = bent.as_ref().map_or(grip, |wrist| grip.then(slant.turn).then(wrist.turn));
-        let hem = root + grip.go(bent.as_ref().map_or(hem_at, |wrist| slant.turn.go(wrist.bend(hem_at).0)));
-        if close && fitted {
+        let wrist_turn = grip.then(slant.turn).then(bent.turn);
+        let hem = root + grip.go(slant.turn.go(bent.bend(hem_at).0));
+        if close {
             let arm = super::arm::draw(out, hand_at, side, [shoulder, elbow], wrist_turn, self.radius, [sleeve_of(0), sleeve_of(1)], (origin(V::default()), fit(R::ID)));
             let on = super::arm::spots(side);
             self.marks.lay(which, out, hand_at, looks, |i| i.checked_sub(hand.len()).map_or_else(|| hand_spot(i), |i| on[i]));
@@ -529,17 +544,14 @@ impl Sleeve {
         self.marks.lay(which, out, hand_at, looks, hand_spot);
         // Keep the cuff on the glove axis and round the rest of the sleeve back to the elbow.
         let join = ((hem - elbow).len() * 0.22).min(0.16);
-        let cuff_at = if fitted { hem - wrist_turn.0 * join } else { hem.lerp(wrist, 0.55) };
-        let forearm = |t| {
-            let at = elbow.lerp(cuff_at, t);
-            if fitted { at.lerp(cuff_at.lerp(hem, t), t) } else { at }
-        };
+        let cuff_at = hem - wrist_turn.0 * join;
+        let forearm = |t| elbow.lerp(cuff_at, t).lerp(cuff_at.lerp(hem, t), t);
         let edge = V(0., 0., 1.);
-        let end = glove.map_or((0.053, 0.042), |shape| (0.054 * shape.along(), 0.038));
+        let end = (0.054 * glove.along(), 0.038);
         let top = self.radius * SLEEVE_TOP;
         // The thinnest arm still narrows to its wrist.
         let top = (top.max(end.0 * 1.25), top.max(end.1 * 1.25));
-        let (end_at, cuff_along) = if fitted { (hem, wrist_turn.0) } else { (hem.lerp(root, 0.10), (root - elbow).norm()) };
+        let (end_at, cuff_along) = (hem, wrist_turn.0);
         let whole = (end_at - elbow).len();
         scratch.clear();
         // One sleeve from the shoulder, round the elbow and down to a dark binding at the wrist. It only ever gets narrower.
@@ -557,7 +569,7 @@ impl Sleeve {
                 (at, gem_matter::lerp(top.0, end.0, k), gem_matter::lerp(top.1, end.1, k))
             }
         });
-        let seam = |i: usize| if fitted { edge.lerp(wrist_turn.2, ((i as f32 - 3.) / 7.).clamp(0., 1.)) } else { edge };
+        let seam = |i: usize| edge.lerp(wrist_turn.2, ((i as f32 - 3.) / 7.).clamp(0., 1.));
         tube(scratch, &sleeve, seam, |i| {
             let (part, shade) = if i < 2 { (0, 0.84) } else if i >= BINDING { (1, HEM) } else { (1, 0.86) };
             let [r, g, b, gloss] = sleeve_of(part);
@@ -613,7 +625,7 @@ mod tests {
         for hold in [Hold::Maul, Hold::Greatsword, Hold::Sword, Hold::Axe, Hold::Knife,
             Hold::Spear, Hold::Bill, Hold::Pick, Hold::Staff, Hold::Flail, Hold::Shield, Hold::Lantern, Hold::Torch] {
             let radius = hold.radii().1;
-            let along = hold.glove().unwrap().along();
+            let along = hold.glove().along();
             for side in 0..2 {
                 let sign = if side == 0 { -1. } else { 1. };
                 let closed = hold.hand(side, false);
@@ -862,7 +874,7 @@ mod tests {
         for f in ARMS { for (side, anchor) in hands::limb_anchors(f).into_iter().enumerate() {
             let Some((palm, cuff)) = anchor else { continue; };
             let held = hold(f).unwrap_or(Hold::Fist).for_side(side);
-            let Some(shape) = held.glove() else { continue; };
+            let shape = held.glove();
             let sign = if side == 0 { -1. } else { 1. };
             let (at_rest, radius) = held.radii();
             let hem = V(-0.138, (radius + 0.044) * sign, 0.011 * shape.along());
@@ -871,7 +883,7 @@ mod tests {
                 moves::arm_in_view(side, posed[palm], hold(f).unwrap_or(Hold::Fist).for_side(side).wrist(side, away(f, side, posed[palm])), posed[cuff], &mut parts);
                 let elbow = parts[sleeves[side].parts[1]].at;
                 let root = posed[palm].at - posed[palm].turn.go(V(-0.012, (at_rest + 0.045) * sign, 0.));
-                let turn = held.turned(posed[palm].turn, root, elbow, hem);
+                let turn = held.turned(side, posed[palm].turn, root, elbow, hem);
                 let elbow = turn.back(elbow - root);
                 // The hand lies aslant on what it is closed around, and the wrist goes on from there.
                 let slant = if held.fixed_contact() { R::ID } else { Slant::new(hem, elbow, sign).turn };
@@ -936,7 +948,7 @@ mod tests {
                     let Some((palm, cuff)) = anchor else { continue; };
                     let sleeve = Sleeve::of(&body, side).unwrap();
                     let hold = hold.for_side(side);
-                    let shape = hold.glove().unwrap();
+                    let shape = hold.glove();
                     let (posed_radius, radius) = hold.radii();
                     let palm = posed[palm];
                     moves::arm_in_view(side, palm, hold.wrist(side, away(f, side, palm)), posed[cuff], &mut parts);
@@ -1007,6 +1019,41 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_hand_on_a_gun_closes_on_that_gun() {
+        for f in Figure::ALL.iter().copied().filter(|&f| matches!(hold(f), Some(Hold::Trigger(_)))) { for side in 0..2 {
+            // A pistol has no place for the other hand.
+            if side == 0 && !gem_matter::hands::two_handed(f) { continue; }
+            let hold = Hold::Trigger(f).for_side(side);
+            let held = hold.seat(side).unwrap().held;
+            let sign = if side == 0 { -1. } else { 1. };
+            let hand: Vec<V> = hold.hand(side, false).iter().map(|v| V(v.at[0], v.at[1] * sign, v.at[2])).collect();
+            let digits: Vec<_> = super::super::glove::digits(side).collect();
+            let mut near = [f32::INFINITY; 6];
+            for (&at, &(n, _)) in hand.iter().zip(&digits) {
+                let far = held.far(at);
+                assert!(far > -0.006, "{f:?} {side}: {} deep in the wood at {at:?}", -far);
+                near[n as usize] = near[n as usize].min(far);
+            }
+            for n in 1..6 { assert!(near[n] < 0.005, "{f:?} {side}: finger {n} is {} off", near[n]); }
+            // The three that hold it are round it, and the forefinger is at the trigger.
+            if let Some([root, end]) = held.pull() {
+                let to = |n: u8, p: V| hand.iter().zip(&digits).filter(|(_, d)| d.0 == n).map(|(&at, _)| (at - p).len()).fold(f32::INFINITY, f32::min);
+                assert!((0..=10).any(|k| to(1, root.lerp(end, k as f32 / 10.)) < 0.020), "{f:?}: the trigger is out of reach");
+            }
+        } }
+    }
+
+    #[test]
+    fn a_hand_under_a_gun_leaves_it_only_to_load() {
+        for f in Figure::ALL.iter().copied().filter(|&f| matches!(hold(f), Some(Hold::Trigger(_))) && hands::two_handed(f)) {
+            let at = |act, t| { let mut parts = vec![]; pose(f, act, t, &mut parts); loading(f, &parts) };
+            let (horn, rod) = at(Act::Idle, 0.);
+            assert!(horn + rod < 1e-3, "{f:?} loads at rest: {horn} {rod}");
+            assert!(at(Act::Open, 2. / 7.).0 > 0.9 && at(Act::Open, 4. / 7.).1 > 0.5, "{f:?}: {:?}", at(Act::Open, 4. / 7.));
         }
     }
 }

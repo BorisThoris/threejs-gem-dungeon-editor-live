@@ -8,6 +8,7 @@ mod firearms;
 mod glove;
 mod hafted;
 mod handheld;
+mod held;
 mod marks;
 mod own;
 mod shaft;
@@ -269,7 +270,7 @@ pub(crate) fn grip_width(f: Figure, parts: &[Part]) -> f32 {
             Some((anchor, ..)) => anchor,
             None => return 1.,
         },
-        _ => return 1.,
+        _ => return firearms::frame(f, parts).map_or(1., |(_, turn)| turn.0.len()),
     };
     parts.get(i).map_or(1., |p| p.turn.0.len())
 }

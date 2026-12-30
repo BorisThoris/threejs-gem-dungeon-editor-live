@@ -1,7 +1,7 @@
 //! What the world has left on the first-person arm: blood, soot and rime, from the grains of the same limb. A limb that is
 //! something else by now looks it. Nothing here has a color of its own: the grains and `gem_matter::looks` say them all.
 
-use super::{Vertex, own::{lying, told}, spot::Spot, vector};
+use super::{Vertex, glove, own::{lying, told}, spot::{SHEETS, Spot}, vector};
 use gem_core::ether::Body;
 use gem_matter::looks::{Lies, State, shown};
 use gem_matter::{Act, Figure, Stuff, V, Zone, moves, plan, pose};
@@ -11,7 +11,7 @@ use std::f32::consts::TAU;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
-/// The cells a mark's edge is broken up in: so many for each length of the arm, and so many round it.
+/// The cells a mark's edge is broken up in: so many for each length of the arm and each finger, and so many round it.
 /// Two of them are as wide as a grain.
 const CELLS: (usize, usize) = (30, 48);
 /// How far rime reaches from the middle of its grain on the underside, and how much further where the arm looks up, in grains.
@@ -270,21 +270,23 @@ fn shape(which: usize, faces: usize, at: impl Fn(usize) -> Spot) -> Rc<Shape> {
 }
 
 /// Which cell a place is in.
-fn cell(at: Spot) -> usize {
-    ((at.along.max(0.) * CELLS.0 as f32) as usize).min(3 * CELLS.0 - 1) * CELLS.1 + (at.round.rem_euclid(1.) * CELLS.1 as f32) as usize % CELLS.1
+pub(super) fn cell(at: Spot) -> usize {
+    ((at.along.max(0.) * CELLS.0 as f32) as usize).min(SHEETS * CELLS.0 - 1) * CELLS.1 + (at.round.rem_euclid(1.) * CELLS.1 as f32) as usize % CELLS.1
 }
 
 /// The grains about every cell of an arm, of whoever the near view is of.
 fn cells(zone: Zone) -> &'static [Cell] {
     static ALL: [[OnceLock<Vec<Cell>>; 2]; Figure::ALL.len()] = [const { [const { OnceLock::new() }; 2] }; Figure::ALL.len()];
     ALL[moves::own_class() as usize][usize::from(zone == Zone::ArmR)].get_or_init(|| {
-        let limb = places(zone);
+        let (limb, side) = (places(zone), usize::from(zone == Zone::ArmR));
         let grain = plan(Figure::OwnLimbs).grain;
         let mut all: Vec<(usize, Spot)> = limb.iter().flat_map(|p| p.grains.iter().copied()).collect();
         all.sort_by(|a, b| a.1.along.total_cmp(&b.1.along).then(a.0.cmp(&b.0)));
-        if all.len() < ABOUT { return vec![Cell { about: [(0, 0.); ABOUT], rime: 0 }; 3 * CELLS.0 * CELLS.1]; }
-        (0..3 * CELLS.0 * CELLS.1).map(|k| {
+        if all.len() < ABOUT { return vec![Cell { about: [(0, 0.); ABOUT], rime: 0 }; SHEETS * CELLS.0 * CELLS.1]; }
+        (0..SHEETS * CELLS.0 * CELLS.1).map(|k| {
             let s = Spot { along: ((k / CELLS.1) as f32 + 0.5) / CELLS.0 as f32, round: ((k % CELLS.1) as f32 + 0.5) / CELLS.1 as f32 };
+            // The grains know no fingers: under one lies what is under its place on the whole hand.
+            let s = if s.on_digit().is_some() { glove::rest(s, side).map_or(s, |at| glove::on_hand(at, side)) } else { s };
             let part = &limb[(s.along as usize).min(2)];
             // The way over the arm, in tiles.
             let down = |o: Spot| (o.along - s.along) * part.long;

@@ -447,6 +447,8 @@ impl Grains {
             if eyes.frame == self.frame {
                 let grip = if self.lens == Lens::Off { fitted.or_else(|| grip::hold(f)) } else { None };
                 let width = crate::weapon_mesh::grip_width(f, one);
+                // The hand under a gun leaves it to load it.
+                let fingers = if fingers == (0., 0.) && fitted.is_none() { grip::loading(f, one) } else { fingers };
                 let string = bow_contact.or_else(|| (f == Figure::ArmBow).then(|| crate::weapon_mesh::bow_nock(one)).flatten());
                 let (eye, go) = held_frame(self.fitted(f, cam), cam, left);
                 for (side, points) in gem_matter::hands::limb_anchors(f).into_iter().enumerate() {

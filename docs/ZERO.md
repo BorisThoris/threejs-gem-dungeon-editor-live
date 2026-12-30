@@ -40,7 +40,6 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 59 | Flashes of light by event | flame21 |
 | 61 | Where in its tile a mote hangs in the air | blast21 |
 | 64 | Sparks, splashes, chips and the ether on its way to the purse: a swarm only the picture knows; how one picture pours into the next | flame21, combat |
-| 65 | The glove on the hand: a mesh baked beforehand | zero2 |
 | 66 | The face on the strip: five heads drawn by hand | zero2 |
 | 68 | Frames and boards of the menus, where they show stone, wood or metal | zero2 |
 | 75 | A weapon made by dice: the colour of its metal and the runes on it are rubbed over its grains in the hand, on the floor and in the menu, and are not grains of that stuff. By 10 January | arms3 |
@@ -51,7 +50,6 @@ Every use of one of them, by the file that uses it, and the files they are baked
 
 | Picture | Row |
 |---|---|
-| render/weapon_mesh/glove.rs glove.bin | 65 |
 
 ## Dice, noise and clocks
 
