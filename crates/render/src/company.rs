@@ -546,7 +546,7 @@ mod tests {
                 end = w.events.len();
                 company.begin();
                 out.begin(DT, gem_core::inspect::Lens::Off);
-                let shot = Shot { ready_shaft: None, placing: None, pack: None, pack_motion: &Default::default(),
+                let shot = Shot { struck: &Default::default(), ready_shaft: None, placing: None, pack: None, pack_motion: &Default::default(),
                     floor: &w.floor, world: Some(w), events, level: &Default::default(), cam: &cam,
                     pools: &Default::default(), glide: &Default::default(), day: None, time: w.time, dt: DT,
                     alpha: 1., even: false, still: false, lamp: None, socket_lit: false, departing: false };

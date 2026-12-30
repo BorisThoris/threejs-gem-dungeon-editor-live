@@ -81,6 +81,8 @@ pub struct Game {
     opening_pack: bool,
     /// In a party, the step by which everybody has had the press that opens the satchel.
     #[cfg(not(target_arch = "wasm32"))] pack_by: Option<u32>,
+    /// How whoever is struck answers, if that is worked out as it happens. Otherwise they stand still and are then somewhere else.
+    pub shock: Option<Box<crate::shock::Shock>>,
     /// The run set aside for a visit to the practice yard.
     pub(crate) waiting: Option<Box<Game>>,
 }
@@ -114,7 +116,7 @@ impl Game {
             #[cfg(not(target_arch = "wasm32"))]
             trace: None,
             home, store, worlds, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, writes: None, exact: false, hub: false, breaks: false, signs: 0, begins: None, dives: 0, taken: 0, lab: false, tools: Tools::default(),
-            waiting: None, taping: false, tape: None, day: None, ears: None, spoken: 0, yard_voice: Default::default(), step, below, primary_down: false, item_press: false, opening_pack: false, others: vec![],
+            shock: None, waiting: None, taping: false, tape: None, day: None, ears: None, spoken: 0, yard_voice: Default::default(), step, below, primary_down: false, item_press: false, opening_pack: false, others: vec![],
         }
     }
 
@@ -602,6 +604,7 @@ impl Game {
             if self.held > 0. {
                 self.held = (self.held - DT).max(0.);
                 self.alpha = 1.;
+                if let Some(s) = &mut self.shock { s.beat(w, true); }
                 continue;
             }
             self.alpha = 0.;
@@ -657,6 +660,7 @@ impl Game {
                 let felt = matches!(e.kind, Ev::Kill | Ev::Hit) && floor == w.floor.place && felt(w, e);
                 self.held = self.held.max(match e.kind { Ev::Hurt => 0.07, Ev::Kill if felt => 0.07, Ev::Hit if felt && e.n > 0. => 0.035, Ev::Boom | Ev::BossDead => 0.09, _ => 0. });
             }
+            if let Some(s) = &mut self.shock { s.beat(w, self.held > 0.); }
             self.far.extend(w.heard_through());
             self.events.append(&mut w.events);
         }

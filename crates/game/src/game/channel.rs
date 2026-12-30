@@ -156,10 +156,20 @@ impl Game {
     /// Draws what the player is in now. Only a world is looked through a hole of.
     pub fn draws(&mut self, gfx: &mut gem_render::Renderer, dt: f32) -> Result<gem_render::Frame, String> {
         if self.shows_plane() {
+            gfx.shakes(None);
             let (world, view, alpha, events) = self.picture();
             return gfx.frame(world, view, alpha, dt, events, &self.out, &self.settings);
         }
+        gfx.shakes(self.shock.as_ref().map(|s| (&s.of, self.beaten())));
         gfx.frame_all(self.world.as_mut(), self.view, self.alpha, dt, &self.events, &self.out, &self.settings)
+    }
+
+    /// How far this picture is between the last two beats of the clock, in which a hit may hold the world still.
+    fn beaten(&self) -> f32 {
+        if self.tools.still { return 1.; }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(p) = &self.party { return (p.owed / gem_core::tuning::DT).clamp(0., 1.); }
+        (self.owed / gem_core::tuning::DT).clamp(0., 1.)
     }
 
     pub(crate) fn in_channel(&self) -> bool { self.plane.is_some() }

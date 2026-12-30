@@ -15,6 +15,7 @@ mod caves;
 mod bore_roof;
 mod company;
 mod shield;
+mod shaken;
 mod crowns;
 mod ether;
 mod faces;
@@ -109,7 +110,7 @@ pub struct Renderer {
     pub shown: Vec<gem_core::ether::Grain>,
     /// How many grains the trees in sight may come to; 0 is what is right for this card.
     pub wood: u32,
-    level: Level, marks: marks::Marks, broke: broke::Broke, beds: beds::Beds, haze: haze::Haze, clouds: clouds::Sheet, heavens: heavens::Card, crowns: crowns::Crowns, scene: Scene, grains: Grains, fx: Fx, wakes: wakes::Wakes, pools: Pools, faces: faces::Faces, roofs: roofs::Roofs, ether: ether::Ether, hands: Hands, pack_motion: pack_motion::PackMotion, cam: Camera, bow_focus: bool, grade: Grade, time: f32, drift: (f32, f32),
+    level: Level, marks: marks::Marks, broke: broke::Broke, beds: beds::Beds, haze: haze::Haze, clouds: clouds::Sheet, heavens: heavens::Card, crowns: crowns::Crowns, scene: Scene, grains: Grains, fx: Fx, wakes: wakes::Wakes, pools: Pools, faces: faces::Faces, roofs: roofs::Roofs, ether: ether::Ether, hands: Hands, struck: shaken::Struck, pack_motion: pack_motion::PackMotion, cam: Camera, bow_focus: bool, grade: Grade, time: f32, drift: (f32, f32),
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// Milliseconds a picture stood waiting for the window to take it: of the last one, and as it goes along. No work of ours.
     stood: f32, stood_ms: f32, /// What the inspector has bodies and pools coloured by.
@@ -201,7 +202,7 @@ impl Renderer {
         let mut r = Renderer {
             faults: frame::Faults::watch(&gpu.device),
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., level: Level::default(), marks: Default::default(), broke: Default::default(), beds: Default::default(), haze: Default::default(), clouds: Default::default(), heavens: Default::default(), crowns: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), wakes: Default::default(), pools: Pools::default(), faces: Default::default(), roofs: Default::default(),
-            ether, hands: Hands::default(), pack_motion: Default::default(), cam: Camera::default(), bow_focus: false, grade: look::under([look::DIM; 3]), time: 0., drift: (0., 0.), title: None, on_title: false,
+            ether, hands: Hands::default(), struck: Default::default(), pack_motion: Default::default(), cam: Camera::default(), bow_focus: false, grade: look::under([look::DIM; 3]), time: 0., drift: (0., 0.), title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., stood: 0., stood_ms: 0., lens: Default::default(), glide: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
             step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, held: false, card: None, pace: Pace::new(0), work: 0., gap: 0., screen: 0., cap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, beyond: None, hole: None, hole_at: 0, region: beyond::ALL, guest: None, breath: 0., air: Default::default(), motes: 1., aired: 0.,
             plane: Default::default(), crown: vec![],
@@ -244,6 +245,8 @@ impl Renderer {
     pub fn bow_focus(&mut self, held: bool) { self.bow_focus = held; }
     /// Whether the arms before the eye are worked out from their bones and joints, for the weapons that can be held so. Otherwise all are posed.
     pub fn simulate_arms(&mut self, on: bool) { self.hands.simulated = on; }
+    /// Before a picture: who was struck of late, and how far between two beats of their clock it is.
+    pub fn shakes(&mut self, of: Option<(&gem_matter::struck::Shaken, f32)>) { self.struck.takes(of); }
 
     pub fn drawn(&self) -> (u32, u32) { self.targets.grid }
     /// Pixels of the picture to one of the game's, and to one of the interface's.
@@ -499,7 +502,7 @@ impl Renderer {
             && world.is_some_and(|w| !self.fx.fitting_hands(w.seated()) && w.hand_out(w.seated()).is_none());
         let placing = self.hands.prepare_placement(world.filter(|_| clear_hands && !new), events, dt);
         let pack = ui.pack.map(|p| p.0).or_else(|| self.pack_motion.drawing_from());
-        self.scene.build(&Shot { ready_shaft, placing, events, pack, pack_motion: &self.pack_motion, floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, glide: &self.glide, day: up.is_some().then_some(&day), time, dt, alpha, even: !settings.flashes, still: settings.calm, lamp: self.guest.as_ref().and_then(|g| g.lamp), socket_lit: ui.socket_lit, departing: departure.is_some() && !settings.calm }, &self.gpu, &mut self.fx, &mut self.grains);
+        self.scene.build(&Shot { struck: &self.struck, ready_shaft, placing, events, pack, pack_motion: &self.pack_motion, floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, glide: &self.glide, day: up.is_some().then_some(&day), time, dt, alpha, even: !settings.flashes, still: settings.calm, lamp: self.guest.as_ref().and_then(|g| g.lamp), socket_lit: ui.socket_lit, departing: departure.is_some() && !settings.calm }, &self.gpu, &mut self.fx, &mut self.grains);
         if let Some((at, r, c)) = world.and_then(|w| self.daylight(w)) { if let Some(cover) = self.cam.cover(at, r) { self.scene.glows.push(scene::Glow { at: [at[0], at[1], at[2], r], color: [c[0], c[1], c[2], 0.], cover, ends: r * 2., gain: 1. }); } }
         self.wakes.frame(&self.gpu, world, events, new, settings.calm);
         if let Some(w) = world {

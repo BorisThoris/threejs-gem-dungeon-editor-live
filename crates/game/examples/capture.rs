@@ -18,7 +18,7 @@
 //!     capture film  <out.mp4> --tape FILE [--from S] [--seconds S]      (a run that was recorded: see `gem_core::tape`)
 //!     capture film  <out.mp4> --party FILE [--seat N] [--from S] [--seconds S] [--sums FILE]      (a run of several: see `gem_link::world::Again`)
 //!
-//!     ... --arms              (the arms before the eye are worked out from their joints, for the weapons that can be held so)
+//!     ... --arms              (the arms before the eye are worked out from their joints, for the weapons that can be held so, and whoever is struck answers as it happens; the second not with --no-struck)
 //!     ... --with N            (N others go down as well, each a bot that keeps to the party)
 //!
 //! The bot plays, so a seed and a time always give the same picture.
@@ -112,6 +112,7 @@ impl Studio {
         assert!(gfx.info().contains("NVIDIA") || a.has("--any-gpu"), "not the graphics card: {}", gfx.info());
         gfx.simulate_arms(a.has("--arms"));
         let mut game = opened(a);
+        if a.has("--arms") && !a.has("--no-struck") { game.shock = Some(Default::default()); }
         let with: Vec<Mate> = (0..a.num("--with", 0.) as usize).map(|k| Mate::new(k % 2 == 0)).collect();
         if let Some(w) = &mut game.world { for k in 1..=with.len() { w.joins(Delver::ALL[k % Delver::ALL.len()]).expect("a seat that is free"); } }
         Studio { gfx, game, hud: !a.has("--no-hud"), device: Device::Keyboard, longest: 0., sums: false, with }
