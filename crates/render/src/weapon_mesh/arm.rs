@@ -390,7 +390,8 @@ pub(super) fn draw(out: &mut Vec<Vertex>, hand: usize, side: usize, joints: [V; 
     let back = |p: V| V(p.dot(b.cross(c)), p.dot(c.cross(a)), p.dot(a.cross(b))) * whole;
     let at: Vec<V> = rim.iter().map(|v| back(vector(v.at) - eye)).collect();
     let arm = Arm::new(&at, turn, joints, side, radius);
-    arm.draw(out, &rim, colors, |v| super::grip::set(v, eye, fit, [1.; 4]));
+    let put = super::grip::Put::new(eye, fit);
+    arm.draw(out, &rim, colors, |v| put.on(v, [1.; 4]));
     arm
 }
 

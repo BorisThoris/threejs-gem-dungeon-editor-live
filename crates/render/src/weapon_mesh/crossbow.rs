@@ -54,7 +54,8 @@ pub(super) fn draw(out: &mut Vec<Vertex>, parts: &[Part]) -> u32 {
     if parts.len() < STOCK_PARTS as usize { return 0; }
     let base = parts[0];
     let origin = base.at - base.turn.go(STOCK_ANCHOR);
-    out.extend(stock().iter().map(|&v| grip::set(v, origin, base.turn, [1.; 4])));
+    let put = grip::Put::new(origin, base.turn);
+    out.extend(stock().iter().map(|&v| put.on(v, [1.; 4])));
     for first in FIRST_LIMB {
         let radii = [0.030, 0.026, 0.020, 0.013];
         for i in 0..3 {

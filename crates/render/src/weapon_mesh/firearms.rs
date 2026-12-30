@@ -239,7 +239,8 @@ pub(super) fn draw(out: &mut Vec<Vertex>, f: Figure, skin: &Body, parts: &[Part]
     let slots = &plan(f).slots;
     // A changed structure still uses grains. Loads are drawn independently from their own slots.
     if !m.structure.iter().all(|&i| skin.skin.get(i).is_some_and(|g| g.held && g.heat == 0 && g.stuff == slots[i].stuff)) { return Some(0); }
-    out.extend(m.solid.mesh.iter().map(|&v| grip::set(v, at, turn, [1.; 4])));
+    let put = grip::Put::new(at, turn);
+    out.extend(m.solid.mesh.iter().map(|&v| put.on(v, [1.; 4])));
     for (load, slot) in m.load.iter().zip(m.loaded) {
         let Some(g) = slot.and_then(|i| skin.skin.get(i)).filter(|g| g.held) else { continue; };
         let tint = match g.stuff {
@@ -247,7 +248,7 @@ pub(super) fn draw(out: &mut Vec<Vertex>, f: Figure, skin: &Body, parts: &[Part]
             Stuff::Balm => [0.51, 1.05, 0.89, 1.],
             _ => [1.; 4],
         };
-        out.extend(load.iter().map(|&v| grip::set(v, at, turn, tint)));
+        out.extend(load.iter().map(|&v| put.on(v, tint)));
     }
     Some(m.stop as u32)
 }
