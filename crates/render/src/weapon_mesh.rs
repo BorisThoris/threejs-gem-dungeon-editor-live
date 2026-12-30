@@ -1,13 +1,17 @@
 //! Close weapon surfaces share their pose and the scene's lights.
 
+mod arm;
 mod bow;
+mod bracer;
 mod crossbow;
 mod firearms;
 mod glove;
 mod hafted;
 mod handheld;
+mod marks;
 mod shaft;
 mod shield;
+mod spot;
 mod torch;
 pub(crate) mod grip;
 
