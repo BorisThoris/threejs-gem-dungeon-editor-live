@@ -10,7 +10,8 @@ use crate::*;
 use gem_core::Deed;
 
 #[derive(Default)]
-pub struct Choose { pub who: usize, pub seed: String, pub pad: bool, looked: bool }
+pub struct Choose { pub who: usize, pub seed: String, pub pad: bool, looked: bool, /// The card a finger has tapped since this page was opened.
+    pub picked: Option<usize> }
 
 const SEED: Id = 20;
 const GO: Id = 21;
@@ -158,7 +159,6 @@ impl Ui {
         let bh = self.thumb(ctx, 18.);
         let foot = room.foot(bh + 4.);
         let say = if tall { r(0., 0., 0., 0.) } else { room.foot(15.) };
-        let was = self.choose.who;
         let mut go = false;
         let (gap, n) = (4., Delver::ALL.len() as f32);
         // Every card is as tall as the wordiest needs.
@@ -210,7 +210,7 @@ impl Ui {
             pen.line(b.top(11.), Al::Left, "Costs", RED, On::Shade);
             pen.para(r(b.x, b.y, cols, b.h.max(LINE)), Al::Left, info.costs, c, On::Shade);
             // A finger has to look before it leaps: the first tap only picks.
-            if hit.go && (ctx.device != Device::Touch || was == i) { go = true; }
+            if hit.go { go = ctx.device != Device::Touch || self.choose.picked == Some(i); self.choose.picked = Some(i); }
             pen.dy = 0.;
             pen.alpha = 1.;
         }
