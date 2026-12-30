@@ -2,15 +2,13 @@
 
 use super::{Vertex, firearms::beam, grip, round};
 use super::handheld::{BRASS, EDGE, IRON, OAK, STEEL};
+use super::finish::{CORD, STOCK as WALNUT, TILLER_GRIP as LEATHER};
 use gem_matter::{Part, V};
 use std::sync::OnceLock;
 
 const FIRST_LIMB: [usize; 2] = [10, 19];
 const STOCK_PARTS: u32 = 25;
 const STOCK_ANCHOR: V = V(0.008, 0., 0.34);
-const WALNUT: [f32; 4] = [0.28, 0.145, 0.076, 0.22];
-const LEATHER: [f32; 4] = [0.16, 0.115, 0.09, 0.24];
-const CORD: [f32; 4] = [0.58, 0.47, 0.33, 0.22];
 
 fn stock() -> &'static [Vertex] {
     static MESH: OnceLock<Vec<Vertex>> = OnceLock::new();

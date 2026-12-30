@@ -142,14 +142,14 @@ fn model(f: Figure) -> Option<Model> {
     Some(Model { butt, iron, meshes })
 }
 
-pub(super) fn draw(out: &mut Vec<Vertex>, f: Figure, parts: &[Part], share: f32) -> u32 {
+pub(super) fn draw(out: &mut Vec<Vertex>, f: Figure, parts: &[Part], share: f32, tint: bool) -> u32 {
     let Some((hand, _)) = hands::limb_anchors(f)[1] else { return 0; };
     let Some(model) = model(f) else { return 0; };
     let Some(weapon) = parts.get(..hand) else { return 0; };
     let Some(shaft) = weapon.first().copied() else { return 0; };
     if f == Figure::ArmFlail && weapon.len() != FIRST_STUD + STUDS { return 0; }
 
-    let tint = steel_grain(f, model.iron)
+    let tint = steel_grain(f, model.iron).filter(|_| tint)
         .map_or([1.; 3], |i| plan(f).slots[i].rgb.map(|c| (c as f32 / 150.).clamp(0.60, 1.20)));
     let clean = [tint[0], tint[1], tint[2], 1. - (1. - share) * 2.];
     let mut draw = |mesh: &[Vertex], part: Part, origin: V| {

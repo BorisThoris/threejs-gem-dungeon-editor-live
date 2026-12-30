@@ -4,6 +4,7 @@ mod arm;
 mod bow;
 mod bracer;
 mod crossbow;
+mod finish;
 mod firearms;
 mod glove;
 mod hafted;
@@ -19,6 +20,7 @@ mod worn;
 pub(crate) mod grip;
 
 use bytemuck::{Pod, Zeroable};
+use finish::{BAND, BLADE, BLOCK, BRACE, CORE, HILT, KNOB, RIBS, STRIKES};
 use gem_core::ether::Body;
 use gem_core::tuning::contact::{ARM, END, GIVES, GUARD};
 use gem_matter::{Act, Figure, Part, R, Stuff, V, Zone, plan, smooth};
@@ -134,9 +136,9 @@ fn blade(out: &mut Vec<Vertex>) {
     for pair in rows.windows(2) {
         for i in 0..section.len() {
             let steel = match i {
-                0 | 6 | 7 | 13 => [0.78, 0.81, 0.82, 0.91],
-                2..=4 | 9..=11 => [0.46, 0.52, 0.57, 0.69],
-                _ => [0.64, 0.69, 0.72, 0.82],
+                0 | 6 | 7 | 13 => BLADE[0],
+                2..=4 | 9..=11 => BLADE[1],
+                _ => BLADE[2],
             };
             face(out, [p(pair[0], i + 1), p(pair[0], i), p(pair[1], i), p(pair[1], i + 1)], steel);
         }
@@ -144,10 +146,7 @@ fn blade(out: &mut Vec<Vertex>) {
 }
 
 fn hilt(out: &mut Vec<Vertex>) {
-    let iron = [0.33, 0.38, 0.43, 0.78];
-    let edge = [0.55, 0.59, 0.62, 0.85];
-    let brass = [0.51, 0.38, 0.19, 0.68];
-    let leather = [[0.21, 0.13, 0.08, 0.12], [0.30, 0.19, 0.12, 0.24]];
+    let ([iron, edge], brass, leather) = (HILT, KNOB, BAND);
     let at = |z, x, y| (V(0., 0., z), x, y);
     let mut wrap = Vec::new();
     for i in 0..=48 {
@@ -198,10 +197,7 @@ fn maul() -> &'static [Vertex] {
     IRON.get_or_init(|| {
         let mut mesh = vec![];
         let row = |z, x, y| (V(0., 0., z), x, y);
-        let oak = [0.39, 0.24, 0.12, 0.18];
-        let iron = [0.40, 0.44, 0.46, 0.68];
-        let face_steel = [0.63, 0.65, 0.65, 0.80];
-        let brass = [0.57, 0.41, 0.23, 0.69];
+        let (oak, iron, face_steel, brass) = (CORE, BLOCK, STRIKES, BRACE);
         round(&mut mesh, &[row(-0.500, 0.041, 0.037), row(-0.468, 0.052, 0.043),
             row(-0.33, 0.045, 0.041), row(0., 0.045, 0.038), row(0.45, 0.041, 0.037),
             row(0.68, 0.048, 0.044), row(0.96, 0.052, 0.041)], &[brass, oak, oak, oak, oak, iron]);
@@ -211,7 +207,7 @@ fn maul() -> &'static [Vertex] {
                 let r = if i % 3 == 1 { 0.048 } else { 0.046 };
                 row(center - before + (before + after) * i as f32 / 14., r, r * 0.89)
             }).collect();
-            round(&mut mesh, &rings, &[[0.24, 0.14, 0.08, 0.11], [0.28, 0.17, 0.10, 0.11], [0.20, 0.12, 0.07, 0.12]]);
+            round(&mut mesh, &rings, &RIBS);
         }
 
         // A forged cheek between two hard striking faces. The chamfers show at each edge of the iron.
@@ -277,6 +273,11 @@ pub(crate) fn grip_width(f: Figure, parts: &[Part]) -> f32 {
 }
 
 pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[Part], glow: f32, hot: f32) -> u32 {
+    lay(out, figure, skin, parts, (glow, hot), true)
+}
+
+/// Without `tint` it has the finishes it was given, and not the color of its steel over them.
+fn lay(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[Part], (glow, hot): (f32, f32), tint: bool) -> u32 {
     if figure == Figure::Torch { return torch::draw(out, skin, parts, hot); }
     if glow > 0. || hot > 0. { return 0; }
     if let Some(hidden) = firearms::draw(out, figure, skin, parts) { return hidden; }
@@ -291,7 +292,7 @@ pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[
         return if whole_shaft(figure, skin) { shaft::draw(out, figure, parts) } else { 0 };
     }
     if separate_haft(figure) {
-        return if shows_plain_steel(figure, skin, share) { hafted::draw(out, figure, parts, share) } else { 0 };
+        return if shows_plain_steel(figure, skin, share) { hafted::draw(out, figure, parts, share, tint) } else { 0 };
     }
     let (anchor, centre, hidden, geometry) = match figure {
         Figure::ArmGreatsword | Figure::WGreatsword if share == 1. => (BLADE_PART, V(0., 0., BLADE_CENTRE), GREATSWORD_PARTS, greatsword()),
@@ -308,7 +309,7 @@ pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[
     let color = steel.rgb.map(|c| (c as f32 / 150.).clamp(0.60, 1.20));
     let at = part.at - part.turn.go(centre);
     out.extend(geometry.iter().map(|&v| {
-        let finish = if v.local[2] > 0.15 && v.color[3] > 0.6 {
+        let finish = if tint && v.local[2] > 0.15 && v.color[3] > 0.6 {
             [color[0], color[1], color[2], 1. - (1. - share) * 2.]
         } else { [1.; 4] };
         grip::set(v, at, part.turn, finish)

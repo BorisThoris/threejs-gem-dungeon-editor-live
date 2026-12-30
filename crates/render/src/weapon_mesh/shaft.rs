@@ -2,14 +2,10 @@
 
 use super::{Vertex, face, grip, round};
 use super::handheld::{BRASS, EDGE, IRON, OAK, STEEL};
+use super::finish::{ASH as WOOD, BALM, BILE, NOCK as DARK, TOW, VANES, WATER, WHIPPING as WRAP};
 use gem_matter::{Figure, Part, V, hands::shaft_length, plan};
 use std::f32::consts::TAU;
 use std::sync::OnceLock;
-
-type Finish = [f32; 4];
-const WRAP: Finish = [0.32, 0.25, 0.17, 0.20];
-const WOOD: Finish = [0.53, 0.34, 0.17, 0.28];
-const DARK: Finish = [0.22, 0.14, 0.10, 0.16];
 
 pub(super) fn draws(f: Figure) -> bool { super::is_arrow(f) || f == Figure::CrossbowBolt }
 
@@ -46,7 +42,7 @@ fn make(f: Figure, bolt: bool) -> Vec<Vertex> {
         let (s, c) = (TAU * i as f32 / 3.).sin_cos();
         let at = |r, z| V(c * r, s * r, z * fletch);
         let width = if bolt { 0.024 } else { 0.031 };
-        let surface = if i == 0 { [0.53, 0.25, 0.16, 0.14] } else { [0.66, 0.57, 0.42, 0.14] };
+        let surface = if i == 0 { VANES[0] } else { VANES[1] };
         let root = [at(radius * 0.9, 0.029), at(radius * 0.9, 0.157)];
         let edge = [at(width, 0.055), at(width * 0.83, 0.112)];
         face(&mut mesh, [root[0], edge[0], edge[1], root[1]], surface);
@@ -96,7 +92,7 @@ fn head(out: &mut Vec<Vertex>, f: Figure, length: f32) {
         TowArrow => {
             round(out, &[profile(0.12, 0.013), profile(0.105, 0.028), profile(0.083, 0.036),
                 profile(0.055, 0.038), profile(0.023, 0.031), profile(0., 0.011)],
-                &[[0.45, 0.22, 0.14, 0.15], [0.35, 0.16, 0.11, 0.12], [0.55, 0.27, 0.17, 0.14]]);
+                &TOW);
             for z in [0.102, 0.092, 0.082] {
                 let r = 0.029 + (0.102 - z) * 0.36;
                 round(out, &[profile(z + 0.002, r), profile(z - 0.001, r * 1.02)], &[WRAP]);
@@ -126,9 +122,9 @@ fn head(out: &mut Vec<Vertex>, f: Figure, length: f32) {
         }
         WaterArrow | BileArrow | BalmArrow => {
             let liquid = match f {
-                WaterArrow => [0.25, 0.55, 0.74, 0.88],
-                BileArrow => [0.42, 0.55, 0.21, 0.82],
-                _ => [0.21, 0.62, 0.52, 0.88],
+                WaterArrow => WATER,
+                BileArrow => BILE,
+                _ => BALM,
             };
             round(out, &[profile(0.113, 0.018), profile(0.100, 0.033), profile(0.087, 0.036)], &[WRAP, BRASS]);
             round(out, &[profile(0.098, 0.025), profile(0.082, 0.036), profile(0.054, 0.041),

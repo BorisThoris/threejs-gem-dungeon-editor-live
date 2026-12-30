@@ -2,19 +2,17 @@
 
 use super::{Vertex, face, grip, round};
 use super::handheld::{BRASS, EDGE, IRON, OAK, STEEL};
+use super::finish::{BORE as BLACK, Finish, WALNUT};
 use gem_core::ether::Body;
 use gem_matter::{Act, Figure, Part, R, Stuff, V, Zone, aim, hands, plan, pose};
 use std::f32::consts::TAU;
 use std::sync::OnceLock;
 
-const BLACK: [f32; 4] = [0.105, 0.100, 0.092, 0.29];
-const WALNUT: [f32; 4] = [0.32, 0.18, 0.095, 0.22];
 const GUNS: [Figure; 6] = [Figure::ArmPistol, Figure::ArmBlunderbuss, Figure::ArmBailiff,
     Figure::ArmSurveyor, Figure::ArmRam, Figure::ArmCaster];
 
 /// Its middle, and half as wide as it is along the first axis and the second.
 pub(super) type Ring = (V, f32, f32);
-type Finish = [f32; 4];
 
 /// What a gun is drawn from. `lofts`: the rows of rings along the barrel that a hand can lie on.
 #[derive(Default)]

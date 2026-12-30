@@ -39,9 +39,10 @@ const THREADS: f32 = 1.0;
 const FIBRES: f32 = 2.0;
 const DRAWN: f32 = 3.0;
 const CREASED: f32 = 4.0;
-/// So many threads, rings, layers and creases go to a unit of the mesh's own space, and so much darker is the seam between two of them.
-const FINE: vec4f = vec4f(46.0, 210.0, 330.0, 34.0);
-const DEEP: vec4f = vec4f(0.24, 0.26, 0.055, 0.22);
+/// So many threads, rings and layers go to a unit of the mesh's own space, and so much darker is the seam between two of them. A hide
+/// has its own measure.
+const FINE: vec3f = vec3f(46.0, 210.0, 330.0);
+const DEEP: vec3f = vec3f(0.24, 0.26, 0.055);
 /// Where the heart of the tree was that a haft was split from, across it, and how much it leans from there to a unit along.
 const HEART: vec2f = vec2f(0.031, -0.047);
 const LEANS: vec2f = vec2f(0.021, 0.013);
@@ -52,6 +53,23 @@ const HEAVES: f32 = 7.0;
 fn back_of(x: f32) -> f32 { return 1.0 - 4.0 * (x - round(x)) * (x - round(x)); }
 /// What is finer than two pixels is not seen by itself, but as what it comes to.
 fn told(high: f32, mean: f32, wide: f32) -> f32 { return mix(high, mean, smoothstep(0.25, 0.6, wide)); }
+
+/// How often the skin of a hide folds in a unit of its own space, how often there is a pore, and how much darker both are.
+const HIDE: vec2f = vec2f(11.0, 13.0);
+const FOLDS: vec2f = vec2f(0.24, 0.16);
+/// How light a hide is there. It folds where three waves come to nothing together, and across that where three others do: none of them has the
+/// way or the length of another, so no fold is straight, none comes again, and what they leave between them is a grain of leather.
+/// `wide`: how much of a unit a pixel is.
+fn hide(p: vec3f, wide: f32) -> f32 {
+    let a = p * HIDE.x * 6.2832;
+    let bent = a + 0.8 * sin(a.yzx * 0.37 + vec3f(0.4, 2.1, 4.4));
+    let along = sin(dot(bent, vec3f(0.83, 0.41, -0.37))) + sin(dot(bent, vec3f(-0.52, 0.77, 0.29))) + sin(dot(bent, vec3f(0.31, -0.45, 0.93)));
+    let across = sin(dot(bent, vec3f(0.67, -0.71, 0.33))) + sin(dot(bent, vec3f(0.39, 0.61, 0.87))) + sin(dot(bent, vec3f(-0.91, -0.23, 0.57)));
+    let back = min(abs(along), abs(across));
+    let b = p * HIDE.y * 6.2832 + sin(bent.zxy * 0.7);
+    let pore = smoothstep(0.2, 0.8, sin(b.x + 0.7 * b.y) * sin(b.y - 0.6 * b.z) * sin(b.z + 0.8 * b.x));
+    return 1.0 - FOLDS.x * (1.0 - told(smoothstep(0.0, 1.2, back), 0.45, wide * HIDE.x)) - FOLDS.y * told(pore, 0.1, wide * HIDE.y);
+}
 
 @fragment fn fs(m: Mid) -> Surface {
     let lies = m.lies;
@@ -64,9 +82,9 @@ fn told(high: f32, mean: f32, wide: f32) -> f32 { return mix(high, mean, smooths
     let heave = luma(m.color.rgb) * HEAVES;
     let ring = length(p.xy - HEART - LEANS * p.z) * FINE.y + heave;
     let layer = (p.y + 0.12 * p.x) * FINE.z + heave * 0.3;
-    let crease = vec2f(q.x + 0.55 * q.y, q.y - 0.7 * q.x) * FINE.w + heave;
     let thread = q * FINE.x;
-    let wide = vec4f(max(fwidth(thread.x), fwidth(thread.y)), fwidth(ring), fwidth(layer), max(fwidth(crease.x), fwidth(crease.y)));
+    let wide = vec3f(max(fwidth(thread.x), fwidth(thread.y)), fwidth(ring), fwidth(layer));
+    let far = length(fwidth(p));
     var high = 1.0; var deep = 0.0;
     if (lies == THREADS) {
         // Over two and under one, a thread further on in each row.
@@ -78,7 +96,7 @@ fn told(high: f32, mean: f32, wide: f32) -> f32 { return mix(high, mean, smooths
     } else if (lies == DRAWN) {
         high = told(back_of(layer), 0.67, wide.z); deep = DEEP.z;
     } else if (lies == CREASED) {
-        high = told(sqrt(min(back_of(crease.x), back_of(crease.y))), 0.7, wide.w); deep = DEEP.w;
+        high = hide(p, far); deep = 1.0;
     }
     let seam = 1.0 - deep * (1.0 - high);
     let n = normalize(select(-m.normal, m.normal, dot(m.normal, m.view) >= 0.0));

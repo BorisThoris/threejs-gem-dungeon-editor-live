@@ -1,6 +1,7 @@
 //! The wall fixture stays on the wall. The close torch keeps the pose of its shaft and fuel.
 
 use super::handheld::{EDGE, IRON, OAK, ring, wrap};
+use super::finish::BRAND;
 use super::{Vertex, face, grip, round};
 use gem_core::ether::Body;
 use gem_matter::{Act, Figure, Part, R, V, plan, pose};
@@ -25,8 +26,7 @@ pub(crate) fn held_grip() -> (V, R) {
 
 fn build() -> (Vec<Vertex>, Vec<Vertex>) {
     let mut shaft = vec![];
-    let ash = [0.26, 0.17, 0.10, 0.18];
-    let soot = [0.21, 0.15, 0.11, 0.13];
+    let [ash, soot] = BRAND;
     let rows = [(-0.027, 0.020, 0.018), (-0.016, 0.033, 0.030),
         (0.040, 0.032, 0.029), (0.067, 0.023, 0.023), (0.224, 0.023, 0.023),
         (0.268, 0.038, 0.035), (0.336, 0.047, 0.042), (0.392, 0.048, 0.044)];
