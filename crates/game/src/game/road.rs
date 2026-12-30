@@ -2,11 +2,11 @@
 
 use super::*;
 
-pub(super) fn write_hoist(store: &Store, w: &World) -> Option<String> {
+pub(super) fn write_hoist(store: &Store, key: &str, w: &World) -> Option<String> {
     let exact = w.save_exact();
-    if !exact.is_empty() && store.put("run", &exact) { return Some(exact); }
+    if !exact.is_empty() && store.put(key, &exact) { return Some(exact); }
     let floor = w.checkpoint_now();
-    (!floor.is_empty() && store.put("run", &floor)).then_some(floor)
+    (!floor.is_empty() && store.put(key, &floor)).then_some(floor)
 }
 
 impl Game {
@@ -16,9 +16,9 @@ impl Game {
         if w.home.road && !self.home.road {
             self.writes = None;
             let mut receipt = w.save_exact();
-            if receipt.is_empty() || !self.store.put("run", &receipt) {
+            if receipt.is_empty() || !self.store.put(&self.worlds.run(), &receipt) {
                 receipt = w.checkpoint_now();
-                if receipt.is_empty() || !self.store.put("run", &receipt) {
+                if receipt.is_empty() || !self.store.put(&self.worlds.run(), &receipt) {
                     w.refund_road();
                     self.events.retain(|e| e.kind != Ev::Buy);
                     // The disk refusing a payment isn't an input a tape could play back.
@@ -31,7 +31,7 @@ impl Game {
             self.saved = receipt;
         }
         self.home = w.home.clone();
-        if !self.store.put("above", &self.home.to_text()) && (self.home.road || self.home.hoist.ready()) {
+        if !self.store.put(&self.worlds.above(), &self.home.to_text()) && (self.home.road || self.home.hoist.ready()) {
             self.ui.say("The work is saved with this run. No room to write the village record.");
         }
     }
@@ -44,7 +44,7 @@ impl Game {
                 w.set_road(false);
                 w.forget_hoist();
                 let cleared = w.save_exact();
-                if cleared.is_empty() || !self.store.put("run", &cleared) {
+                if cleared.is_empty() || !self.store.put(&self.worlds.run(), &cleared) {
                     self.ui.say("Could not clear the village work from the saved run. Records kept.");
                     return;
                 }
@@ -52,7 +52,7 @@ impl Game {
             }
             self.writes = None;
         }
-        if !self.store.put("above", "") || !self.store.put("records", "") {
+        if !self.store.put(&self.worlds.above(), "") || !self.store.put("records", "") {
             self.ui.say("Could not clear all the records.");
             return;
         }

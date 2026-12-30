@@ -91,15 +91,15 @@ impl Ui {
         pen.line(sub, if tall { Al::Mid } else { Al::Left }, "Pay what the door asks. Take what you can carry.", DIM, On::World);
         pen.alpha = 1.;
 
-        const ALL: [&str; 8] = ["Continue", "Descend", "Deeds", "Handbook", "Records", "Options", "Quit", "Play with a friend"];
+        const ALL: [&str; 9] = ["Continue", "Descend", "Deeds", "Handbook", "Records", "Options", "Quit", "Play with a friend", "Worlds"];
         // It stands under going down alone, where there is a way to friends at all.
-        const ORDER: [usize; 8] = [0, 1, 7, 2, 3, 4, 5, 6];
+        const ORDER: [usize; 9] = [0, 1, 8, 7, 2, 3, 4, 5, 6];
         let friends = SHOP && self.friends.can;
         let rows = ALL.len() - !friends as usize;
-        let mut y = (ctx.h * if tall { 0.27 } else { 0.42 }).round();
-        // Fingers want taller rows, so lying down they stand two and two.
+        // Fingers want taller rows, so lying down they stand two and two, and five of those begin right under the name.
         let touch = ctx.device == Device::Touch;
         let cols = if touch && !tall { 2 } else { 1 };
+        let mut y = (ctx.h * if tall { 0.27 } else if cols > 1 && rows > 8 { 0.34 } else { 0.42 }).round();
         let step = ((ctx.h - 24. - y) / rows.div_ceil(cols) as f32).min(if touch { self.thumb(ctx, 0.) + 1. } else if tall { 26. } else { 23. }).floor();
         let mut col = 0;
         for i in ORDER {
@@ -120,7 +120,7 @@ impl Ui {
             }
             // Where the run stands that is gone on with.
             if i == 0 {
-                let at = if cols > 1 { r(x + push, y + step - 9., 140., 8.) } else { let x = x + push + b + 16.; r(x, y, ctx.w - x - 4., step) };
+                let at = if cols > 1 { r(x + push, y + step - 8., 140., 8.) } else { let x = x + push + b + 16.; r(x, y, ctx.w - x - 4., step) };
                 // Where a phone is too narrow for that, the lives stand under the place.
                 match self.kept.split_once(", ").filter(|_| pen.measure(false, &self.kept) > at.w) {
                     Some((place, lives)) => for (k, part) in [place, lives].into_iter().enumerate() { pen.line(r(at.x, at.y + (at.h / 2.).floor() - 9. + k as f32 * 9., at.w, 9.), Al::Left, part, DIM, On::World); },
@@ -133,7 +133,7 @@ impl Ui {
             if !self.accept(hit, true) { continue; }
             match i {
                 0 if self.two.is_some() => self.open(Screen::Which), 0 => acts.push(Action::Resume), 1 => self.open(Screen::Choose), 2 => self.open(Screen::Deeds), 3 => self.open(Screen::Handbook), 4 => self.open(Screen::Records),
-                5 => self.open(Screen::Options), 7 => { acts.push(Action::Party(crate::Party::Open)); self.open(Screen::Friends); } _ => acts.push(Action::Exit),
+                5 => self.open(Screen::Options), 8 => self.open(Screen::Worlds), 7 => { acts.push(Action::Party(crate::Party::Open)); self.open(Screen::Friends); } _ => acts.push(Action::Exit),
             }
         }
         pen.line(r(ctx.w - 128., ctx.h - 13., 120., 9.), Al::Right, ctx.version, FAINT, On::World);

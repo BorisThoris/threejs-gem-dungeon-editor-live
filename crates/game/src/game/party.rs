@@ -105,11 +105,11 @@ impl Game {
     pub(super) fn write_courtyard(&mut self) {
         let Some(world) = self.world.as_ref().and_then(World::courtyard_owner_copy) else { return };
         let text = world.save_exact();
-        if text.is_empty() || !self.store.put("run", &text) { return; }
+        if text.is_empty() || !self.store.put(&self.worlds.run(), &text) { return; }
         self.saved = text;
         self.below = false;
         self.home = world.home;
-        self.store.put("above", &self.home.to_text());
+        self.store.put(&self.worlds.above(), &self.home.to_text());
     }
 
     /// A run of one's own is written down and waits.

@@ -88,25 +88,27 @@ pub fn scenes() -> Vec<Scene> {
     let mut v = vec![
         s("title", None, false, vec![down()]),
         s("friends", None, false, vec![]),
-        s("house", None, false, vec![down(), down(), ok()]),
-        s("house_address", None, false, vec![down(), down(), ok(), right(), ok(), at(|p| p.digit = Some(1)), at(|p| p.digit = Some(9)), at(|p| p.digit = Some(11)), at(|p| p.digit = Some(12))]),
+        s("house", None, false, vec![down(), down(), down(), ok()]),
+        s("house_address", None, false, vec![down(), down(), down(), ok(), right(), ok(), at(|p| p.digit = Some(1)), at(|p| p.digit = Some(9)), at(|p| p.digit = Some(11)), at(|p| p.digit = Some(12))]),
         s("friends_down", Some(base()), true, vec![]),
         s("choose", None, false, vec![down(), ok()]),
         Scene { device: Device::Pad, ..s("choose_pilgrim", None, false, vec![down(), ok(), right(), right(), right()]) },
         s("seed", None, false, vec![down(), ok(), up(), ok(), at(|p| p.digit = Some(4)), at(|p| p.digit = Some(0)), at(|p| p.digit = Some(4)), down()]),
-        s("deeds", None, false, vec![down(), down(), ok(), down()]),
-        s("handbook", None, false, vec![down(), down(), down(), ok(), down()]),
+        s("worlds", None, false, vec![down(), down(), ok()]),
+        s("worlds_sure", None, false, vec![down(), down(), ok(), down(), right(), ok()]),
+        s("deeds", None, false, vec![down(), down(), down(), ok(), down()]),
+        s("handbook", None, false, vec![down(), down(), down(), down(), ok(), down()]),
         Scene { device: Device::Touch, ..s("handbook_touch", Some(base()), true, vec![down(), down(), down(), ok()]) },
         s("handbook_new", Some(base()), true, vec![down(), down(), down(), ok()]),
         s("records", None, false, vec![up(), up(), up(), ok()]),
         s("options", None, false, vec![up(), up(), ok(), down()]),
         s("options_wounds", None, false, { let mut k = vec![up(), up(), ok()]; k.extend(vec![down(); 24]); k }),
-        Scene { device: Device::Pad, ..s("handbook_wounds", None, false, vec![down(), down(), down(), ok(), up(), right(), right(), down()]) },
+        Scene { device: Device::Pad, ..s("handbook_wounds", None, false, vec![down(), down(), down(), down(), ok(), up(), right(), right(), down()]) },
         s("options_keys", None, false, { let mut k = vec![up(), up(), ok()]; k.extend(vec![down(); 25]); k.push(ok()); k }),
     ];
     let downs = |n: usize, mut to: Vec<Press>| { to.extend(vec![down(); n]); to };
     for (name, n) in [("handbook_full", 19), ("handbook_oil", 8)] { v.push(s(name, Some(base()), true, downs(n, vec![down(), down(), down(), ok()]))); }
-    for (name, n) in [("handbook_beast", 1), ("handbook_beast_warden", 2), ("handbook_beast_full", 1), ("handbook_beast_rat", 4), ("handbook_beast_crown", 12)] { v.push(s(name, None, false, downs(n, vec![down(), down(), down(), ok(), up(), right()]))); }
+    for (name, n) in [("handbook_beast", 1), ("handbook_beast_warden", 2), ("handbook_beast_full", 1), ("handbook_beast_rat", 4), ("handbook_beast_crown", 12)] { v.push(s(name, None, false, downs(n, vec![down(), down(), down(), down(), ok(), up(), right()]))); }
     v.iter_mut().filter(|s| s.name.ends_with("_full") || s.name.ends_with("_crown")).for_each(|s| s.records.learnt = gem_core::learn::Learnt::everything());
     // What somebody knows, at the crosshair: what eats at a guard in armour, what would carry a shot to him and to them, what he
     // walks on, and what is in a cask.
@@ -392,6 +394,8 @@ pub fn play(ui: &mut Ui, sc: &mut Scene, w: f32, h: f32, out: &mut UiFrame, mut 
     let mut acts = vec![];
     if let Some(t) = sc.toast { ui.say(t); }
     ui.kept = "The Rootwater Works, 2 lives".into();
+    ui.keeps = true;
+    ui.worlds = [("The Old Stair", "Ratcatcher: The Rootwater Works, 2 lives"), ("The Restless Harbour", ""), ("The Drowned Orchard", "Robber: The Crown Chamber, 1 life")].into_iter().cycle().take(9).map(|(a, b)| (a.into(), b.into())).collect();
     if sc.name.starts_with("forge") { ui.open_forge(); }
     ui.friends.can = sc.name.starts_with("house");
     if sc.name.starts_with("friends") {
