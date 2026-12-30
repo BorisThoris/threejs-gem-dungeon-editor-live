@@ -185,7 +185,6 @@ the last sound came round the corner, for four seconds.
 cargo run -p gem_dungeon --release                     play it
 npm test                                              five gameplay checks
 npm run test:changed -- --dry                          inspect affected checks before queueing
-cargo run -p gem_art --bin bake --release              bake the art again (assets/)
 cargo run -p gem_dungeon --release --example capture -- shot out.png --seed 7 --at 12
 npm run build                                          the web build, into dist/
 npm start                                              the same, served on http://127.0.0.1:4116

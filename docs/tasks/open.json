@@ -211,8 +211,9 @@
   ],
   "risk": "A frame over the land may not cost more than now.",
   "value": 2,
-  "status": "taken",
-  "owner": "zero-fan"
+  "status": "done",
+  "owner": "zero-fan",
+  "note": "The sea, far rain and cloud shade follow wind and clouds. Lanterns stay with row 55."
  },
  {
   "id": "open-13",
@@ -235,8 +236,9 @@
   ],
   "risk": "It is walked through every frame: no more than now, and the same on every machine.",
   "value": 2,
-  "status": "taken",
-  "owner": "zero-fan"
+  "status": "done",
+  "owner": "zero-fan",
+  "note": "Every fly has a place of its own near a player, for the eye alone; saves and rules do not know of single ones."
  },
  {
   "id": "open-14",
@@ -259,8 +261,9 @@
   ],
   "risk": "It fills the screen: the air pass may not cost more than now.",
   "value": 2,
-  "status": "taken",
-  "owner": "zero-fan"
+  "status": "done",
+  "owner": "zero-fan",
+  "note": "Smoke and gas follow the cells, and grains in the air are specks. Where in its tile a speck hangs stays dice (row 61)."
  },
  {
   "id": "open-15",
@@ -280,8 +283,9 @@
   ],
   "risk": "It is asked for every lamp and pixel.",
   "value": 2,
-  "status": "taken",
-  "owner": "zero-fan"
+  "status": "done",
+  "owner": "zero-fan",
+  "note": "All nine dice are gone; wet stone shines by its own lean and gloss."
  },
  {
   "id": "open-16",
@@ -304,8 +308,9 @@
   ],
   "risk": "Open country is the dearest thing there is to draw.",
   "value": 2,
-  "status": "taken",
-  "owner": "zero-fan"
+  "status": "done",
+  "owner": "zero-fan",
+  "note": "Leaves lie by the lumps of the ground, blades by their own cell. Row 24 stays open for the lean and tone of single blades."
  },
  {
   "id": "open-17",
@@ -330,7 +335,8 @@
   ],
   "risk": "The start may not become slower than a fifth of a second, on the web too.",
   "value": 3,
-  "status": "taken",
-  "owner": "zero-fan"
+  "status": "done",
+  "owner": "zero-fan",
+  "note": "No baked sheet any more: the pictures are taken from the figures when the game starts."
  }
 ]

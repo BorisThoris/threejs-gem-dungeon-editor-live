@@ -3567,6 +3567,44 @@ pub mod flies {
     pub const STARTLES: f32 = 2.5;
     /// So many come by day to a tile full of open flowers.
     pub const GUESTS: f32 = 1.6;
+    /// Tiles from somebody within which each is there by itself: further than one can be seen.
+    pub const NEAR: f32 = 36.;
+    /// Seconds from one time a firefly shines to the next if nobody asks it to, by how much they differ in that, and for how long it does.
+    pub const EVERY: f32 = 4.6;
+    pub const DIFFER: f32 = 0.06;
+    pub const SHINES: f32 = 1.5;
+    /// It answers one it sees within so many tiles, so many seconds later, once it has rested for this share of its time.
+    pub const SEES: f32 = 1.3;
+    pub const ANSWERS: (f32, f32) = (0.24, 0.46);
+    pub const RESTED: f32 = 0.7;
+    /// Tiles a second that one goes about, how quickly it turns, and how far from the middle of its patch.
+    pub const GOES_ABOUT: f32 = 0.3;
+    pub const TURNS: f32 = 3.;
+    pub const PATCH: f32 = 1.1;
+    /// Tiles a second that it rises while it shines, that it makes for its own height, and that it drops into the grass; and how high it sits there.
+    pub const RISES: f32 = 0.16;
+    pub const CLIMBS: f32 = 0.15;
+    pub const DROPS: f32 = 0.5;
+    pub const GRASS: f32 = 0.06;
+    /// How near somebody may come before they make room, and how quickly they do right before them.
+    pub const ROOM: f32 = 1.5;
+    pub const DODGES: f32 = 3.5;
+    /// Tiles from somebody within which those at the flowers are there by themselves, and how near one lets anybody come to where it sits.
+    pub const VISITS: i32 = 16;
+    pub const SHOOED: f32 = 0.8;
+    /// Seconds one stays at a flower; tiles a second that it flies, how quickly it turns, how high over the flowers, and how unsteadily.
+    pub const STAYS: (f32, f32) = (1.2, 4.);
+    pub const FLIES: f32 = 1.1;
+    pub const VEERS: f32 = 8.;
+    pub const HOPS: f32 = 0.35;
+    pub const REELS: f32 = 2.4;
+    /// How often its wings open and shut in a second as it flies, and as it sits.
+    pub const BEATS: (f32, f32) = (3., 0.35);
+    /// Seconds until one that comes is seen whole, or one that leaves is gone; and how high up it comes from.
+    pub const FADES: f32 = 0.7;
+    pub const FROM: f32 = 1.5;
+    /// Grass lower than this has no flowers.
+    pub const MOWN: f32 = 0.15;
 }
 /// What an elder tree takes: `crate::elder`.
 pub mod elder {

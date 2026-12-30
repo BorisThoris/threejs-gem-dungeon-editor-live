@@ -137,7 +137,8 @@ pub struct Renderer {
     region: [i32; 4], guest: Option<beyond::Guest>, breath: f32, /// What of the light in the air is drawn, how much of its specks (`air::Wants`), and how much of all of it, which comes a
     /// little after the first picture.
     air: air::Wants, motes: f32, aired: f32,
-    plane: plane::Plane,
+    plane: plane::Plane, /// Where on the page of pictures those of the Crown go that are not there yet.
+    crown: Vec<gem_art::Rect>,
 }
 
 /// Window pixels to one of the game's. `hand` is how many of them make one pixel of a page on a screen held in the hand,
@@ -183,7 +184,7 @@ impl Renderer {
             }
         };
         let format = surface.as_ref().map_or(TextureFormat::Rgba8Unorm, |s| s.1.format);
-        Ok(Renderer::over(Gpu::new(&adapter, device, queue, format, sheet, &atlas), surface, format, w, h))
+        Ok(Renderer { crown: if atlas.whole { vec![] } else { atlas.crown.to_vec() }, ..Renderer::over(Gpu::new(&adapter, device, queue, format, sheet, &atlas), surface, format, w, h) })
     }
 
     /// Does not wait for the screen any more, where one can do without: a window that nobody sees is hardly ever shown anything.
@@ -203,7 +204,7 @@ impl Renderer {
             ether, hands: Hands::default(), pack_motion: Default::default(), cam: Camera::default(), bow_focus: false, grade: look::under([look::DIM; 3]), time: 0., drift: (0., 0.), title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., stood: 0., stood_ms: 0., lens: Default::default(), glide: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
             step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, held: false, card: None, pace: Pace::new(0), work: 0., gap: 0., screen: 0., cap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, beyond: None, hole: None, hole_at: 0, region: beyond::ALL, guest: None, breath: 0., air: Default::default(), motes: 1., aired: 0.,
-            plane: Default::default(),
+            plane: Default::default(), crown: vec![],
         };
         r.level.pages.most = if r.gpu.device.limits().max_texture_dimension_2d >= 4096 { pages::TALL } else { pages::MOST };
         r.offscreen();
@@ -346,6 +347,8 @@ impl Renderer {
         let dt = dt.clamp(0., 0.1);
         self.time += dt;
         self.ui_scale = settings.ui_scale.max(1);
+        // One in a frame, so that no frame is late for them.
+        if gem_matter::is_made(gem_matter::Figure::Crown) && let Some(r) = self.crown.pop() { self.gpu.picture(r.x as u32, r.y as u32, &gem_art::crown(self.crown.len())); }
 
         let departure = ui.plane.as_ref().and_then(|p| p.departure);
         if let (Some(w), Some(picture)) = (world, ui.plane.as_ref().filter(|p| p.departure.is_none())) {

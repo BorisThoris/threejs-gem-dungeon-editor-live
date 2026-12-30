@@ -13,8 +13,7 @@ fn main() {
     let dir = args.next().unwrap_or_else(|| "D:/agent-work/gem-dungeon/2026-12-21-pixel-rework/ui".into());
     let only = args.next().unwrap_or_default();
     std::fs::create_dir_all(&dir).unwrap();
-    let (atlas, real) = stage::atlas();
-    println!("atlas: {}", if real { "baked" } else { "stand-in" });
+    let (atlas, _) = stage::atlas();
     let (sw, sh, sheet) = Ui::sheet();
     if only.is_empty() { save(&format!("{dir}/_sheet.png"), sw, sh, &sheet, 2); }
     let sizes: &[(u32, u32)] = if only.is_empty() { &[(640, 360), (480, 270), (360, 640)] } else { &[(640, 360), (480, 270), (854, 360), (360, 640)] };

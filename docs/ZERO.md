@@ -28,7 +28,7 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 23 | The glow in the walls of Ember | zero1 |
 | 24 | Grass and flowers: all blades of a tile follow one tuft | zero3 |
 | 42 | Ripples, cracks of ice, crust, charge and the edge of what lies in pools | water8 |
-| 45 | Leaves off trees, pollen, and what flies over flowers | zero3 |
+| 45 | Leaves off trees, and pollen | zero3 |
 | 49 | Wet and poisoned bodies | stuffs |
 | 52 | A ward, a wisp and the glint of a vein | myth |
 | 53 | The dust in the Sentry's fan of light | beings |
@@ -38,12 +38,10 @@ that goes by the name of a thing or a place (21, 22, 57 to 59), and a noise that
 | 57 | Rings and bars on the ground that warn | beings |
 | 58 | The light of relics, scrolls, draughts, wards and deeds | myth |
 | 59 | Flashes of light by event | flame21 |
-| 61 | Rolls and motes in smoke, steam and clean air | blast21 |
-| 62 | How single grains glance on wet and polished ground | flame21 |
+| 61 | Where in its tile a mote hangs in the air | blast21 |
 | 64 | Sparks, splashes, chips and the ether on its way to the purse: a swarm only the picture knows; how one picture pours into the next | flame21, combat |
-| 65 | Things, weapons, relics, the Crown and the delvers in the menus: pictures baked beforehand | zero2 |
+| 65 | The glove on the hand: a mesh baked beforehand | zero2 |
 | 66 | The face on the strip: five heads drawn by hand | zero2 |
-| 67 | The wall and the stair behind the title | zero2 |
 | 68 | Frames and boards of the menus, where they show stone, wood or metal | zero2 |
 | 75 | A weapon made by dice: the colour of its metal and the runes on it are rubbed over its grains in the hand, on the floor and in the menu, and are not grains of that stuff. By 10 January | arms3 |
 
@@ -53,34 +51,7 @@ Every use of one of them, by the file that uses it, and the files they are baked
 
 | Picture | Row |
 |---|---|
-| art/lib.rs atlas.bin | 65 |
-| art/lib.rs color.png | 65 |
-| art/lib.rs shape.png | 65 |
-| game/lib.rs Sprite::Gem | 65 |
 | render/weapon_mesh/glove.rs glove.bin | 65 |
-| ui/art.rs Sprite::Bomb | 65 |
-| ui/art.rs Sprite::Courier | 65 |
-| ui/art.rs Sprite::Crown | 65 |
-| ui/art.rs Sprite::FloorStone | 67 |
-| ui/art.rs Sprite::Pilgrim | 65 |
-| ui/art.rs Sprite::Potion | 65 |
-| ui/art.rs Sprite::RCant | 65 |
-| ui/art.rs Sprite::RChit | 65 |
-| ui/art.rs Sprite::RCut | 65 |
-| ui/art.rs Sprite::RFlint | 65 |
-| ui/art.rs Sprite::RGlove | 65 |
-| ui/art.rs Sprite::RHook | 65 |
-| ui/art.rs Sprite::Ratcatcher | 65 |
-| ui/art.rs Sprite::Rattle | 65 |
-| ui/art.rs Sprite::Robber | 65 |
-| ui/art.rs Sprite::Scroll | 65 |
-| ui/art.rs Sprite::Snare | 65 |
-| ui/art.rs Sprite::Stairs | 65, 67 |
-| ui/art.rs Sprite::Torch | 67 |
-| ui/art.rs Sprite::Vagrant | 65 |
-| ui/art.rs Sprite::WPick | 65 |
-| ui/art.rs Sprite::WallStone | 67 |
-| ui/art.rs Sprite::Ward | 65 |
 
 ## Dice, noise and clocks
 
@@ -89,16 +60,9 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 
 | Who asks | How often | Row |
 |---|---|---|
-| above.wgsl daylight | 1 | 56 |
-| above.wgsl open_air | 1 | 56 |
-| air.wgsl air_at | 7 | 61 |
-| air.wgsl veil | 1 | 61 |
-| air.wgsl lamp | 1 | 61 |
-| air.wgsl vs_speck | 6 | 61 |
-| air.wgsl speck | 2 | 61 |
-| clouds.wgsl showers | 2 | 56 |
-| clouds.wgsl clouded | 3 | 56 |
-| clouds.wgsl cloud_shade | 2 | 56 |
+| above.wgsl open_air | 1 | 55 |
+| air.wgsl vs_speck | 3 | 61 |
+| clouds.wgsl clouded | 1 | 56 |
 | common.wgsl pack_shape | 1 | 0 |
 | common.wgsl hash | 2 | 0 |
 | common.wgsl noise | 3 | 0 |
@@ -107,8 +71,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | common.wgsl roof_snow | 1 | 0 |
 | common.wgsl free_of | 2 | 0 |
 | common.wgsl stepped | 1 | 0 |
-| compose.wgsl shown | 1 | 42 |
-| compose.wgsl fs | 2 | 42 |
+| compose.wgsl fs | 1 | 42 |
 | ether_mote.wgsl vs | 4 | 64 |
 | ether_mote.wgsl dust | 14 | 64 |
 | ether_pour.wgsl rnd | 1 | 64 |
@@ -127,9 +90,8 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | grain.wgsl square | 4 | 20 |
 | grain.wgsl vs | 3 | 0 |
 | grain.wgsl vs_body | 16 | 20, 49, 52 |
-| grass.wgsl vs | 1 | 24 |
 | land.wgsl lumps_at | 1 | 4 |
-| land.wgsl fs_land | 4 | 4 |
+| land.wgsl fs_land | 3 | 4 |
 | level.wgsl stratum | 1 | 0 |
 | level.wgsl ragged | 3 | 4, 5 |
 | level.wgsl ripple | 2 | 42 |
@@ -137,25 +99,21 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | level.wgsl covered | 1 | 42 |
 | level.wgsl broken | 7 | 14, 15 |
 | level.wgsl lying | 23 | 42 |
-| light.wgsl fs | 9 | 62 |
 | rock.wgsl fs_cave | 4 | 14, 15 |
 | sky.wgsl lanterns | 7 | 55 |
-| sky.wgsl heavens | 1 | 56 |
-| sky.wgsl beyond | 6 | 56 |
+| sky.wgsl beyond | 1 | 55 |
 | stars.wgsl on_sphere | 1 | 0 |
 | stars.wgsl thick | 1 | 0 |
 | swarm_draw.wgsl draw | 1 | 64 |
 | swarm_step.wgsl curl | 5 | 64 |
 | swarm_step.wgsl advance | 1 | 64 |
 | weapon_mesh.wgsl fs | 3 | 75 |
-| weather.wgsl lies | 4 | 45 |
 | broke.rs | 1 | 0 |
 | camera.rs | 9 | 0 |
 | company/draw.rs | 5 | 0 |
 | courtyard.rs | 1 | 0 |
 | ether.rs | 55 | 64 |
 | flame.rs | 2 | 20 |
-| flies.rs | 13 | 45 |
 | company.rs | 6 | 0 |
 | glide.rs | 8 | 0 |
 | flung.rs | 1 | 64 |

@@ -5,7 +5,7 @@ struct In {
     @location(1) look: vec4f, // colour of a head, or how light and how dry a blade is; what sort it is, in 255ths
     @location(2) how: vec4f,  // which way it leans, of itself; which share of them is thinner than it; how wide, of a sixth of a unit
 }
-struct Mid { @builtin(position) clip: vec4f, @location(0) color: vec4f, @location(1) shape: vec4f, @location(2) up: f32, @location(3) petal: vec3f /* across a flower and up it, -1 to 1; how many dots of the picture it is wide, 0 for what is none */, @location(4) at: vec2f }
+struct Mid { @builtin(position) clip: vec4f, @location(0) color: vec4f /* a: how damp its ground is */, @location(1) shape: vec4f, @location(2) up: f32, @location(3) petal: vec3f /* across a flower and up it, -1 to 1; how many dots of the picture it is wide, 0 for what is none */, @location(4) at: vec2f }
 struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
 
 /// How many of them are drawn so far off, of all there are. `grass.rs` says the same.
@@ -26,7 +26,10 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
     // How it hangs: of itself, with the wind, and away from whoever is in it.
     var lean = (v.how.xy * 2.0 - 1.0) * select(0.35, 0.95, sort == 1u);
     let blow = blows_at(foot.xy);
-    let shiver = sin(g.eye.w * (5.0 + 3.0 * v.how.z) + (foot.x * 7.0 + foot.y * 11.0)) * 0.035 * min(g.wind.z, 4.0);
+    // Small eddies ride on the gusts of `blows_at` and go by with them, so that in still air nothing stirs. The wind has come so far
+    // as `wind.w` says, which begins again after ten turns: only tenths of one fit. What is long and thin shakes most.
+    let to = g.wind.xy / max(g.wind.z, 0.01);
+    let shiver = sin((dot(foot.xy, to) * 0.35 - g.wind.w) * 5.3 + (foot.y * to.x - foot.x * to.y) * 2.9) * 0.05 * min(g.wind.z, 4.0) * min(high / max(v.how.w * 2.0, 0.05), 1.0);
     lean += blow * (0.10 + shiver) + vec2f(-blow.y, blow.x) * shiver * 0.5;
     var down = 0.0;
     let off = foot.xy - g.eye.xy;
@@ -86,8 +89,7 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
         c *= mix(1.0, gleam(foot.xy), select(1.0, 0.5, sort == 1u));
         if (sort == 5u) { c = vec3f(0.022, 0.019, 0.018); }
     }
-    c *= 1.0 - 0.3 * g.soak.x;
-    o.color = vec4f(c, 0.0);
+    o.color = vec4f(c, select(v.look.b, 0.5, head));
     o.shape = vec4f(n, z);
     o.up = up;
     o.at = foot.xy;
@@ -105,9 +107,16 @@ fn thick(away: f32) -> f32 { return clamp(1.12 - away * 0.075, 0.1, 1.0) * (1.0 
         let pale = min(m.color.r, min(m.color.g, m.color.b)) > 0.3;
         if (m.petal.z > 4.0 && max(q.x, q.y) < 0.34) { c = select(m.color.rgb * 0.16, vec3f(0.78, 0.46, 0.05), pale); }
     }
-    // Snow, and before it rime, which begins at the tips; on warm ground there is neither.
+    // What lies in its own cell, no dearer than one look: snow, wet, and what the ground has kept of fire, frost and damp (`left_here` in pools.rs).
+    let here = flakes(vec2i(floor((m.at + 0.002) * CELLS))); let kept = u32(here.w * 255.0 + 0.5);
+    let wet = max(max(g.soak.x, here.y), f32((kept >> 5u) & 3u) / 3.0);
+    c *= 1.0 - 0.3 * wet;
+    // Fire that went by has singed it, the tips most.
+    c = mix(c, vec3f(0.035, 0.024, 0.016), f32(kept & 7u) / 7.0 * mix(0.5, 0.95, m.up));
+    // Snow, and before it rime, which begins at the tips and wants damp; on warm ground there is neither.
     let cold = 1.0 - hearth(m.at);
-    c = mix(c, vec3f(0.72, 0.78, 0.88), (0.08 + 0.72 * step(0.78, m.up)) * smoothstep(0.0, 0.35, snow_in(m.at).x));
-    c = mix(c, vec3f(0.60, 0.70, 0.80), smoothstep(0.15, 0.95, m.up) * g.soak.z * 0.6 * cold);
+    c = mix(c, vec3f(0.72, 0.78, 0.88), (0.08 + 0.72 * step(0.78, m.up)) * smoothstep(0.0, 0.35, here.x));
+    let rime = max(g.soak.z * cold * mix(0.35, 0.8, max(m.color.a, max(wet, g.fall.z))), f32((kept >> 3u) & 3u) / 3.0 * 0.6);
+    c = mix(c, vec3f(0.60, 0.70, 0.80), smoothstep(0.15, 0.95, m.up) * rime);
     return Surface(vec4f(c, pack_alpha(0.0, 0.0)), pack_shape(normalize(m.shape.xyz), m.shape.w));
 }

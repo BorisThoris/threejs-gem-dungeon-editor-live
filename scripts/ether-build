@@ -14,7 +14,7 @@ import uuid
 
 QUEUE = Path.home() / 'repos/gem-dungeon-wt'
 ROOT = Path(__file__).resolve().parents[1]
-INPUTS = ['Cargo.toml', 'Cargo.lock', '.cargo', 'rust-toolchain*', 'crates', 'assets', 'scripts']
+INPUTS = ['Cargo.toml', 'Cargo.lock', '.cargo', 'rust-toolchain*', 'crates', 'scripts']
 
 
 def output(*args):

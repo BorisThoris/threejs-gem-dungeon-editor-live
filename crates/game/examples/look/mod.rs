@@ -1,6 +1,5 @@
-//! One room, biome, creature or thing by itself, and the shaders and pictures of a checkout. For `capture`; the game has none of it.
+//! One room, biome, creature or thing by itself, and the shaders of a checkout. For `capture`; the game has none of it.
 
-use gem_art::Atlas;
 use gem_core::{World, green};
 use gem_core::map::*;
 use gem_core::tries::{Aim, MOBS, Put, THINGS};
@@ -23,16 +22,6 @@ pub fn shaders(from: &Path) {
     #[cfg(not(feature = "look"))]
     wrong(format!("cannot read {}: this was built without `--features look`", from.display()))
 }
-/// The checkout's pictures; what it has no files for is as it was built in.
-pub fn atlas(from: Option<&Path>) -> Atlas {
-    let Some(dir) = from.map(|f| f.join("assets")) else { return Atlas::load() };
-    let names = ["color.png", "shape.png", "atlas.bin"];
-    if !names.iter().any(|f| dir.join(f).exists()) { return Atlas::load(); }
-    // The three belong together: some of one bake and some of another would be nobody's.
-    let [color, shape, table] = names.map(|f| std::fs::read(dir.join(f)).unwrap_or_else(|e| wrong(format!("{}: {e}", dir.join(f).display()))));
-    Atlas::decode(&color, &shape, &table)
-}
-
 pub fn list() {
     for p in gem_core::scene::Place::ALL { println!("room {}", p.name()); }
     for b in BIOMES { println!("biome {}", format!("{b:?}").to_lowercase()); }

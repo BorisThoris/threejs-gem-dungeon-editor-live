@@ -385,7 +385,7 @@ impl ApplicationHandler for App {
         #[cfg(target_arch = "wasm32")]
         let paced = false;
         let found = self.game.kept_step();
-        let atlas = self.atlas.take().unwrap_or_else(gem_art::Atlas::load);
+        let atlas = self.atlas.take().unwrap_or_else(gem_art::Atlas::first);
         let make = async move {
             #[cfg(all(feature = "diagnostics", target_arch = "wasm32"))]
             let _open = gem_matter::startup::span("renderer-open");
@@ -618,7 +618,7 @@ pub fn run() {
     let atlas = {
         #[cfg(all(feature = "diagnostics", target_arch = "wasm32"))]
         let _atlas = gem_matter::startup::span("atlas");
-        gem_art::Atlas::load()
+        gem_art::Atlas::first()
     };
     #[cfg(not(target_arch = "wasm32"))]
     let measured = flag("measure");
