@@ -64,7 +64,7 @@ pub struct Pane {
     whose: Vec<u16>, lid: f32, left: f32, dice: u32, /// Tears along the lower lid: how high they stand, and how fast that changes.
     tears: Vec<[f32; 2]>,
     /// Where what is worn hangs, and how fast it goes. Which of its grains is before each pixel, and what each of those looks like.
-    hangs: [f32; 2], swings: [f32; 2], rim: Vec<u16>, brow: Brow,
+    hangs: [f32; 2], swings: [f32; 2], rim: Vec<u16>, plate: Vec<[u8; 4]>, brow: Brow,
     /// Two pictures, one under the other: colours, with how much they hide; and how many pixels off what is seen there really is, how it
     /// shines, and whether anything is there: see `GLOWS`.
     pub look: Vec<[u8; 4]>, pub bend: Vec<[u8; 4]>,
@@ -292,29 +292,48 @@ impl Pane {
     pub fn wears(&mut self, brow: Brow) {
         let same = brow.bits.len() == self.brow.bits.len() && brow.bits.iter().zip(&self.brow.bits).all(|(a, b)| a.to == b.to);
         self.brow = brow;
-        if !same { self.sets(); }
+        if !same { self.sets(); } else { self.plates(); }
     }
     pub fn brow(&self) -> &Brow { &self.brow }
     /// Which grain of what is worn is before each pixel: it is seen from the inside, so near that its middle is open and the rest lies round it.
     fn sets(&mut self) {
         self.rim.clear();
+        self.plate.clear();
         if self.brow.bits.is_empty() || self.w == 0 { return; }
         // Straight ahead is the middle, and what is to the side of the face is as far out as it is to the side.
         let flat: Vec<[f32; 2]> = self.brow.bits.iter().map(|b| { let far = b.to[1].hypot(b.to[2]).max(0.001); let k = far.atan2(b.to[0]) / far; [b.to[1] * k, -b.to[2] * k] }).collect();
         let (w, h) = (self.w as f32, self.h as f32);
-        for y in 0..self.h + 2 * OVER { for x in 0..self.w + 2 * OVER {
-            // By twos, so that its edge has steps of the size of the rest of it.
-            let s = [((x / 2 * 2) as f32 + 1. - OVER as f32) / w * 2. - 1., ((y / 2 * 2) as f32 + 1. - OVER as f32) / h * 2. - 1.];
+        let wide = self.w + 2 * OVER;
+        for y in 0..self.h + 2 * OVER { for x in 0..wide {
+            // By twos: its steps are as large as its grains deserve, and there are fewer to ask about.
+            if y % 2 == 1 { self.rim.push(self.rim[(y - 1) * wide + x]); continue; }
+            if x % 2 == 1 { self.rim.push(self.rim[y * wide + x - 1]); continue; }
+            let s = [(x as f32 + 1. - OVER as f32) / w * 2. - 1., (y as f32 + 1. - OVER as f32) / h * 2. - 1.];
             let nose = 0.1 * self.brow.hard * (-s[0] * s[0] * 110.).exp() + 0.05 * s[0] * s[0];
             let open = [0.93, if s[1] < 0. { 0.83 - nose } else { 0.97 }];
             let into = ((s[0] / open[0]).powi(6) + (s[1] / open[1]).powi(6)).powf(1. / 6.);
             if into < 1. { self.rim.push(0); continue; }
             let len = over(s).max(0.001);
             let far = 0.85 + (into - 1.) * 1.2;
-            let p = [((x as f32 - OVER as f32) / w * 2. - 1.) / len * far, ((y as f32 - OVER as f32) / h * 2. - 1.) / len * far];
+            let p = [s[0] / len * far, s[1] / len * far];
             let (k, _) = flat.iter().enumerate().map(|(i, f)| (i, (f[0] - p[0]).abs().max((f[1] - p[1]).abs()))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((0, 0.));
             self.rim.push(k as u16 + 1);
         } }
+        self.plates();
+    }
+    /// What each pixel of the rim looks like, which stays until a grain goes. Each grain is a block: light on the edge that is turned
+    /// to the lamp below, dark in the joint over it.
+    fn plates(&mut self) {
+        let (wide, high) = ((self.w + 2 * OVER) as i32, (self.h + 2 * OVER) as i32);
+        self.plate = (0..self.rim.len() as i32).map(|i| {
+            let (x, y) = (i % wide, i / wide);
+            let at = |dx: i32, dy: i32| { let k = self.rim[((y + dy).clamp(0, high - 1) * wide + (x + dx).clamp(0, wide - 1)) as usize]; (k > 0 && self.brow.bits[k as usize - 1].held).then(|| k - 1) };
+            let Some(k) = at(0, 0) else { return [0; 4] };
+            let (under, beside, above) = (at(0, 1), at(if x < wide / 2 { 1 } else { -1 }, 0), at(0, -1));
+            let lit = if under.is_none() || beside.is_none() { 1.25 } else if above != Some(k) || at(-1, 0) != Some(k) { 0.2 } else if under != Some(k) || beside != Some(k) { 0.62 } else { 0.36 + 0.05 * (((x / 2 * 31 + y / 2 * 17) ^ (x / 2 * y / 2)) % 4) as f32 };
+            let [r, g, b] = self.brow.bits[k as usize].rgb.map(|c| (c as f32 * lit).clamp(0., 255.) as u8);
+            [r, g, b, 255]
+        }).collect();
     }
     /// The grain of what is worn that is before a pixel, if there is one and it is still there.
     fn worn(&self, x: usize, y: usize) -> Option<u16> {
@@ -388,18 +407,13 @@ impl Pane {
             let high = self.tears.get(x / WELL).map_or(0., |t| t[0]) as usize;
             for up in 0..high.min(h) { let i = (h - 1 - up) * w + x; let top = up + 1 == high; self.look[i] = [150, 176, 190, if top { 90 } else { 26 }]; self.bend[i] = [128 + 8 * ((up + x / 3) % 3) as u8, (128 + 8 * (high - up).min(12)) as u8, if top && x % 7 < 3 { 130 } else { 0 }, 255]; }
         }
-        if self.rim.is_empty() { return; }
-        for y in 0..h { for x in 0..w {
-            let Some(k) = self.worn(x, y) else { continue };
-            let i = y * w + x;
-            let by = |dx: i32, dy: i32| { let (a, b) = (x as i32 + dx, y as i32 + dy); if a < 0 || b < 0 || a >= w as i32 || b >= h as i32 { Some(k) } else { self.worn(a as usize, b as usize) } };
-            // Each grain is a block: light on the edge that is turned to the lamp below, dark in the joint over it.
-            let (under, beside, above) = (by(0, 1), by(if x < w / 2 { 1 } else { -1 }, 0), by(0, -1));
-            let lip = under.is_none() || beside.is_none();
-            let k_ = if lip { 1.25 } else if above != Some(k) || by(-1, 0) != Some(k) { 0.2 } else if under != Some(k) || beside != Some(k) { 0.62 } else { 0.36 + 0.05 * (((x / 2 * 31 + y / 2 * 17) ^ (x / 2 * y / 2)) % 4) as f32 };
-            let [r, g, b] = shade(self.brow.bits[k as usize].rgb.map(|c| c as f32), k_);
-            self.look[i] = [r, g, b, 255]; self.bend[i] = [128, 128, 0, 255];
-        } }
+        if self.plate.is_empty() { return; }
+        let wide = w + 2 * OVER;
+        let [dx, dy] = self.hangs.map(|v| (OVER as i32 - v.round() as i32).clamp(0, 2 * OVER as i32) as usize);
+        for y in 0..h {
+            let from = &self.plate[(y + dy) * wide + dx..][..w];
+            for (x, c) in from.iter().enumerate() { if c[3] > 0 { self.look[y * w + x] = *c; self.bend[y * w + x] = [128, 128, 0, 255]; } }
+        }
     }
 }
 /// How thick mist has to be before it is seen in a place: it stands in beads, and no two next to each other are as large.
