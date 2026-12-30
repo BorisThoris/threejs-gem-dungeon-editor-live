@@ -18,6 +18,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { raise } from './version.mjs';
 
 class Unsettled extends Error {}
 const no = (why) => { throw new Unsettled(why); };
@@ -596,6 +597,10 @@ function main(args) {
   const done = git('commit', '-q', '-m', message ?? `Merge ${branch}`);
   if (!done.ok) stop(1, 'Settled, but git did not commit:', done.out, done.err, 'Undo: git merge --abort');
   console.log(`Merged as ${git('rev-parse', '--short', 'HEAD').out}. Not compiled. What was settled: git show --cc. Undo: git reset --keep ${was.slice(0, 12)}`);
+  // What is merged into main goes online with the next push, and the title page says which version it is.
+  if (git('branch', '--show-current').out === 'main') {
+    try { raise(git('rev-parse', '--show-toplevel').out); } catch (e) { console.log(`The version is not raised: ${e.message}. Then: npm run version:next`); }
+  }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2));

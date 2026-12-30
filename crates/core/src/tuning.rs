@@ -185,11 +185,17 @@ pub const THIEF_SPEED: f32 = 6.;
 /// How far off, in tiles, a thief gets its hand into somebody's purse: further than anybody has to stay out of their face.
 pub const THIEF_REACH: f32 = 1.1;
 const _: () = assert!(THIEF_REACH > fair::APART * fair::APART_MOST);
-/// When it comes, and once it has been out for so many seconds: just past a sprint, so running buys time and nothing else.
-pub const REAPER_SPEED: f32 = 6.5;
-pub const REAPER_LAST: f32 = 8.4;
-pub const REAPER_CLIMBS: f32 = 120.;
-pub fn reaper_speed(out: f32) -> f32 { REAPER_SPEED + (REAPER_LAST - REAPER_SPEED) * (out / REAPER_CLIMBS).clamp(0., 1.) }
+/// What comes behind the back of whoever stays: how fast, which is less than a walk; how fast it backs away when it is looked at, for how
+/// many seconds it holds off after that or after it has struck, and how long all together it bears to be looked at before it is gone for good.
+pub const REAPER_SPEED: f32 = 4.2;
+pub const REAPER_BACKS: f32 = 3.;
+pub const REAPER_WAITS: f32 = 3.;
+pub const REAPER_BEARS: f32 = 4.;
+/// What every new look costs it besides, or it would lie in the rock and put its nose out for ever.
+pub const REAPER_FLINCHES: f32 = 1.;
+/// From how far it can be seen off, and from how far through a wall. And how near it has to be to strike.
+pub const REAPER_SEEN: f32 = 14.;
+pub const REAPER_FELT: f32 = 3.;
 pub const REAPER_TOUCH: f32 = 0.9;
 pub const KEEPER_REACH: f32 = 2.2;
 pub const KEEPER_KNEEL: f32 = 9.;

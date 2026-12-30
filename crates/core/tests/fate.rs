@@ -209,12 +209,6 @@ fn and_the_fire_under_them() {
 fn where_nothing_would_have_helped_nothing_is_said() {
     // Everything a person can carry, and none of it any use against what this is.
     let rich = |w: &mut World| { (w.player.ether, w.player.charges, w.player.kits, w.player.items) = (90., 0, 3, vec![Item::Bomb, Item::Gloom]); };
-    // The one that nothing holds.
-    let mut w = room();
-    rich(&mut w);
-    comes(&mut w, MobKind::Reaper, 9.5, 5., false);
-    let d = dies(w, still).end;
-    assert_eq!((d.fate.help.clone(), d.fate.losses.len()), (vec![], 1), "{}", d.ended_by);
     // The Warden, who is braced against the cold.
     let mut w = room();
     rich(&mut w);

@@ -10,6 +10,12 @@
 
 cd "$(git rev-parse --show-toplevel)" || exit 1
 
+# A push of main goes online, and the title page has to say that it is a new version.
+while read -r _ sha ref _; do
+  [ "$ref" = refs/heads/main ] && [ "$sha" = "$(git rev-parse HEAD)" ] || continue
+  node scripts/version.mjs --check </dev/null || exit 1
+done
+
 if [ ! -f scripts/refresh-project-meta.mjs ]; then
   exit 0
 fi

@@ -676,9 +676,12 @@ mod tests {
 
         for beat in 0..300 {
             if beat % 3 == 0 && let Some(&tile) = tiles.get(beat / 3) {
-                let before = w.lost.len();
+                let (before, stood) = (w.lost.len(), w.grains.iter().filter(|g| g.stays()).map(|g| g.stuff).collect::<Vec<_>>());
                 w.bay_looses(tile, Default::default());
                 assert!(w.lost.len() > before);
+                // On a full floor the beams under it come down as loose grains at once.
+                for g in w.grains.iter().filter(|g| g.stays()) { expected[g.stuff as usize] += 1; }
+                for of in stood { expected[of as usize] -= 1; }
                 for l in &w.lost[before..] { for s in l.body.skin.iter().filter(|s| s.held) { expected[s.stuff as usize] += 1; } }
             }
             w.events.clear();

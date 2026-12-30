@@ -84,5 +84,8 @@ floor's dice and should have its own: mend that, and leave the number.
 section 3: mend it in the merge, not in the test. What fails on theirs alone too was never finished: the merge does not go in until whoever wrote it has mended that. It measures no balance and draws no picture: for the first `judge-balance`, before and after, since two fair
 changes can be unfair together. `docs/ETHER.md` tells of what came in; if it stood in the list of what is being built, take it out there.
 
+On `main` the script has raised the version on the title page as well, once for everything since the last push. If the merge stayed open, or
+the branch came in by a fast-forward, run `npm run version:next` when it is committed. `npm run version:check` says whether it is right.
+
 Then `git show --remerge-diff` shows what the script and you did, and nothing that git did. A line taken out there and found nowhere
 else is somebody's work that you have lost; in a function that moved, look twice.
