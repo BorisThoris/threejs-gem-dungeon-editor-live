@@ -321,7 +321,7 @@ fn ready_shield(world: &mut gem_core::World, left: bool) {
 ///     page Paint|SetDown|Harm|Why|Bank|Scene|Cost [ROW TO] (the workbench, and one row of it turned to this; an underscore is a space) | do (what the page does, where you look) | back | stop | go (the lab's clock) | bring (the scene last kept, out of its line of text)
 ///     slow (the clock runs 4 times slower, then 16, then as in life)
 ///     first SEED (the first floor of a first descent, before the plates that lie there)
-///     device Keyboard|Pad|Touch (what the prompts speak of, and what is drawn for fingers) | use | press up|down|left|right|accept|back|bag|pause (in a menu)
+///     device Keyboard|Pad (what the prompts speak of) | use | press up|down|left|right|accept|back|bag|pause (in a menu)
 ///     ground Moss N (from here on in the Nth plain room of that biome, off real floors) | chunk SEED DEPTH ROOM, or X0 Y0 X1 Y1 (that much of a real floor and nothing else; tiles, the last one in) | landing SEED DEPTH (the landing over that floor)
 ///     show Warden|Table|.. (alone in the Assay Room, before you; an underscore is a space) | bank Iron edge 9 (that number of the bank, in this lab only)
 ///     gems N (that many in the purse: a Warden on its rounds knocks once for each, 2.2 s later)
@@ -336,7 +336,7 @@ fn ready_shield(world: &mut gem_core::World, left: bool) {
 ///     raise X Y H (that tile of ground is so high: to look down from) | rots X Y SHARE (the roof there bears that share of what it did) | leans X Y BY (it falls to the east, so much a tile)
 ///     moor X Y A (a boulder that falls upwards, on two chains) | unchain N | piece Boulder X Y H (any figure, as a piece let go of there) | seam X Y N A (an ore, by its number) | star X Y (one comes down there) | hour H (so late, and it goes on)
 ///     friend Robber X Y TOX TOY [Axe] (somebody else who goes down, there and looking there, with that in hand) | bid N walk X Y S | bid N run X Y S | bid N look X Y | bid N lay WEAPON | bid N charge|guard SECONDS | bid N hit|kick|lamp|still|falls|rises|plates|drink|use|shield-left|shield-right (what the Nth of them does; the first is 1)
-///     set calm|flashes|contrast|captions|marks|touch [off]
+///     set calm|flashes|contrast|captions|marks [off]
 ///     court-socket on|off (crystal in its socket) | court-signs (enter the plane with example invitations) | court-save (write the current courtyard fixture) | plane-look YAW PITCH (turn in the plane) | court-arrival (a delver takes shape at a free courtyard stone)
 fn lab(s: &mut Studio, dir: &str, text: &str) {
     use gem_core::Mode;
@@ -820,7 +820,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             // An edge, or what a blade is wet with; so much of something to bind; and a power, worked.
             "edge" => world.lab_edge(stuff(1)),
             "store" => world.lab_store(stuff(1), n(2) as u16),
-            "device" => { s.device = *[Device::Keyboard, Device::Pad, Device::Touch].iter().find(|d| format!("{d:?}") == w[1]).expect("a device"); secs = 0.05; }
+            "device" => { s.device = *[Device::Keyboard, Device::Pad].iter().find(|d| format!("{d:?}") == w[1]).expect("a device"); secs = 0.05; }
             "strap" => assert!(world.player.strap(weapon(1)), "the weapon must be carried with a free mount"),
             "stow" => {
                 assert!(world.stow_arm(weapon(1)), "the weapon cannot be stowed here");
@@ -846,7 +846,7 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "bow-focus" => s.gfx.bow_focus(w.get(1) != Some(&"off")),
             "panel" => s.game.inspect(w.get(1) != Some(&"off")),
             "lens" => { s.game.inspect(true); s.game.set_lens(*gem_core::inspect::Lens::ALL.iter().find(|l| format!("{l:?}") == w[1]).unwrap_or_else(|| panic!("no lens called {}", w[1]))); }
-            "set" => { let (on, k) = (w.get(2) != Some(&"off"), &mut s.game.settings); *match w[1] { "calm" => &mut k.calm, "flashes" => &mut k.flashes, "contrast" => &mut k.high_contrast, "captions" => &mut k.captions, "marks" => &mut k.marks, "touch" => &mut k.touch_controls, o => panic!("no setting called {o}") } = on; }
+            "set" => { let (on, k) = (w.get(2) != Some(&"off"), &mut s.game.settings); *match w[1] { "calm" => &mut k.calm, "flashes" => &mut k.flashes, "contrast" => &mut k.high_contrast, "captions" => &mut k.captions, "marks" => &mut k.marks, o => panic!("no setting called {o}") } = on; }
             "quality" => s.game.settings.quality = n(1) as u32,
             "sharp" => s.game.settings.sharp = n(1) as u32,
             "gems" => world.player.gems = n(1) as i32,

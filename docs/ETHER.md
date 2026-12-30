@@ -140,8 +140,7 @@ The maul's charge comes across at waist height. Its right-click special is the o
 With a melee weapon, tap right-click just before a frontal weapon strike to parry, then attack while the enemy reels for a fast riposte.
 On contact the weapon recoils in the catching hand. Two gold ticks below the sight mark the opening for a counter.
 Hold right-click past the parry to commit to the weapon's heavy move. A ready shield takes that button and comes up instead.
-The Guard key and right bumper do the same thing. On touch, Guard sits beside Attack and the finger on it can still aim.
-With a ranged weapon that position is Heavy, so a bow can be drawn while the attack finger is down.
+The Guard key and right bumper do the same thing.
 Tap the offhand key for a left-hand light hit. Hold and release it for a charged hit with that weapon.
 The same key works a left-hand torch, lantern or shield immediately.
 
@@ -648,7 +647,7 @@ Whatever carries something in a building goes by one sum (`core/src/sum.rs`): th
 
 A place stays as it was left for as long as the run lasts: its bodies, holes, doors and keys, and what its door asks. Nothing in it moves while nobody is there. A new run finds everything as its seed makes it. A save holds all of these places. (Switched off until exact saves are on.)
 
-The four belt loops take the same items by keyboard, pad or touch. Drag between pockets and loops, or point at an item in the satchel and press a belt key to swap it into that loop. An emptied loop stays where it is. Select a loop or choose **Equip** on a carried item to show it in the right hand. A new press of the right-hand action begins use. Select the same slot again to put it away. The belt shows the ready item and the progress of a use. A potion comes up to the mouth, a scroll opens, a device is set and a bomb is lit. The item leaves its loop or pocket when its effect begins. A blow or a deliberate combat input before that moment interrupts the use and leaves the item. You can walk during use, and the hands recover briefly after it.
+The four belt loops take the same items by keyboard, mouse or pad. Drag between pockets and loops, or point at an item in the satchel and press a belt key to swap it into that loop. An emptied loop stays where it is. Select a loop or choose **Equip** on a carried item to show it in the right hand. A new press of the right-hand action begins use. Select the same slot again to put it away. The belt shows the ready item and the progress of a use. A potion comes up to the mouth, a scroll opens, a device is set and a bomb is lit. The item leaves its loop or pocket when its effect begins. A blow or a deliberate combat input before that moment interrupts the use and leaves the item. You can walk during use, and the hands recover briefly after it.
 
 Whatever is on the belt or in the satchel can be thrown or laid down (`tossing.rs`). Within arm's reach of the eyes it is laid there, past that it flies in an arc as far as an arm sends that weight. It then lies as any loose thing does (`lying.rs`), can be taken up again, and counts in `weight_lying`. A trap is held by any one thing of 1150 grains of stone or by all that lies there together from 950, what the player weighs. It travels as an input on the tape. Tap **Y** to throw the item in hand or the last selected belt slot. Hold **Y** to increase force. The arc begins at hand height and shows the landing point or the opening where the item leaves the floor. Throwing a bomb with **Y** lights its three-second fuse. It carries the same fuse in
 flight, through a linked opening and across a save. Handle it as an unlit item from the satchel to move it without lighting it.

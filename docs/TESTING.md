@@ -15,7 +15,7 @@ Run from the workspace root with Python 3, Node 22 and Rust. In the shared Linux
 | Cross-system smoke | `npm test` | Five explicit cases for conservation, floor fingerprint, replay, save and a bot checkpoint |
 | Red suite | `npm run test:red -- path/to/suite.log --dry` | Review recorded failures, then drop --dry. Replays exact core integration cases with all seeds |
 | GPU admission | `npm run test:gpu -- --probe` | On the shared VM, check the VRAM guard, temperature, load and real headless WebGL renderer before navigation. No game build needed |
-| Graphics change | `npm run test:gpu` | Play five seconds on the 3090 from fresh dist/. Use --phone or --yard for the relevant path |
+| Graphics change | `npm run test:gpu` | Play five seconds on the 3090 from fresh dist/. Use --yard for the land above |
 | Framework edit | `npm run test:policy` | Scheduling, selection, timeouts, worker rules and harness failures without compiling the game |
 | Integrated group | `LANE=merge npm run test:group` | Quick workspace suite once per combined revision |
 | Release | `LANE=merge npm run test:release` | Manual full Rust suite. Separately verify web, device, graphics and paired bot comparisons |

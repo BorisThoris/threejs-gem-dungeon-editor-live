@@ -1,6 +1,6 @@
 ---
 name: look-at-game
-description: See something in Gem Dungeon without a window - screenshots or film of a creature whole or hurt, a room, fire and water, a real floor, a menu, a phone's shape - compare it before and after a change, and report progress in pictures. Load it whenever a change can be seen. For why something happened use why-in-lab, for the browser check-web. Not for cutting trailers.
+description: See something in Gem Dungeon without a window - screenshots or film of a creature whole or hurt, a room, fire and water, a real floor, a menu - compare it before and after a change, and report progress in pictures. Load it whenever a change can be seen. For why something happened use why-in-lab, for the browser check-web. Not for cutting trailers.
 ---
 # Look at the game
 
@@ -29,7 +29,7 @@ gpuq timeout 400 gpu-vulkan $C lab $O/after --do "clear; wait 2; shot room"
 | real play on a real floor | `shot OUT.png --seed 7 --at 20`; `--depth 2 --at 40` for a deeper floor |
 | the land above, by hour and weather | `lab DIR --do "above 7; sky 21 0.6 0.7 0 0 0.5 0.6; wait 3; shot rain"` (hour, cloud, rain, snow, mist, wind, warmth) |
 | a menu | `shot OUT.png --screen title`, or `--seed 7 --at 12 --screen pause` |
-| a phone's shape | `lab DIR --size 844x390 --do "set touch; wait 3; shot phone"` |
+| a small window | `lab DIR --size 800x600 --do "wait 3; shot small"` |
 | something that moves | `film OUT.mp4 --seed 7 --from 4 --seconds 3`; in the lab `roll NAME; move 9.5 9 to 9.5 5 -0.05 1; wait 1` |
 
 A few seconds each. Scripts for `--do` that work as they are:

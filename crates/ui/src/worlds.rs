@@ -12,13 +12,13 @@ const NEW: Id = 1000;
 impl Ui {
     pub(crate) fn worlds_page(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
         pen.rect(r(0., 0., ctx.w, ctx.h), NIGHT);
-        let bh = self.thumb(ctx, 19.);
+        let bh = 19.;
         let mut room = self.window(ctx, pen, 380., 300., "Worlds");
         let foot = room.foot(bh + 2.);
         let say = room.foot(26.);
         pen.para(room.top(24.), Al::Mid, "Each has its own run, village and locker. Deeds and records go with you.", DIM, On::Shade);
         let view = r(room.x, room.y, room.w - 6., room.h);
-        let rh = self.thumb(ctx, 26.) + 3.;
+        let rh = 29.;
         let worlds = self.worlds.clone();
         let full = worlds.len() as f32 * rh;
         let off = self.scrolled(ctx, view, full);

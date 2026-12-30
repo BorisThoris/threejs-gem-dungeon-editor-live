@@ -23,11 +23,11 @@ impl Bind {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Row { Head(&'static str), Slide(Id), Switch(Id), Scale, Wounds, Quality, Key(usize), Reset, Sharp, Prefer, Rate, Mouse(usize), Words }
-const ROWS: [Row; 66] = [
+const ROWS: [Row; 64] = [
     Row::Head("Sound"), Row::Slide(0), Row::Slide(1), Row::Words, Row::Switch(2),
     Row::Head("Sight"), Row::Switch(14), Row::Slide(10), Row::Switch(11), Row::Switch(15), Row::Switch(3), Row::Switch(4), Row::Switch(5), Row::Scale, Row::Switch(7),
     Row::Sharp, Row::Quality, Row::Prefer, Row::Rate,
-    Row::Head("Hands"), Row::Slide(12), Row::Switch(13), Row::Switch(8), Row::Switch(9), Row::Switch(24), Row::Slide(25), Row::Switch(26),
+    Row::Head("Hands"), Row::Slide(12), Row::Switch(13), Row::Switch(8), Row::Slide(24), Row::Switch(9),
     Row::Head("Harm"), Row::Wounds,
     Row::Head("Keys"), Row::Mouse(0), Row::Mouse(1), Row::Key(0), Row::Key(1), Row::Key(2), Row::Key(3), Row::Key(4), Row::Key(5), Row::Key(6), Row::Key(Bind::Guard as usize), Row::Key(7), Row::Key(8), Row::Key(9), Row::Key(10), Row::Key(11), Row::Key(12), Row::Key(13), Row::Key(14), Row::Key(15), Row::Key(16), Row::Key(17), Row::Key(18), Row::Key(19), Row::Key(20), Row::Key(21), Row::Key(22), Row::Key(23), Row::Key(24), Row::Key(Bind::ThrowItem as usize),
     Row::Key(Bind::LeftWeapon as usize), Row::Key(Bind::BackWeapon as usize), Row::Key(Bind::RightWeapon as usize), Row::Key(Bind::Sheath as usize),
@@ -35,7 +35,7 @@ const ROWS: [Row; 66] = [
     Row::Reset,
 ];
 /// Name, and what it does, by id.
-const WORDS: [(&str, &str); 27] = [
+const WORDS: [(&str, &str); 25] = [
     ("Volume", "Everything you hear."),
     ("Music", "What plays under the dark."),
     ("Captions", "Writes out the sounds that matter, and where they came from."),
@@ -45,10 +45,10 @@ const WORDS: [(&str, &str); 27] = [
     ("Interface size", "Larger readouts and menus, in whole pixels."),
     ("Full screen", "Fills the monitor."),
     ("Running is a switch", "Press once to run, again to walk. Off means hold."),
-    ("Touch controls", "Shows the stick and buttons even with keys or a pad to hand."),
+    ("Fewer buttons", "Interact also bars the door you face. Next weapon ends on empty hands. The old ones still work."),
     ("Field of view", "How much you see at once. Wider makes far things smaller."),
     ("Head bob", "The view rocks with each step, leans as you sidestep and widens as you run."),
-    ("Look speed", "How fast the view turns, by mouse, stick or finger."),
+    ("Look speed", "How fast the view turns, by mouse or stick."),
     ("Look upside down", "Up looks down, and down looks up."),
     ("Reduced motion", "Pictures fade instead of pouring. What is spilt, and the bar below, hold still."),
     ("Blow marks", "The crosshair tells armour from flesh, and shows a limb giving way."),
@@ -59,10 +59,8 @@ const WORDS: [(&str, &str); 27] = [
     ("Prefer", "What Automatic keeps to. Smooth: all the screen can show. Sharp: every pixel."),
     ("Frame rate", "Screen is even and never torn. A number is a limit. Unlimited may tear and runs hot."),
     ("Bow draw is a switch", "Use Heavy once to draw, again to loose. Off means hold."),
-    ("Help with aim", "On bends the aim of pad and touch a little towards a foe. Off leaves it where you point."),
-    ("Left-handed touch", "Put combat on the left and movement on the right."),
+    ("Help with aim", "On bends the aim of a pad a little towards a foe. Off leaves it where you point."),
     ("Stick dead zone", "Raise it to stop drift or lower it for smaller stick movements."),
-    ("Fewer buttons", "Interact also bars the door you face. Next weapon ends on empty hands. The old ones still work."),
 ];
 /// What the smaller set of buttons does without. Those buttons go on working, and only their rows are not shown.
 const SPARED: [Bind; 2] = [Bind::Bar, Bind::Sheath];
@@ -83,8 +81,7 @@ impl Ui {
         let busy = self.listen.is_some();
         self.take_key(ctx, s);
         let mut room = self.window(ctx, pen, 400., 330., "Options");
-        // A row is as tall as a finger needs; what stands in it keeps its own height, in the middle.
-        let (bh, row_h) = (self.thumb(ctx, ROW), self.thumb(ctx, ROW));
+        let (bh, row_h) = (ROW, ROW);
         let foot = room.foot(25.);
         let view = r(room.x, room.y, room.w - 6., room.h - 3.);
         let height = |row: &Row| match row { Row::Head(_) => 20., Row::Reset => bh + 11., _ => row_h };
@@ -120,7 +117,7 @@ impl Ui {
                     let hit = begin(self, pen, id, WORDS[id as usize].0, true);
                     let track = r(right.x, right.y + 5., right.w - 30., 7.);
                     // The value, its ends, and how many notches lie between.
-                    let (v, lo, hi, most) = match id { 0 => (&mut s.volume, 0., 1., 20), 1 => (&mut s.music, 0., 1., 20), 10 => (&mut s.fov, 70., 110., 8), 25 => (&mut s.pad_deadzone, 0., 0.50, 25), _ => (&mut s.sensitivity, 0.2, 3., 28) };
+                    let (v, lo, hi, most) = match id { 0 => (&mut s.volume, 0., 1., 20), 1 => (&mut s.music, 0., 1., 20), 10 => (&mut s.fov, 70., 110., 8), 24 => (&mut s.pad_deadzone, 0., 0.50, 25), _ => (&mut s.sensitivity, 0.2, 3., 28) };
                     let was = ((*v - lo) / (hi - lo) * most as f32).round() as i32;
                     let mut n = was + hit.by;
                     if hit.held && let Some(p) = ctx.press.pointer && self.nav.from.0 >= track.x - 8. { n = ((p.0 - track.x) / track.w * most as f32).round() as i32; }
@@ -135,11 +132,11 @@ impl Ui {
                     let kx = (track.x + 1. + (track.w - 2.) * k).round();
                     pen.rect(r(kx - 2., track.y - 2., 5., 11.), INK);
                     pen.rect(r(kx - 1., track.y - 1., 3., 9.), if hit.on { PALE } else { TEXT });
-                    pen.line(r(right.right() - 26., right.y, 26., right.h), Al::Right, &match id { 10 => format!("{v:.0}"), 12 => format!("{v:.1}×"), 25 => format!("{:.0}%", v * 100.), _ => format!("{}%", n * 5) }, TEXT, On::Shade);
+                    pen.line(r(right.right() - 26., right.y, 26., right.h), Al::Right, &match id { 10 => format!("{v:.0}"), 12 => format!("{v:.1}×"), 24 => format!("{:.0}%", v * 100.), _ => format!("{}%", n * 5) }, TEXT, On::Shade);
                 }
                 Row::Switch(id) => {
                     let hit = begin(self, pen, id, WORDS[id as usize].0, true);
-                    let v = match id { 2 => &mut s.captions, 3 => &mut s.shake, 4 => &mut s.flashes, 5 => &mut s.high_contrast, 7 => &mut s.fullscreen, 8 => &mut s.toggle_sprint, 11 => &mut s.bob, 14 => &mut s.calm, 15 => &mut s.marks, 13 => &mut s.invert_y, 22 => &mut s.toggle_heavy, 23 => &mut s.assist, 24 => &mut s.left_touch, 26 => &mut s.simple, _ => &mut s.touch_controls };
+                    let v = match id { 2 => &mut s.captions, 3 => &mut s.shake, 4 => &mut s.flashes, 5 => &mut s.high_contrast, 7 => &mut s.fullscreen, 8 => &mut s.toggle_sprint, 11 => &mut s.bob, 14 => &mut s.calm, 15 => &mut s.marks, 13 => &mut s.invert_y, 22 => &mut s.toggle_heavy, 23 => &mut s.assist, _ => &mut s.simple };
                     if hit.go || (hit.by > 0 && !*v) || (hit.by < 0 && *v) { *v = !*v; self.nav.sounds.push(1); }
                     let v = *v;
                     if hit.on { about.push_str(WORDS[id as usize].1); }
@@ -189,7 +186,7 @@ impl Ui {
                     let (id, names, v) = match row { Row::Sharp => (19, &SHARP[..], &mut s.sharp), Row::Prefer => (20, &PREFER[..], &mut s.prefer), Row::Rate => (21, &RATE[..], &mut s.rate), _ => (17, &QUALITY[..], &mut s.quality) };
                     let hit = begin(self, pen, id, WORDS[id as usize].0, true);
                     let n = names.len() as u32;
-                    // Pressed, it goes round, so that a finger comes to all of them.
+                    // Pressed, it goes round, so that a pointer comes to all of them.
                     if hit.go { *v = (*v + 1) % n; self.nav.sounds.push(1); }
                     if hit.by != 0 { *v = (*v as i32 + hit.by).clamp(0, n as i32 - 1) as u32; self.nav.sounds.push(0); }
                     if hit.on { about.push_str(WORDS[id as usize].1); }

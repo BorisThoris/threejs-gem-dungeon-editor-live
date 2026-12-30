@@ -127,7 +127,7 @@ fn look(eye: [f32; 3], cells: &mut [Cell]) {
 mod tests {
     use super::*;
 
-    /// They stand north and west, are never so many that a phone minds, and are the same each time.
+    /// They stand north and west, are never so many that a slow card minds, and are the same each time.
     #[test]
     fn mountains_stand_round_the_land_and_are_not_too_many() {
         for seed in [7, 11, 40] {

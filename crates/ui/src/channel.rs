@@ -1,7 +1,7 @@
 //! The signs the courtyard socket can hear and the passage to a friend's yard.
 
 use crate::draw::*;
-use crate::{Action, Bind, Ctx, Device, Party, Settings, Ui};
+use crate::{Action, Bind, Ctx, Party, Settings, Ui};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CourtyardAccess { Invite, #[default] Friends, Knock }
@@ -117,7 +117,7 @@ impl Ui {
             let wide = (ctx.w - 24.).min(344.);
             let label = r((ctx.w - wide) * 0.5, y, wide, 24.);
             pen.para(label, Al::Mid, hint, PALE, On::World);
-            if !crossing && plane.ready && ctx.device != Device::Touch {
+            if !crossing && plane.ready {
                 let w = crate::hud::bind_glyph(pen, ctx, settings, Bind::Use, 0., 0., false);
                 crate::hud::bind_glyph(pen, ctx, settings, Bind::Use, (ctx.w - w) * 0.5, y + 25., true);
             }
@@ -128,13 +128,7 @@ impl Ui {
         if !note.is_empty() {
             pen.para(r(ctx.w * 0.14, ctx.h * 0.77, ctx.w * 0.72, 26.), Al::Mid, note, TEXT, On::World);
         }
-        if !crossing && ctx.device == Device::Touch {
-            let ready = plane.ready;
-            self.plane_touch(ctx, pen, ready);
-        }
-        let leave = if !crossing && ctx.device == Device::Touch { ctx.press.back }
-            else { self.footer(ctx, pen, "", if crossing { "Cancel crossing" } else { "Leave Ether" }) };
-        if leave || ctx.press.pause { acts.push(Action::Party(Party::ShutChannel)); }
+        if self.footer(ctx, pen, "", if crossing { "Cancel crossing" } else { "Leave Ether" }) || ctx.press.pause { acts.push(Action::Party(Party::ShutChannel)); }
     }
 
     pub(crate) fn channel_hint(&self, ctx: &Ctx, pen: &mut Pen) {
@@ -163,7 +157,7 @@ impl Ui {
         } else {
             // The same actions are at hand in the list and among the signs.
             let view = if c.list { "Runes" } else { "List" };
-            let view_at = r(ctx.w - 74., ctx.h * 0.105, 56., self.thumb(ctx, 15.));
+            let view_at = r(ctx.w - 74., ctx.h * 0.105, 56., 15.);
             if self.button(pen, 11, view_at, view, true) { self.channel.list = !c.list; }
             let other = if c.public { "Friends" } else { "Open calls" };
             if self.button(pen, 12, r(18., view_at.y, 74., view_at.h), other, true) { self.channel.public = !c.public; }
@@ -173,7 +167,7 @@ impl Ui {
             let top = ctx.h * if in_plane && c.list { 0.17 } else { 0.20 };
             let (rows, height) = if in_plane { (6, 0.72) } else if c.knocks.is_empty() { (6, 0.48) } else { (4, 0.31) };
             let limit = if c.list { (ctx.h * height / rows as f32).floor() - 2. } else { 34. };
-            let bh = self.thumb(ctx, 19.).min(limit);
+            let bh = 19f32.min(limit);
             let signs: Vec<_> = c.runes.iter().filter(|r| r.knock == c.public).take(rows).collect();
             for (i, rune) in signs.iter().enumerate() {
                 let x = if c.list { left } else { left + (i % 2) as f32 * (cell + 12.) };
@@ -217,7 +211,7 @@ impl Ui {
         self.scrim(ctx, pen, 0.62);
         let c = self.channel.clone();
         let mut room = self.window(ctx, pen, 372., 190., "Courtyard Keeper");
-        let bh = self.thumb(ctx, 19.);
+        let bh = 19.;
         let tools = room.top(bh * 2. + 10.);
         if c.can_host || c.opening {
             self.keeper_choices(pen, acts, &c, r(tools.x, tools.y, tools.w, bh));

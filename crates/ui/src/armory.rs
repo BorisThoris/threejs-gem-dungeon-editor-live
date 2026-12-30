@@ -45,11 +45,10 @@ impl Ui {
         let Some(w) = ctx.world else { return };
         let p = &w.player;
         self.scrim(ctx, pen, 0.62);
-        let tall = ctx.w < 460.;
         let fitting = self.direct == Some(crate::ui::Screen::Armory) && w.outfitter() && w.depth == 0;
         let title = if fitting { "Marek the Outfitter" } else { "Arms and runes" };
-        let mut room = self.window(ctx, pen, 600., if tall { 580. } else { 350. }, title);
-        let bh = self.thumb(ctx, 19.);
+        let mut room = self.window(ctx, pen, 600., 350., title);
+        let bh: f32 = 19.;
         let head = room.top(15.);
         pen.line(head, Al::Left, &format!("{} gems    Stair {}    {} ether", p.gems, w.toll, p.ether.floor()), GOLD, On::Shade);
         let grounded = w.arm_on_floor();
@@ -84,15 +83,8 @@ impl Ui {
             let h = pen.height(words, room.w);
             pen.para(room.top(h + 5.), Al::Left, words, TEXT, On::Shade);
         }
-        let view = if tall {
-            let list = room.top((room.h * 0.48).floor());
-            room.top(8.);
-            r(list.x, list.y, list.w - 6., list.h)
-        } else {
-            let list = room.left((room.w * 0.46).floor());
-            room.left(11.);
-            list
-        };
+        let view = room.left((room.w * 0.46).floor());
+        room.left(11.);
         // One list includes the whole rack, even when only the nearest arms fit beside the belt.
         let mut choices = std::mem::take(&mut self.choices);
         let first_view = choices.at.is_none();
@@ -180,10 +172,8 @@ impl Ui {
             if at.bottom() <= view.y || at.y >= view.bottom() + 15. { continue; }
             if first {
                 pen.line(r(at.x + 2., at.y - 14., at.w - 32., 13.), Al::Left, group, GOLD, On::Shade);
-                if ctx.device != Device::Touch {
-                    pen.icon(Icon::ArrowL, at.right() - 23., at.y - 11.);
+                pen.icon(Icon::ArrowL, at.right() - 23., at.y - 11.);
                     pen.icon(Icon::ArrowR, at.right() - 11., at.y - 11.);
-                }
             }
             let chosen = self.selected == *id;
             pen.nine(if chosen { Nine::Belt } else { Nine::Slot }, at, WHITE);

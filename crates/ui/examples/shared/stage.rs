@@ -98,7 +98,6 @@ pub fn scenes() -> Vec<Scene> {
         s("worlds_sure", None, false, vec![down(), down(), ok(), down(), right(), ok()]),
         s("deeds", None, false, vec![down(), down(), down(), ok(), down()]),
         s("handbook", None, false, vec![down(), down(), down(), down(), ok(), down()]),
-        Scene { device: Device::Touch, ..s("handbook_touch", Some(base()), true, vec![down(), down(), down(), ok()]) },
         s("handbook_new", Some(base()), true, vec![down(), down(), down(), ok()]),
         s("records", None, false, vec![up(), up(), up(), ok()]),
         s("options", None, false, vec![up(), up(), ok(), down()]),
@@ -183,7 +182,7 @@ pub fn scenes() -> Vec<Scene> {
     w.arena = Some(Arena { x: 0., y: 0., from: 0., until: w.time + 8., angle: 0., arms: 3, inner: 1., outer: 5., room: 0 });
     w.player.weapon = Weapon::Blunderbuss;
     w.notice = "Grates drop over the doors. They lift when it stops turning.".into(); w.notice_at = w.time;
-    v.push(Scene { device: Device::Touch, ..s("hud_touch", Some(w), false, vec![]) });
+    v.push(s("hud_arena", Some(w), false, vec![]));
 
     // As much as there can ever be to say about what the player carries: most hearts, a whole suit, a blunt edge, a cracked lantern.
     let mut w = base();
@@ -218,7 +217,6 @@ pub fn scenes() -> Vec<Scene> {
         w.lab_edge(Bone);
         if let Some(e) = &mut w.player.gear.bound.edges[0] { e.left = 96; }
         v.push(s("forge", Some(w.clone()), true, vec![down(); 4]));
-        v.push(Scene { device: Device::Touch, ..s("forge_touch", Some(w), true, vec![down(); 3]) });
         let mut w = at_work(ThingKind::Brazier, &[(Bone, 412), (Stone, 60)]);
         w.lab_gear(0.8, true, true);
         w.player.ether = 90.;
@@ -241,13 +239,13 @@ pub fn scenes() -> Vec<Scene> {
         let e = Event { kind: Ev::Wound, x: w.player.x, y: w.player.y, n: 0.5, cells: a as u64, ..Default::default() };
         v.push(Scene { events: vec![e], late: Some(3), ..s(["wound_bleed", "wound_chill", "wound_burn", "wound_arm", "wound_leg"][k], Some(w), false, vec![]) });
     }
-    for (name, device) in [("wounds_all", Device::Keyboard), ("wounds_touch", Device::Touch), ("wounds_contrast", Device::Keyboard)] {
+    for name in ["wounds_all", "wounds_contrast"] {
         let mut w = base();
         w.lab_gear(1., true, true);
         (w.player.max_lives, w.player.lives, w.player.gems, w.player.oil) = (9, 6, 12, 70.);
         for (k, a) in wounds::Ail::ALL.into_iter().enumerate() { w.lab_wound(a, 1. - 0.15 * k as f32); }
         let e = Event { kind: Ev::Wound, x: w.player.x, y: w.player.y, n: 0.5, cells: wounds::Ail::Arm as u64, ..Default::default() };
-        let mut c = Scene { device, events: vec![e], late: Some(3), ..s(name, Some(w), false, vec![]) };
+        let mut c = Scene { events: vec![e], late: Some(3), ..s(name, Some(w), false, vec![]) };
         (c.settings.captions, c.settings.high_contrast) = (true, name == "wounds_contrast");
         v.push(c);
     }
@@ -272,7 +270,7 @@ pub fn scenes() -> Vec<Scene> {
     }
     let mut w = World::lab(5);
     w.phase = Phase::Play;
-    v.push(Scene { device: Device::Touch, events: vec![Event { kind: Ev::Arc, x: w.player.x, y: w.player.y, n: 20., ..Default::default() }], ..s("hint_long", Some(w), false, vec![]) });
+    v.push(Scene { events: vec![Event { kind: Ev::Arc, x: w.player.x, y: w.player.y, n: 20., ..Default::default() }], ..s("hint_long", Some(w), false, vec![]) });
     // The substance: lying in its vessel, dragged out of it, a life breaking and a life built.
     let mut w = base();
     (w.player.ether, w.player.charges, w.player.weapon) = (62., 0, Weapon::Pistol);
@@ -310,7 +308,6 @@ pub fn scenes() -> Vec<Scene> {
         v.push(Scene { events: e, late: Some(late), then: |w| (w.player.ether, w.player.gems) = (65., w.player.gems + 1), ..s(name, Some(w), false, vec![]) });
     }
     v.push(s("pause", Some(base()), true, vec![down()]));
-    for (name, world) in [("title_touch", None), ("pause_touch", Some(base()))] { let paused = world.is_some(); v.push(Scene { device: Device::Touch, ..s(name, world, paused, vec![]) }); }
     v.push(s("abandon", Some(base()), true, vec![up(), ok()]));
     v.push(s("satchel", Some(base()), true, vec![down(), ok(), right()]));
     v.push(s("satchel_use", Some(base()), true, vec![down(), ok(), right(), right(), ok()]));
@@ -362,16 +359,16 @@ pub fn scenes() -> Vec<Scene> {
     // It sleeps sitting, so the eyes go down it until they meet it.
     let look = (0..12).find_map(|k| w.look_from(k as f32 * -0.08).filter(|l| matches!(l.what, What::Mob(_))));
     v.push(Scene { panel: Some(Panel { look, inside: None, lens: Lens::Off, work: 0.42, bench: Some(Bench { held: false, slow: 1, hand: false, back: 0., sheet: Default::default() }) }), ..s("inspect_lab", Some(w), false, vec![]) });
-    v.push(Scene { device: Device::Touch, panel: Some(Panel { look: None, inside: None, lens: Lens::Stuff, work: 0.42, bench: Some(Bench { held: true, slow: 4, hand: false, back: 7.5, sheet: Default::default() }) }), ..s("inspect_touch", Some(World::lab(5)), false, vec![]) });
-    // A page of the workbench under the keys, and one under fingers.
-    for (name, page, device) in [("bench_paint", bench::Page::Paint, Device::Keyboard), ("bench_why", bench::Page::Why, Device::Keyboard), ("bench_bank", bench::Page::Bank, Device::Touch)] {
+    v.push(Scene { panel: Some(Panel { look: None, inside: None, lens: Lens::Stuff, work: 0.42, bench: Some(Bench { held: true, slow: 4, hand: false, back: 7.5, sheet: Default::default() }) }), ..s("inspect_held", Some(World::lab(5)), false, vec![]) });
+    // Three pages of the workbench.
+    for (name, page) in [("bench_paint", bench::Page::Paint), ("bench_why", bench::Page::Why), ("bench_bank", bench::Page::Bank)] {
         let mut w = World::lab(5);
         (w.player.x, w.player.y) = (9.5, 6.5);
         w.watch(None);
         let look = (0..12).find_map(|k| w.look_from(k as f32 * -0.08).filter(|l| matches!(l.what, What::Mob(_))));
         if let Some(l) = &look { let eye = gem_matter::V(9.5, 6.5, tuning::EYE_H); let a = tries::Aim { eye, dir: (l.at - eye).norm(), spot: (9.5, 4.5), room: None }; for part in [Zone::ArmL, Zone::LegR] { let _ = w.lab_do(|w| w.lab_harm(tries::Harm::Cut, 1, 0., Some(part), &a)); } }
         let sheet = bench::Bench::on(page).sheet(&w);
-        v.push(Scene { device, panel: Some(Panel { look, inside: None, lens: Lens::Off, work: 0.42, bench: Some(Bench { held: true, slow: 1, hand: name == "bench_paint", back: 7.5, sheet }) }), ..s(name, Some(w), false, vec![]) });
+        v.push(Scene { panel: Some(Panel { look, inside: None, lens: Lens::Off, work: 0.42, bench: Some(Bench { held: true, slow: 1, hand: name == "bench_paint", back: 7.5, sheet }) }), ..s(name, Some(w), false, vec![]) });
     }
     let mut w = base();
     let t = w.time;
@@ -407,7 +404,7 @@ pub fn play(ui: &mut Ui, sc: &mut Scene, w: f32, h: f32, out: &mut UiFrame, mut 
     let mut frame = |ui: &mut Ui, world: &Option<World>, events: &[Event], press: Press, t: f32, out: &mut UiFrame| {
         let to = |x: f32, y: f32, z: f32| { let p = world.as_ref().map_or((0., 0.), |w| (w.player.x, w.player.y)); (w / 2. + (x - p.0) * 20., h / 2. + (y - p.1) * 15. - z * 15.) };
         if let Some(world) = world { ui.events(world, events); }
-        let ctx = Ctx { speech: None, w, h, time: t, dt: 1. / 30., press, device: sc.device, world: world.as_ref(), paused: sc.paused, view: View { yaw: world.as_ref().map_or(0., |w| w.player.face), pitch: 0. }, records: &sc.records, can_resume: sc.resume, version: "2.0.0", key_name: &key_name, to_screen: &to, can_exit: true, panel: sc.panel.as_ref(), tools: sc.panel.is_some() };
+        let ctx = Ctx { speech: None, w, h, time: t, dt: 1. / 30., press, device: sc.device, world: world.as_ref(), paused: sc.paused, view: View { yaw: world.as_ref().map_or(0., |w| w.player.face), pitch: 0. }, records: &sc.records, can_resume: sc.resume, version: "2.0.0", key_name: &key_name, to_screen: &to, can_exit: true, panel: sc.panel.as_ref() };
         acts.extend(ui.frame(&ctx, &mut settings, out));
     };
     let mut t = 1.;

@@ -76,19 +76,18 @@ impl Ui {
 
     pub(crate) fn title(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
         if !self.choose.looked { self.choose.looked = true; self.choose.who = ctx.records.last_delver.unwrap_or_default() as usize; }
-        let tall = ctx.w < 460.;
         let logo = pen.sheet.logo;
         let (lw, lh) = (logo.w as f32, logo.h as f32);
-        if tall { self.scene(ctx, pen, (ctx.w / 2.).round(), (ctx.h * 0.76).round()); } else { self.scene(ctx, pen, (ctx.w * 0.7).round(), (ctx.h * 0.62).round()); }
-        let left = if tall { ((ctx.w - lw) / 2.).round() } else { (ctx.w * 0.07).round() };
-        let ly = (ctx.h * if tall { 0.1 } else { 0.13 }).round();
+        self.scene(ctx, pen, (ctx.w * 0.7).round(), (ctx.h * 0.62).round());
+        let left = (ctx.w * 0.07).round();
+        let ly = (ctx.h * 0.13).round();
         pen.alpha = self.fade_in(self.t / 0.4);
         pen.cut(logo, left, ly, WHITE);
         // A glint crosses the name every few seconds.
         let s = (ctx.time % 7.) * 260.;
         if s > 8. && s < lw - 12. { pen.icon(Icon::Star, left + s, ly + 6. + (s * 0.13) % 14.); }
-        let sub = r(if tall { 8. } else { left + 2. }, ly + lh + 4., if tall { ctx.w - 16. } else { 260. }, 9.);
-        pen.line(sub, if tall { Al::Mid } else { Al::Left }, "Pay what the door asks. Take what you can carry.", DIM, On::World);
+        let sub = r(left + 2., ly + lh + 4., 260., 9.);
+        pen.line(sub, Al::Left, "Pay what the door asks. Take what you can carry.", DIM, On::World);
         pen.alpha = 1.;
 
         const ALL: [&str; 9] = ["Continue", "Descend", "Deeds", "Handbook", "Records", "Options", "Quit", "Play with a friend", "Worlds"];
@@ -96,40 +95,35 @@ impl Ui {
         const ORDER: [usize; 9] = [0, 1, 8, 7, 2, 3, 4, 5, 6];
         let friends = SHOP && self.friends.can;
         let rows = ALL.len() - !friends as usize;
-        // Fingers want taller rows, so lying down they stand two and two, and five of those begin right under the name.
-        let touch = ctx.device == Device::Touch;
-        let cols = if touch && !tall { 2 } else { 1 };
-        let mut y = (ctx.h * if tall { 0.27 } else if cols > 1 && rows > 8 { 0.34 } else { 0.42 }).round();
-        let step = ((ctx.h - 24. - y) / rows.div_ceil(cols) as f32).min(if touch { self.thumb(ctx, 0.) + 1. } else if tall { 26. } else { 23. }).floor();
-        let mut col = 0;
+        let mut y = (ctx.h * 0.42).round();
+        let step = ((ctx.h - 24. - y) / rows as f32).min(23.).floor();
+        let x = left + 4.;
         for i in ORDER {
             let name = ALL[i];
             let name = if i == 0 && self.taken { "Going on" } else { name };
             if (i == 0 && !ctx.can_resume) || (i == 6 && !ctx.can_exit) || (i == 7 && !friends) { continue; }
             let k = self.come(i);
             let w = pen.measure(true, name);
-            let x = if tall { ((ctx.w - w) / 2.).round() } else { left + 4. + col as f32 * 150. };
             let hit = self.nav.item(i as Id, r(x - 14., y, w.max(96.) + 28., step - 1.), None);
             pen.alpha = k;
-            let push = if tall { 0. } else if hit.on { 8. } else { (k - 1.) * 10. };
+            let push = if hit.on { 8. } else { (k - 1.) * 10. };
             let b = pen.title(r(x + push, y, 200., step), Al::Left, name, if hit.on { [255, 214, 120, 255] } else { [176, 160, 140, 255] });
             if hit.on {
                 let ty = y + (step / 2.).floor() - 4.;
                 pen.icon(Icon::ArrowR, x + push - 10., ty);
-                if tall { pen.icon(Icon::ArrowL, x + b + 6., ty); }
             }
             // Where the run stands that is gone on with.
             if i == 0 {
-                let at = if cols > 1 { r(x + push, y + step - 8., 140., 8.) } else { let x = x + push + b + 16.; r(x, y, ctx.w - x - 4., step) };
-                // Where a phone is too narrow for that, the lives stand under the place.
+                let from = x + push + b + 16.;
+                let at = r(from, y, ctx.w - from - 4., step);
+                // Where a screen is too narrow for that, the lives stand under the place.
                 match self.kept.split_once(", ").filter(|_| pen.measure(false, &self.kept) > at.w) {
                     Some((place, lives)) => for (k, part) in [place, lives].into_iter().enumerate() { pen.line(r(at.x, at.y + (at.h / 2.).floor() - 9. + k as f32 * 9., at.w, 9.), Al::Left, part, DIM, On::World); },
                     None => { pen.line(at, Al::Left, &self.kept, DIM, On::World); }
                 }
             }
             pen.alpha = 1.;
-            col = (col + 1) % cols;
-            if col == 0 { y += step; }
+            y += step;
             if !self.accept(hit, true) { continue; }
             match i {
                 0 if self.two.is_some() => self.open(Screen::Which), 0 => acts.push(Action::Resume), 1 => self.open(Screen::Choose), 2 => self.open(Screen::Deeds), 3 => self.open(Screen::Handbook), 4 => self.open(Screen::Records),
@@ -146,7 +140,6 @@ impl Ui {
 
     pub(crate) fn choose(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
         pen.night(ctx.w, ctx.h);
-        let tall = ctx.w < 460.;
         if self.choose.pad { return self.keypad(ctx, pen); }
         let erased = ctx.press.digit == Some(10) && !self.choose.seed.is_empty();
         if let Some(d) = ctx.press.digit { self.type_seed(d); }
@@ -155,28 +148,27 @@ impl Ui {
         pen.title(head, Al::Mid, "Who goes down?", GOLD);
         pen.rule((ctx.w / 2. - 110.).round(), head.bottom() + 2., 220.);
         room.top(8.);
-        let bh = self.thumb(ctx, 18.);
+        let bh = 18.;
         let foot = room.foot(bh + 4.);
-        let say = if tall { r(0., 0., 0., 0.) } else { room.foot(15.) };
-        let was = self.choose.who;
+        let say = room.foot(15.);
         let mut go = false;
         let (gap, n) = (4., Delver::ALL.len() as f32);
         // Every card is as tall as the wordiest needs.
-        let cw = if tall { room.w } else { ((room.w - gap * (n - 1.)) / n).floor().min(120.) };
-        let x0 = room.x + if tall { 0. } else { ((room.w - (cw * n + gap * (n - 1.))) / 2.).floor() };
-        let cols = if tall { cw - 74. } else { cw - 14. };
+        let cw = ((room.w - gap * (n - 1.)) / n).floor().min(120.);
+        let x0 = room.x + (((room.w - (cw * n + gap * (n - 1.))) / 2.).floor());
+        let cols = cw - 14.;
         let words = |pen: &Pen, d: &gem_core::DelverInfo| (pen.height(d.brings, cols), pen.height(d.costs, cols));
         let (mut most_b, mut most_c) = (0f32, 0f32);
         for d in Delver::ALL { let (b, c) = words(pen, d.info()); most_b = most_b.max(b); most_c = most_c.max(c); }
         // What the card holds besides the figure: name, lives, two headings and their words.
         let fixed = most_b + most_c + 13. + 13. + 22. + 4. + 12.;
-        let stage = if tall { 0. } else { (room.h - fixed).clamp(38., 120.).floor() };
-        let ch = if tall { ((room.h + gap) / n - gap).floor().min(94.) } else { stage + fixed };
-        let y0 = room.y + ((room.h - if tall { (ch + gap) * n - gap } else { ch }) / 2.).floor().max(0.);
+        let stage = (room.h - fixed).clamp(38., 120.).floor();
+        let ch = stage + fixed;
+        let y0 = room.y + ((room.h - ch) / 2.).floor().max(0.);
         for (i, d) in Delver::ALL.iter().enumerate() {
             let info = d.info();
             let k = self.come(i);
-            let at = if tall { r(x0, y0 + i as f32 * (ch + gap), cw, ch) } else { r(x0 + i as f32 * (cw + gap), y0, cw, ch) };
+            let at = r(x0 + i as f32 * (cw + gap), y0, cw, ch);
             let hit = self.nav.item(i as Id, at, None);
             if hit.on { self.choose.who = i; }
             let lit = self.choose.who == i;
@@ -184,24 +176,23 @@ impl Ui {
             pen.dy = ((1. - k) * 8.).round();
             pen.nine(Nine::Slot, at, WHITE);
             let mut b = at.pad(7., 6.);
-            let pit = if tall { b.left(52.) } else { b.top(stage) };
+            let pit = b.top(stage);
             let big = stage >= 76.;
-            let feet = (pit.mid().0.round(), pit.bottom() - if tall { ((ch - 52.) / 2.).max(4.).round() } else { if big { 8. + ((stage - 90.) / 4.).max(0.).round() } else { 5. } });
+            let feet = (pit.mid().0.round(), pit.bottom() - (if big { 8. + ((stage - 90.) / 4.).max(0.).round() } else { 5. }));
             let glow = pen.sheet.glow;
             if lit { pen.cut_to(glow, r(feet.0 - 40., feet.1 - 52., 80., 70.), [255, 170, 80, 70]); }
             pen.cut_to(glow, r(feet.0 - 16., feet.1 - 5., 32., 10.), if lit { [255, 190, 110, 120] } else { [0, 0, 0, 200] });
             let (who, tint) = if lit { (tick(&self.art.front[i], ctx.time, 5.), WHITE) } else { (self.art.front[i][0], [120, 112, 128, 255]) };
             if big { pen.sprite2(who, feet.0, feet.1, tint); } else { pen.sprite(who, feet.0, feet.1, tint); }
-            if tall { b.left(8.); }
-            let mut name = b.top(13.);
+            let name = b.top(13.);
             let hearts = info.lives as f32 * 10. - 1.;
-            let hx = if tall { name.right() - hearts } else { let h = b.top(13.); (h.x + (h.w - hearts) / 2.).round() };
-            let hy = if tall { name.y + 1. } else { b.y - 13. };
+            let row = b.top(13.);
+            let hx = (row.x + (row.w - hearts) / 2.).round();
+            let hy = row.y;
             for l in 0..info.lives { pen.icon(Icon::Heart, hx + l as f32 * 10., hy); }
-            if tall { name.w -= hearts + 4.; }
             // It says so on the card too: that may be what was pressed.
             let off = lit && self.taken;
-            pen.line(name, if tall { Al::Left } else { Al::Mid }, if off { GOING } else { info.name }, if off { GOLD } else if lit { PALE } else { DIM }, On::Shade);
+            pen.line(name, Al::Mid, if off { GOING } else { info.name }, if off { GOLD } else if lit { PALE } else { DIM }, On::Shade);
             let c = if lit { TEXT } else { DIM };
             pen.line(b.top(11.), Al::Left, "Brings", GOLD, On::Shade);
             let slot = b.top(most_b);
@@ -209,8 +200,7 @@ impl Ui {
             b.top(4.);
             pen.line(b.top(11.), Al::Left, "Costs", RED, On::Shade);
             pen.para(r(b.x, b.y, cols, b.h.max(LINE)), Al::Left, info.costs, c, On::Shade);
-            // A finger has to look before it leaps: the first tap only picks.
-            if hit.go && (ctx.device != Device::Touch || was == i) { go = true; }
+            if hit.go { go = true; }
             pen.dy = 0.;
             pen.alpha = 1.;
         }
@@ -229,7 +219,7 @@ impl Ui {
             acts.push(Action::Start { delver: Delver::ALL[self.choose.who], seed: self.choose.seed.parse().ok() });
         }
         if self.footer(ctx, pen, "Choose", "Back") && !erased { self.close(); }
-        if !tall { pen.line(say, Al::Mid, Delver::ALL[self.choose.who].info().blurb, TEXT, On::Shade); }
+        pen.line(say, Al::Mid, Delver::ALL[self.choose.who].info().blurb, TEXT, On::Shade);
     }
     fn type_seed(&mut self, d: u8) {
         if d > 10 { return; }
@@ -240,7 +230,7 @@ impl Ui {
     fn keypad(&mut self, ctx: &Ctx, pen: &mut Pen) {
         // Whoever types it has no use for the lit digit: Enter is Done.
         if let Some(d) = ctx.press.digit { self.type_seed(d); self.nav.focus = PAD + 11; }
-        let ch = self.thumb(ctx, 20.);
+        let ch = 20.;
         let mut room = self.window(ctx, pen, 220., 126. + 4. * ch, "Seed");
         pen.para(room.top(24.), Al::Mid, "The same number always digs the same dungeon.", DIM, On::Shade);
         room.top(4.);
@@ -299,7 +289,7 @@ impl Ui {
 
     pub(crate) fn records(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
         pen.night(ctx.w, ctx.h);
-        let bh = self.thumb(ctx, 18.);
+        let bh = 18.;
         let mut room = self.window(ctx, pen, 340., 232. + bh, "Records");
         let k = ctx.records;
         let some = |b: bool, s: String| if b { s } else { "—".to_string() };

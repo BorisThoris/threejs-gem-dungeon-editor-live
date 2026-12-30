@@ -34,12 +34,12 @@ pub struct Hud {
     /// How far down the lines at the top of the screen reach, for whatever comes under them.
     pub low: f32, /// How much of a fire is close by, 0..=1.
     pub warm: f32, /// Where the inspector starts, or the way into it.
-    pub panel_y: f32, /// The wound last heard of, and how long ago.
+    /// The wound last heard of, and how long ago.
     pub ail: Option<(gem_core::wounds::Ail, f32)>,
 }
 
 impl Default for Hud {
-    fn default() -> Hud { Hud { map: LiveMap::Corner, captions: vec![], clock: 0., met: false, oil: 0., gems: 0, lives: 0, chase: 0., gems_t: 9., lives_t: 9., grin: 9., hurt: 9., hit: 9., kill: 9., hurt_at: (0., 0.), hunter: (0., 0.), hurt_by: None, low: 8., warm: 0., panel_y: 8., ail: None } }
+    fn default() -> Hud { Hud { map: LiveMap::Corner, captions: vec![], clock: 0., met: false, oil: 0., gems: 0, lives: 0, chase: 0., gems_t: 9., lives_t: 9., grin: 9., hurt: 9., hit: 9., kill: 9., hurt_at: (0., 0.), hunter: (0., 0.), hurt_by: None, low: 8., warm: 0., ail: None } }
 }
 
 /// What is written of a sound when captions are on.
@@ -168,7 +168,6 @@ fn clicks(d: Device, b: Bind) -> Option<Icon> { MOUSE.iter().find(|m| d == Devic
 pub fn bind_glyph(pen: &mut Pen, ctx: &Ctx, s: &Settings, b: Bind, x: f32, y: f32, draw: bool) -> f32 {
     if b.keyboard_only() && ctx.device != Device::Keyboard { return 0.; }
     match ctx.device {
-        Device::Touch => 0.,
         Device::Pad => { let p = pad_button(b); if draw { pad_glyph(pen, x, y + 1., p) } else { pad_width(p) } }
         Device::Keyboard => {
             let name = (ctx.key_name)(s.keys[b as usize]);
@@ -233,19 +232,15 @@ impl Ui {
         self.says.keeps(pen);
         if self.packing() { return self.ground_pack(ctx, w, s, pen, acts); }
         if self.pack_exit > 0. && !ctx.press.pause && !ctx.press.inventory {
-            self.status(ctx, w, s, pen, ctx.device == Device::Touch);
+            self.status(ctx, w, s, pen);
             return;
         }
-        self.satchel.incoming = ctx.press.belt_drag.filter(|&i| w.player.at(i).is_some());
-        let inventory = ctx.press.inventory || self.satchel.incoming.is_some();
-        if inventory || ctx.press.pause {
-            self.direct = inventory.then_some(Screen::Satchel);
+        if ctx.press.inventory || ctx.press.pause {
+            self.direct = ctx.press.inventory.then_some(Screen::Satchel);
             acts.push(Action::Pause(true));
         } else if ctx.press.map {
             self.hud.map = match self.hud.map { LiveMap::Corner => LiveMap::Overlay, LiveMap::Overlay => LiveMap::Hidden, LiveMap::Hidden => LiveMap::Corner };
         }
-        let touch = ctx.device == Device::Touch || s.touch_controls;
-        let tall = ctx.w < 460.;
         let (p, dt) = (&w.player, ctx.dt);
         let h = &mut self.hud;
         h.clock += dt;
@@ -268,7 +263,7 @@ impl Ui {
         if s.marks { self.knowhow.watch(w, &ctx.records.learnt, dt); }
         // Keep the map behind all combat cues. The arrow sits above the point of aim.
         if self.hud.map == LiveMap::Overlay && !chart::dark(w) {
-            let view = r(8., 26., ctx.w - 16., ctx.h - crate::strip(ctx.w) - 34.);
+            let view = r(8., 26., ctx.w - 16., ctx.h - crate::STRIP - 34.);
             let k = if ctx.h < 320. { 4 } else { 5 };
             self.chart.update(w, Style::Overlay, k, s.high_contrast, map);
             let k = k as f32;
@@ -298,7 +293,7 @@ impl Ui {
         if ctx.panel.is_none() {
             let hint = if self.practice { format!("Practice. Pause to return.  {}", w.arms_hint()) } else if !p.unarmed() && p.arms.beat == 0 && w.outfitter() { if w.depth == 0 { "See Marek for an outfit".to_owned() } else { "Hold for outfits".to_owned() } } else { w.arms_hint() };
             // The compass and notices own the middle. Below the compass a long name wraps beside the notice.
-            let side = if tall { 98. } else { ((ctx.w - 320.) * 0.5).max(corner(ctx).w + if touch { 40. } else { 12. }) - 15. };
+            let side = ((ctx.w - 320.) * 0.5).max(corner(ctx).w + 12.) - 15.;
             let made = p.visible_weapon_in(p.weapon_hand()).and_then(|weapon| p.loot.get(weapon));
             if let Some(m) = made {
                 let name = m.name(p.weapon);
@@ -317,24 +312,20 @@ impl Ui {
                 let gap = if key > 0. { key + 5. } else { 0. };
                 pen.para(r(x + gap, y, width, h), Al::Left, &hint, PALE, On::Strip);
                 y += h + 3.;
-                if let Some(charge) = p.fist_charge() && !touch {
+                if let Some(charge) = p.fist_charge() {
                     bar(pen, r(x + gap, y, 52., 5.), charge, GOLD);
                     y += 7.;
                 }
             }
         }
         // The inspector stands under that, and what is said in the middle keeps clear of it.
-        let aside = ctx.panel.as_ref().filter(|_| !tall).map_or(0., |p| inspect::wide(ctx, p, touch) + 12.);
-        self.hud.panel_y = y;
-        if let Some(q) = ctx.panel { inspect::draw(ctx, w, pen, q, y, touch); }
+        let aside = ctx.panel.map_or(0., |_| inspect::WIDE + 12.);
+        if let Some(q) = ctx.panel { inspect::draw(ctx, w, pen, q, y); }
 
         // ---------------------------------------- top right: the map, the mood of the floor
         let map_at = corner(ctx);
         if self.hud.map == LiveMap::Corner || self.hud.map == LiveMap::Overlay && chart::dark(w) {
             self.corner_map(ctx, w, s, pen, map, map_at);
-        } else if touch {
-            pen.nine(Nine::Belt, map_at, WHITE);
-            pen.line(map_at, Al::Mid, "Map", TEXT, On::Shade);
         }
         let mut y = map_at.bottom() + 5.;
         // Above ground there is no floor to rouse.
@@ -372,7 +363,7 @@ impl Ui {
             let click = clicks(ctx.device, Bind::Attack);
             let glyph = if click.is_some() { 9. } else { bind_glyph(pen, ctx, s, Bind::Attack, 0., 0., false) };
             let width = (pen.width(&name) + pen.width("Use") + glyph + 42.).min(ctx.w - 24.);
-            let y = if touch { ctx.h * 0.43 } else { ctx.h - crate::strip(ctx.w) - 30. };
+            let y = ctx.h - crate::STRIP - 30.;
             let at = r(((ctx.w - width) / 2.).round(), y.round(), width, 18.);
             pen.nine(Nine::Tag, at, WHITE);
             pen.line(r(at.x + 7., at.y, at.w - glyph - 42., at.h), Al::Left, &name, GOLD, On::Shade);
@@ -384,15 +375,15 @@ impl Ui {
             let item = w.short_name(work.item);
             let name = if work.spent() { item } else { format!("{} · {item}", work.verb()) };
             let width = (pen.width(&name) + 22.).clamp(112., ctx.w - 20.);
-            let y = if touch { ctx.h * 0.43 } else { ctx.h - crate::strip(ctx.w) - 33. };
+            let y = ctx.h - crate::STRIP - 33.;
             let at = r(((ctx.w - width) / 2.).round(), y.round(), width, 23.);
             pen.nine(Nine::Tag, at, WHITE);
             pen.line(r(at.x + 5., at.y, at.w - 10., 17.), Al::Mid, &name, if work.spent() { TEAL } else { GOLD }, On::Shade);
             bar(pen, r(at.x + 9., at.bottom() - 6., at.w - 18., 3.), work.progress().min(1.), TEAL);
         }
         self.compass(ctx, w, pen, r((ctx.w / 2.).round() - 66., 6., 132., 13.));
-        let bw = if tall { ctx.w - 16. } else { (ctx.w - 330.).clamp(130., 240.) };
-        let mut top = r(((ctx.w - bw) / 2.).round(), if tall { 118. } else { 29. }, bw, 30.);
+        let bw = (ctx.w - 330.).clamp(130., 240.);
+        let mut top = r(((ctx.w - bw) / 2.).round(), 29., bw, 30.);
         if let Some(b) = &w.boss {
             pen.line(top.top(10.), Al::Mid, "The Crown Warden", PALE, On::Strip);
             bar(pen, top.top(8.), b.hp as f32 / b.max.max(1) as f32, [196, 44, 48, 255]);
@@ -426,7 +417,7 @@ impl Ui {
         let button = self.hints.button.map(|b| if s.simple && b == Bind::Bar { Bind::Use } else { b });
         if let Some(id) = new { acts.push(Action::Told(id)); }
         // Up here, where no hand can cover it.
-        let nw = if tall { ctx.w - 24. } else { (ctx.w - aside.max(map_at.w + if touch { 40. } else { 12. }) * 2.).min(320.) };
+        let nw = (ctx.w - aside.max(map_at.w + 12.) * 2.).min(320.);
         let said = r(((ctx.w - nw) / 2.).round(), top.y, nw, 0.);
         if let Some((line, k)) = &line {
             let nh = pen.height(line, nw);
@@ -447,10 +438,9 @@ impl Ui {
             top.top(nh + 4.);
         }
         self.hud.low = top.y;
-        if s.captions { self.captions(ctx, w, pen, if tall { y.max(top.y) } else { y }, dt); }
+        if s.captions { self.captions(ctx, w, pen, y, dt); }
 
-        self.status(ctx, w, s, pen, touch);
-        if touch { self.touch_overlay(ctx, w, pen, s); }
+        self.status(ctx, w, s, pen);
         pen.layer();
         let bars = if s.simple { w.bars_ahead() } else { None };
         if let Some(q) = w.prompt.as_ref().or(bars.as_ref()) {
@@ -462,7 +452,7 @@ impl Ui {
                 ((ctx.to_screen)(m.x, m.y, chin).1 + 4. - ctx.h / 2.).clamp(19., ctx.h * 0.3)
             });
             // Over an open satchel one chooses with the eyes, so it is said at the lower edge, over the strip.
-            let low = w.satchel_asks().then(|| ctx.h - crate::strip(ctx.w) - crate::says::ABOVE);
+            let low = w.satchel_asks().then(|| ctx.h - crate::STRIP - crate::says::ABOVE);
             self.prompt(ctx, s, pen, asks.as_ref().unwrap_or(q), (aside, under, low), w.lift_progress());
         }
     }
@@ -593,7 +583,6 @@ fn what_strikes_from_behind_has_an_arrow() {
 fn a_ready_supply_shows_the_mouse_on_a_desk_and_the_trigger_on_a_pad() {
     assert_eq!(clicks(Device::Keyboard, Bind::Attack), Some(Icon::MouseL));
     assert_eq!((clicks(Device::Pad, Bind::Attack), pad_button(Bind::Attack)), (None, PadButton::Rt));
-    assert_eq!(clicks(Device::Touch, Bind::Attack), None);
     assert_eq!(clicks(Device::Keyboard, Bind::Kick), None, "a key is still shown for what the mouse does not do");
 }
 

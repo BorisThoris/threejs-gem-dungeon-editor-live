@@ -40,10 +40,9 @@ impl Way {
         Sizes { pixel, picture, grid: (picture.0.div_ceil(k), picture.1.div_ceil(k)), div: (k, of(scale * div.0 * div.1)), game: over(scale), air: of(scale * div.0 * crate::air::COARSE) }
     }
 }
-/// Every way there is to choose from, the best first. `held`: on a screen in the hand, where nothing finer than the art is tried unless
-/// it is asked for. `sharp` and `quality` are places in `gem_ui::SHARP` and `QUALITY`; both are left to us at 0.
-pub fn ways(scale: u32, held: bool, sharp: u32, quality: u32) -> Vec<Way> {
-    let dots: Vec<u32> = match sharp { 0 if held => vec![scale], 0 => (1..=3).filter(|d| *d < scale).chain([scale]).collect(), n if n <= 3 => vec![n.min(scale)], _ => vec![scale] };
+/// Every way there is to choose from, the best first. `sharp` and `quality` are places in `gem_ui::SHARP` and `QUALITY`; both are left to us at 0.
+pub fn ways(scale: u32, sharp: u32, quality: u32) -> Vec<Way> {
+    let dots: Vec<u32> = match sharp { 0 => (1..=3).filter(|d| *d < scale).chain([scale]).collect(), n if n <= 3 => vec![n.min(scale)], _ => vec![scale] };
     let steps = if quality == 0 { 0..STEPS.len() } else { let k = (quality as usize).min(STEPS.len()) - 1; k..k + 1 };
     let last = dots[dots.len() - 1];
     // A scene as coarse as the art gets coarser still with the last step. A finer one was asked for, and stays.
@@ -338,8 +337,8 @@ mod tests {
     #[test]
     fn the_scene_is_as_fine_as_the_window_and_the_interface_keeps_its_size() {
         for (w, h, scale) in [(1920, 1080, 3), (2560, 1440, 4), (3840, 2160, 6), (1366, 768, 2), (1923, 974, 3), (800, 600, 1), (1600, 2560, 5)] {
-            for held in [false, true] { for sharp in 0..gem_ui::SHARP.len() as u32 { for quality in 0..gem_ui::QUALITY.len() as u32 {
-                let ways = ways(scale, held, sharp, quality);
+            for sharp in 0..gem_ui::SHARP.len() as u32 { for quality in 0..gem_ui::QUALITY.len() as u32 {
+                let ways = ways(scale, sharp, quality);
                 let cost = |w: &Way| (w.dot, w.step);
                 assert!(!ways.is_empty() && ways.windows(2).all(|p| cost(&p[0]).0 <= cost(&p[1]).0 && cost(&p[0]).1 <= cost(&p[1]).1 && p[0] != p[1]), "{ways:?}");
                 for way in &ways {
@@ -350,15 +349,13 @@ mod tests {
                     assert!(way.dot * s.div.1 * 3 >= scale * 2, "{way:?} {s:?}");
                 }
                 // In a window that small the coarsest step is coarser than its pixels, as it always was.
-                if (scale, quality) != (1, 3) { assert_eq!(ways[0].dot == 1, scale == 1 || sharp == 1 || sharp == 0 && !held, "{ways:?}"); }
+                if (scale, quality) != (1, 3) { assert_eq!(ways[0].dot == 1, scale == 1 || sharp == 1 || sharp == 0, "{ways:?}"); }
                 for (i, w) in ways.iter().enumerate() { assert_eq!(ways[place(&ways, scale, mark(&ways, i, scale))], *w); }
-            } } }
+            } }
         }
-        assert_eq!(ways(4, false, 0, 0).iter().map(|w| (w.dot, w.step)).collect::<Vec<_>>(), [(1, 0), (2, 0), (3, 0), (4, 0), (4, 1), (8, 2)]);
-        // A phone or a tablet has what it had.
-        assert_eq!(ways(3, true, 0, 0).iter().map(|w| w.sizes((1920, 1080), 3)).map(|s| (s.pixel, s.grid, s.div, s.air)).collect::<Vec<_>>(), [(3, (640, 360), (1, 1), 2), (3, (640, 360), (1, 2), 2), (3, (320, 180), (2, 1), 2)]);
+        assert_eq!(ways(4, 0, 0).iter().map(|w| (w.dot, w.step)).collect::<Vec<_>>(), [(1, 0), (2, 0), (3, 0), (4, 0), (4, 1), (8, 2)]);
         // What was found in one window is as sharp in another.
-        assert_eq!((place(&ways(6, false, 0, 0), 6, (2, 0)), place(&ways(6, false, 0, 0), 6, (4, 0)), place(&ways(2, false, 0, 0), 2, (3, 0))), (1, 3, 1));
+        assert_eq!((place(&ways(6, 0, 0), 6, (2, 0)), place(&ways(6, 0, 0), 6, (4, 0)), place(&ways(2, 0, 0), 2, (3, 0))), (1, 3, 1));
     }
     #[test]
     fn a_weak_card_gets_what_it_can_draw_and_soon() {

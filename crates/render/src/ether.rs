@@ -74,8 +74,7 @@ pub struct Now<'a> {
     pub flame: Option<(f32, f32)>, /// Where the held firearm's report begins this frame.
     pub muzzle: Option<V3>, pub ui: &'a UiFrame, /// Picture pixels to an interface pixel.
     pub ui_scale: f32, /// Pixels of the picture to one of the game's.
-    pub fine: u32, pub calm: bool, /// A machine that would rather move blocks of four.
-    pub weak: bool, /// Where a charge is running through the wet.
+    pub fine: u32, pub calm: bool, /// Where a charge is running through the wet.
     pub struck: &'a [(f32, f32)], /// What came out of the walls just now.
     pub broke: &'a [crate::broke::Bit], pub dt: f32, pub alpha: f32,
 }
@@ -588,8 +587,8 @@ impl Ether {
         let ([x, y, z], [u, v, t]) = (self.ball.from, self.ball.way);
         let shot = ([x, y, z, self.clock - self.ball.at], [u, v, t, self.ball.far]);
         if let Some(s) = &mut self.swarm { s.frame(gpu, now.cam.eye, now.dt, self.clock, shot); }
-        let (w, h) = (targets.size.0 as f32, targets.size.1 as f32);
-        let rim = h - gem_ui::strip(w / now.ui_scale) * now.ui_scale;
+        let h = targets.size.1 as f32;
+        let rim = h - gem_ui::STRIP * now.ui_scale;
         gpu.queue.write_buffer(&self.air_data, 0, bytemuck::bytes_of(&AirData { now: [self.clock, now.ui_scale, self.lamp, self.clock - self.ball.at], shot: [x, y, z, rim], way: [u, v, t, self.ball.far] }));
     }
 
@@ -602,7 +601,7 @@ impl Ether {
         let ([a, b], [c, d]) = match how { Manner::Descend => (lamp, lamp), Manner::Drain => ([x * 0.5, y * 0.58], [x * 0.5, y * 0.58]), Manner::Condense => (focus, focus), _ => ([x * 0.5, y * 0.52], mid) };
         let seed = (self.unit() * 97.).floor();
         // A pixel at a time where that is no trouble, four where it would be.
-        let block = now.fine * if now.weak || w * h > 320_000 * now.fine * now.fine { 2 } else { 1 };
+        let block = now.fine * if w * h > 320_000 * now.fine * now.fine { 2 } else { 1 };
         if let Some(p) = &mut self.curtain.pour { (p.seed, p.sink, p.block) = (seed, [a, b, c, d], block); }
     }
     fn advance(&mut self, gpu: &Gpu, (w, h): (u32, u32), now: &Now) {
