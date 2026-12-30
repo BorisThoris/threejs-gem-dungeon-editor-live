@@ -55,6 +55,16 @@ pub(super) fn vertices(shape: Shape, side: usize, open: bool, radius: f32) -> Ve
     }).collect()
 }
 
+/// The glove's own vertex at every place in the list it is drawn from.
+pub(super) fn corners(side: usize) -> impl Iterator<Item = u16> {
+    let index_count = u16::from_le_bytes(word(2)) as usize;
+    let indices = MESH.len() - index_count * 2;
+    (0..index_count).map(move |i| {
+        let i = if side == 0 { i / 3 * 3 + 2 - i % 3 } else { i };
+        u16::from_le_bytes(word(indices + i * 2))
+    })
+}
+
 /// The semantic digit and distal marker for each indexed vertex in the baked mesh.
 #[cfg(test)]
 pub(super) fn digits(side: usize) -> impl Iterator<Item = (u8, bool)> {
