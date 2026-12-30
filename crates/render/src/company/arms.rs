@@ -24,7 +24,7 @@ impl Arms {
                 let side = usize::from(zone == Zone::ArmR);
                 let _view = moves::near_view(figure);
                 let limb = seen::limb_of(who, p, 0, zone);
-                Sleeve::of(&limb, side)
+                Sleeve::of(&limb, side).map(|mut sleeve| { sleeve.batter(p, side); sleeve })
             });
             self.skin.fill(None);
             self.revision = body.rev;

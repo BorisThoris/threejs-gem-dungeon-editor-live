@@ -1,17 +1,18 @@
 //! What the world has left on the first-person arm: blood, soot and rime, from the grains of the same limb. A limb that is
 //! something else by now looks it. Nothing here has a color of its own: the grains and `gem_matter::looks` say them all.
 
-use super::{Vertex, spot::Spot, vector};
+use super::{Vertex, glove, own::{lying, told}, spot::{SHEETS, Spot}, vector};
 use gem_core::ether::Body;
-use gem_matter::looks::{State, shown};
-use gem_matter::{Act, Figure, Stuff, V, Zone, moves, plan, pose};
+use gem_matter::looks::{Lies, State, shown};
+use gem_core::{battered::{How, Hurt}, tuning::seen::VIOLET};
+use gem_matter::{Figure, Stuff, V, Zone, along::{self, Where}, bank::shines, moves, plan};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::f32::consts::TAU;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
-/// The cells a mark's edge is broken up in: so many for each length of the arm, and so many round it.
+/// The cells a mark's edge is broken up in: so many for each length of the arm and each finger, and so many round it.
 /// Two of them are as wide as a grain.
 const CELLS: (usize, usize) = (30, 48);
 /// How far rime reaches from the middle of its grain on the underside, and how much further where the arm looks up, in grains.
@@ -29,15 +30,17 @@ const WETS: f32 = 0.8;
 
 /// What there is to see on a grain. `own`: what it is seen in without that.
 #[derive(Clone, Copy, PartialEq)]
-struct Mark { stuff: Stuff, lies: Lies, state: State, own: [u8; 3], at: V, i: usize }
+struct Mark { stuff: Stuff, lies: Of, state: State, own: [u8; 3], at: V, i: usize }
 #[derive(Clone, Copy, PartialEq)]
-enum Lies { Nothing, /// This has run over it.
-    Wet([f32; 3]), /// It is all of another stuff, in this color.
+enum Of { Nothing, /// This has run over it.
+    Wet([f32; 3]), /// It is sick, and so much of it is in this color.
+    Sick([f32; 3]), /// It is all of another stuff, in this color.
     Other([f32; 3]) }
 
 /// What becomes of a color and a gloss under a mark: so much of them still shows, and this is added; and the gloss is at least so much.
 #[derive(Clone, Copy, PartialEq)]
-struct Coat { shows: [f32; 3], adds: [f32; 3], gloss: (f32, f32) }
+struct Coat { shows: [f32; 3], adds: [f32; 3], gloss: (f32, f32), /// How it lies, where it is another stuff.
+    lies: Option<Lies> }
 
 /// `cells`: which of the coats lies on each cell, counted from 1. `laid`: what each mesh so far looks like with that on it.
 #[derive(Default)]
@@ -58,20 +61,76 @@ impl Marks {
     /// `limb`: the player's arm on that side as `gem_core::seen::limb_of` has it, in the same near view.
     pub(super) fn of(limb: &Body, zone: Zone) -> Marks {
         let slots = &plan(Figure::OwnLimbs).slots;
-        let marked = |i: usize| { let (s, g) = (&slots[i], &limb.skin[i]); g.held && s.zone == zone && (g.stuff != s.stuff || g.rgb != s.rgb || limb.state(i) != State::default()) };
+        let marked = |i: usize| { let (s, g) = (&slots[i], &limb.skin[i]); s.zone == zone && !s.core && (!g.held || g.heat > 0 || g.stuff != s.stuff || g.rgb != s.rgb || limb.state(i) != State::default()) };
         // The way over the arm is looked up before anything lies on it, and not in the middle of a fight.
         let cells = cells(zone);
+        tiles(usize::from(zone == Zone::ArmR));
         if !(0..slots.len()).any(marked) { return Marks::default(); }
         let on: Vec<Option<Mark>> = (0..slots.len()).map(|i| {
             if !marked(i) { return None; }
             let (s, g) = (&slots[i], &limb.skin[i]);
+            // Where a grain is gone the inside of what is beside it is open, and what is hot has the color of that.
+            if !g.held { return Some(Mark { stuff: s.stuff, lies: Of::Nothing, state: State { raw: u8::MAX, ..State::default() }, own: s.rgb, at: s.at, i }); }
+            if let Some((rgb, _)) = shines(g.rgb, g.heat) { return Some(Mark { stuff: g.stuff, lies: Of::Other(rgb.map(f32::from)), state: State::default(), own: s.rgb, at: s.at, i }); }
             let rgb = g.rgb.map(f32::from);
-            let lies = if g.stuff != s.stuff { Lies::Other(rgb) }
-                else if g.rgb != s.rgb { Lies::Wet(std::array::from_fn(|c| (rgb[c] - f32::from(s.rgb[c]) * (1. - WETS)) / WETS)) }
-                else { Lies::Nothing };
+            let lies = if g.stuff != s.stuff { Of::Other(rgb) }
+                else if g.rgb != s.rgb {
+                    let by = std::array::from_fn(|c| (rgb[c] - f32::from(s.rgb[c]) * (1. - WETS)) / WETS);
+                    if runs(by) { Of::Wet(by) } else { Of::Sick(std::array::from_fn(|c| (rgb[c] - f32::from(s.rgb[c]) * (1. - VIOLET)) / VIOLET)) }
+                }
+                else { Of::Nothing };
             Some(Mark { stuff: g.stuff, lies, state: limb.state(i), own: s.rgb, at: s.at, i })
         }).collect();
         Marks::seen(&on, cells)
+    }
+
+    #[cfg(test)]
+    pub(super) fn none(&self) -> bool { self.coats.is_empty() }
+
+    /// Puts what lost hearts leave on it by its places, since a grain is wider than a finger. An arm of another stuff has none, and what
+    /// has run over a place covers it.
+    pub(super) fn batter(&mut self, hurts: &[Hurt], zone: Zone) {
+        if hurts.is_empty() { return; }
+        self.laid.borrow_mut().clear();
+        if self.cells.is_empty() { self.cells = vec![0; SHEETS * CELLS.0 * CELLS.1]; }
+        let covered: Vec<bool> = self.coats.iter().map(|c| c.lies.is_some() || c.gloss.1 > 0.).collect();
+        let (right, limb, about) = (zone == Zone::ArmR, along::arm(Figure::OwnLimbs, zone), cells(zone));
+        let hand = tiles(usize::from(right));
+        for h in hurts {
+            let (at, coat) = (h.at.spot(right), self.coats.len() as u16 + 1);
+            let middle = match h.at { Where::Finger(n, down, round) => Spot::digit(n as usize, down, if right { round } else { -round }), Where::Arm(..) => Spot { along: at.0, round: at.1 } };
+            // On the hand it is measured from place to place, which goes on from the back of it to the fingers.
+            let from = glove::rest(middle, usize::from(right));
+            let digit = middle.on_digit().map(|d| d.0);
+            let mut any = false;
+            for (k, cell) in self.cells.iter_mut().enumerate() {
+                if *cell > 0 && covered.get(*cell as usize - 1) != Some(&false) { continue; }
+                let s = middle_of(k);
+                let (down, across) = if let Some(from) = from {
+                    let Some(to) = hand[k] else { continue };
+                    // What is on one finger is not on another.
+                    if digit.is_some() && s.on_digit().is_some_and(|d| Some(d.0) != digit) { continue; }
+                    let V(x, y, z) = to - from;
+                    (-x, y.hypot(z) * if (z < 0.) == right { 1. } else { -1. })
+                } else {
+                    if s.along as usize != at.0 as usize || s.on_digit().is_some() { continue; }
+                    let (part, by) = (&limb[at.0 as usize], s.round - at.1);
+                    ((s.along - at.0) * part.long, (by - by.round()) * part.girth)
+                };
+                if h.covers(down, across, 0.) { *cell = coat; any = true; }
+            }
+            if !any { continue; }
+            let by = h.rgb.map(|rgb| rgb.map(f32::from));
+            self.coats.push(match by {
+                Some(by) => Coat { shows: [1. - h.much; 3], adds: by.map(|c| c * h.much / FULL), gloss: (1., if matches!(h.how, How::Cut | How::Open) { shine(Stuff::Blood.row().gloss) * WETS } else { 0. }), lies: None },
+                None => {
+                    let i = about[cell(Spot { along: at.0, round: at.1 })].about[0].0 as usize;
+                    let s = &plan(Figure::OwnLimbs).slots[i];
+                    let open = Coat::of(&Mark { stuff: s.stuff, lies: Of::Nothing, state: State { raw: u8::MAX, ..State::default() }, own: s.rgb, at: s.at, i });
+                    Coat { shows: open.shows.map(|k| 1. + (k - 1.) * h.much), adds: open.adds.map(|k| k * h.much), gloss: (1., 0.), lies: None }
+                }
+            });
+        }
     }
 
     /// `on`: what is on each grain. The edge of a mark is the edge of the grains that have it, and between two of them it is between.
@@ -96,7 +155,7 @@ impl Marks {
                 let lies = &mut m.state.stain;
                 lies.char = (f32::from(lies.char) * (0.55 + 0.45 * left)) as u8;
                 lies.rime = (f32::from(lies.rime) * left * cell.rime as f32 / STEPS as f32) as u8;
-                if m.lies == Lies::Nothing && m.state == State::default() { return 0; }
+                if m.lies == Of::Nothing && m.state == State::default() { return 0; }
                 // Grains that look alike share a coat, and a face between them stays whole.
                 let c = Coat::of(&m);
                 *coat = *alike.entry(c.steps()).or_insert_with(|| { coats.push(c); coats.len() as u16 });
@@ -170,7 +229,7 @@ impl Coat {
         let own = m.own.map(f32::from);
         let under = |tone: f32| {
             let rgb = own.map(|c| c * tone);
-            let rgb = match m.lies { Lies::Nothing => rgb, Lies::Wet(by) => std::array::from_fn(|c| rgb[c] + (by[c] - rgb[c]) * WETS), Lies::Other(by) => by };
+            let rgb = match m.lies { Of::Nothing => rgb, Of::Wet(by) => std::array::from_fn(|c| rgb[c] + (by[c] - rgb[c]) * WETS), Of::Sick(by) => std::array::from_fn(|c| rgb[c] + (by[c] - rgb[c]) * VIOLET), Of::Other(by) => by };
             if m.state == State::default() { return (rgb, 0); }
             let (rgb, glaze) = shown(m.stuff, rgb.map(|c| c.clamp(0., 255.) as u8), &m.state, m.at, m.i);
             (rgb.map(f32::from), glaze)
@@ -180,22 +239,26 @@ impl Coat {
         // Soot is matt, whatever is under it.
         let left = 1. - f32::from(m.state.stain.char) / 255.;
         let (keeps, least) = match m.lies {
-            Lies::Nothing => (left, 0.),
-            Lies::Wet(_) => (left, shine(Stuff::Blood.row().gloss) * WETS * left),
-            Lies::Other(_) => (0., shine(m.stuff.row().gloss) * left),
+            Of::Nothing | Of::Sick(_) => (left, 0.),
+            Of::Wet(_) => (left, shine(Stuff::Blood.row().gloss) * WETS * left),
+            Of::Other(_) => (0., shine(m.stuff.row().gloss) * left),
         };
-        Coat { shows, adds: std::array::from_fn(|c| (light[c] - own[c] * shows[c]) / FULL), gloss: (keeps, least.max(shine(glaze))) }
+        Coat { shows, adds: std::array::from_fn(|c| (light[c] - own[c] * shows[c]) / FULL), gloss: (keeps, least.max(shine(glaze))),
+            lies: matches!(m.lies, Of::Other(_)).then(|| m.stuff.lies()) }
     }
 
     /// The same for two that no eye tells apart.
-    fn steps(&self) -> [i16; 8] {
+    fn steps(&self) -> [i16; 9] {
         let [[a, b, c], [d, e, f]] = [self.shows, self.adds];
-        [a, b, c, d, e, f, self.gloss.0, self.gloss.1].map(|v| (v * 32.).round() as i16)
+        let lies = self.lies.map_or(-1., |l| l as u8 as f32);
+        [a, b, c, d, e, f, self.gloss.0, self.gloss.1, lies].map(|v| (v * 32.).round() as i16)
     }
 
     fn on(&self, [r, g, b, gloss]: [f32; 4]) -> [f32; 4] {
         let (k, a) = (self.shows, self.adds);
-        [(r * k[0] + a[0]).max(0.), (g * k[1] + a[1]).max(0.), (b * k[2] + a[2]).max(0.), (gloss * self.gloss.0).max(self.gloss.1)]
+        let (under, gloss) = told(gloss);
+        [(r * k[0] + a[0]).max(0.), (g * k[1] + a[1]).max(0.), (b * k[2] + a[2]).max(0.),
+            lying(self.lies.map_or(under, |l| l as u8 as f32), (gloss * self.gloss.0).max(self.gloss.1))]
     }
 }
 
@@ -244,8 +307,8 @@ fn shape(which: usize, faces: usize, at: impl Fn(usize) -> Spot) -> Rc<Shape> {
             let on = on.map(|s| { let by = s.round - on[0].round; Spot { along: s.along, round: on[0].round + by - by.round() } });
             let far = |a: Spot, b: Spot| ((a.along - b.along) * CELLS.0 as f32).hypot((a.round - b.round) * CELLS.1 as f32);
             let long = far(on[0], on[1]).max(far(on[1], on[2])).max(far(on[2], on[0]));
-            // The hand is made of faces as small as the cells.
-            let n = if on.iter().all(|s| s.along > SEEN) || on.iter().all(|s| s.along <= 1.) { 1 } else { (long * 0.55).ceil().clamp(1., MOST as f32) as usize };
+            // A finger and the back of the hand are counted apart, and between two of them there is no way to count.
+            let n = if on.iter().all(|s| s.along > SEEN && s.on_digit().is_none()) || on.iter().any(|s| s.along as usize != on[0].along as usize) && on.iter().any(|s| s.on_digit().is_some()) { 1 } else { (long * 0.55).ceil().clamp(1., MOST as f32) as usize };
             shape.faces.push((n as u8, shape.cells.len() as u32));
             small(n, |_, corners| {
                 let [a, b, c] = corners.map(|(a, b)| {
@@ -265,21 +328,31 @@ fn shape(which: usize, faces: usize, at: impl Fn(usize) -> Spot) -> Rc<Shape> {
 }
 
 /// Which cell a place is in.
-fn cell(at: Spot) -> usize {
-    ((at.along.max(0.) * CELLS.0 as f32) as usize).min(3 * CELLS.0 - 1) * CELLS.1 + (at.round.rem_euclid(1.) * CELLS.1 as f32) as usize % CELLS.1
+pub(super) fn cell(at: Spot) -> usize {
+    ((at.along.max(0.) * CELLS.0 as f32) as usize).min(SHEETS * CELLS.0 - 1) * CELLS.1 + (at.round.rem_euclid(1.) * CELLS.1 as f32) as usize % CELLS.1
+}
+
+fn middle_of(cell: usize) -> Spot { Spot { along: ((cell / CELLS.1) as f32 + 0.5) / CELLS.0 as f32, round: ((cell % CELLS.1) as f32 + 0.5) / CELLS.1 as f32 } }
+
+/// Where every cell of the hand lies on the open right hand, in tiles. Those of the arm lie nowhere there.
+fn tiles(side: usize) -> &'static [Option<V>] {
+    static ALL: [OnceLock<Vec<Option<V>>>; 2] = [const { OnceLock::new() }; 2];
+    ALL[side].get_or_init(|| (0..SHEETS * CELLS.0 * CELLS.1).map(|k| glove::rest(middle_of(k), side)).collect())
 }
 
 /// The grains about every cell of an arm, of whoever the near view is of.
 fn cells(zone: Zone) -> &'static [Cell] {
     static ALL: [[OnceLock<Vec<Cell>>; 2]; Figure::ALL.len()] = [const { [const { OnceLock::new() }; 2] }; Figure::ALL.len()];
     ALL[moves::own_class() as usize][usize::from(zone == Zone::ArmR)].get_or_init(|| {
-        let limb = places(zone);
+        let (limb, side) = (places(zone), usize::from(zone == Zone::ArmR));
         let grain = plan(Figure::OwnLimbs).grain;
         let mut all: Vec<(usize, Spot)> = limb.iter().flat_map(|p| p.grains.iter().copied()).collect();
         all.sort_by(|a, b| a.1.along.total_cmp(&b.1.along).then(a.0.cmp(&b.0)));
-        if all.len() < ABOUT { return vec![Cell { about: [(0, 0.); ABOUT], rime: 0 }; 3 * CELLS.0 * CELLS.1]; }
-        (0..3 * CELLS.0 * CELLS.1).map(|k| {
-            let s = Spot { along: ((k / CELLS.1) as f32 + 0.5) / CELLS.0 as f32, round: ((k % CELLS.1) as f32 + 0.5) / CELLS.1 as f32 };
+        if all.len() < ABOUT { return vec![Cell { about: [(0, 0.); ABOUT], rime: 0 }; SHEETS * CELLS.0 * CELLS.1]; }
+        (0..SHEETS * CELLS.0 * CELLS.1).map(|k| {
+            let s = middle_of(k);
+            // The grains know no fingers: under one lies what is under its place on the whole hand.
+            let s = if s.on_digit().is_some() { glove::rest(s, side).map_or(s, |at| glove::on_hand(at, side)) } else { s };
             let part = &limb[(s.along as usize).min(2)];
             // The way over the arm, in tiles.
             let down = |o: Spot| (o.along - s.along) * part.long;
@@ -306,6 +379,9 @@ fn cells(zone: Zone) -> &'static [Cell] {
     })
 }
 
+/// Whether that is the color of something that runs, but for what rounding takes.
+fn runs(by: [f32; 3]) -> bool { Stuff::ALL.into_iter().filter_map(|s| s.row().flow).any(|f| (0..3).all(|c| (by[c] - f32::from(f.rgb[c])).abs() < 3.)) }
+
 fn shine(gloss: u8) -> f32 { f32::from(gloss) / 15. }
 
 /// The grains of a part, how long it is and how far it is round it, in tiles.
@@ -314,36 +390,8 @@ struct Outside { grains: Vec<(usize, Spot)>, long: f32, girth: f32 }
 
 /// Where the grains on the outside of an arm lie: on the hand, the forearm and the upper arm.
 fn places(zone: Zone) -> [Outside; 3] {
-    let slots = &plan(Figure::OwnLimbs).slots;
-    let of: Vec<usize> = (0..slots.len()).filter(|&i| slots[i].zone == zone && !slots[i].core).collect();
-    let mut ids: Vec<u16> = of.iter().map(|&i| slots[i].part).collect();
-    ids.sort_unstable();
-    ids.dedup();
-    // The upper sleeve, the lower one and the hand, as `Sleeve::of` has them.
-    let [upper, lower, hand] = ids[..] else { return Default::default(); };
-    let mut parts = vec![];
-    pose(Figure::OwnLimbs, Act::Idle, 0., &mut parts);
-    let out = V(0., if zone == Zone::ArmL { -1. } else { 1. }, 0.);
-    let on = |id: u16| of.iter().copied().filter(move |&i| slots[i].part == id);
-    // The arm of the blueprint is folded double and the forearm lies within the upper arm but for the elbow, so the grains round
-    // both are in one place. Half a turn further on, or the marks would be the same on either side of the elbow.
-    let folded = on(lower).count() * 3 < on(upper).count();
-    [(hand, 0., 0.), (if folded { upper } else { lower }, 1., 0.), (upper, 2., 0.5)].map(|(id, from, turned)| {
-        let turn = parts[id as usize].turn;
-        // The hand goes on the way its forearm came.
-        let mut down = turn.back(parts[if id == hand { lower } else { id } as usize].turn.2.norm()).norm();
-        let back = turn.back(out);
-        let back = (back - down * back.dot(down)).norm();
-        if folded && from == 1. { down = down * -1.; }
-        let side = back.cross(down);
-        let (low, high) = on(id).map(|i| slots[i].at.dot(down)).fold((f32::INFINITY, f32::NEG_INFINITY), |e, z| (e.0.min(z), e.1.max(z)));
-        let wide = on(id).map(|i| slots[i].at.dot(side).hypot(slots[i].at.dot(back))).sum::<f32>() / on(id).count().max(1) as f32;
-        let grains = on(id).map(|i| {
-            let at = slots[i].at;
-            let round = at.dot(side).atan2(at.dot(back)) / TAU + turned;
-            (i, Spot { along: from + ((high - at.dot(down)) / (high - low).max(0.001)).min(0.9999), round: round.rem_euclid(1.) })
-        }).collect();
-        Outside { grains, long: high - low, girth: wide * TAU }
+    along::arm(Figure::OwnLimbs, zone).each_ref().map(|p| Outside {
+        grains: p.grains.iter().map(|g| (g.i, Spot { along: g.along, round: g.round })).collect(), long: p.long, girth: p.girth,
     })
 }
 
@@ -356,6 +404,7 @@ mod tests {
     /// The number of the flat sleeve, which no drawn mesh has.
     const FLAT: usize = 1 << 20;
     const CLOTH: [f32; 4] = [0.5, 0.4, 0.35, 0.14];
+    const ZONES: [Zone; 2] = [Zone::ArmL, Zone::ArmR];
 
     fn arm(wounds: &[(Ail, f32)], zone: Zone) -> Marks {
         let mut w = World::lab(5);
@@ -408,8 +457,31 @@ mod tests {
         let _view = moves::near_view(seen::figure(w.delver));
         let of = |zone| Marks::of(&seen::limb_of(w.delver, &w.player, 0, zone), zone);
         let (left, right) = (of(Zone::ArmL), of(Zone::ArmR));
-        assert!(spots().filter(|s| left.stain(*s, CLOTH)[3] == shine(Stuff::Iron.row().gloss)).count() > 90 * 40 * 9 / 10);
+        assert!(spots().filter(|s| (told(left.stain(*s, CLOTH)[3]).1 - shine(Stuff::Iron.row().gloss)).abs() < 0.001).count() > 90 * 40 * 9 / 10);
         assert!(spots().all(|s| right.stain(s, CLOTH) == CLOTH));
+    }
+
+    #[test]
+    fn a_cut_shines_and_a_bruise_does_not() {
+        let mut w = World::lab(5);
+        let _view = moves::near_view(seen::figure(w.delver));
+        let of = |w: &World| ZONES.map(|zone| {
+            let mut m = Marks::of(&seen::limb_of(w.delver, &w.player, 0, zone), zone);
+            m.batter(&gem_core::battered::hurts(&w.player, zone == Zone::ArmR), zone);
+            m
+        });
+        // A scrape on a finger is on that one.
+        w.player.lives = 8;
+        let [_, right] = of(&w);
+        let on = |n: usize| (0..CELLS.0 * CELLS.1).filter(|k| right.cells[(4 + n) * CELLS.0 * CELLS.1 + k] > 0).count();
+        assert!(on(1) > 5 && [0, 2, 3, 4].iter().all(|n| on(*n) == 0), "{:?}", [0, 1, 2, 3, 4].map(on));
+        w.player.lives = 9;
+        assert!(of(&w).iter().all(|m| spots().all(|s| m.stain(s, CLOTH) == CLOTH)), "with all their hearts nothing is on them");
+        w.player.lives = 2;
+        let all: Vec<[f32; 4]> = of(&w).iter().flat_map(|m| spots().map(|s| m.stain(s, CLOTH)).collect::<Vec<_>>()).filter(|c| *c != CLOTH).collect();
+        let glossy = all.iter().filter(|c| told(c[3]).1 > told(CLOTH[3]).1 + 0.1).count();
+        println!("{} places, {glossy} of them wet", all.len());
+        assert!(glossy > 0 && glossy < all.len() && all.len() < 2 * 90 * 40 / 4, "{glossy} of {}", all.len());
     }
 
     /// A sleeve of large faces, flat, as a mesh and as the places on it.
@@ -475,7 +547,7 @@ mod tests {
         let mut state = State::default();
         state.stain.rime = 255;
         let _view = moves::near_view(seen::figure(World::lab(5).delver));
-        let on: Vec<_> = plan(Figure::OwnLimbs).slots.iter().enumerate().map(|(i, s)| Some(Mark { stuff: s.stuff, lies: Lies::Nothing, state, own: s.rgb, at: s.at, i })).collect();
+        let on: Vec<_> = plan(Figure::OwnLimbs).slots.iter().enumerate().map(|(i, s)| Some(Mark { stuff: s.stuff, lies: Of::Nothing, state, own: s.rgb, at: s.at, i })).collect();
         let all = Marks::seen(&on, cells(Zone::ArmL));
         let share = |round: f32| spots().filter(|s| (s.round - round).abs() < 0.1).fold((0, 0), |(on, n), s| (on + usize::from(all.stain(s, CLOTH) != CLOTH), n + 1));
         let [(up, n), (down, m)] = [0.875, 0.375].map(share);

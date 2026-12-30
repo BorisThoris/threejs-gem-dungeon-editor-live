@@ -122,14 +122,28 @@ fn build() -> Boards {
     Boards { panels, slots, fittings: mesh }
 }
 
+fn boards() -> &'static Boards {
+    static GEOMETRY: OnceLock<Boards> = OnceLock::new();
+    GEOMETRY.get_or_init(build)
+}
+
+/// Which pieces of its boards are not there, a bit for each.
+pub(super) fn gaps(body: &Body) -> u64 {
+    if body.share(Zone::Held) == 1. { return 0; }
+    let mut wear = [(0u32, 0u32); PLANKS * PATCHES];
+    for (grain, panel) in body.skin.iter().zip(&boards().slots) {
+        if let Some(i) = panel { wear[*i].0 += 1; wear[*i].1 += u32::from(!grain.held); }
+    }
+    wear.iter().enumerate().filter(|(_, (total, missing))| missing * 2 > *total).map(|(i, _)| 1 << i).sum()
+}
+
 pub(super) fn draw(out: &mut Vec<Vertex>, body: &Body, parts: &[Part]) -> u32 {
     // With extensive damage or heat, expose the authoritative grain silhouette.
     let share = body.share(Zone::Held);
     if share < 0.82 { return 0; }
     let Some(shield) = parts.first() else { return 0; };
     let Some((palm, _)) = hands::limb_anchors(Figure::ArmShield)[0] else { return 0; };
-    static GEOMETRY: OnceLock<Boards> = OnceLock::new();
-    let boards = GEOMETRY.get_or_init(build);
+    let boards = boards();
     let mut wear = [(0u32, 0u32); PLANKS * PATCHES];
     let mut metal = (0, 0);
     for ((slot, grain), panel) in plan(Figure::ArmShield).slots.iter().zip(&body.skin).zip(&boards.slots) {

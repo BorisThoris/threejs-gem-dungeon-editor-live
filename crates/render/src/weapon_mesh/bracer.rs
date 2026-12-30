@@ -2,11 +2,11 @@
 //! each arm and none below the elbow, so those two are what the plate near the eye is made of, piece by piece: the upper edge of
 //! the cop lies at the elbow and the lower edge of the band at the wrist.
 
-use super::{CLOSE, Vertex, array, spot::Ring};
+use super::{CLOSE, Vertex, array, own::{most, say}, spot::Ring};
 use gem_core::ether::Body;
 use gem_core::gear::Gear;
 use gem_matter::looks::shown;
-use gem_matter::{Act, Figure, Part, R, V, Zone, plan, pose};
+use gem_matter::{Act, Figure, Part, R, Stuff, V, plan, pose};
 use std::f32::consts::TAU;
 use std::sync::OnceLock;
 
@@ -34,7 +34,7 @@ type Pieces = [Vec<usize>; LONG * WIDE];
 pub(super) struct Bracer { pieces: [Option<Piece>; LONG * WIDE] }
 /// `worn`: how much of it is gone.
 #[derive(Clone, Copy, PartialEq, Debug)]
-struct Piece { finish: Finish, worn: f32 }
+struct Piece { finish: Finish, worn: f32, of: Stuff }
 
 /// Which places of a worn figure's iron each piece stands for, on either arm.
 fn pieces(f: Figure) -> &'static [Option<Pieces>; 2] {
@@ -43,17 +43,8 @@ fn pieces(f: Figure) -> &'static [Option<Pieces>; 2] {
         let p = plan(f);
         let mut parts: Vec<Part> = vec![];
         pose(f, Act::Idle, 0., &mut parts);
-        let mut on: [Vec<u16>; 2] = Default::default();
-        for id in 0..p.parts as u16 {
-            let (sum, n) = p.slots.iter().filter(|s| s.part == id && s.plate()).fold((V::default(), 0.), |e, s| (e.0 + parts[id as usize].put(s.at), e.1 + 1.));
-            if n == 0. { continue; }
-            // Iron is on the arm if there is an arm in the middle of it.
-            let middle = sum * (1. / n);
-            let far = |s: &gem_matter::Slot| (parts[s.part as usize].put(s.at) - middle).len();
-            let under = p.slots.iter().filter(|s| !s.worn && !matches!(s.zone, Zone::Held | Zone::Loose)).min_by(|a, b| far(a).total_cmp(&far(b)));
-            match under.map(|s| s.zone) { Some(Zone::ArmL) => on[0].push(id), Some(Zone::ArmR) => on[1].push(id), _ => {} }
-        }
-        on.map(|ids| {
+        // The iron on an arm is that with an arm in the middle of it.
+        gem_core::gloves::over_arms(f).each_ref().map(|ids| {
             // Its own height on the arm and the way round it, in the frame of the widest part.
             let &first = ids.first()?;
             let R(x, y, z) = parts[first as usize].turn;
@@ -122,6 +113,7 @@ impl Bracer {
         };
         for row in 0..LONG { for column in 0..WIDE {
             let Some(piece) = self.pieces[row * WIDE + column] else { continue; };
+            let first = out.len();
             let corners = [(row, column), (row, column + 1), (row + 1, column + 1), (row + 1, column)];
             let top = corners.map(|(i, j)| place(i, j, THICK + beaten(i, j)));
             let under = corners.map(|(i, j)| place(i, j, beaten(i, j)));
@@ -138,6 +130,7 @@ impl Bracer {
                 let border = !(0..LONG as isize).contains(&there.0) || !(0..WIDE as isize).contains(&there.1);
                 flat(out, [top[b], top[a], under[a], under[b]], [on[b], on[a], on[a], on[b]], lit(piece.finish, if !border { 1.25 } else if there.0 == r { 0.55 } else { 1.1 }));
             }
+            say(&mut out[first..], piece.of);
         } }
         // Two straps close it under the arm, for as long as there is a piece at each end to hold them.
         for row in [0, LONG - 1] {
@@ -157,12 +150,15 @@ impl Bracer {
             low.at.lerp(high.at, t) + x * (c * (half.0 + up)) + y * (s * (half.1 + up))
         };
         let open = 1. - ROUND;
+        let first = out.len();
         for k in 0..BITS {
             let [a, b] = [k, k + 1].map(|k| 0.5 * ROUND - 0.03 + (open + 0.06) * k as f32 / BITS as f32);
             let up = CLEAR + THICK * 0.5;
             let corners = [(0.34, a), (0.34, b), (0.66, b), (0.66, a)];
             flat(out, corners.map(|(t, r)| place(t, r, up)), corners.map(|(t, r)| still(r, low.along + t * (high.along - low.along))), LEATHER);
         }
+        let rivets = out.len();
+        say(&mut out[first..], Stuff::Cloth);
         // A rivet at each end of it: four sides to a point.
         for round in [-0.5 * ROUND + 0.035, 0.5 * ROUND - 0.035] {
             let up = CLEAR + THICK;
@@ -170,22 +166,24 @@ impl Bracer {
             let head = place(0.5, round, up + THICK * 0.7);
             for i in 0..4 { flat(out, [foot[i], foot[(i + 1) % 4], head, foot[i]], [still(round, low.along); 4], BRASS); }
         }
+        say(&mut out[rivets..], Stuff::Gold);
     }
 }
 
 /// What is left of some places of a suit, in the color they are seen in.
 fn piece(f: Figure, body: &Body, places: &[usize]) -> Option<Piece> {
     let slots = &plan(f).slots;
-    let (mut sum, mut held) = ([0.; 4], 0.);
+    let (mut sum, mut held, mut of) = ([0.; 4], 0., vec![]);
     for &i in places {
         let g = body.skin.get(i)?;
         if !g.held { continue; }
         let (rgb, gloss) = shown(g.stuff, g.rgb, &body.state(i), slots[i].at, i);
         for (to, by) in sum.iter_mut().zip([f32::from(rgb[0]) / FULL, f32::from(rgb[1]) / FULL, f32::from(rgb[2]) / FULL, f32::from(gloss) / 15.]) { *to += by; }
         held += 1.;
+        of.push(g.stuff);
     }
     let share = held / places.len().max(1) as f32;
-    (share >= HOLDS).then(|| Piece { finish: sum.map(|v| v / held), worn: 1. - share })
+    (share >= HOLDS).then(|| Piece { finish: sum.map(|v| v / held), worn: 1. - share, of: most(&of) })
 }
 
 /// The arm at a place between two of its rings.
@@ -244,7 +242,7 @@ mod tests {
                 let t = -v.at[0] / 0.3;
                 let (y, z) = ((v.at[1] - 0.02 * t * t) / (0.034 + 0.03 * t), v.at[2] / (0.05 + 0.02 * t));
                 assert!(y.hypot(z) > 0.99, "{:?} is in the arm", v.at);
-                assert!((super::super::vector(v.normal).len() - 1.).abs() < 0.01 && v.color.iter().all(|c| (0. ..=1.).contains(c)));
+                assert!((super::super::vector(v.normal).len() - 1.).abs() < 0.01 && v.color[..3].iter().chain([&super::super::own::told(v.color[3]).1]).all(|c| (0. ..=1.).contains(c)));
             }
         }
     }

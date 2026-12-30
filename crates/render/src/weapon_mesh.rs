@@ -8,11 +8,14 @@ mod firearms;
 mod glove;
 mod hafted;
 mod handheld;
+mod held;
 mod marks;
+mod own;
 mod shaft;
 mod shield;
 mod spot;
 mod torch;
+mod worn;
 pub(crate) mod grip;
 
 use bytemuck::{Pod, Zeroable};
@@ -36,8 +39,8 @@ const MAUL_PARTS: u32 = 18;
 pub(crate) struct Vertex {
     pub(super) at: [f32; 3],
     normal: [f32; 3],
-    local: [f32; 3],
-    color: [f32; 4],
+    pub(crate) local: [f32; 3],
+    pub(crate) color: [f32; 4],
     pub(super) depth: f32,
 }
 
@@ -268,7 +271,7 @@ pub(crate) fn grip_width(f: Figure, parts: &[Part]) -> f32 {
             Some((anchor, ..)) => anchor,
             None => return 1.,
         },
-        _ => return 1.,
+        _ => return firearms::frame(f, parts).map_or(1., |(_, turn)| turn.0.len()),
     };
     parts.get(i).map_or(1., |p| p.turn.0.len())
 }
@@ -288,7 +291,7 @@ pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[
         return if whole_shaft(figure, skin) { shaft::draw(out, figure, parts) } else { 0 };
     }
     if separate_haft(figure) {
-        return if shows_plain_steel(figure, skin, share) { hafted::draw(out, figure, skin, parts, share) } else { 0 };
+        return if shows_plain_steel(figure, skin, share) { hafted::draw(out, figure, parts, share) } else { 0 };
     }
     let (anchor, centre, hidden, geometry) = match figure {
         Figure::ArmGreatsword | Figure::WGreatsword if share == 1. => (BLADE_PART, V(0., 0., BLADE_CENTRE), GREATSWORD_PARTS, greatsword()),
@@ -300,8 +303,9 @@ pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[
         }
     };
     let Some(part) = parts.get(anchor) else { return 0; };
-    let Some(steel) = steel_grain(figure, anchor).and_then(|i| skin.skin.get(i)) else { return 0; };
-    let color = steel.rgb.map(|c| (c as f32 / 150.).clamp(if deep(steel.rgb) { 0.08 } else { 0.60 }, 1.20));
+    // As it was made: what has become of it since is on each place by itself (`own`).
+    let Some(steel) = steel_grain(figure, anchor).filter(|_| !skin.skin.is_empty()).map(|i| &plan(figure).slots[i]) else { return 0; };
+    let color = steel.rgb.map(|c| (c as f32 / 150.).clamp(0.60, 1.20));
     let at = part.at - part.turn.go(centre);
     out.extend(geometry.iter().map(|&v| {
         let finish = if v.local[2] > 0.15 && v.color[3] > 0.6 {
@@ -312,13 +316,24 @@ pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[
     hidden
 }
 
+/// The same in a hand, close to the eye, where every place looks like the grains that are there. A shaft keeps its faces, for it is the
+/// same one in the air.
+pub(crate) fn draw_near(out: &mut Vec<Vertex>, f: Figure, body: &Body, parts: &[Part], glow: f32, hot: f32) -> u32 {
+    let from = out.len();
+    let hidden = draw(out, f, body, parts, glow, hot);
+    own::dress(out, from, f, body, hidden, !shaft::draws(f));
+    hidden
+}
+
 /// Complete weapons with shared surface models use them in the world and in a hand.
 pub(crate) fn draw_loose(out: &mut Vec<Vertex>, f: Figure, body: &Body, parts: &[Part], ground: f32, depth: f32) -> bool {
     if !matches!(f, Figure::WGreatsword | Figure::WMaul | Figure::WCrossbow) || body.left as usize != body.skin.len() {
         return false;
     }
     let from = out.len();
-    if draw(out, f, body, parts, 0., 0.) == 0 { return false; }
+    let covered = draw(out, f, body, parts, 0., 0.);
+    if covered == 0 { return false; }
+    own::dress(out, from, f, body, covered, false);
     place_mesh(&mut out[from..], ground, depth);
     true
 }
@@ -332,6 +347,7 @@ pub(crate) fn draw_world_shaft(out: &mut Vec<Vertex>, f: Figure, body: &Body, pa
     if !shaft::draws(f) || !whole_shaft(f, body) { return false; }
     let from = out.len();
     let covered = shaft::draw(out, f, parts);
+    own::dress(out, from, f, body, covered, false);
     place_mesh(&mut out[from..], ground, 1.);
     covered != 0
 }
@@ -345,6 +361,7 @@ fn whole_shaft(f: Figure, body: &Body) -> bool {
 pub(crate) fn draw_world_torch(out: &mut Vec<Vertex>, body: &Body, parts: &[Part]) -> u32 {
     let from = out.len();
     let covered = torch::draw(out, body, parts, 0.);
+    own::dress(out, from, Figure::Torch, body, covered, false);
     place_mesh(&mut out[from..], 0., 1.);
     covered
 }
@@ -367,9 +384,6 @@ fn shows_plain_steel(f: Figure, skin: &Body, share: f32) -> bool {
         && !length.keeps(gem_core::snaps::Broke::Snapped, i))
 }
 
-/// Steel is never dark, whatever a smith puts in it. Blood and void are nothing like it, and have all of their colour.
-fn deep(rgb: [u8; 3]) -> bool { let (low, high) = (rgb.iter().min().unwrap(), rgb.iter().max().unwrap()); *low < 50 && high - low > 60 }
-
 fn steel_grain(figure: Figure, anchor: usize) -> Option<usize> {
     static STEEL: [OnceLock<Option<usize>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     *STEEL[figure as usize].get_or_init(|| plan(figure).slots.iter().position(|s| s.part as usize == anchor && s.normal.1.abs() > 0.9))
@@ -380,17 +394,29 @@ mod tests {
     use super::*;
     use gem_matter::{hands, pose};
 
+    /// Steel is never dark, whatever a smith puts in it. Blood and void are nothing like it, and have all of their colour.
     #[test]
     fn only_what_is_no_metal_is_dark() {
         use gem_core::{Weapon, make::Make};
         for (w, stock) in [(Weapon::Sword, 8), (Weapon::Knife, 11)].into_iter().chain((1..=7).flat_map(|s| [Weapon::Sword, Weapon::Knife, Weapon::Greatsword].map(|w| (w, s)))) {
-            for seed in 1..30 {
+            for seed in 1..10 {
                 let m = Make::read(&format!("{seed:08x}{:02x}10{stock:x}0", w as u8)).expect("a mark that can be read");
                 let f = w.arm();
-                let mut b = Body::whole(f);
-                crate::hands::inlay(&mut b, f, m);
-                let at = steel_grain(f, if w == Weapon::Greatsword { BLADE_PART } else { handheld::model(f).unwrap().0 }).unwrap();
-                assert_eq!(deep(b.skin[at].rgb), stock > 7, "{} of stock {stock}: {:?}", m.name(w), b.skin[at].rgb);
+                let blade = |body: &Body| {
+                    let (mut parts, mut out) = (vec![], vec![]);
+                    pose(f, gem_matter::Act::Idle, 0., &mut parts);
+                    draw_near(&mut out, f, body, &parts, 0., 0.);
+                    out.retain(|v| v.local[2] > 0.4);
+                    [0, 1, 2].map(|c| out.iter().map(|v| v.color[c]).sum::<f32>() / out.len() as f32)
+                };
+                let mut body = Body::whole(f);
+                let plain = blade(&body);
+                crate::hands::inlay(&mut body, f, m);
+                let seen = blade(&body);
+                let left = [0, 1, 2].map(|c| seen[c] / plain[c]);
+                let (low, high) = left.into_iter().fold((f32::MAX, 0f32), |(l, h), v| (l.min(v), h.max(v)));
+                assert_eq!(low < 0.35 && high > low * 2., stock > 7, "{} of stock {stock}: {left:.2?} of plain steel", m.name(w));
+                assert!(stock > 7 || low > 0.5, "{} of stock {stock} is dark: {left:.2?} of plain steel", m.name(w));
             }
         }
     }

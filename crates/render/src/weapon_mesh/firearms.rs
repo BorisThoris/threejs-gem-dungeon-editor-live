@@ -12,8 +12,20 @@ const WALNUT: [f32; 4] = [0.32, 0.18, 0.095, 0.22];
 const GUNS: [Figure; 6] = [Figure::ArmPistol, Figure::ArmBlunderbuss, Figure::ArmBailiff,
     Figure::ArmSurveyor, Figure::ArmRam, Figure::ArmCaster];
 
-type Ring = (V, f32, f32);
+/// Its middle, and half as wide as it is along the first axis and the second.
+pub(super) type Ring = (V, f32, f32);
 type Finish = [f32; 4];
+
+/// What a gun is drawn from. `lofts`: the rows of rings along the barrel that a hand can lie on.
+#[derive(Default)]
+struct Solid { mesh: Vec<Vertex>, lofts: Vec<Vec<Ring>> }
+impl Solid {
+    fn round(&mut self, rows: &[Ring], colors: &[Finish]) { round(&mut self.mesh, rows, colors); self.lofts.push(rows.to_vec()); }
+    fn barrel(&mut self, centre: V, rows: &[(f32, f32)], inner: f32, recess: Option<f32>, rim: Finish) {
+        barrel(&mut self.mesh, centre, rows, inner, recess, rim);
+        self.lofts.push(rows.iter().map(|&(z, r)| (centre + V(0., 0., z), r, r)).collect());
+    }
+}
 
 fn row(x: f32, y: f32, z: f32, rx: f32, ry: f32) -> Ring { (V(x, y, z), rx, ry) }
 
@@ -52,44 +64,51 @@ fn barrel(out: &mut Vec<Vertex>, centre: V, rows: &[(f32, f32)], inner: f32, rec
     }
 }
 
-fn action(out: &mut Vec<Vertex>, wide: f32, big: bool) {
+/// The trigger, from its root to its end.
+fn trigger(big: bool) -> [V; 2] { let dz = if big { BACK } else { 0. }; [V(0.047, 0., 0.099 + dz), V(0.111, 0., 0.065 + dz)] }
+/// How much further back it is on a big gun.
+const BACK: f32 = -0.025;
+
+fn action(gun: &mut Solid, wide: f32, big: bool) {
     for s in [-1., 1.] {
         let y = s * wide;
-        round(out, &[row(0., y, -0.035, 0.047, 0.010), row(0., y, 0., 0.060, 0.015),
+        gun.round(&[row(0., y, -0.035, 0.047, 0.010), row(0., y, 0., 0.060, 0.015),
             row(-0.005, y, 0.17, 0.057, 0.015), row(-0.005, y, 0.195, 0.039, 0.010)], &[EDGE, IRON, EDGE]);
         for z in [0.008, 0.152] {
-            beam(out, V(0.018, y, z), V(0.018, y + s * 0.020, z), 0.014, 0.011, BRASS);
+            beam(&mut gun.mesh, V(0.018, y, z), V(0.018, y + s * 0.020, z), 0.014, 0.011, BRASS);
         }
     }
+    let out = &mut gun.mesh;
     let side = -wide - 0.012;
     beam(out, V(-0.022, side, 0.115), V(-0.049, side, 0.145), 0.028, 0.024, BRASS);
     beam(out, V(-0.047, side, 0.130), V(-0.103, side, 0.152), 0.019, 0.014, IRON);
     beam(out, V(-0.006, side, 0.022), V(-0.083, side, -0.005), 0.023, 0.018, IRON);
     beam(out, V(-0.083, side, -0.005), V(-0.102, side, 0.065), 0.018, 0.014, STEEL);
     beam(out, V(-0.102, side, 0.065), V(-0.089, side, 0.093), 0.016, 0.012, WALNUT);
-    let dz = if big { -0.025 } else { 0. };
+    let dz = if big { BACK } else { 0. };
     let guard = [V(0.051, 0., -0.012 + dz), V(0.123, 0., 0.009 + dz), V(0.150, 0., 0.063 + dz),
         V(0.140, 0., 0.111 + dz), V(0.085, 0., 0.150 + dz), V(0.048, 0., 0.157 + dz)];
     for p in guard.windows(2) { beam(out, p[0], p[1], 0.010, 0.010, BRASS); }
-    beam(out, V(0.047, 0., 0.099 + dz), V(0.111, 0., 0.065 + dz), 0.012, 0.009, IRON);
+    let [root, end] = trigger(big);
+    beam(out, root, end, 0.012, 0.009, IRON);
 }
 
-fn stock(out: &mut Vec<Vertex>, big: bool, long: bool, wide: f32, front: f32) {
+fn stock(gun: &mut Solid, big: bool, long: bool, wide: f32, front: f32) {
     let butt = if long { -0.57 } else if big { -0.49 } else { -0.17 };
     let drop = if long { 0.23 } else if big { 0.17 } else { 0.195 };
     let width = if long || big { 0.073 } else { 0.047 };
-    round(out, &[row(drop, 0., butt - 0.023, width, width * 0.70), row(drop, 0., butt, width * 1.10, width * 0.79),
+    gun.round(&[row(drop, 0., butt - 0.023, width, width * 0.70), row(drop, 0., butt, width * 1.10, width * 0.79),
         row(drop * 0.95, 0., butt + 0.028, width, width * 0.75),
         row(drop * 0.74, 0., if long || big { -0.22 } else { -0.10 }, 0.054, wide * 0.75),
         row(0.043, 0., 0.012, 0.055, wide), row(0.026, 0., 0.19, 0.055, wide),
         row(0.021, 0., front - 0.045, 0.042, wide * 0.84), row(0.020, 0., front, 0.031, wide * 0.66)],
         &[BRASS, IRON, WALNUT, OAK, WALNUT, OAK, WALNUT]);
-    let band = |out: &mut Vec<Vertex>, z: f32, a: f32, b: f32| {
-        round(out, &[row(-0.012, 0., z - 0.018, a * 0.92, b * 0.94), row(-0.012, 0., z - 0.009, a, b),
+    let band = |gun: &mut Solid, z: f32, a: f32, b: f32| {
+        gun.round(&[row(-0.012, 0., z - 0.018, a * 0.92, b * 0.94), row(-0.012, 0., z - 0.009, a, b),
             row(-0.012, 0., z + 0.013, a, b), row(-0.012, 0., z + 0.018, a * 0.93, b * 0.96)], &[EDGE, BRASS, BRASS]);
     };
-    band(out, 0.23, 0.073, wide * 1.04);
-    band(out, front - 0.021, 0.056, wide * 0.91);
+    band(gun, 0.23, 0.073, wide * 1.04);
+    band(gun, front - 0.021, 0.056, wide * 0.91);
 }
 
 fn sphere(out: &mut Vec<Vertex>, centre: V, r: f32, color: Finish) {
@@ -101,55 +120,60 @@ fn sphere(out: &mut Vec<Vertex>, centre: V, r: f32, color: Finish) {
     round(out, &rows, &[color]);
 }
 
-fn build(f: Figure) -> Vec<Vertex> {
+fn big(f: Figure) -> bool { matches!(f, Figure::ArmBlunderbuss | Figure::ArmRam) }
+fn build(f: Figure) -> Solid {
     use Figure::*;
-    let mut out = vec![];
-    let big = matches!(f, ArmBlunderbuss | ArmRam);
+    let mut gun = Solid::default();
+    let big = big(f);
     let long = f == ArmSurveyor;
     let end = hands::mouth(f);
     let front = if long { 1.11 } else if f == ArmBailiff { 0.40 } else { 0.45 };
     let wide = if f == ArmBailiff { 0.092 } else if big { 0.065 } else { 0.050 };
-    stock(&mut out, big, long, wide, front);
+    stock(&mut gun, big, long, wide, front);
     if f == ArmBailiff {
         for chamber in [0, 1] {
-            barrel(&mut out, hands::chamber_mouth(f, chamber), &[(-0.54, 0.051), (-0.48, 0.052),
+            gun.barrel(hands::chamber_mouth(f, chamber), &[(-0.54, 0.051), (-0.48, 0.052),
                 (-0.08, 0.042), (-0.022, 0.049), (0., 0.046)], 0.034, Some(0.11), BRASS);
         }
         let plate = |z, x, y| row(-0.048, 0., z, x, y);
-        round(&mut out, &[plate(-0.055, 0.073, 0.079), plate(-0.029, 0.090, 0.107),
+        gun.round(&[plate(-0.055, 0.073, 0.079), plate(-0.029, 0.090, 0.107),
             plate(0.117, 0.090, 0.107), plate(0.153, 0.070, 0.083)], &[EDGE, IRON, EDGE]);
     } else if big {
         let bell = if f == ArmRam { 0.157 } else { 0.136 };
         let open = if f == ArmRam { 0.128 } else { 0.104 };
-        barrel(&mut out, end, &[(-0.72, 0.055), (-0.60, 0.063), (-0.32, 0.053), (-0.27, 0.063),
+        gun.barrel(end, &[(-0.72, 0.055), (-0.60, 0.063), (-0.32, 0.053), (-0.27, 0.063),
             (-0.13, bell * 0.84), (-0.065, bell * 0.94), (-0.023, bell), (0., bell * 0.97)], open, Some(0.16), BRASS);
         if f == ArmRam {
-            for s in [-1., 1.] { beam(&mut out, V(0.049, s * 0.092, 0.17), V(0.050, s * 0.145, 0.63), 0.027, 0.021, WALNUT); }
+            for s in [-1., 1.] {
+                let (from, to) = (row(0.049, s * 0.092, 0.17, 0.027, 0.027), row(0.050, s * 0.145, 0.63, 0.021, 0.021));
+                beam(&mut gun.mesh, from.0, to.0, from.1, to.1, WALNUT);
+                gun.lofts.push(vec![from, to]);
+            }
         }
     } else {
-        barrel(&mut out, end, &[(-end.2 + 0.020, 0.043), (-end.2 + 0.14, 0.051), (-end.2 + 0.16, 0.040),
+        gun.barrel(end, &[(-end.2 + 0.020, 0.043), (-end.2 + 0.14, 0.051), (-end.2 + 0.16, 0.040),
             (-0.078, 0.034), (-0.028, 0.044), (0., 0.039)], 0.023, Some(0.093), EDGE);
         let sight = end + V(-0.048, 0., -0.080);
         if long {
             for (p, r) in [(sight, 0.029), (V(-0.117, 0., 0.22), 0.036)] {
-                barrel(&mut out, p + V(-0.032, 0., 0.012), &[(-0.026, r), (0., r)], r * 0.72, None, BRASS);
-                beam(&mut out, p + V(0.042, 0., 0.), p + V(-0.020, 0., 0.), 0.020, 0.012, STEEL);
+                gun.barrel(p + V(-0.032, 0., 0.012), &[(-0.026, r), (0., r)], r * 0.72, None, BRASS);
+                beam(&mut gun.mesh, p + V(0.042, 0., 0.), p + V(-0.020, 0., 0.), 0.020, 0.012, STEEL);
             }
-        } else { sphere(&mut out, sight, 0.014, BRASS); }
+        } else { sphere(&mut gun.mesh, sight, 0.014, BRASS); }
         if f == ArmCaster {
             for s in [-1., 1.] {
                 let crown = V(-0.168, s * 0.096, 0.29);
-                beam(&mut out, V(-0.071, s * 0.043, 0.14), crown, 0.023, 0.019, BRASS);
-                beam(&mut out, crown, V(-0.080, s * 0.041, 0.55), 0.019, 0.023, BRASS);
+                beam(&mut gun.mesh, V(-0.071, s * 0.043, 0.14), crown, 0.023, 0.019, BRASS);
+                beam(&mut gun.mesh, crown, V(-0.080, s * 0.041, 0.55), 0.019, 0.023, BRASS);
             }
         }
     }
-    action(&mut out, wide, big);
-    out
+    action(&mut gun, wide, big);
+    gun
 }
 
 struct Model {
-    solid: Vec<Vertex>,
+    solid: Solid,
     load: [Vec<Vertex>; 2],
     stop: usize,
     first: V,
@@ -200,16 +224,24 @@ fn model(f: Figure) -> Option<&'static Model> {
     Some(MESHES[i].get_or_init(|| Model::new(f)))
 }
 
+/// Where a gun is, as it is posed.
+pub(super) fn frame(f: Figure, parts: &[Part]) -> Option<(V, R)> { model(f)?.frame(parts) }
+/// Its rings, and the ends of its trigger, in that frame.
+pub(super) fn held(f: Figure) -> Option<(&'static [Vec<Ring>], [V; 2])> { Some((&model(f)?.solid.lofts, trigger(big(f)))) }
+
+/// Which of its loads are not there, a bit for each.
+pub(super) fn gaps(f: Figure, skin: &Body) -> u64 {
+    let Some(m) = model(f) else { return 0; };
+    m.loaded.iter().enumerate().filter(|(_, slot)| !slot.and_then(|i| skin.skin.get(i)).is_some_and(|g| g.held)).map(|(i, _)| 1 << i).sum()
+}
+
 pub(super) fn draw(out: &mut Vec<Vertex>, f: Figure, skin: &Body, parts: &[Part]) -> Option<u32> {
     let m = model(f)?;
     let Some((at, turn)) = m.frame(parts) else { return Some(0); };
     let slots = &plan(f).slots;
     // A changed structure still uses grains. Loads are drawn independently from their own slots.
     if !m.structure.iter().all(|&i| skin.skin.get(i).is_some_and(|g| g.held && g.heat == 0 && g.stuff == slots[i].stuff)) { return Some(0); }
-    let iron = m.structure.iter().find(|&&i| slots[i].stuff == Stuff::Iron)
-        .map_or([1.; 3], |&i| std::array::from_fn(|c| ((10. + f32::from(skin.skin[i].rgb[c])) / (10. + f32::from(slots[i].rgb[c]))).clamp(0.75, 1.18)));
-    out.extend(m.solid.iter().map(|&v| grip::set(v, at, turn,
-        if v.color[3] > 0.65 { [iron[0], iron[1], iron[2], 1.] } else { [1.; 4] })));
+    out.extend(m.solid.mesh.iter().map(|&v| grip::set(v, at, turn, [1.; 4])));
     for (load, slot) in m.load.iter().zip(m.loaded) {
         let Some(g) = slot.and_then(|i| skin.skin.get(i)).filter(|g| g.held) else { continue; };
         let tint = match g.stuff {
@@ -282,7 +314,7 @@ mod tests {
             let mut out = vec![];
             assert_eq!(draw(&mut out, f, &body(0), &parts), Some(m.stop as u32), "{f:?}");
             let empty = out.len();
-            assert_eq!(empty, m.solid.len());
+            assert_eq!(empty, m.solid.mesh.len());
             out.clear();
             assert_eq!(draw(&mut out, f, &body(full), &parts), Some(m.stop as u32), "{f:?}");
             assert_eq!(out.len(), empty + m.load.iter().map(Vec::len).sum::<usize>());

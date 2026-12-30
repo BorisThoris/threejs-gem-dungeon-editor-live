@@ -26,12 +26,14 @@ pub fn alight(p: &Player) -> bool { p.lamp_up && p.oil > 0. && lantern_in_hand(p
 
 /// What there is to go by: while this is the same, so are the bodies.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Shows { who: Delver, weapons: [Option<Weapon>; 2], edge: [(u32, u32); 2], lantern: bool, piece: (u32, u32), limbs: u64, plates: u32, cracked: bool, alight: bool, /// Eighths of the worst there is: blood, soot and rime.
-    marks: [u8; 3] }
+pub struct Shows { who: Delver, weapons: [Option<Weapon>; 2], edge: [(u32, u32); 2], lantern: bool, piece: (u32, u32), limbs: u64, plates: u32, cracked: bool, alight: bool, /// Eighths of the worst there is: blood, soot, rime, lost hearts and poison.
+    marks: [u8; 5] }
 impl Shows {
-    pub fn of(who: Delver, p: &Player) -> Shows { Shows { who, weapons: Hand::ALL.map(|h| p.visible_weapon_in(h)), edge: Hand::ALL.map(|h| p.visible_weapon_in(h).map_or((0, 0), |w| (p.gear.nicked(w), p.gear.look_of(w)))), lantern: lantern_in_hand(p), piece: p.gear.piece.as_ref().filter(|_| Hand::ALL.into_iter().any(|h| p.visible_weapon_in(h) == Some(Weapon::Found))).map_or((0, 0), |k| (k.figure as u32 + 1, k.body.skin.iter().filter(|s| s.held).count() as u32)), limbs: p.limbs.look(), plates: p.gear.plates.as_ref().map_or(0, |b| b.1.rev), cracked: p.gear.cracked, alight: alight(p), marks: [Ail::Bleed, Ail::Burn, Ail::Chill].map(|a| (p.wounds.of(a) * 8.).ceil() as u8) } }
+    pub fn of(who: Delver, p: &Player) -> Shows { Shows { who, weapons: Hand::ALL.map(|h| p.visible_weapon_in(h)), edge: Hand::ALL.map(|h| p.visible_weapon_in(h).map_or((0, 0), |w| (p.gear.nicked(w), p.gear.look_of(w)))), lantern: lantern_in_hand(p), piece: p.gear.piece.as_ref().filter(|_| Hand::ALL.into_iter().any(|h| p.visible_weapon_in(h) == Some(Weapon::Found))).map_or((0, 0), |k| (k.figure as u32 + 1, k.body.skin.iter().filter(|s| s.held).count() as u32)), limbs: p.limbs.look(), plates: p.gear.plates.as_ref().map_or(0, |b| b.1.rev), cracked: p.gear.cracked, alight: alight(p), marks: { let [bled, burnt, cold] = [Ail::Bleed, Ail::Burn, Ail::Chill].map(|a| (p.wounds.of(a) * 8.).ceil() as u8); [bled, burnt, cold, crate::battered::lost(p), crate::battered::ill(p)] } } }
     /// What there is to go by for a limb alone, as `limb_of` has it: whose it is, what it is made of and what lies on it.
-    pub fn limb(&self) -> (Delver, u64, [u8; 3]) { (self.who, self.limbs, self.marks) }
+    pub fn limb(&self) -> (Delver, u64, [u8; 5]) { (self.who, self.limbs, self.marks) }
+    /// Whether no heart is lost.
+    pub fn whole(&self) -> bool { self.marks[3] == 0 }
     /// And for what is worn on it.
     pub fn worn(&self) -> u32 { self.plates }
 }
@@ -50,20 +52,26 @@ pub fn body(who: Delver, p: &Player, rev: u32) -> Body {
         if !alight(p) { (b.skin[i].glow, b.skin[i].rgb) = (0, SOOT); }
     }
     marked(who, p, f, &mut b);
+    crate::gloves::put_on(&mut b, f, &p.gear);
     b
 }
-/// What they are made of, and what lies on that: blood, soot and rime. The same on somebody else as on one's own limb.
+/// What they are made of, and what lies on that: blood, soot and rime, the same on somebody else as on one's own limb; and
+/// what lost hearts leave, which the mesh of one's own arm has by itself (`battered::hurts`).
 fn marked(who: Delver, p: &Player, f: Figure, b: &mut Body) {
-    let [bled, burnt, cold] = Shows::of(who, p).marks;
+    let [bled, burnt, cold, lost, _] = Shows::of(who, p).marks;
     crate::limbs::dress(b, f, &p.limbs);
     crate::gear::bloody(b, bled as u32, p.limbs.bleeds());
+    if f != Figure::OwnLimbs { crate::battered::batters(b, f, lost, p.limbs.bleeds()); }
     for i in 0..b.skin.len() {
         if !b.skin[i].held || !matches!(b.skin[i].stuff, Stuff::Flesh | Stuff::Cloth) { continue; }
-        // In patches: what is beside a burnt place is mostly burnt too.
-        let h = |n: usize, k: u32| (n as u32 + k).wrapping_mul(0x9e37_79b1) >> 24;
-        let on = |eighths: u8, k: u32| (h(i / 11, k) * 3 + h(i, k)) / 4 < eighths as u32 * 14;
+        let on = |eighths: u8, k: u32| patched(i, k, eighths as u32 * 14);
         if on(burnt, 7) || on(cold, 90) { b.stain_with(i, Stain { char: if on(burnt, 7) { 200 } else { 0 }, rime: if on(cold, 90) { 255 } else { 0 }, ..Stain::NONE }); }
     }
+}
+/// Whether a grain is one of so many of 256. In patches: what is beside a burnt place is mostly burnt too. `k`: which patches.
+pub(crate) fn patched(i: usize, k: u32, of: u32) -> bool {
+    let h = |n: usize| (n as u32 + k).wrapping_mul(0x9e37_79b1) >> 24;
+    (h(i / 11) * 3 + h(i)) / 4 < of
 }
 /// The parts of their own body below the eyes. The arms are drawn with what they hold.
 pub fn body_below_eyes(who: Delver, p: &Player, rev: u32) -> Body {
@@ -88,6 +96,7 @@ pub fn limb_of(who: Delver, p: &Player, rev: u32, zone: Zone) -> Body {
         if slot.zone != zone { b.drop(slot, i); }
     }
     marked(who, p, f, &mut b);
+    crate::battered::sickens(&mut b, crate::battered::ill(p));
     b
 }
 

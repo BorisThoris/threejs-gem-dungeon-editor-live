@@ -90,8 +90,10 @@ impl Party {
     #[inline(always)]
     pub(crate) fn hosts(&self) -> u32 { (self.seated as u32) << 1 }
     /// Who the seated one is to `Treads`.
-    pub(crate) fn feet(&self) -> u32 { if self.seated == 0 { 0 } else { u32::MAX - self.seated as u32 } }
+    pub(crate) fn feet(&self) -> u32 { feet_of(self.seated as usize) }
 }
+/// The same of whoever sits there.
+pub(crate) fn feet_of(seat: usize) -> u32 { if seat == 0 { 0 } else { u32::MAX - seat as u32 } }
 /// Whether that number in `Treads` is a player's.
 pub(crate) fn walks(who: u32) -> bool { who == 0 || who > u32::MAX - PARTY_MAX as u32 }
 

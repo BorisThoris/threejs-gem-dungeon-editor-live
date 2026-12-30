@@ -49,6 +49,9 @@ impl Treads {
     pub fn left(&self, id: u32) -> bool { self.walkers.iter().any(|w| w.who == id + 1 && w.left) }
     /// How wet a creature still is from what it stood in, 0 to 1.
     pub fn wet(&self, id: u32) -> f32 { self.walkers.iter().find(|w| w.who == id + 1).map_or(0., |w| w.wet) }
+    /// The same of whoever has that number here, and as wet as that from now on.
+    pub(crate) fn wet_of(&self, who: u32) -> f32 { self.walkers.iter().find(|w| w.who == who).map_or(0., |w| w.wet) }
+    pub(crate) fn wets(&mut self, who: u32, to: f32) { self.walker(who).wet = to; }
 }
 
 /// What a foot comes down on.
@@ -256,7 +259,7 @@ impl World {
     }
 
     pub(crate) fn tread_step(&mut self) {
-        self.each(|w| { let who = w.party.feet(); w.soaks_sole(who, w.player.x, w.player.y); });
+        self.each(|w| { let who = w.party.feet(); w.soaks_sole(who, w.player.x, w.player.y); w.soaks_me(); });
         let mut mobs = std::mem::take(&mut self.mobs);
         for m in mobs.iter_mut().filter(|m| m.legged() && !m.gone && m.mode != Mode::Dead) {
             let was = self.tread.wet(m.id);

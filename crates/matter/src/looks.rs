@@ -8,6 +8,7 @@
 use crate::same::Same;
 use crate::same::Alike;
 use crate::bank::MEETINGS;
+use crate::breaks::Breaks;
 use crate::{Meet, Stuff, V};
 use std::sync::OnceLock;
 
@@ -39,6 +40,21 @@ pub struct Wet { pub wet: u8, pub dry: u8, pub cold: u8, pub of: Option<Stuff> }
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct State { pub stain: Stain, pub frail: u8, pub raw: u8, pub damp: Wet }
 
+/// How a stuff is made within a grain, for an eye that is nearer than a grain is wide.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Lies {
+    /// The same all through.
+    #[default] Even,
+    /// Threads, over and under one another.
+    Threads,
+    /// Rings round a heart, that run the length of it.
+    Fibres,
+    /// Layers, thin and flat, as the hammer drew them out.
+    Drawn,
+    /// A skin with creases in it.
+    Creased,
+}
+
 const COAL: [f32; 3] = [22., 18., 17.];
 const ASHES: [f32; 3] = [124., 116., 112.];
 /// From its shadow to its light. Duller and darker than `palette::RUST`: beside a lamp that one glows like hot iron.
@@ -61,6 +77,18 @@ impl Stuff {
             Stuff::Stone => Some(([192, 180, 160], 1)),
             Stuff::Brick => Some(([186, 108, 82], 0)),
             _ => None,
+        }
+    }
+    /// By what it bears: what splits along its length has fibres, what rings was drawn out, and what gives and holds better when it is
+    /// pulled than when it is pressed is made of threads.
+    pub fn lies(self) -> Lies {
+        let b = self.bears();
+        match b.breaks {
+            Breaks::Splinters => Lies::Fibres,
+            Breaks::Rings => Lies::Drawn,
+            Breaks::Gives if b.pulled > b.pressed => Lies::Threads,
+            Breaks::Gives if self.goes().gives > 0. => Lies::Creased,
+            _ => Lies::Even,
         }
     }
     pub fn looks(self) -> &'static Looks {
@@ -232,6 +260,15 @@ mod tests {
         assert_eq!(list(|l| l.chars), [Bone, Flesh, Cloth, Wood, Creeper, Fungus, Leaf, Damp, Glimmer, Bark, Coal, Petal]);
         // And what cannot, does not show.
         for (name, is) in states() { if !can(Gold, name) && name != "burnt" { assert_eq!(shown(Gold, [200, 160, 60], &is, V(0.1, 0.1, 0.1), 5).0, [200, 160, 60], "{name}"); } }
+    }
+    #[test]
+    fn what_a_stuff_is_made_of_is_in_what_it_bears() {
+        use Stuff::*;
+        let list = |l: Lies| Stuff::ALL.into_iter().filter(|s| s.lies() == l).collect::<Vec<_>>();
+        assert_eq!(list(Lies::Fibres), [Wood, Bark]);
+        assert_eq!(list(Lies::Drawn), [Iron, Gold, Wilful]);
+        assert_eq!(list(Lies::Threads), [Cloth, Creeper, Leaf, Petal]);
+        assert_eq!(list(Lies::Creased), [Flesh, Fungus]);
     }
     #[test]
     fn nothing_done_is_nothing_seen() { for s in Stuff::ALL { assert_eq!(shown(s, [1, 200, 77], &State::default(), V(0.3, 0.2, 0.1), 9), ([1, 200, 77], s.row().gloss)); } }

@@ -295,7 +295,7 @@ impl Company {
             if far < FAR { casts.note(id, f, &one.body, &self.parts, g, true); }
         }
         if far < WITHIN && p.act != Act::Dead || !cam.sees([x, y, g + 0.9], 2.) && far > 3. { return; }
-        out.sick = p.ill;
+        (out.sick, out.wet) = (p.ill, w.wet_on(seat as usize));
         let flash = if p.act == Act::Hurt && p.act_t < 0.12 { 0.3 } else { 0. };
         let trim = |out: &mut Grains| { if coming < 1. { out.trim(g + coming * 2.03); } };
         let fitting = |out: &mut Grains, weapon, grip: Grip| {
@@ -306,7 +306,7 @@ impl Company {
             }
         };
         let sleeved = if far < 5. && coming == 1. && flash == 0. && out.solid_surfaces() && p.act != Act::Dead
-            && p.gear.plates.is_none() && p.ill == 0. && p.wounds.of(Ail::Burn) == 0. && p.wounds.of(Ail::Chill) == 0.
+            && p.gear.plates.is_none() && p.ill == 0. && w.wet_on(seat as usize) == 0. && p.wounds.of(Ail::Burn) == 0. && p.wounds.of(Ail::Chill) == 0.
             && !p.climbing() && !p.motion.swim && using.is_none() && offered.is_none() && passing.is_none()
         {
             let release = one.putting.filter(|t| putting[t.lay.hand.index()]);
