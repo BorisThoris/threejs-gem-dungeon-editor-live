@@ -40,6 +40,8 @@ struct Sweep<'a> {
     leaf: Room<'a>,
     travel: Travel,
     ground: f32,
+    /// The probe that stood in the way last: at the next opening it most often is the same.
+    last: std::cell::Cell<usize>,
 }
 
 impl<'a> Sweep<'a> {
@@ -54,7 +56,7 @@ impl<'a> Sweep<'a> {
         pose(f, Act::Idle, 0., parts);
         let mut leaf = Room { f: floor, placed: vec![], shaped: vec![], tile_boxes: None };
         leaf.place(f, parts, 0., skin, f32::MAX, Bounds::around(V::default(), f32::MAX));
-        Self { door, leaf, travel, ground }
+        Self { door, leaf, travel, ground, last: Default::default() }
     }
 
     fn frame(&self, open: f32) -> Frame {
@@ -63,7 +65,7 @@ impl<'a> Sweep<'a> {
     }
 
     fn meets(&self, at: V, radius: f32, roof: f32) -> bool {
-        self.leaf.placed.iter().any(|leaf| Placed { roof, ..*leaf }.push(at, radius, at).is_some())
+        self.leaf.placed.iter().any(|leaf| Placed { roof, ..*leaf }.touches(at, radius))
     }
 
     fn may_meet(&self, at: V, radius: f32, mid: Frame, span: f32) -> bool {
@@ -76,20 +78,35 @@ impl<'a> Sweep<'a> {
     fn clear(&self, probes: &[Probe], delvers: &[Delver], to: f32) -> bool {
         let from = self.door.open;
         let travel = (to - from).abs();
+        // What a stretch of the way leaves in question, for the two halves of it. Whatever is clear of the leaf over all of a stretch
+        // is clear of it over each half.
+        let mut open: Vec<(f32, Vec<usize>)> = vec![];
         path_clear(|t, half| {
             let frame = self.frame(from + (to - from) * t);
             let span = travel * half;
             // The lintel stands still. In leaf coordinates its highest position bounds this interval.
             let roof = frame.roof + self.travel.rise() * span;
             let mut clear = true;
-            for probe in probes {
+            let stands = |probe: &Probe| { let at = frame.local(probe.at); self.meets(at, probe.radius + probe.speed * span, roof) && self.meets(at, probe.radius, frame.roof) };
+            if probes.get(self.last.get()).is_some_and(stands) { return Some(false); }
+            while open.last().is_some_and(|(of, _)| *of <= half) { open.pop(); }
+            let mut left = vec![];
+            let mut ask = |i: usize| {
+                let probe = &probes[i];
                 let at = frame.local(probe.at);
                 let wide = probe.radius + probe.speed * span;
+                // A little wider than it has to be, so that no rounding brings it back in one of the halves.
+                if !self.meets(at, wide + SEAM, roof + SEAM) { return true; }
+                left.push(i);
                 if self.meets(at, wide, roof) {
-                    if self.meets(at, probe.radius, frame.roof) { return Some(false); }
+                    if self.meets(at, probe.radius, frame.roof) { self.last.set(i); return false; }
                     clear = false;
                 }
-            }
+                true
+            };
+            let free = match open.last() { Some((_, of)) => of.iter().all(|&i| ask(i)), None => (0..probes.len()).all(ask) };
+            if !free { return Some(false); }
+            open.push((half, left));
             for delver in delvers {
                 let at = frame.local(delver.at);
                 let rise = self.travel.rise() * span;
@@ -304,5 +321,30 @@ mod tests {
             .expect("a held grain in the middle of the swing clears both endpoints");
         let probe = Probe { at, radius, speed: sweep.travel.speed(at) };
         assert!(!sweep.clear(&[probe], &[], end));
+    }
+
+    /// The way of a leaf is halved until every stretch is settled, and each half asks only for what the whole left open.
+    #[test]
+    fn what_is_clear_over_a_stretch_of_the_swing_is_not_asked_for_again_and_nothing_is_missed() {
+        let mut w = World::lab(5);
+        w.lab_leaf(9., 7.);
+        w.floor.rooms[0].biome = Biome::Timber;
+        let door = w.floor.doors.last().unwrap();
+        let mut parts = vec![];
+        let (x, y) = door.center();
+        let (mut free, mut shut) = (0, 0);
+        for (i, to) in (0..14 * 14).flat_map(|i| [0.1, 0.45, 1.].map(|to| (i, to))) {
+            let sweep = Sweep::of(&w.floor, door, None, &mut parts);
+            let at = V(x + (i % 14) as f32 * 0.15 - 1., y + (i / 14) as f32 * 0.15 - 1., sweep.ground + 0.6);
+            let near: Vec<_> = (0..6).map(|k| { let at = at + V(0.03 * k as f32, 0., 0.05 * k as f32); Probe { at, radius: 0.03, speed: sweep.travel.speed(at) } }).collect();
+            let got = sweep.clear(&near, &[], to);
+            // Each of them alone, by a sweep that remembers nothing.
+            let alone = near.iter().all(|p| Sweep::of(&w.floor, door, None, &mut parts).clear(&[Probe { ..*p }], &[], to));
+            let hit = (0..=400).any(|k| { let f = sweep.frame(to * k as f32 / 400.); near.iter().any(|p| sweep.meets(f.local(p.at), p.radius, f.roof)) });
+            assert!(!(got && hit), "a leaf that swings to {to} goes through a grain at {at:?}");
+            assert!(alone || !got, "together they are clear at {at:?} and one of them is not");
+            if got { free += 1; } else { shut += 1; }
+        }
+        assert!(free > 50 && shut > 50, "{free} clear and {shut} in the way");
     }
 }

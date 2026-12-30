@@ -483,20 +483,28 @@ impl Sleeve {
             normal: array(vector(base.normal).lerp(vector(other.normal), weight).norm()),
             ..base
         };
+        // Six triangles meet in a vertex of the glove. It is bent for the first of them, and the others take it from there.
+        let corners = if fitted { super::glove::first_corners(side) } else { &[] };
+        let mut lays = |of: &dyn Fn(usize) -> Vertex| for i in 0..hand.len() {
+            let v = match corners.get(i) { Some(&first) if (first as usize) < i => out[hand_at + first as usize], _ => draw(of(i)) };
+            out.push(v);
+        };
         let (hook, pinch) = fingers;
         if hook + pinch > 0. {
             let hooked = Hold::CrossbowHook.hand(side, false);
             let pinched = Hold::CrossbowPinch.hand(side, false);
-            out.extend(hand.iter().zip(hooked).zip(pinched).map(|((&brace, hook_mesh), pinch_mesh)| {
+            lays(&|i| {
+                let (brace, hook_mesh, pinch_mesh) = (hand[i], &hooked[i], &pinched[i]);
                 let rest = 1. - hook - pinch;
                 let at = vector(brace.at) * rest + vector(hook_mesh.at) * hook + vector(pinch_mesh.at) * pinch;
                 let normal = vector(brace.normal) * rest + vector(hook_mesh.normal) * hook + vector(pinch_mesh.normal) * pinch;
-                draw(Vertex { at: array(at), normal: array(normal.norm()), ..brace })
-            }));
+                Vertex { at: array(at), normal: array(normal.norm()), ..brace }
+            });
         } else if t > 0. {
-            out.extend(hand.iter().zip(hold.hand(side, true)).map(|(&closed, open)| draw(blend(closed, open, t))));
+            let opened = hold.hand(side, true);
+            lays(&|i| blend(hand[i], &opened[i], t));
         } else {
-            out.extend(hand.iter().copied().map(draw));
+            lays(&|i| hand[i]);
         }
         // The baked glove keeps where each vertex was on the open hand, five times as large.
         // The arm grows onto the hand's own vertices, so the hand is marked after it.

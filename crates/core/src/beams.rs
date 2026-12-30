@@ -663,6 +663,27 @@ mod tests {
         f.support_cuts().flat_map(|(_, cuts)| cuts).map(|p| p[2].count_ones() as usize).sum()
     }
 
+    /// The widest blast can take every beam of a room in one step, and what there is no room for as a piece is loose grains.
+    #[test]
+    fn a_room_that_loses_all_its_beams_at_once_keeps_to_the_pieces_there_may_be() {
+        use crate::tuning::shards::MOST;
+        let (f, room, n) = (0..20).flat_map(|seed| {
+            let f = Floor::generate(seed, seed % 3 + 1, Default::default());
+            let all: Vec<_> = (0..f.rooms.len()).filter(|&r| f.roof_way(r) == crate::paving::Way::Joists).map(|r| (r, Beams::of(&f, r).spars.len())).collect();
+            all.into_iter().map(move |(r, n)| (f.clone(), r, n))
+        }).max_by_key(|a| a.2).expect("a room with joists");
+        let mut w = World::lab_on(f);
+        w.mobs.clear();
+        w.building.beams.push(Beams::of(&w.floor, room));
+        let k = w.building.beams.len() - 1;
+        for s in &mut w.building.beams[k].spars { s.gone = true; }
+        w.release_spars(k, vec![true; n], false);
+        let pieces = w.lost.iter().filter(|l| l.shard.is_some()).count();
+        assert!((MOST / 2..=MOST).contains(&pieces), "{pieces} pieces of {n} beams");
+        assert!(removed(&w.floor) > 0 && !w.grains.is_empty(), "the rest of the wood is down as well");
+        for _ in 0..120 { w.step(&Default::default()); crate::play::check::room(&w).unwrap(); }
+    }
+
     #[test]
     fn cutting_the_wall_seat_releases_the_timber_while_the_wall_still_stands() {
         let mut w = World::lab_walls(5, crate::map::Biome::Stone, 1);

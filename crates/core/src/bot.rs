@@ -4,6 +4,7 @@
 
 use gem_matter::same::Same;
 use gem_matter::same::Alike;
+use crate::passage::Terms;
 use crate::data::*;
 use crate::map::*;
 use crate::nav::{self, FAR, Field, clear};
@@ -121,7 +122,13 @@ impl Bot {
             let d = d.saturating_sub(e.worth);
             if best.is_none_or(|b| d < b.0) { best = Some((d, Goal { what: What::Errand(e), x: e.x, y: e.y, near: e.near })); }
         }
-        if best.is_none() && ready { return self.leave(w); }
+        // Whoever is short, with no more to be had, is let down all the same and owes the rest.
+        let owes = (kept.is_none() || bombs > 0 || kept.is_some_and(|m| m.mode == Mode::Kneel)) && matches!(w.door_terms(), Terms::Owes(_));
+        if best.is_none() && (ready || owes) { return self.leave(w); }
+        // Whoever has used up the bombs, and still has the Keeper on the stair before them, asks for another at the counter.
+        if best.is_none() && p.items.len() < p.slots && w.powder().is_some_and(|q| q.ready()) && let Some(t) = w.floor.things.iter().find(|t| t.kind == ThingKind::Shopkeeper && !t.gone && !skip.contains(&t.id)) && self.route(w, t.x, t.y) != FAR {
+            return Some(Goal { what: What::Thing(t.id), x: t.x, y: t.y, near: 1.3 });
+        }
         best.map(|b| b.1).or(Some(Goal { what: What::Wait, x: w.floor.start.0, y: w.floor.start.1, near: 0.5 }))
     }
 
@@ -217,7 +224,7 @@ impl Bot {
             self.to.step(p.x, p.y, false).map(|a| self.to.step(a.0, a.1, false).filter(|b| self.straight(w, *b)).unwrap_or(a)).or((d < 2.5).then_some((g.x, g.y)))
         };
         if there { match g.what {
-            What::Thing(id) => { if w.prompt.as_ref().is_some_and(|q| q.ok && (q.x - g.x).abs() < 0.1 && (q.y - g.y).abs() < 0.1) { i.use_ = self.think % 6 == 0; } else if w.floor.things[id].kind != ThingKind::Stairs || d > 0.5 { to = Some((g.x, g.y)); } }
+            What::Thing(id) => { if w.prompt.as_ref().is_some_and(|q| q.ok && (q.x - g.x).abs() < 0.1 && (q.y - g.y).abs() < 0.1) { i.use_ = self.think % 6 == 0 && (w.floor.things[id].kind != ThingKind::Shopkeeper || w.powder().is_some_and(|q| q.ready())); } else if w.floor.things[id].kind != ThingKind::Stairs || d > 0.5 { to = Some((g.x, g.y)); } }
             What::Suit(_) => { if w.prompt.as_ref().is_some_and(|q| q.ok && (q.x - g.x).abs() < 0.1 && (q.y - g.y).abs() < 0.1) { i.use_ = self.think % 6 == 0; } else { to = Some((g.x, g.y)); } }
             What::Bomb => if let Some(k) = p.find(Item::Bomb) { if w.time > self.bombed { i.slot = k as u8 + 1; self.bombed = w.time + 4.; self.last = (p.x, p.y); } },
             What::Errand(e) => self.habits.arrived(w, &e, &mut i),
@@ -238,7 +245,7 @@ impl Bot {
                 (k, Mode::Windup) if crate::beings::made(k) && md < 2.2 && !i.attack => flee = Some((m.x, m.y)),
                 (_, Mode::Chase) if gem_matter::anatomy(m.figure()).hard && md < 2.6 && gun.is_none() => flee = Some((m.x, m.y)),
                 (MobKind::Warden, Mode::Chase) if md < 6. => { i.sprint = true; if md < 2.8 && w.time < p.kick_at { flee = Some((m.x, m.y)); } }
-                (MobKind::Reaper, _) if md < 9. => { i.sprint = true; if md < 3. { flee = Some((m.x, m.y)); } }
+                (MobKind::Reaper, Mode::Chase) if md < 5. => i.aim = Some((m.y - p.y).arctangent2(m.x - p.x)),
                 _ => {}
             }
         }

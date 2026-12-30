@@ -1,7 +1,7 @@
 {
     "name": "threejs-gem-dungeon-editor",
     "private": true,
-    "version": "2.1.8",
+    "version": "2.1.9",
     "type": "module",
     "description": "Gem Dungeon's web build and project metadata scripts. The game itself is Rust: see Cargo.toml.",
     "author": "Boris Bostandzhiev",
@@ -18,6 +18,8 @@
         "film:ether": "cargo run -p gem_dungeon --release --example capture -- lab project-media/.captures --script project-media/ether.lab --no-hud",
         "test": "python3 scripts/test-ether.py smoke",
         "tasks": "node scripts/tasks.mjs",
+        "version:next": "node scripts/version.mjs",
+        "version:check": "node scripts/version.mjs --check",
         "test:compare": "node scripts/compare-tests.mjs",
         "test:tools": "node --test scripts/tasks.test.mjs scripts/compare-tests.test.mjs",
         "test:cost": "python3 scripts/test-cost.py",

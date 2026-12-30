@@ -31,6 +31,8 @@ Working with it:
   `--autoplay SECONDS`, which plays by itself, reports its timings and closes. Browser checks go the same way and use
   `?autoplay=SECONDS&seed=N`; scripts must import Playwright through `scripts/browser-safety.mjs`.
 - `--release` is quick to rebuild. `--profile ship` and `--profile web` are what players get, and take minutes.
+- A push of `main` goes online, and the title page names the version from `package.json`. `npm run version:next` raises it once for all that
+  goes online together. `scripts/merge.mjs` does so by itself on `main`; after a fast-forward or a commit made there, run it before you push.
 - Do not commit captures. Bulky output goes to `D:\agent-work\gem-dungeon\`.
 
 When fixing a bug, add the smallest check that would have caught it, and prefer an invariant to a picture.

@@ -65,6 +65,15 @@ pub(super) fn corners(side: usize) -> impl Iterator<Item = u16> {
     })
 }
 
+/// For every place in that list, the first place that has the same vertex.
+pub(super) fn first_corners(side: usize) -> &'static [u32] {
+    static FIRST: [std::sync::OnceLock<Vec<u32>>; 2] = [const { std::sync::OnceLock::new() }; 2];
+    FIRST[side].get_or_init(|| {
+        let mut seen = vec![u32::MAX; u16::from_le_bytes(word(0)) as usize];
+        corners(side).enumerate().map(|(i, k)| { let first = &mut seen[k as usize]; if *first == u32::MAX { *first = i as u32; } *first }).collect()
+    })
+}
+
 /// The semantic digit and distal marker for each indexed vertex in the baked mesh.
 #[cfg(test)]
 pub(super) fn digits(side: usize) -> impl Iterator<Item = (u8, bool)> {
@@ -77,4 +86,25 @@ pub(super) fn digits(side: usize) -> impl Iterator<Item = (u8, bool)> {
         let digit = MESH[indices - count + vertex];
         (digit & 7, digit & 8 != 0)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whatever_is_bent_once_for_six_triangles_is_the_same_vertex_in_all_of_them() {
+        for side in 0..2 {
+            let first = first_corners(side);
+            for open in [false, true] {
+                let all = vertices(Shape::Sword, side, open, 0.034);
+                assert_eq!(first.len(), all.len());
+                for (i, &k) in first.iter().enumerate() {
+                    let (a, b) = (&all[i], &all[k as usize]);
+                    assert!(k as usize <= i && (a.at, a.normal, a.local, a.color) == (b.at, b.normal, b.local, b.color));
+                }
+            }
+            assert!(first.iter().enumerate().filter(|(i, k)| *i == **k as usize).count() * 4 < first.len());
+        }
+    }
 }

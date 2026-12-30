@@ -259,7 +259,7 @@ impl Ui {
         h.oil += (p.oil - h.oil) * (1. - (-dt * 9.).exp());
         // Whoever is after you, nearest first.
         let far = |x: f32, y: f32| (x - p.x).hypot(y - p.y);
-        let hunter = w.mobs.iter().filter(|m| !m.gone && match m.kind { MobKind::Warden => matches!(m.mode, Mode::Chase | Mode::Windup | Mode::Attack), MobKind::Reaper => true, _ => false })
+        let hunter = w.mobs.iter().filter(|m| !m.gone && match m.kind { MobKind::Warden => matches!(m.mode, Mode::Chase | Mode::Windup | Mode::Attack), MobKind::Reaper => m.mode == Mode::Chase, _ => false })
             .min_by(|a, b| far(a.x, a.y).total_cmp(&far(b.x, b.y))).map(|m| (m.x, m.y));
         h.chase += (hunter.is_some() as i32 as f32 - h.chase) * (1. - (-dt * 5.).exp());
         if let Some(at) = hunter { h.hunter = at; }
