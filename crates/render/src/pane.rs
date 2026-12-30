@@ -486,6 +486,23 @@ mod tests {
         let (stay, low) = (p.bodies.iter().filter(|b| b.at[1] < 70.).count(), p.bodies.iter().filter(|b| b.at[1] > 70.).count());
         assert!(stay > 0 && stay < had / 2 && low > 0 && stay + low < had, "{stay} stay and {low} went down, of {had}");
     }
+    /// Any window gets a pane that fits the picture it is kept in, and one can be drawn on it.
+    #[test]
+    fn every_window_has_a_pane_that_fits() {
+        let mut w = gem_core::World::lab(5);
+        w.lab_gear(0., true, false);
+        assert!(w.player.gear.brow().hard > 0.);
+        for size in [(0, 0), (1, 1), (320, 100), (390, 844), (844, 390), (1080, 2400), (1280, 720), (1366, 768), (5120, 1440), (7680, 4320), (200, 4000), (4000, 200)] {
+            assert!(Pane::dot(size) > 0, "{size:?}");
+            let mut p = Pane::default();
+            p.fits(size);
+            assert!(p.w <= MOST.0 && p.h <= MOST.1, "{size:?} makes {} x {}", p.w, p.h);
+            p.wears(w.player.gear.brow());
+            p.splash(Stuff::Blood, [90.; 3], 1., 300., 0.);
+            runs(&mut p, Moves { mist: 0.5, rime: 0.5, tears: 1., ..Default::default() }, 0.5);
+            p.draws();
+        }
+    }
     /// However much there is, there is no more than there is room for; and rime that thaws is water.
     #[test]
     fn rime_thaws_into_drops() {

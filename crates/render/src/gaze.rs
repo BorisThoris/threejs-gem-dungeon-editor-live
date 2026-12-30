@@ -45,7 +45,8 @@ pub struct Seen<'a> {
     pub world: Option<&'a World>, pub events: &'a [Event], pub eye: [f32; 3], pub fwd: [f32; 3], pub dt: f32,
     /// The player wants this; and a menu is open: what is there stays, and the lids are up.
     pub on: bool, pub rests: bool, /// Nothing is to stir; no light is to come and go; and what hides is to hide less.
-    pub still: bool, pub steady: bool, pub plain: bool,
+    pub still: bool, pub steady: bool, pub plain: bool, /// A picture is taken: no blink is to hide what it is of.
+    pub stares: bool,
 }
 
 #[derive(Default)]
@@ -215,7 +216,6 @@ impl Gaze {
     pub fn pane(&mut self) -> &Pane { self.pane.draws(); &self.pane }
 
     /// So much of one of them, for whoever takes pictures. Says whether there is such a thing.
-    #[cfg(feature = "look")]
     pub fn put(&mut self, what: &str, much: f32) -> bool {
         let runs = match what { "film" => Stuff::Water, "blood" => Stuff::Blood, "bile" => Stuff::Bile, "oil" => Stuff::Oil, "slag" => Stuff::Slag, "venom" => Stuff::Venom, "grit" => Stuff::Stone, "soot" => Stuff::Ash, "snow" => Stuff::Ice, _ => Stuff::Ether };
         match what {
@@ -230,13 +230,12 @@ impl Gaze {
     }
 
     /// What is there now, in words, for the same.
-    #[cfg(feature = "look")]
     pub fn told(&self) -> String { let [a, b, c] = self.pane.holds(); format!("clear {a:.0} stain {b:.0} grit {c:.0} in {} bodies, {} frozen, mist {:.2} rime {:.2} sting {:.2} after {:.2} heat {:.2}, {} blinks", self.pane.bodies.len(), self.pane.frozen, self.mist, self.rime, self.sting, self.after, self.heat, self.blinks) }
 
     fn rows(&self, w: &World, s: &Seen, size: (u32, u32)) -> [[f32; 4]; ROWS] {
         let tired = if w.player.lives == 1 || w.player.ill > 0.35 { TIRED } else { 0. };
         // A lid that falls is a light that goes out.
-        let lids = if s.still || s.steady || s.rests { 0. } else { self.lid.and_then(lid).unwrap_or(0.).max(tired) };
+        let lids = if s.still || s.steady || s.rests { 0. } else { self.lid.filter(|_| !s.stares).and_then(lid).unwrap_or(0.).max(tired) };
         let after = if s.steady || s.still || self.after < SEEN { 0. } else { self.after };
         let heat = if s.still || self.heat < SEEN { 0. } else { self.heat };
         let any = self.pane.any_there() || after > 0. || heat > 0.;
@@ -252,7 +251,7 @@ mod tests {
     const DT: f32 = 1. / 60.;
     const SIZE: (u32, u32) = (640, 360);
 
-    fn seen<'a>(w: &'a World, events: &'a [Event]) -> Seen<'a> { Seen { world: Some(w), events, eye: [w.player.x, w.player.y, 1.5], fwd: [0., -1., 0.], dt: DT, on: true, rests: false, still: false, steady: false, plain: false } }
+    fn seen<'a>(w: &'a World, events: &'a [Event]) -> Seen<'a> { Seen { world: Some(w), events, eye: [w.player.x, w.player.y, 1.5], fwd: [0., -1., 0.], dt: DT, on: true, rests: false, still: false, steady: false, plain: false, stares: false } }
     fn lab() -> World { let mut w = World::lab(5); w.mobs.clear(); w }
     fn flies(w: &World, of: Stuff, rgb: [u8; 3]) -> Event {
         Event { kind: Ev::Off, x: w.player.x, y: w.player.y - 0.5, h: 1.2, n: EVERY_WAY, cells: Flakes { of, rgb, lost: 200, speed: 1., up: 1., how: How::Broken }.pack(), mob: None }
@@ -334,9 +333,9 @@ mod tests {
         for _ in 0..60 * 20 { assert_eq!(g.frame(&seen(&w, &[]), SIZE)[0][0], 0.); }
         w.mobs.clear();
         assert!((0..4).any(|_| g.frame(&seen(&w, &[]), SIZE)[0][0] > 0.));
-        for (still, steady) in [(true, false), (false, true)] {
+        for (still, steady, stares) in [(true, false, false), (false, true, false), (false, false, true)] {
             let mut g = Gaze::default();
-            for _ in 0..60 * 20 { assert_eq!(g.frame(&Seen { still, steady, ..seen(&w, &[]) }, SIZE)[0][0], 0.); }
+            for _ in 0..60 * 20 { assert_eq!(g.frame(&Seen { still, steady, stares, ..seen(&w, &[]) }, SIZE)[0][0], 0.); }
             assert!(g.blinks > 0, "what is in the eyes goes all the same");
         }
         assert_eq!(Gaze::default().frame(&Seen { on: false, ..seen(&w, &[flies(&w, Stuff::Stone, [128; 3])]) }, SIZE), [[0.; 4]; ROWS]);
