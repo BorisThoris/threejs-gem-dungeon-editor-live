@@ -122,6 +122,10 @@ impl Bot {
             if best.is_none_or(|b| d < b.0) { best = Some((d, Goal { what: What::Errand(e), x: e.x, y: e.y, near: e.near })); }
         }
         if best.is_none() && ready { return self.leave(w); }
+        // Whoever has used up the bombs, and still has the Keeper on the stair before them, asks for another at the counter.
+        if best.is_none() && p.items.len() < p.slots && w.powder().is_some_and(|q| q.ready()) && let Some(t) = w.floor.things.iter().find(|t| t.kind == ThingKind::Shopkeeper && !t.gone && !skip.contains(&t.id)) && self.route(w, t.x, t.y) != FAR {
+            return Some(Goal { what: What::Thing(t.id), x: t.x, y: t.y, near: 1.3 });
+        }
         best.map(|b| b.1).or(Some(Goal { what: What::Wait, x: w.floor.start.0, y: w.floor.start.1, near: 0.5 }))
     }
 
