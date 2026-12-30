@@ -13,6 +13,8 @@ struct Mid {
     @location(2) local: vec3f,
     @location(3) color: vec4f,
     @location(4) view: vec3f,
+    // A face is all of one stuff, or between two of them it would pass through a third.
+    @location(5) @interpolate(flat, either) lies: f32,
 }
 struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
 
@@ -26,7 +28,8 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
     o.normal = v.normal;
     o.z = z;
     o.local = v.local;
-    o.color = v.color;
+    o.lies = floor(v.color.a * 0.5);
+    o.color = vec4f(v.color.rgb, v.color.a - o.lies * 2.0);
     o.view = -d;
     return o;
 }
@@ -51,8 +54,8 @@ fn back_of(x: f32) -> f32 { return 1.0 - 4.0 * (x - round(x)) * (x - round(x)); 
 fn told(high: f32, mean: f32, wide: f32) -> f32 { return mix(high, mean, smoothstep(0.25, 0.6, wide)); }
 
 @fragment fn fs(m: Mid) -> Surface {
-    let lies = floor(m.color.a * 0.5);
-    let shine = m.color.a - lies * 2.0;
+    let lies = m.lies;
+    let shine = m.color.a;
     // The two ways along the face it is on.
     let p = m.local;
     let away = abs(cross(dpdx(p), dpdy(p)));

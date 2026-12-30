@@ -1,6 +1,6 @@
 //! Close hands on the weapon's grip, with sleeves following the delver's posed bones.
 
-use super::{Vertex, array, vector, bracer::Bracer, marks::Marks, own::{lying, say}, spot::{Ring, Spot}};
+use super::{Vertex, array, vector, bracer::Bracer, marks::Marks, own::{lying, most, say}, spot::{Ring, Spot}};
 use gem_core::ether::Body;
 use gem_matter::{Figure, Part, R, Stuff, V, Zone, aim, moves, plan};
 use std::f32::consts::TAU;
@@ -359,7 +359,7 @@ impl Sleeve {
 
         let mut colors = [[0.; 3]; WIDE];
         let mut counts = [0.; WIDE];
-        let mut stuffs = [Stuff::Cloth; WIDE];
+        let mut of = [const { vec![] }; WIDE];
         let mut radius: f32 = 0.;
         let mut long = [0f32; 2];
         for (s, g) in plan(Figure::OwnLimbs).slots.iter().zip(&body.skin) {
@@ -367,7 +367,7 @@ impl Sleeve {
             if let Some(i) = parts.iter().position(|&id| id == s.part as usize) {
                 // The sleeve as it was made: what lies on it, and what it has turned into, are its marks.
                 for (sum, c) in colors[i].iter_mut().zip(s.rgb) { *sum += f32::from(c); }
-                if counts[i] == 0. { stuffs[i] = s.stuff; }
+                of[i].push(s.stuff);
                 counts[i] += 1.;
                 if i == 1 { radius = radius.max(s.at.0.hypot(s.at.1)); }
                 if i < 2 { long[i] = long[i].max(s.at.2); }
@@ -379,7 +379,7 @@ impl Sleeve {
             let [r, g, b] = colors[i].map(|c| (c / (235. * counts[i])).min(1.));
             [r, g, b, gloss[i]]
         });
-        Some(Self { parts, colors, stuffs, radius: radius.clamp(0.058, 0.125), long, marks: Marks::of(body, zone), bracer: None })
+        Some(Self { parts, colors, stuffs: of.map(|s| most(&s)), radius: radius.clamp(0.058, 0.125), long, marks: Marks::of(body, zone), bracer: None })
     }
 
     /// The plate over the forearm, as its wearer has it now.

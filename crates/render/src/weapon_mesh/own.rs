@@ -33,6 +33,10 @@ const KEPT: usize = 48;
 /// How a stuff lies and how it shines go to the shader as one number, for a face is all of one stuff.
 pub(super) fn lying(lies: f32, gloss: f32) -> f32 { lies * 2. + gloss.clamp(0., 1.) }
 pub(super) fn told(v: f32) -> (f32, f32) { let lies = (v * 0.5).floor(); (lies, v - lies * 2.) }
+/// What most of these grains are.
+pub(super) fn most(of: &[Stuff]) -> Stuff {
+    Stuff::ALL.into_iter().max_by_key(|s| of.iter().filter(|o| *o == s).count()).unwrap_or(Stuff::Cloth)
+}
 /// Says of these places that they are of that stuff.
 pub(super) fn say(mesh: &mut [Vertex], of: Stuff) {
     for v in mesh { v.color[3] = lying(of.lies() as u8 as f32, told(v.color[3]).1); }
@@ -139,10 +143,11 @@ impl Cast {
     }
 }
 
-/// How little a finish is like a grain of a color: how light it is, how warm, and how much it shines.
+/// How little a finish is like a grain of a color: how light it is, how warm, and how much it shines. Its light says least, for the
+/// bright edge of a blade is far lighter than any grain of iron.
 fn unlike(own: [f32; 4], rgb: [f32; 3], of: Stuff) -> f32 {
     let (light, lit) = ((own[0] + own[1] + own[2]).max(0.01), (rgb[0] + rgb[1] + rgb[2]).max(1.));
-    (light - lit / FULL).abs() + (0..3).map(|c| (own[c] / light - rgb[c] / lit).abs()).sum::<f32>() + (own[3] - f32::from(of.row().gloss) / 15.).abs() / 2.
+    (light - lit / FULL).abs() * 0.6 + (0..3).map(|c| (own[c] / light - rgb[c] / lit).abs()).sum::<f32>() + (own[3] - f32::from(of.row().gloss) / 15.).abs()
 }
 
 /// Cuts a face at the middle of its longest edge until none is longer than `span`. Two faces cut the edge they share at the same places.
@@ -238,6 +243,42 @@ mod tests {
             let line = format!("const {}: f32 = {}.0;", format!("{lies:?}").to_uppercase(), lies as u8);
             assert!(shader.contains(&line), "the shader has another number for {lies:?}");
         }
+    }
+
+    #[test]
+    fn whatever_it_does_a_weapon_keeps_what_it_is_made_of() {
+        let mut some = 0;
+        for &f in Figure::ALL {
+            for body in [gear::hand(f, None, &Default::default(), 0), Body::whole(f)] {
+                for act in [Act::Idle, Act::Attack, Act::Open, Act::Charge, Act::Reap, Act::Fell, Act::Walk] { for step in [0., 0.3, 0.55, 0.9] {
+                    let (mut parts, mut out) = (vec![], vec![]);
+                    pose(f, act, step, &mut parts);
+                    if super::super::draw_near(&mut out, f, &body, &parts, 0., 0.) == 0 { continue; }
+                    some += 1;
+                    assert!(out.iter().any(|v| told(v.color[3]).0 != Lies::Even as u8 as f32), "{f:?} {act:?} at {step} is of no stuff");
+                } }
+            }
+        }
+        assert!(some > 300, "only {some} were drawn");
+    }
+
+    #[test]
+    fn no_steel_is_woven_and_every_haft_has_fibres() {
+        use super::super::handheld::{BRASS, EDGE, OAK, STEEL};
+        let mut hafts = 0;
+        for &f in Figure::ALL {
+            let body = gear::hand(f, None, &Default::default(), 0);
+            let (mut parts, mut mesh) = (vec![], vec![]);
+            pose(f, Act::Idle, 0., &mut parts);
+            if draw(&mut mesh, f, &body, &parts, 0., 0.) == 0 { continue; }
+            let hafted = matches!(f, Figure::ArmAxe | Figure::ArmSpear | Figure::ArmBill | Figure::ArmPick | Figure::ArmStaff | Figure::ArmFlail);
+            for p in &Cast::new(f, &body, false).places {
+                let finish = mesh[p.face as usize * 3].color;
+                if [STEEL, EDGE, BRASS].contains(&finish) { assert!(!matches!(p.lies, Lies::Threads | Lies::Fibres), "{f:?} has metal that is {:?}", p.lies); }
+                if hafted && finish == OAK { hafts += 1; assert_eq!(p.lies, Lies::Fibres, "{f:?}"); }
+            }
+        }
+        assert!(hafts > 0);
     }
 
     #[test]

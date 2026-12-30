@@ -2,7 +2,7 @@
 //! each arm and none below the elbow, so those two are what the plate near the eye is made of, piece by piece: the upper edge of
 //! the cop lies at the elbow and the lower edge of the band at the wrist.
 
-use super::{CLOSE, Vertex, array, own::say, spot::Ring};
+use super::{CLOSE, Vertex, array, own::{most, say}, spot::Ring};
 use gem_core::ether::Body;
 use gem_core::gear::Gear;
 use gem_matter::looks::shown;
@@ -34,7 +34,7 @@ type Pieces = [Vec<usize>; LONG * WIDE];
 pub(super) struct Bracer { pieces: [Option<Piece>; LONG * WIDE] }
 /// `worn`: how much of it is gone.
 #[derive(Clone, Copy, PartialEq, Debug)]
-struct Piece { finish: Finish, worn: f32 }
+struct Piece { finish: Finish, worn: f32, of: Stuff }
 
 /// Which places of a worn figure's iron each piece stands for, on either arm.
 fn pieces(f: Figure) -> &'static [Option<Pieces>; 2] {
@@ -120,9 +120,9 @@ impl Bracer {
             let gone = about.iter().filter(|(a, b)| self.has(*a, *b)).map(|(a, b)| self.pieces[*a as usize * WIDE + *b as usize].map_or(0., |p| p.worn)).sum::<f32>();
             -(gone * 0.5).min(1.) * CLEAR
         };
-        let first = out.len();
         for row in 0..LONG { for column in 0..WIDE {
             let Some(piece) = self.pieces[row * WIDE + column] else { continue; };
+            let first = out.len();
             let corners = [(row, column), (row, column + 1), (row + 1, column + 1), (row + 1, column)];
             let top = corners.map(|(i, j)| place(i, j, THICK + beaten(i, j)));
             let under = corners.map(|(i, j)| place(i, j, beaten(i, j)));
@@ -139,8 +139,8 @@ impl Bracer {
                 let border = !(0..LONG as isize).contains(&there.0) || !(0..WIDE as isize).contains(&there.1);
                 flat(out, [top[b], top[a], under[a], under[b]], [on[b], on[a], on[a], on[b]], lit(piece.finish, if !border { 1.25 } else if there.0 == r { 0.55 } else { 1.1 }));
             }
+            say(&mut out[first..], piece.of);
         } }
-        say(&mut out[first..], Stuff::Iron);
         // Two straps close it under the arm, for as long as there is a piece at each end to hold them.
         for row in [0, LONG - 1] {
             if !self.has(row as isize, 0) || !self.has(row as isize, WIDE as isize - 1) { continue; }
@@ -182,16 +182,17 @@ impl Bracer {
 /// What is left of some places of a suit, in the color they are seen in.
 fn piece(f: Figure, body: &Body, places: &[usize]) -> Option<Piece> {
     let slots = &plan(f).slots;
-    let (mut sum, mut held) = ([0.; 4], 0.);
+    let (mut sum, mut held, mut of) = ([0.; 4], 0., vec![]);
     for &i in places {
         let g = body.skin.get(i)?;
         if !g.held { continue; }
         let (rgb, gloss) = shown(g.stuff, g.rgb, &body.state(i), slots[i].at, i);
         for (to, by) in sum.iter_mut().zip([f32::from(rgb[0]) / FULL, f32::from(rgb[1]) / FULL, f32::from(rgb[2]) / FULL, f32::from(gloss) / 15.]) { *to += by; }
         held += 1.;
+        of.push(g.stuff);
     }
     let share = held / places.len().max(1) as f32;
-    (share >= HOLDS).then(|| Piece { finish: sum.map(|v| v / held), worn: 1. - share })
+    (share >= HOLDS).then(|| Piece { finish: sum.map(|v| v / held), worn: 1. - share, of: most(&of) })
 }
 
 /// The arm at a place between two of its rings.
