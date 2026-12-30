@@ -147,7 +147,8 @@
   "proof": "gem_matter zero holds without the row of glove.bin; pictures of the hand before and after, empty and with each weapon.",
   "risk": "The fingers have to close on every shaft as they do now.",
   "value": 3,
-  "status": "open"
+  "status": "taken",
+  "owner": "plane-sky"
  },
  {
   "id": "open-10",
