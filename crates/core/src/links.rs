@@ -986,8 +986,11 @@ impl World {
     pub(crate) fn first_here(&mut self) -> bool {
         let Some(k) = self.sim.links.firsts.iter().position(|f| f.0 == self.floor.place) else { return false };
         let here = self.odds.here.take();
+        // It was drawn when the floor woke. What has been given since is given.
+        let (gift, bare) = (self.odds.gift, self.odds.known.as_ref().map(|k| k.bare));
         self.odds = self.sim.links.firsts.remove(k).1;
-        self.odds.here = here;
+        (self.odds.here, self.odds.gift) = (here, gift);
+        if let (Some(k), Some(bare)) = (&mut self.odds.known, bare) { k.bare = bare; }
         (self.player.ill, self.player.mends) = (0., 0.);
         true
     }
@@ -1599,7 +1602,7 @@ mod tests {
             assert!(!b.warning && b.beat == 0, "the fight waits for somebody to arrive");
 
             let (x, y) = (b.x, b.y);
-            w.crown_blasted(x - 1., y);
+            w.crown_blasted(x - 1., y, crate::tuning::BOMB_RADIUS);
             assert!(w.events.iter().any(|e| e.kind == crate::Ev::Hit), "remote physical damage reaches the Crown");
             let at = w.mobs.iter().position(|m| m.kind == MobKind::Crown).unwrap();
             let mut m = w.mobs.remove(at);

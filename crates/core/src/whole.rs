@@ -140,6 +140,15 @@ fn world_before_gathers() -> u64 {
     static SHAPE: OnceLock<u64> = OnceLock::new();
     *SHAPE.get_or_init(|| shape_now(Shape::ungathered::<World>()))
 }
+fn before_gifts<T: Pack>() -> u64 { shape_now(Shape::ungifted::<T>()) }
+fn world_before_gifts() -> u64 {
+    static SHAPE: OnceLock<u64> = OnceLock::new();
+    *SHAPE.get_or_init(before_gifts::<World>)
+}
+fn place_before_gifts() -> u64 {
+    static SHAPE: OnceLock<u64> = OnceLock::new();
+    *SHAPE.get_or_init(before_gifts::<Lifted>)
+}
 fn before_clump<T: Pack>() -> u64 { shape_now(Shape::unclumped::<T>()) }
 fn world_before_clump() -> u64 {
     static SHAPE: OnceLock<u64> = OnceLock::new();
@@ -198,7 +207,8 @@ impl World {
         let no_rejoin = placed || figure_shape_matches(of, &[place_before_wrought(), place_before_mob_rejoin()]);
         let dustless = no_rejoin || of == format!("{:016x}", place_before_dust());
         let no_clump = dustless || of == format!("{:016x}", place_before_clump());
-        if !no_clump && of != format!("{:016x}", shape_asleep()) { return None; }
+        let no_gifts = no_clump || of == format!("{:016x}", place_before_gifts());
+        if !no_gifts && of != format!("{:016x}", shape_asleep()) { return None; }
         let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
         let mut i = In::new(&packed);
         i.before_ranged_arms = legacy;
@@ -208,6 +218,7 @@ impl World {
         i.before_mob_rejoin = no_rejoin;
         i.before_dust = dustless;
         i.before_clump = no_clump;
+        i.before_gifts = no_gifts;
         let mut l = Lifted::get(&mut i).filter(|_| i.left.is_empty() && !i.other)?;
         if placed { crate::scrawl::reads_places(&mut l.floor); }
         self.place_sane(l).filter(|l| l.floor.place == id)
@@ -264,9 +275,10 @@ impl World {
         let dustless = no_rejoin || of == format!("{:016x}", world_before_dust());
         let no_gathers = dustless || of == format!("{:016x}", world_before_gathers());
         let no_clump = no_gathers || of == format!("{:016x}", world_before_clump());
-        if !no_clump && of != format!("{:016x}", shape()) { return World::resume_floor(start, above); }
+        let no_gifts = no_clump || of == format!("{:016x}", world_before_gifts());
+        if !no_gifts && of != format!("{:016x}", shape()) { return World::resume_floor(start, above); }
         let packed = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?;
-        let (w, other) = World::save_unpack_version(&packed, old, no_motion, legacy, unlinked, no_drive, placed, no_rejoin, dustless, no_gathers, no_clump);
+        let (w, other) = World::save_unpack_version(&packed, old, no_motion, legacy, unlinked, no_drive, placed, no_rejoin, dustless, no_gathers, no_clump, no_gifts);
         // The world has the shape of ours, but somebody's figure is drawn otherwise since.
         if other { return World::resume_floor(start, above); }
         let mut w = w?;
@@ -288,8 +300,8 @@ impl World {
         Some(w)
     }
     /// The world out of `save_pack`, and whether it holds a body of a blueprint that this build does not have.
-    pub fn save_unpack(packed: &[u8]) -> (Option<World>, bool) { Self::save_unpack_version(packed, false, false, false, false, false, false, false, false, false, false) }
-    fn save_unpack_version(packed: &[u8], old: bool, no_motion: bool, legacy: bool, unlinked: bool, no_drive: bool, placed: bool, no_rejoin: bool, dustless: bool, no_gathers: bool, no_clump: bool) -> (Option<World>, bool) {
+    pub fn save_unpack(packed: &[u8]) -> (Option<World>, bool) { Self::save_unpack_version(packed, false, false, false, false, false, false, false, false, false, false, false) }
+    fn save_unpack_version(packed: &[u8], old: bool, no_motion: bool, legacy: bool, unlinked: bool, no_drive: bool, placed: bool, no_rejoin: bool, dustless: bool, no_gathers: bool, no_clump: bool, no_gifts: bool) -> (Option<World>, bool) {
         let mut i = In::new(packed);
         i.before_item_use = old;
         i.before_traversal = no_motion;
@@ -301,6 +313,7 @@ impl World {
         i.before_dust = dustless;
         i.before_gathers = no_gathers;
         i.before_clump = no_clump;
+        i.before_gifts = no_gifts;
         let w = World::get(&mut i).and_then(|mut w| {
             if legacy {
                 let old = crate::data::Item::Bomb as usize + 1;
@@ -337,6 +350,7 @@ impl World {
         let on = |x: f32, y: f32| x >= 0. && y >= 0. && x < w as f32 && y < h as f32;
         let tile = |x: i32, y: i32| (0..w).contains(&x) && (0..h).contains(&y);
         let (rooms, things) = (f.rooms.len(), f.things.len());
+        yes((0. ..=crate::tuning::uniques::VOID_WAITS).contains(&p.starved) && self.odds.gift.deep <= crate::tuning::FLOORS)?;
         yes(p.arms_sane(n, things) && p.craft.sane() && p.wield_sane() && p.loadout_sane())?;
         yes(s.flying_shafts.iter().all(|shaft| {
             (shaft.seat as usize) < crate::party::PARTY_MAX && shaft.shot.sane()
@@ -696,6 +710,18 @@ mod version_tests {
         let k = marks.iter().position(|m| m.1 == lost).unwrap();
         let lying: Vec<crate::lost::Lost> = Pack::get(&mut In::new(&out.0[marks[k].0..marks[k + 1].0])).unwrap();
         puts_rows(out, lost, lying.iter().map(|l| Row::of(l, 0)).collect());
+        without_gifts(out);
+    }
+    /// Without what a run holds one of, how long it has been since, and how hungry a blade is.
+    fn without_gifts(out: &mut Out) {
+        while let Some(k) = out.1.as_ref().unwrap().iter().position(|m| ["Player.starved", "Known.bare", "Odds.gift"].contains(&m.1)) {
+            let marks = out.1.as_mut().unwrap();
+            let end = marks[k + 1..].iter().find(|m| !m.1.starts_with("Gift.")).unwrap().0;
+            let gone = marks[k].0..end;
+            for (at, _) in &mut marks[k + 1..] { *at = std::cmp::max(*at, end) - gone.len(); }
+            marks.remove(k);
+            out.0.drain(gone);
+        }
     }
     /// One of a list as the old writer put it.
     struct Row(Vec<u8>);
@@ -847,6 +873,28 @@ mod version_tests {
         for m in &mut w.mobs { m.clump = None; }
         unseen(&mut w);
         assert_eq!(w.save_differs(&old), None);
+    }
+
+    #[test]
+    fn a_save_from_before_a_run_held_one_of_a_kind_opens_at_the_same_step() {
+        let mut w = World::above(7, Delver::Vagrant);
+        w.set_stays(true);
+        w.go_under(0);
+        w.player.lives -= 1;
+        // What the old one does not know of is as it is in a run that has none.
+        w.odds.gift = Default::default();
+        if let Some(k) = &mut w.odds.known { k.bare = 0; }
+        w.write_checkpoint();
+        let sleeping = &w.asleep.0[0];
+        let old = |put: &dyn Fn(&mut Out)| { let mut out = Out(vec![], Some(vec![])); put(&mut out); without_gifts(&mut out); crate::writing::letters(&miniz_oxide::deflate::compress_to_vec(&out.0, 3)) };
+        let asleep = format!("{}:{:016x}:{}", sleeping.floor.place.0, place_before_gifts(), old(&|o| sleeping.put(o)));
+        let (packed, of) = (old(&|o| w.put(o)), format!("{:016x}", world_before_gifts()));
+        assert!(of != format!("{:016x}", shape()) && place_before_gifts() != shape_asleep());
+        let start = w.checkpoint_now();
+        let seal = sum(&[&of, &packed, &asleep, &start]);
+        let back = World::resume(&format!("gem3 {of} {seal:016x} {packed} {asleep} {start}")).expect("the older exact save");
+        assert_eq!(w.save_differs(&back), None);
+        assert_eq!(back.asleep.0.len(), w.asleep.0.len(), "and the floors that sleep");
     }
 
     #[test]

@@ -153,7 +153,7 @@ impl World {
             let made = if own { p.loot.get(w) } else { Some(self.stock_make(w)) };
             let title = made.map_or_else(|| t.name.to_string(), |m| m.name(w));
             let name = if own { title } else { format!("{title}  {}g", t.price) };
-            rows.push((40 + w as u8, "Arms", name, made.map_or_else(|| t.blurb.into(), |m| format!("{} · T{} Q{}\n{}", t.name, m.tier(), m.quality(), m.details(w))), own || shop && p.gems >= t.price));
+            rows.push((40 + w as u8, "Arms", name, made.map_or_else(|| t.blurb.into(), |m| format!("{} · {} Q{}\n{}", t.name, m.grade().short(), m.quality(), m.details(w))), own || shop && p.gems >= t.price));
         }
         for (k, (name, _)) in SUITS.iter().enumerate() { rows.push((60 + k as u8, "Armour", name.to_string(), "Two gems at the counter. Lay down any plates first.".into(), shop && p.gems >= 2 && p.gear.plates.is_none())); }
         self.fitting_choices(&mut rows, shop);

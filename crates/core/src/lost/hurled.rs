@@ -60,7 +60,7 @@ pub(crate) fn leaves(piece: &Piece, way: V) -> (V, V) {
 }
 
 /// What it strikes with, going that way: the end that leads, the side that is thin, or the flat and the butt of it.
-fn leads(l: &Lost, piece: &Piece, way: V) -> Force {
+fn leads(l: &Lost, piece: &Piece, way: V, runs: bool) -> Force {
     let (p, mut idle) = (plan(l.figure), vec![]);
     pose(l.figure, Act::Idle, 0., &mut idle);
     let (Some(now), Some(was)) = (l.parts.first(), idle.first()) else { return Force::BLUNT };
@@ -69,7 +69,8 @@ fn leads(l: &Lost, piece: &Piece, way: V) -> Force {
     // What sits on a haft has its edge on one side only. A blade has two.
     let side = if piece.hafted() { flat.larger(0.) } else { flat.abs() };
     let (tip, side) = (long.larger(0.).raised(2), side.raised(2));
-    let stuff = |i: usize| l.body.skin.get(i).filter(|s| s.held).map(|s| s.stuff);
+    // A head of ice is lighter than its haft and is the head all the same: what runs is asked for its shape, as it is in the hand.
+    let stuff = |i: usize| l.body.skin.get(i).filter(|s| s.held).map(|s| if runs { p.slots[i].stuff } else { s.stuff });
     let (end, swung) = (force(p, stuff, true).unwrap_or(Force::BLUNT), force(p, stuff, false).unwrap_or(Force::BLUNT));
     let (edge, point) = (end.edge * tip + swung.edge * side, end.point * tip + swung.point * side);
     Force { edge, point, blunt: (1. - edge - point).larger(0.), weight: end.weight }
@@ -148,11 +149,13 @@ impl World {
         let mut wear = l.wear.take();
         // A gun that is not fired is a club, whatever its barrel looks like. See `wields`.
         let club = wear.as_ref().and_then(|w| w.arm).is_some_and(|(w, _)| w.info().balls > 0);
-        let piece = Piece::of(l.figure, l.body.clone()).filter(|p| p.edged() && !club);
+        // Ice has an edge too, and what a blade of something that runs is let into is iron.
+        let runs = wear.as_ref().and_then(|w| w.made).is_some_and(crate::uniques::fills_itself);
+        let piece = Piece::of(l.figure, l.body.clone()).filter(|p| (p.edged() || runs) && !club);
         if let Some(w) = wear.as_deref_mut() { self.lends(w); }
         let bites = self.bites();
         let hammer = self.player.gear.bound.hone(self.player.weapon).is_some_and(|h| h.blunt);
-        let force = piece.map_or(Force { weight: mass / BLADE, ..Force::BLUNT }, |p| leads(l, &p, dir)).dulled(if hammer { 0. } else { bites });
+        let force = piece.map_or(Force { weight: mass / BLADE, ..Force::BLUNT }, |p| leads(l, &p, dir, runs)).dulled(if hammer { 0. } else { bites });
         let much = mass * v.dot(v) / HARMS;
         let share = force.edge + force.point + force.blunt * lerp(CLUBS.0, CLUBS.1, (force.weight / HEAD).smaller(1.));
         let harm = ((much * share).round() as i32).clamp(1, MOST);
@@ -176,6 +179,7 @@ impl World {
     /// The work on a loose weapon stands in for that on the one in hand while somebody asks after it. The same once more puts both back.
     fn lends(&mut self, wear: &mut Wear) {
         let k = self.player.weapon as usize;
+        self.player.loot.lends(self.player.weapon, &mut wear.made);
         let g = &mut self.player.gear;
         std::mem::swap(&mut g.dull[k], &mut wear.dull);
         std::mem::swap(&mut g.blades[k], &mut wear.blade);

@@ -593,7 +593,7 @@ impl World {
         }
         if let Some(m) = l.find() {
             let w = m.weapon();
-            let name = format!("{} · Tier {} · Q{}", m.name(w), m.tier(), m.quality());
+            let name = format!("{} · {} · Q{}", m.name(w), m.grade().word(), m.quality());
             if let Some((text, ok)) = self.lift_words(l, &name) {
                 return Some((d, look, l.id, Prompt { text, x: l.at.0, y: l.at.1, ok }));
             }
@@ -821,6 +821,8 @@ pub fn in_hand(g: &Gear, rev: u32) -> Option<(Figure, Body)> {
 fn arm_body(f: Figure, blade: Blade, made: Option<crate::make::Make>) -> Body {
     let p = plan(f);
     let mut b = Body::of(f, true, 0);
+    // What has no edge at all is let into a spine of iron, or there would be nothing to hold.
+    let edged = made.is_none_or(|m| m.material().row().edge > Stuff::Cloth.row().edge);
     for (i, slot) in p.slots.iter().enumerate() {
         if blade.broke != crate::snaps::Broke::No && !length(f).keeps(blade.broke, i) {
             b.drop(slot, i);
@@ -828,7 +830,7 @@ fn arm_body(f: Figure, blade: Blade, made: Option<crate::make::Make>) -> Body {
         }
         let s = &mut b.skin[i];
         if let Some(m) = made.filter(|_| s.stuff != Stuff::Cloth) {
-            if s.stuff == Stuff::Iron || i % 3 == 0 { s.stuff = m.material(); }
+            if s.stuff == Stuff::Iron && edged || i % 3 == 0 { s.stuff = m.material(); }
             let c = if m.enchant() != 0 && i % 9 == 0 { m.inlay() } else { m.colour() };
             s.rgb = [0,1,2].map(|j| ((s.rgb[j] as u16 + c[j] as u16 * 2) / 3) as u8);
         }

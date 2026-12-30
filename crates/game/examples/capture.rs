@@ -294,6 +294,7 @@ fn ready_shield(world: &mut gem_core::World, left: bool) {
 ///     limb Hands|Legs|Skin|Blood STUFF HOW (0 to 1) [HEAT (to 200) [SECONDS BRITTLE]]
 ///     edge Bone|Stone|Gem|Oil|Bile|.. (bound to the blade in hand, or what it is wet with) | store Bone N (to bind) | power Set|Draw|Mend (worked; wait a moment after)
 ///     walk X Y S (on foot, that way over the floor, for S seconds) | run X Y S (the same at a run) | crumbs X Y (what lies at the foot of the wall there, untouched, is real)
+///     unique Leech|Rod|Pick|Lodger|Glass FULL (in the right hand, so full from 0 to 1)
 ///     quality N (0: it chooses for itself; 1 the finest .. 3 the coarsest step)
 ///     sharp N (0: it chooses for itself; 1 every pixel of the picture, 2 half as many each way, 3 a third, 4 as coarse as the art)
 ///     gas Damp X Y MUCH [EACH] (tilefuls let out into the air, so much to a tile)
@@ -521,6 +522,11 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "roll" if w.len() > 2 => {
                 let p = &mut world.player;
                 p.loot.put(p.weapon, gem_core::make::Make::roll(w[1].parse().expect("seed"), w[2].parse().expect("depth"), p.weapon));
+            }
+            "unique" => {
+                let one = gem_core::uniques::Unique::ALL.into_iter().find(|u| format!("{u:?}") == w[1]).unwrap_or_else(|| panic!("nothing unique is called {}", w[1]));
+                world.lab_unique(one, n(2));
+                secs = 0.8;
             }
             "wield" | "wield-left" => {
                 let a = weapon(1);

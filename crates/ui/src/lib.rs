@@ -19,6 +19,7 @@ mod hud;
 mod ground_pack;
 mod locker;
 mod village;
+mod worlds;
 mod road_orders;
 mod barter;
 pub mod market;
@@ -213,10 +214,15 @@ pub struct Ctx<'a> {
     pub tools: bool,
 }
 
+/// By their places in the list: go to one, found another, or take one away for good.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorldDo { Open(usize), New, Delete(usize) }
 /// What the player asked for.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
-    Start { delver: Delver, seed: Option<u32> }, Resume, Pause(bool), Quit, Exit,
+    Start { delver: Delver, seed: Option<u32> }, Resume, Pause(bool), Quit, /// To the title, with the run kept as it stands.
+    Leave, /// Of the page of the worlds.
+    World(WorldDo), Exit,
     /// At a forge, an anvil or lit coals: one of the things `World::bench` lists.
     Work(gem_core::craft::Work),
     Bench(u8), Practice,

@@ -17,6 +17,7 @@ pub fn records(was: &Records, ours: &Records, theirs: &Records) -> Records {
     let sum = |f: fn(&Records) -> u32| f(theirs).saturating_add(f(ours).saturating_sub(f(was)));
     let (a, b) = (&ours.learnt, &theirs.learnt);
     let mut odd = if ours.odd.dry <= theirs.odd.dry { ours.odd.clone() } else { theirs.odd.clone() };
+    odd.bare = ours.odd.bare.smaller(theirs.odd.bare);
     odd.met = both(&ours.odd.met, &theirs.odd.met);
     Records {
         runs: sum(|r| r.runs), escapes: sum(|r| r.escapes), gems_ever: sum(|r| r.gems_ever), best_haul: ours.best_haul.larger(theirs.best_haul), deepest: ours.deepest.larger(theirs.deepest),

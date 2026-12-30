@@ -17,7 +17,7 @@ use crate::*;
 use gem_core::Phase;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Screen { Title, Choose, Deeds, Handbook, Records, Options, Hud, Pause, Satchel, Forge, Armory, Naming, Chart, Abandon, Floor, Cross, End, Which, Today, Guests, Friends, Address, Locker, Village, RoadOrders, Projects, Channel, Barter, Market }
+pub enum Screen { Title, Choose, Deeds, Handbook, Records, Options, Hud, Pause, Satchel, Forge, Armory, Naming, Chart, Abandon, Floor, Cross, End, Which, Today, Guests, Friends, Address, Locker, Village, RoadOrders, Projects, Channel, Barter, Market, Worlds }
 
 pub struct Ui {
     pub(crate) ground: crate::ground_pack::GroundPack,
@@ -48,7 +48,10 @@ pub struct Ui {
     /// Which binding is waiting for a key; and a line about the last one bound.
     pub(crate) listen: Option<usize>, pub(crate) swapped: String,
     /// Where the run that is kept stands, for whoever thinks of going on with it.
-    pub kept: String,
+    pub kept: String, /// The worlds there are, the one gone on with first: a name, and where its run stands.
+    pub worlds: Vec<(String, String)>, /// Whether what is played can be left and come back to.
+    pub keeps: bool, /// Which of them would be deleted, once a button has been pressed that asks twice.
+    pub(crate) doomed: usize,
     /// A run has been begun or gone on with, and the game will do it when this picture has been seen: what was pressed says so, and
     /// nothing else can be pressed.
     pub taken: bool,
@@ -86,7 +89,7 @@ impl Ui {
             chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(), raised: None, throw_force: 0, ready: None,
             selected: 0, choices: Default::default(), forge: Default::default(), power: Default::default(),
             project_mark: None,
-            listen: None, swapped: String::new(), kept: String::new(), taken: false, before: Records::default(), two: None, later: false, today: Default::default(), boards: false, guests: vec![], friends: Default::default(), channel: Default::default(), pad: Default::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., drawn: (0, 0), #[cfg(any(test, feature = "diagnostics"))] log: Default::default(),
+            listen: None, swapped: String::new(), kept: String::new(), worlds: vec![], keeps: false, doomed: 0, taken: false, before: Records::default(), two: None, later: false, today: Default::default(), boards: false, guests: vec![], friends: Default::default(), channel: Default::default(), pad: Default::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., drawn: (0, 0), #[cfg(any(test, feature = "diagnostics"))] log: Default::default(),
         }
     }
     /// The interface's texture: width, height, RGBA. Texel (0,0) is solid white. Sample with nearest; alpha is straight.
@@ -226,6 +229,7 @@ impl Ui {
             Screen::Channel => self.channel_page(ctx, &mut pen, &mut acts),
             Screen::Title => self.title(ctx, &mut pen, &mut acts),
             Screen::Choose => self.choose(ctx, &mut pen, &mut acts),
+            Screen::Worlds => self.worlds_page(ctx, &mut pen, &mut acts),
             Screen::Deeds => self.deeds(ctx, &mut pen),
             Screen::Handbook => self.handbook(ctx, &mut pen, &mut acts),
             Screen::Records => self.records(ctx, &mut pen, &mut acts),
@@ -264,7 +268,7 @@ impl Ui {
         out.screen = match self.top() {
             Screen::Channel if out.plane.as_ref().is_some_and(|p| p.departure.is_some()) => crate::Screen::Play,
             Screen::Channel => crate::Screen::Channel,
-            Screen::Title | Screen::Which => crate::Screen::Title, Screen::Choose | Screen::Today | Screen::Guests | Screen::Friends | Screen::Address => crate::Screen::Choose, Screen::Deeds | Screen::Handbook => crate::Screen::Deeds, Screen::Records => crate::Screen::Records, Screen::Options => crate::Screen::Options,
+            Screen::Title | Screen::Which => crate::Screen::Title, Screen::Choose | Screen::Worlds | Screen::Today | Screen::Guests | Screen::Friends | Screen::Address => crate::Screen::Choose, Screen::Deeds | Screen::Handbook => crate::Screen::Deeds, Screen::Records => crate::Screen::Records, Screen::Options => crate::Screen::Options,
             Screen::Hud => crate::Screen::Play, Screen::Satchel | Screen::Naming | Screen::Armory | Screen::Forge | Screen::Locker | Screen::Barter | Screen::Market => crate::Screen::Satchel, Screen::Chart => crate::Screen::Map, Screen::Pause | Screen::Abandon | Screen::Village | Screen::RoadOrders | Screen::Projects => crate::Screen::Pause,
             Screen::Floor => crate::Screen::Floor, Screen::Cross => crate::Screen::Crossroads,
             Screen::End => if ctx.world.is_some_and(|w| w.phase == Phase::Won) { crate::Screen::Won } else { crate::Screen::Lost },

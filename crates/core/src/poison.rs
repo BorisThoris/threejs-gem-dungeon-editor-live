@@ -198,7 +198,7 @@ impl World {
     }
     /// So much poison gets into the player. The one place where that is said: what it does to them hangs on it.
     pub(crate) fn poison_me(&mut self, much: f32, by: &'static str) {
-        if self.under_courtyard_ward() { return; }
+        if self.spared() { return; }
         let (x, y, was) = (self.player.x, self.player.y, self.player.ill);
         self.player.ill = (was + much).smaller(MOST);
         if was <= 0. { self.came(Stuff::Venom, Stuff::Flesh, x, y); }

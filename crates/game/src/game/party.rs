@@ -46,7 +46,8 @@ impl Game {
         self.ui.friends.note.clear();
     }
     pub fn opens_courtyard(&mut self, mut who: Me, line: Box<dyn Line>, policy: Opens) -> bool {
-        if self.party.is_some() || !self.world.as_ref().is_some_and(World::at_courtyard_socket) { return false; }
+        // What the tools have changed is no run, and is not to be written down as one.
+        if self.party.is_some() || self.tools.run || !self.world.as_ref().is_some_and(World::at_courtyard_socket) { return false; }
         self.leave();
         let Some(world) = self.world.take() else { return false; };
         who.delver = world.delver;
@@ -58,6 +59,8 @@ impl Game {
     }
 
     pub fn crosses(&mut self, mut who: Me, line: Box<dyn Line>, host: Peer, knock: bool, host_label: String) {
+        // Whoever comes back is to find the run, and not what the tools have made of it.
+        if self.tools.run { self.again(); }
         self.leave();
         self.crossing_home = self.world.take().map(|world| LeftCourtyard {
             world, view: self.view, paused: self.paused, over: self.over, day: self.day, dives: self.dives, taken: self.taken,
@@ -105,11 +108,11 @@ impl Game {
     pub(super) fn write_courtyard(&mut self) {
         let Some(world) = self.world.as_ref().and_then(World::courtyard_owner_copy) else { return };
         let text = world.save_exact();
-        if text.is_empty() || !self.store.put("run", &text) { return; }
+        if text.is_empty() || !self.store.put(&self.worlds.run(), &text) { return; }
         self.saved = text;
         self.below = false;
         self.home = world.home;
-        self.store.put("above", &self.home.to_text());
+        self.store.put(&self.worlds.above(), &self.home.to_text());
     }
 
     /// A run of one's own is written down and waits.
@@ -346,6 +349,36 @@ mod tests {
         assert!(all.iter().all(|s| s.g.world.as_ref().is_some_and(|w| w.seats() == 2)), "both are down");
         if bots { for s in &mut all { s.g.bot = Some(Bot::new(true)); } }
         (all, now)
+    }
+
+    /// Neither whoever comes in by the crystal nor whoever leaves by it has to do with what the tools have made of a run.
+    #[test]
+    fn what_the_tools_have_changed_stays_out_of_every_party() {
+        struct Nobody;
+        impl Line for Nobody { fn send(&mut self, _: Peer, _: &[u8]) {} fn hear(&mut self, _: &mut Vec<u8>) -> Option<Peer> { None } }
+        let me = || Me { name: "Ann".into(), delver: Delver::default(), key: 5, rules: 7, dice: 9 };
+        let changed = || {
+            let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
+            g.hub = true;
+            g.start(Delver::default(), Some(7));
+            g.world.as_mut().unwrap().lab_stand(58.5, 53.5);
+            let look = |g: &mut Game| g.frame(0., &Hands { input: Input::default(), look: (0., 0.), press: Press::default(), device: Device::Keyboard, ui: (640., 360.), to_ui: &|_, _, _| (0., 0.), key_name: &|_| String::new() });
+            look(&mut g);
+            assert!(g.world.as_ref().unwrap().at_courtyard_socket());
+            assert!(g.tool(gem_ui::Tool::Panel));
+            look(&mut g);
+            assert!(g.tool(gem_ui::Tool::Hold));
+            look(&mut g);
+            assert!(g.lab && g.tools.run && g.world.as_ref().unwrap().at_courtyard_socket());
+            g.world.as_mut().unwrap().player.max_lives = 77;
+            g
+        };
+        let mut g = changed();
+        assert!(!g.opens_courtyard(me(), Box::new(Nobody), Opens::Always) && g.party.is_none() && g.lab);
+        let mut g = changed();
+        g.crosses(me(), Box::new(Nobody), Peer::default(), false, String::new());
+        g.part();
+        assert!(!g.lab && !g.tools.run && g.world.as_ref().unwrap().player.max_lives < 77, "home again, to the run as it was");
     }
 
     /// Whatever can be pressed is in one step of the rules when it is tapped, however long the picture is that it was tapped in; and

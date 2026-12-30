@@ -306,7 +306,7 @@ impl Ui {
                 let width = if y + pen.height(&name, wide) < 29. { wide } else { side };
                 let h = pen.height(&name, width);
                 if y + h < (ctx.h * 0.33).min(111.) {
-                    pen.para(r(x, y, width, h), Al::Left, &name, if m.awake(p) { TEAL } else { GOLD }, On::Strip);
+                    pen.para(r(x, y, width, h), Al::Left, &name, if m.awake(p) { TEAL } else { crate::armory::grade(m).0 }, On::Strip);
                     y += h + 3.;
                 }
             }

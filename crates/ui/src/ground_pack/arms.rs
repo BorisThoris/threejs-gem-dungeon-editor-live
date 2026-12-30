@@ -111,7 +111,10 @@ pub(super) fn draw(pack: &mut GroundPack, ctx: &Ctx, w: &World, art: &crate::art
                     let base = p.gear.info(weapon).name;
                     let last = base.split_whitespace().last().unwrap_or(base);
                     let words = [&*words, base, last].into_iter().find(|s| pen.width(s) <= name.w - 6.);
-                    if let Some(words) = words { pen.line(name.pad(3., 0.), Al::Left, words, TEXT, On::Shade); }
+                    if let Some(words) = words { pen.line(name.pad(3., 0.), Al::Left, words, shown.map_or(TEXT, |m| crate::armory::grade(m).0), On::Shade); }
+                    if let Some((c, marks)) = shown.map(crate::armory::grade) {
+                        for j in 0..marks { pen.rect(r(name.x + 3. + j as f32 * 5., name.bottom() - 3., 4., 1.), c); }
+                    }
                     if let Some(back) = back {
                         button_at(pen, back.inset(1.), "B", id + 1, Choice::Arm(weapon, LoadSlot::Back), p.loadout_weapon(LoadSlot::Back) == Some(weapon));
                     }

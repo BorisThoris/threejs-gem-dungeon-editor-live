@@ -12,7 +12,8 @@ use gem_core::tape::{Between, Recorder, Start, Tape, follow};
 use gem_core::tuning::DT;
 use gem_core::writing::Writing;
 use gem_core::*;
-use gem_ui::{Action, Ctx, Device, Press, Settings, Ui, UiFrame};
+use gem_ui::{Action, Ctx, Device, Press, Settings, Ui, UiFrame, WorldDo};
+use crate::worlds::{self, Worlds};
 
 /// What the player is doing with their hands this frame. The one-shot parts of `input` need be true for one frame only.
 #[derive(Clone, Copy)]
@@ -57,7 +58,7 @@ pub struct Game {
     pub alpha: f32, pub view: View, /// Plays by itself when set.
     pub bot: Option<Bot>, /// What the others of a party do, from the second seat on. It is done again in every step until it is changed, a press once.
     pub others: Vec<Input>,
-    store: Store, saved: String, pub(crate) time: f32, owed: f32, held: f32, pending: Input, over: bool, /// Something has happened that has to be written down, how much play since that was last done, and that there was no room.
+    store: Store, worlds: Worlds, saved: String, pub(crate) time: f32, owed: f32, held: f32, pending: Input, over: bool, /// Something has happened that has to be written down, how much play since that was last done, and that there was no room.
     /// For so many pictures a menu says that a run was begun before it is. In a browser the floor's first picture may take seconds, and
     /// what was drawn just before that would not be seen. And what is begun then, with how many pictures are left.
     pub signs: u8, begins: Option<(Action, u8)>,
@@ -71,8 +72,8 @@ pub struct Game {
     /// Who listens to those who have words, for the player; and how many lines of theirs are in the records.
     pub ears: Option<gem_talk::Ears>, spoken: usize, yard_voice: crate::yard_voice::YardVoice,
     /// Whether runs are put on tape, and the one that is, or was last.
-    taping: bool, tape: Option<Recorder>, /// The day whose dungeon this is, as long as the run counts.
-    day: Option<u32>, /// The step of drawing that was found for this device, and the patience with it.
+    taping: bool, pub(crate) tape: Option<Recorder>, /// The day whose dungeon this is, as long as the run counts.
+    pub(crate) day: Option<u32>, /// The step of drawing that was found for this device, and the patience with it.
     step: Option<(u32, usize, f32)>, /// Whether the run that is saved goes on below ground.
     below: bool,
     primary_down: bool,
@@ -83,6 +84,9 @@ pub struct Game {
     /// The run set aside for a visit to the practice yard.
     pub(crate) waiting: Option<Box<Game>>,
 }
+
+/// How the run that is saved is told of at the title.
+pub(crate) fn kept_as(w: &World) -> String { format!("{}, {} {}", w.place().0, w.player.lives, if w.player.lives == 1 { "life" } else { "lives" }) }
 
 impl Game {
     pub fn new(atlas: &gem_art::Atlas, store: Store) -> Game { Self::from_ui(Ui::new(atlas), store) }
@@ -99,30 +103,8 @@ impl Game {
             ui.say(&moved.into_iter().map(|m| m.says()).collect::<Vec<_>>().join(" "));
             store.put("settings", &settings_text(&settings));
         }
-        let saved = store.get("run");
-        let kept = World::resume(&saved);
-        if let Some(w) = &kept { ui.kept = format!("{}, {} {}", w.place().0, w.player.lives, if w.player.lives == 1 { "life" } else { "lives" }); }
-        let mut home = home::Home::from_text(&store.get("above"));
-        // A crash between writing the debit and the village record must not lose the signs.
-        if !home.road && kept.as_ref().is_some_and(|w| w.home.road) {
-            home.road = true;
-            if !store.put("above", &home.to_text()) { ui.say("The signs are still saved only with this run."); }
-        }
-        if let Some(w) = &kept {
-            let recent = home.hoist.newer(w.home.hoist);
-            if recent != home.hoist {
-                home.hoist = recent;
-                if !store.put("above", &home.to_text()) { ui.say("The hoist receipt is saved with this run."); }
-            }
-        }
-        let below = kept.as_ref().is_some_and(|w| !w.is_above());
-        // What cannot be read is put aside, the last one only, for whoever may find out why. If it cannot be, it stays where it is
-        // until there is another run.
-        if kept.is_none() && !saved.is_empty() {
-            if store.put("run-refused", &saved) { store.put("run", ""); }
-            ui.say("The run you left could not be read. You will have to begin another.");
-        }
-        let saved = if kept.is_some() { saved } else { String::new() };
+        let mut worlds = Worlds::read(&store);
+        let (saved, home, below) = taken_up(&store, &mut worlds, &mut ui);
         let step = found_from(&store.get("step"));
         Game {
             #[cfg(feature = "diagnostics")] evidence: Default::default(),
@@ -131,7 +113,7 @@ impl Game {
             plane: None, world: None, ui, out: UiFrame::default(), settings, records: Records::from_text(&store.get("records")), paused: false, events: vec![], far: vec![], asks: vec![], alpha: 1., view: View::default(), bot: None,
             #[cfg(not(target_arch = "wasm32"))]
             trace: None,
-            home, store, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, writes: None, exact: false, hub: false, breaks: false, signs: 0, begins: None, dives: 0, taken: 0, lab: false, tools: Tools::default(),
+            home, store, worlds, saved, time: 0., owed: 0., held: 0., pending: Input::default(), over: false, due: false, since: 0., no_room: false, writes: None, exact: false, hub: false, breaks: false, signs: 0, begins: None, dives: 0, taken: 0, lab: false, tools: Tools::default(),
             waiting: None, taping: false, tape: None, day: None, ears: None, spoken: 0, yard_voice: Default::default(), step, below, primary_down: false, item_press: false, opening_pack: false, others: vec![],
         }
     }
@@ -242,7 +224,7 @@ impl Game {
     pub(crate) fn keep_scene(&self, slot: usize, text: &str) { self.store.put(&format!("lab{}", slot + 1), text); }
     pub(crate) fn kept_scene(&self, slot: usize) -> String { self.store.get(&format!("lab{}", slot + 1)) }
     /// Whether what is played is no run of one's own that could be gone on with: the lab, and what several play.
-    fn untraced(&self) -> bool {
+    pub(crate) fn untraced(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         if self.party.is_some() { return true; }
         self.lab
@@ -258,11 +240,12 @@ impl Game {
         if !new && !(self.no_room && (now || self.since >= crate::keep::EVERY)) { return; }
         if new { self.saved = w.checkpoint().to_string(); }
         self.since = 0.;
-        let failed = !self.store.put("run", &self.saved);
+        let failed = !self.store.put(&self.worlds.run(), &self.saved);
         if failed && !self.no_room { self.ui.say("Your run could not be written down. It will be tried again. If you leave before that, you come back to what was written last."); }
         self.no_room = failed;
+        self.notes();
     }
-    fn save(&mut self) {
+    pub(crate) fn save(&mut self) {
         if !self.keeps_all() { return self.save_line(true); }
         (self.due, self.since, self.writes) = (false, 0., None);
         if self.untraced() { return; }
@@ -277,14 +260,48 @@ impl Game {
         if now == self.saved && !self.no_room { return; }
         let Some(w) = &self.world else { return };
         self.saved = now;
-        if self.store.put("run", &self.saved) { self.no_room = false; return; }
+        if self.store.put(&self.worlds.run(), &self.saved) { self.no_room = false; return self.notes(); }
         // The start of the floor is a line or two. If there is no room for that either, what was written last stays: it takes back
         // what has happened since, and that is better than no run.
-        let floor = !self.saved.is_empty() && self.store.put("run", &w.checkpoint_now());
+        let floor = !self.saved.is_empty() && self.store.put(&self.worlds.run(), &w.checkpoint_now());
         if !std::mem::replace(&mut self.no_room, true) {
             self.ui.say(if floor { "There is no room to keep all of this run. Leave, and you begin this floor again." } else { "Your run could not be written down. It will be tried again. If you leave before that, you come back to what was written last." });
         }
     }
+    /// The list of worlds says where this one's run stands, once that is written down.
+    fn notes(&mut self) {
+        let now = match &self.world { Some(w) if !self.saved.is_empty() => worlds::note(w), _ => String::new() };
+        if self.worlds.here().note == now { return; }
+        self.worlds.here().note = now;
+        self.worlds.write(&self.store);
+        shows(&self.worlds, &mut self.ui);
+    }
+    /// What is done on the page of the worlds. Only at the title: nobody is taken out of the one they are in.
+    fn worlds_do(&mut self, what: WorldDo) {
+        if self.world.is_some() { return; }
+        self.worlds.here().counted = self.records.counted;
+        match what {
+            WorldDo::Open(i) => self.worlds.choose(i),
+            WorldDo::New => self.worlds.found(&self.store, any_seed()),
+            WorldDo::Delete(i) => if !self.worlds.delete(&self.store, i, any_seed()) { self.ui.say("That world could not be deleted."); },
+        }
+        self.records.counted = self.worlds.here().counted;
+        (self.writes, self.due, self.no_room) = (None, false, false);
+        (self.saved, self.home, self.below) = taken_up(&self.store, &mut self.worlds, &mut self.ui);
+        self.worlds.write(&self.store);
+        self.store.put("records", &self.records.to_text());
+    }
+    /// Back to the title with the run written down as it stands. Where there is no room for it, nobody is sent away from it.
+    fn leaves(&mut self) {
+        if !self.keeps_one() { return; }
+        self.save();
+        if self.no_room || self.saved.is_empty() { self.ui.say("This run could not be written down, so you are still in it."); return; }
+        self.tape();
+        self.ui.kept = self.world.as_ref().map(kept_as).unwrap_or_default();
+        (self.world, self.paused, self.writes) = (None, false, None);
+    }
+    /// Whether what is played can be left and come back to.
+    fn keeps_one(&self) -> bool { self.world.is_some() && self.waiting.is_none() && !self.untraced() }
     /// Writes the run down if it is time: see `keep`.
     fn save_due(&mut self) {
         if !self.keeps_all() { return self.save_line(false); }
@@ -448,6 +465,7 @@ impl Game {
             w: hands.ui.0, h: hands.ui.1, time: self.time, dt, press: Press { inventory: !packing && (hands.press.inventory || fallback_pack), ..hands.press }, device: hands.device, world: self.world.as_ref(), paused: self.paused, view: self.shown_view(), records: &self.records,
             can_resume: !self.saved.is_empty(), version: env!("GEM_VERSION"), key_name: hands.key_name, to_screen: hands.to_ui, can_exit: cfg!(not(target_arch = "wasm32")), panel: panel.as_ref(), tools: self.may_look(), speech,
         };
+        self.ui.keeps = self.keeps_one();
         let was = self.paused;
         let begins = self.begins.take();
         for a in self.ui.frame(&ctx, &mut self.settings, &mut self.out) {
@@ -555,10 +573,13 @@ impl Game {
         if playing && self.bot.is_none() && hands.input.use_ && w.bench_asks().is_some() { self.pending = Input::default(); self.paused = true; return self.ui.open_forge(); }
         // One-shot presses wait for the next step, however many frames that takes.
         self.pending = if fitting { Input { bench: self.pending.bench, aim: Some(view.yaw), pitch: view.pitch, ..Input::default() } } else { pressed(w, view, &self.pending, hands, playing, self.settings.assist) };
-        if self.lab { let mut p = std::mem::take(&mut self.pending); self.hand(&mut p); self.pending = p; }
+        if self.benched() { let mut p = std::mem::take(&mut self.pending); self.hand(&mut p); self.pending = p; }
+        let benched = self.benched();
         let (Some(w), p, view) = (&mut self.world, &mut self.pending, &mut self.view) else { return };
         // A blow that lands holds the world still for a moment.
         let clock = &mut self.tools;
+        // Between floors there is no panel to let go of it with.
+        if self.lab && w.phase == Phase::Descend { clock.still = false; }
         let mut left = dt;
         if fitting {
             (self.held, self.owed, left) = (0., 0., DT);
@@ -590,6 +611,7 @@ impl Game {
             let depth = w.depth;
             if self.lab && self.waiting.is_none() { clock.past.keep(w); }
             w.set_bites(self.settings.wounds);
+            if self.lab { w.lab_unharmed(clock.bench.unharmed()); }
             #[cfg(not(target_arch = "wasm32"))]
             let since = self.trace.as_ref().map(|_| web_time::Instant::now());
             #[cfg(feature = "diagnostics")] { self.evidence.steps += 1; self.evidence.tick += 1; self.evidence.consumed |= p.attack; }
@@ -599,7 +621,7 @@ impl Game {
                 for o in &mut self.others { *o = Input { mx: o.mx, my: o.my, aim: o.aim, pitch: o.pitch, sprint: o.sprint, ..Input::default() }; }
             }
             if let Some(before) = before_hoist.filter(|before| before.home.hoist != w.home.hoist) {
-                if let Some(receipt) = road::write_hoist(&self.store, w) {
+                if let Some(receipt) = road::write_hoist(&self.store, &self.worlds.run(), w) {
                     self.writes = None;
                     self.saved = receipt;
                     self.no_room = false;
@@ -628,7 +650,7 @@ impl Game {
                 *view = follow(*view, w.player.face);
             }
             if let Some(r) = &mut self.tape { r.step(p, Some(*view), w); }
-            let held = playing && self.bot.is_none() && !(self.lab && clock.shown && clock.hand);
+            let held = playing && self.bot.is_none() && !(benched && clock.shown && clock.hand);
             *p = still_down(p, &hands.press, held);
             for e in &w.events {
                 // Creatures bite each other all over the floor, and what nobody sees holds nothing.
@@ -682,6 +704,17 @@ impl Game {
         self.over = ended;
     }
 
+    /// Goes on with the run that is saved. False when there is none.
+    pub(crate) fn resume(&mut self) -> bool {
+        let Some(w) = World::resume_as(&self.saved, self.home.clone(), Shown::of(&self.records)) else { return false };
+        let (from, runs) = (self.saved.clone(), w.phase == Phase::Play && w.time > 0.);
+        self.lab = false;
+        self.enter(w);
+        if runs { (self.held, self.alpha) = (crate::keep::BREATH, 1.); }
+        self.roll(Start::From(from));
+        true
+    }
+
     pub fn act(&mut self, a: Action) {
         #[cfg(not(target_arch = "wasm32"))]
         if self.party_acts(&a) { return; }
@@ -695,13 +728,7 @@ impl Game {
             // The lab only ever leads back to itself, or out.
             (Action::Start { .. }, Some(_)) if self.lab => self.again(),
             (Action::Start { delver, seed }, _) => self.start(delver, seed),
-            (Action::Resume, _) => if let Some(w) = World::resume_as(&self.saved, self.home.clone(), Shown::of(&self.records)) {
-                let (from, runs) = (self.saved.clone(), w.phase == Phase::Play && w.time > 0.);
-                self.lab = false;
-                self.enter(w);
-                if runs { (self.held, self.alpha) = (crate::keep::BREATH, 1.); }
-                self.roll(Start::From(from));
-            },
+            (Action::Resume, _) => { self.resume(); }
             (Action::Pause(on), _) => self.paused = on,
             (Action::Quit, _) => {
                 // Walking away from a run in progress ends it; the summary screen has already done so.
@@ -712,8 +739,11 @@ impl Game {
                 if std::mem::take(&mut self.lab) { return; }
                 self.writes = None;
                 self.saved.clear();
-                self.store.put("run", "");
+                self.store.put(&self.worlds.run(), "");
+                self.notes();
             }
+            (Action::Leave, _) => self.leaves(),
+            (Action::World(what), _) => self.worlds_do(what),
             (Action::Exit, _) => self.asks.push(Ask::Exit),
             (Action::SettingsChanged, _) => { crate::keys::fill(&mut self.settings.keys); self.store.put("settings", &settings_text(&self.settings)); self.asks.push(Ask::Settings); }
             (Action::ClearRecords, _) => self.clear_records(),
@@ -751,7 +781,7 @@ impl Game {
                 if !next.use_locker(what) { self.ui.say("No room, or that piece is already in use."); }
                 else {
                     let tally = next.checkpoint_now();
-                    if !self.lab && (tally.is_empty() || !self.store.put("run", &tally)) {
+                    if !self.lab && (tally.is_empty() || !self.store.put(&self.worlds.run(), &tally)) {
                         self.ui.say("The keeper could not write the tally. Nothing was moved.");
                     } else {
                         *w = next;
@@ -759,7 +789,7 @@ impl Game {
                         if !self.lab {
                             self.saved = tally;
                             self.home = w.home.clone();
-                            self.store.put("above", &self.home.to_text());
+                            self.store.put(&self.worlds.above(), &self.home.to_text());
                         }
                         self.ui.say("The keeper seals the new tally.");
                     }
@@ -832,7 +862,7 @@ impl Game {
     }
 
     /// Somebody else has written in the store: the run that can be gone on with is the one that lies there now.
-    pub fn read_again(&mut self) { let saved = self.store.get("run"); self.saved = if World::resume(&saved).is_some() { saved } else { String::new() }; }
+    pub fn read_again(&mut self) { let saved = self.store.get(&self.worlds.run()); self.saved = if World::resume(&saved).is_some() { saved } else { String::new() }; }
     pub fn store(&self) -> &Store { &self.store }
     /// A tap still waiting for its first step belongs to the window that received it.
     pub(crate) fn lost_focus(&mut self) { self.pending = Input::default(); self.ui.ready = None; self.primary_down = false; self.item_press = false; self.opening_pack = false; }
@@ -845,6 +875,37 @@ impl Game {
     }
 }
 
+/// The run and the place above of the world that stands first, as they are kept, and whether that run goes on below ground.
+fn taken_up(store: &Store, worlds: &mut Worlds, ui: &mut Ui) -> (String, home::Home, bool) {
+    let saved = store.get(&worlds.run());
+    let kept = World::resume(&saved);
+    ui.kept = kept.as_ref().map(kept_as).unwrap_or_default();
+    worlds.here().note = kept.as_ref().map(worlds::note).unwrap_or_default();
+    shows(worlds, ui);
+    let mut home = home::Home::from_text(&store.get(&worlds.above()));
+    // A crash between writing the debit and the village record must not lose the signs.
+    if !home.road && kept.as_ref().is_some_and(|w| w.home.road) {
+        home.road = true;
+        if !store.put(&worlds.above(), &home.to_text()) { ui.say("The signs are still saved only with this run."); }
+    }
+    if let Some(w) = &kept {
+        let recent = home.hoist.newer(w.home.hoist);
+        if recent != home.hoist {
+            home.hoist = recent;
+            if !store.put(&worlds.above(), &home.to_text()) { ui.say("The hoist receipt is saved with this run."); }
+        }
+    }
+    let below = kept.as_ref().is_some_and(|w| !w.is_above());
+    // What cannot be read is put aside, the last one only, for whoever may find out why. If it cannot be, it stays where it is
+    // until there is another run.
+    if kept.is_none() && !saved.is_empty() {
+        if store.put("run-refused", &saved) { store.put(&worlds.run(), ""); }
+        ui.say("The run you left could not be read. You will have to begin another.");
+    }
+    let saved = if kept.is_some() { saved } else { String::new() };
+    (saved, home, below)
+}
+fn shows(worlds: &Worlds, ui: &mut Ui) { ui.worlds = worlds.all().iter().map(|k| (k.name.clone(), k.note.clone())).collect(); }
 fn any_seed() -> u32 {
     let t = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
     ((t ^ t >> 29).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40) as u32 % 1_000_000
@@ -884,7 +945,7 @@ fn between(a: &Action) -> Option<Between> {
         Action::Work(Work::Heat) => Between::Heat,
         // It is one step's intent like any other, and on the tape as that.
         Action::WearPack | Action::Toss(_) | Action::Bench(_) | Action::Practice => return None,
-        Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) | Action::Which { .. } | Action::Today | Action::Visit(_) | Action::Party(_) | Action::Market(_) => return None,
+        Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Leave | Action::World(_) | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) | Action::Which { .. } | Action::Today | Action::Visit(_) | Action::Party(_) | Action::Market(_) => return None,
     })
 }
 
@@ -1992,6 +2053,65 @@ mod tests {
         play(&mut g, 1);
         assert!(!g.events.iter().any(|e| crate::keep::at_once(e.kind)), "nothing has happened that is written at once");
         assert!(all.borrow()["run"] == g.world.as_ref().unwrap().checkpoint() && all.borrow()["run"] != first);
+    }
+
+    /// Left and come back to, each world is as it was, whichever was played in between and however often the program was started anew.
+    #[test]
+    fn every_world_keeps_a_run_and_a_village_of_its_own() {
+        let at = Away::new("worlds");
+        let names = |g: &Game| g.ui.worlds.iter().map(|w| w.0.clone()).collect::<Vec<_>>();
+        let mut g = at.open();
+        assert_eq!(names(&g).len(), 1);
+        g.act(Action::Start { delver: Delver::ALL[0], seed: Some(7) });
+        play(&mut g, 90);
+        g.home = home::Home { road: true, ..Default::default() };
+        g.store.put(&g.worlds.above(), &g.home.to_text());
+        g.records.counted = 3;
+        g.act(Action::Leave);
+        assert!(g.world.is_none() && !g.saved.is_empty() && !g.ui.worlds[0].1.is_empty(), "it is left and not over");
+        let first = g.saved.clone();
+
+        g.act(Action::World(WorldDo::New));
+        assert!(g.saved.is_empty() && !g.home.road && g.records.counted == 0 && names(&g).len() == 2, "nothing of the other is there");
+        g.act(Action::World(WorldDo::New));
+        assert_eq!(names(&g).len(), 2, "one that nobody has touched is new enough");
+        g.act(Action::Start { delver: Delver::ALL[1], seed: Some(8) });
+        play(&mut g, 60);
+        // Nobody is taken out of the world they are in.
+        g.act(Action::World(WorldDo::Delete(0)));
+        assert!(g.world.is_some() && names(&g).len() == 2);
+        // This time the program just stops.
+        drop(g);
+
+        let mut g = at.open();
+        assert!(World::resume(&g.saved).is_some_and(|w| w.seed == 8), "the last one played is gone on with");
+        g.act(Action::World(WorldDo::Open(1)));
+        assert!(g.saved == first && g.home.road && g.records.counted == 3);
+        g.act(Action::Resume);
+        assert_eq!(g.world.as_ref().map(|w| w.seed), Some(7));
+        play(&mut g, 5);
+        // Abandoned, its run is over and its village stands.
+        g.act(Action::Quit);
+        assert!(g.home.road && g.ui.worlds[0].1.is_empty() && !g.ui.worlds[1].1.is_empty());
+
+        let gone = names(&g)[1].clone();
+        g.act(Action::World(WorldDo::Delete(1)));
+        assert!(!names(&g).contains(&gone) && g.home.road, "only that one is gone");
+        let mut g = at.open();
+        assert_eq!(names(&g).len(), 1);
+        g.act(Action::World(WorldDo::Delete(0)));
+        let g = at.open();
+        assert!(names(&g).len() == 1 && !g.home.road && g.saved.is_empty() && g.store.get("run").is_empty() && g.store.get("run-2").is_empty());
+    }
+    /// Whoever cannot be written down is not sent away from their run.
+    #[test]
+    fn nobody_leaves_a_run_that_has_no_room() {
+        let all = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
+        let mut g = Game { exact: true, ..Game::new(&gem_art::Atlas::load(), Store::Small(all, 10)) };
+        g.act(Action::Start { delver: Delver::ALL[0], seed: Some(7) });
+        play(&mut g, 5);
+        g.act(Action::Leave);
+        assert!(g.world.is_some() && g.ui.says("still in it"));
     }
 
     /// A line that cannot be read is put aside and said, once; it is not offered, and not in the way. Without room for that it stays where it is.

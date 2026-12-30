@@ -48,6 +48,8 @@ impl Loot {
         true
     }
     pub(crate) fn take(&mut self, w: Weapon) -> Option<Make> { self.fitted[w as usize].take() }
+    /// Another stands in for the make of `w`, or the first is put back.
+    pub(crate) fn lends(&mut self, w: Weapon, made: &mut Option<Make>) { std::mem::swap(&mut self.fitted[w as usize], made); }
     pub(crate) fn unpack_find(&mut self, w: Weapon, mark: u32) -> Option<Make> {
         if !self.choose(w, mark) { return None; }
         let q = self.offer.take()?;
@@ -161,9 +163,13 @@ impl World {
         let seed = self.mark("kill", m.id);
         let boss = matches!(m.kind, Crown | Warden | Keeper);
         if boss || Rng::named(seed, "left").chance(if m.clad { CLAD } else { PICKUP }) {
-            let (w, made) = self.roll_arm(seed, None, boss);
-            self.drop_make(made, m.x, m.y);
-            if boss { self.say(format!("{} fell to the floor.", made.name(w))); }
+            let great = if boss { self.unique_off(seed, m.x, m.y) } else { None };
+            let name = great.unwrap_or_else(|| {
+                let (w, made) = self.roll_arm(seed, None, boss);
+                self.drop_make(made, m.x, m.y);
+                made.name(w)
+            });
+            if boss { self.say(format!("{name} fell to the floor.")); }
         }
     }
     fn stock(&self) -> Stuff { STOCK.get(self.player.loot.stock.wrapping_sub(1) as usize).copied().unwrap_or(Stuff::Iron) }
@@ -178,7 +184,7 @@ impl World {
         let s = m.stats(w);
         let change = |a:f32,b:f32| ((a / b - 1.) * 100.).round() as i32;
         let (what, delta) = if w.info().balls > 0 || w.uses_shafts() { ("spread", change(s.spread,was.spread)) } else { ("arc",change(s.arc,was.arc)) };
-        format!("{} · T{} Q{}\nWind {:+}%  Rest {:+}%\nReach {:+}%  {what} {delta:+}%", m.name(w), m.tier(), m.quality(), change(s.windup,was.windup), change(s.recovery,was.recovery), change(s.reach,was.reach))
+        format!("{} · {} Q{}\nWind {:+}%  Rest {:+}%\nReach {:+}%  {what} {delta:+}%", m.name(w), m.grade().short(), m.quality(), change(s.windup,was.windup), change(s.recovery,was.recovery), change(s.reach,was.reach))
     }
     pub(crate) fn loot_choices(&self) -> Vec<(u8, &'static str, String, String, bool)> {
         let p = &self.player;
@@ -248,6 +254,9 @@ impl World {
                         let hand = crate::wield::Hand::ALL.into_iter().find(|&h| self.player.weapon_in(h) == Some(kind));
                         let said = self.equip_in(hand.unwrap_or(self.player.weapon_hand()), kind);
                         if !said.is_empty() { return self.say(said); }
+                        // What one of them was made of does not run into the other, and none of it keeps in a pocket.
+                        self.empties_blade(kind);
+                        if m.material().row().flow.is_some() { self.player.gear.bound.coats[kind as usize] = None; }
                         self.player.loot.fitted[kind as usize].replace(m)
                     } else {
                         if let Err(why) = self.receive_arm(kind, m) { return self.say(why); }

@@ -1,7 +1,8 @@
 //! What the inspector and the lab can do to a run. Asked for between frames, done at the start of the next, and only ever
-//! where the run allows it: anybody may look who started the program to look, and only the lab can be changed.
+//! where the run allows it: anybody may look who started the program to look. The workbench is the lab's, and that of whoever asks
+//! for it in a run of their own: what it changes there is no run any more, and the one there was is kept as it stood.
 
-use crate::game::{Ask, Game};
+use crate::game::{Ask, Game, kept_as};
 use gem_core::bench::{Bench, Done, Page};
 use gem_core::inspect::{Lens, Look, What};
 use gem_core::map::{SOLID, ThingKind};
@@ -40,7 +41,8 @@ fn write_source(_at: &str, _text: &str) -> Option<()> { None }
 
 pub struct Tools {
     /// Looking is allowed outside the lab too: `--inspect`.
-    pub allowed: bool, pub(crate) shown: bool, lens: Lens, /// Milliseconds of a frame, smoothed.
+    pub allowed: bool, /// The workbench has been asked for in this run; and has changed it, so that nothing of it counts.
+    pub(crate) open: bool, pub(crate) run: bool, pub(crate) shown: bool, lens: Lens, /// Milliseconds of a frame, smoothed.
     pub(crate) work: f32, asked: Vec<Tool>,
     /// The lab's clock: stopped, steps still owed to it, and how many times slower than life it runs.
     pub(crate) still: bool, pub(crate) steps: u32, pub(crate) slow: u32,
@@ -51,14 +53,23 @@ pub struct Tools {
     /// The last few seconds of the lab, and the seed and the place it was made with.
     pub(crate) past: Past, pub(crate) seed: u32, pub(crate) place: Place,
 }
-impl Default for Tools { fn default() -> Tools { Tools { allowed: false, shown: false, lens: Lens::Off, work: 0., asked: vec![], still: false, steps: 0, slow: 1, timed: true, bench: Bench::default(), hand: false, dabbed: 0., down: false, past: Past::default(), seed: SEED, place: Place::Own } } }
+impl Default for Tools { fn default() -> Tools { Tools { allowed: false, open: false, run: false, shown: false, lens: Lens::Off, work: 0., asked: vec![], still: false, steps: 0, slow: 1, timed: true, bench: Bench::default(), hand: false, dabbed: 0., down: false, past: Past::default(), seed: SEED, place: Place::Own } } }
 impl Tools {
     /// Another run: the clock goes, at its own pace.
-    pub(crate) fn rest(&mut self) { (self.still, self.steps, self.slow, self.hand) = (false, 0, 1, false); self.asked.clear(); self.past.forget(); }
+    pub(crate) fn rest(&mut self) {
+        if std::mem::take(&mut self.open) { (self.shown, self.lens) = (false, Lens::Off); }
+        self.run = false;
+        self.bench.harms();
+        (self.still, self.steps, self.slow, self.hand) = (false, 0, 1, false); self.asked.clear(); self.past.forget();
+    }
 }
 
 impl Game {
-    pub(crate) fn may_look(&self) -> bool { self.waiting.is_none() && (self.lab || self.tools.allowed) && self.world.as_ref().is_some_and(|w| w.phase == Phase::Play) }
+    pub(crate) fn may_look(&self) -> bool { self.waiting.is_none() && (self.lab || self.tools.allowed || self.tools.open) && self.world.as_ref().is_some_and(|w| w.phase == Phase::Play) }
+    /// Whether the workbench is there, and not only the panel: in the lab, and in a run of one's own where it was asked for.
+    pub(crate) fn benched(&self) -> bool { self.lab || self.tools.open && self.own() }
+    /// A run that is nobody else's too, and that is not a visit to somewhere.
+    fn own(&self) -> bool { !self.untraced() && self.waiting.is_none() && !self.in_channel() }
     /// Opens the panel, or shuts it. Outside the lab this also allows it from then on.
     pub fn inspect(&mut self, on: bool) { self.tools.allowed |= on && !self.lab; self.tools.shown = on; if !on { self.tools.lens = Lens::Off; self.tools.hand = false; } }
     /// The way that what is up in the hand would take if it were thrown now.
@@ -71,15 +82,23 @@ impl Game {
 
     /// A tool's key was pressed. False when it means nothing here, and the key is anybody's.
     pub fn tool(&mut self, t: Tool) -> bool {
-        let ok = self.may_look() && self.playing() && (self.lab || matches!(t, Tool::Panel | Tool::Lens));
+        let on = self.world.as_ref().is_some_and(|w| w.phase == Phase::Play) && self.playing();
+        let ok = on && (self.may_look() && (self.benched() || matches!(t, Tool::Panel | Tool::Lens)) || t == Tool::Panel && self.own());
         if ok { self.tools.asked.push(t); }
         ok
     }
     pub(crate) fn use_tools(&mut self) {
         for t in std::mem::take(&mut self.tools.asked) {
+            if self.tells(t) { self.leaves_run(); }
+            let (seen, own) = (self.tools.shown && self.may_look(), self.own() || self.tools.run);
             let k = &mut self.tools;
             match t {
-                Tool::Panel => { let on = !k.shown; self.inspect(on); }
+                Tool::Panel if seen => self.inspect(false),
+                Tool::Panel if own => {
+                    if !std::mem::replace(&mut k.open, true) { k.bench.page = Page::Might; }
+                    (k.shown, k.hand) = (true, true);
+                }
+                Tool::Panel => self.inspect(true),
                 Tool::Lens => (k.shown, k.lens) = (true, k.lens.next()),
                 Tool::Hold => k.still = !k.still,
                 Tool::Step => { k.still = true; k.steps += 1; }
@@ -97,6 +116,24 @@ impl Game {
         // What they did is heard and seen now, even if time stands still.
         if let Some(w) = &mut self.world && self.lab && self.waiting.is_none() { self.events.append(&mut w.events); if w.why().is_none() { w.watch(Some(clock)); } }
     }
+    /// Whether a tool does something to the run, or to its clock, and not only to the panel.
+    fn tells(&self, t: Tool) -> bool {
+        let b = &self.tools.bench;
+        !self.lab && match t {
+            Tool::Hold | Tool::Step | Tool::Slow | Tool::Over | Tool::Back => true,
+            Tool::Do => !matches!(b.page, Page::Look | Page::Cost),
+            Tool::More | Tool::Less => b.turning_tells(),
+            _ => false,
+        }
+    }
+    /// From here on this is the lab, wherever it is. The run is kept as it stands, for whoever goes on with it.
+    fn leaves_run(&mut self) {
+        self.save();
+        if let Some(w) = &self.world { self.ui.kept = kept_as(w); }
+        (self.tape, self.day) = (None, None);
+        (self.lab, self.tools.run) = (true, true);
+        self.ui.say("Nothing counts from here on. Your run is kept as it was.");
+    }
     /// Does what the page of the workbench is for.
     fn work(&mut self) {
         let Some(aim) = self.world.as_ref().map(|w| self.aim(w)) else { return };
@@ -106,6 +143,7 @@ impl Game {
         match k.bench.act(w, &aim) {
             Done::Nothing => {}
             Done::Say(s) => self.ui.say(&s),
+            Done::Go(_) | Done::Keep(_) | Done::Bring(_) | Done::Load(_) if k.run => self.ui.say("That is for the lab itself, and not for a run"),
             Done::Go(at) => { let seed = k.seed; self.lab_place(seed, at); }
             Done::Keep(slot) => { let t = w.lab_text(k.seed, k.place); self.keep_scene(slot, &t); self.ui.say(&format!("Kept on shelf {}", slot + 1)); self.asks.push(Ask::Print(t)); }
             Done::Bring(slot) => { let t = self.kept_scene(slot); let ok = self.lab_scene(&t); self.ui.say(&if ok { format!("As it was on shelf {}", slot + 1) } else { format!("Nothing to use on shelf {}", slot + 1) }); }
@@ -116,11 +154,12 @@ impl Game {
     }
     /// With the page in hand the hands belong to it. Takes what it wants out of the input, for the start of the next frame.
     pub(crate) fn hand(&mut self, p: &mut Input) {
+        if !self.benched() { return; }
         let k = &mut self.tools;
-        if !self.lab || !k.hand || !k.shown { return; }
+        if !k.hand || !k.shown { return; }
         let down = std::mem::take(&mut p.attack);
         // A brush goes on for as long as it is held; anything else is done once.
-        let again = k.bench.page == Page::Paint && (self.time - k.dabbed).abs() >= DABS;
+        let again = k.bench.goes_on() && (self.time - k.dabbed).abs() >= DABS;
         if down && (!k.down || again) { k.asked.push(Tool::Do); k.dabbed = self.time; }
         k.down = down;
         if std::mem::take(&mut p.kick) { k.asked.push(Tool::Row); }
@@ -128,8 +167,15 @@ impl Game {
         if std::mem::take(&mut p.prev) { k.asked.push(Tool::Less); }
     }
 
-    /// The lab as it was at first, in the same room. The bank stays as it has been made.
-    pub(crate) fn again(&mut self) { let seed = self.tools.seed; self.lab(seed); }
+    /// The lab as it was at first, in the same room. The bank stays as it has been made. Out of a run it is the run as it was.
+    pub(crate) fn again(&mut self) {
+        if self.tools.run {
+            let from = self.world.as_ref().map(|w| (w.delver, w.seed));
+            if !self.resume() && let Some((delver, seed)) = from { self.start(delver, Some(seed)); }
+            return;
+        }
+        let seed = self.tools.seed; self.lab(seed);
+    }
     /// The lab, somewhere else.
     pub fn lab_place(&mut self, seed: u32, at: Place) { self.tools.place = at; self.lab(seed); }
     /// The lab as a line of text has it. False when that is none.
@@ -173,7 +219,7 @@ impl Game {
             let t = &w.floor.things[i];
             matches!(t.kind, ThingKind::Barrel | ThingKind::Tub | ThingKind::Cask | ThingKind::Sac).then(|| w.prop(i).map_or_else(|| holds(t), |p| p.holds).map_or("nothing", |s| s.row().name))
         });
-        Some(Panel { look, inside, lens: k.lens, work: k.work, bench: self.lab.then(|| gem_ui::Bench { held: k.still, slow: k.slow, hand: k.hand, back: k.past.reach(w), sheet: k.bench.sheet(w) }) })
+        Some(Panel { look, inside, lens: k.lens, work: k.work, bench: self.benched().then(|| gem_ui::Bench { held: k.still, slow: k.slow, hand: k.hand, back: k.past.reach(w), sheet: k.bench.sheet(w) }) })
     }
 }
 
@@ -268,11 +314,11 @@ mod tests {
     }
 
     #[test]
-    fn a_run_has_no_tools_unless_asked_and_never_the_labs() {
+    fn a_run_has_no_tools_unless_asked() {
         let mut g = game(Store::Nowhere);
         g.start(Delver::ALL[0], Some(7));
         run(&mut g, 0.1);
-        assert!(Tool::ALL.iter().all(|t| !g.tool(*t)));
+        assert!(Tool::ALL.iter().all(|t| *t == Tool::Panel || !g.tool(*t)));
         let shut = g.out.quads.len();
         assert!(g.panel().is_none() && g.lens() == Lens::Off);
         g.tools.allowed = true;
@@ -290,7 +336,88 @@ mod tests {
         assert!(g.panel().is_some());
         g.start(Delver::ALL[0], Some(7));
         run(&mut g, 0.1);
-        assert!(g.panel().is_none() && !g.tool(Tool::Panel));
+        assert!(g.panel().is_none() && !g.tool(Tool::Hold));
+    }
+
+    /// Looking and choosing is no harm. The first thing done keeps the run as it was, and nothing after that is of it.
+    #[test]
+    fn what_the_tools_change_is_no_run() {
+        let files = std::env::temp_dir().join(format!("gem-dungeon-tools-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&files);
+        std::fs::create_dir_all(&files).unwrap();
+        let open = || Store::Folder(files.clone());
+        let kept = || ["run", "records"].map(|k| open().get(k));
+        let mut g = game(open());
+        g.start(Delver::ALL[1], Some(7));
+        run(&mut g, 0.5);
+        press(&mut g, Tool::Panel);
+        assert!(g.tools.hand && g.panel().unwrap().bench.unwrap().sheet.title == "tools");
+        press(&mut g, Tool::More);
+        press(&mut g, Tool::Less);
+        assert!(!g.lab, "nothing has been done");
+        let (time, lives) = (g.world.as_ref().unwrap().time, g.world.as_ref().unwrap().player.lives);
+        set(&mut g, Page::Might, "tool", "floor down");
+        press(&mut g, Tool::Do);
+        assert!(g.lab && g.world.as_ref().unwrap().depth == 2);
+        let was = kept();
+        assert!(!was[0].is_empty());
+        // It is dark between floors, and that goes by even if time was held.
+        g.tools.still = true;
+        for _ in 0..60 { run(&mut g, 0.1); }
+        assert!(g.may_look() && !g.tools.still);
+        set(&mut g, Page::Might, "god mode", "on");
+        press(&mut g, Tool::Panel);
+        press(&mut g, Tool::Panel);
+        assert!(g.tools.hand && g.panel().is_some(), "it is in hand again");
+        for t in [Tool::Hold, Tool::Step, Tool::Hold, Tool::Back, Tool::Hold, Tool::Slow] { press(&mut g, t); run(&mut g, 0.3); }
+        for page in Page::ALL { g.tools.bench.page = page; if g.may_look() { press(&mut g, Tool::Do); run(&mut g, 0.1); } }
+        g.leave();
+        assert_eq!(kept(), was);
+
+        // Over again is the run, where it was, and it counts as before.
+        assert!(g.tools.run, "no page leads out of it");
+        g.again();
+        let w = g.world.as_ref().unwrap();
+        assert!(!g.lab && w.depth == 1 && w.time == time && w.player.lives == lives && !g.tools.bench.unharmed() && g.panel().is_none());
+        for _ in 0..40 { run(&mut g, 0.1); }
+        assert!(g.world.as_ref().unwrap().time > time);
+        g.leave();
+        assert!(kept()[0] != was[0]);
+
+        // Whoever gives it up in the menu finds the run at the title.
+        press(&mut g, Tool::Panel);
+        press(&mut g, Tool::Do);
+        assert!(g.lab);
+        let was = kept();
+        g.act(gem_ui::Action::Quit);
+        assert!(g.world.is_none() && !g.lab && kept() == was && !g.ui.kept.is_empty());
+        g.act(gem_ui::Action::Resume);
+        assert!(!g.lab && g.world.as_ref().unwrap().depth == 1);
+        std::fs::remove_dir_all(&files).unwrap();
+    }
+
+    /// The page is in hand from the start: a click is the tool and not a blow, and a dig goes on for as long as it is held.
+    #[test]
+    fn a_click_is_the_tool_in_hand() {
+        let mut g = game(Store::Nowhere);
+        g.start(Delver::ALL[0], Some(7));
+        run(&mut g, 0.1);
+        press(&mut g, Tool::Panel);
+        set(&mut g, Page::Might, "tool", "dig");
+        let mut held = Input { attack: true, ..Input::default() };
+        g.hand(&mut held);
+        assert!(!held.attack && g.tools.asked == [Tool::Do]);
+        g.time += 1.;
+        g.hand(&mut Input { attack: true, ..Input::default() });
+        assert_eq!(g.tools.asked.len(), 2);
+        set(&mut g, Page::Might, "tool", "big bomb");
+        g.time += 1.;
+        g.hand(&mut Input { attack: true, ..Input::default() });
+        assert_eq!(g.tools.asked.len(), 2, "a bomb is laid once");
+        press(&mut g, Tool::Panel);
+        let mut free = Input { attack: true, ..Input::default() };
+        g.hand(&mut free);
+        assert!(free.attack && g.panel().is_none());
     }
 
     /// From the glass to the lab: a finger that stays down asks once, and what it shut it can open.

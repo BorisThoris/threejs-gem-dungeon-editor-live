@@ -67,9 +67,11 @@ type Worn = (u32, u32, bool, (u32, u32), u32, u64, Option<Make>);
 impl Default for Hands { fn default() -> Self { Hands { grips: Vec::with_capacity(4), held: None, since: -99., draw: 0., bow_loosed: None, lever: 0., up: 0., rest: 0., tight: [0.; 2], motion: strap::Motion::default(), lamp: 0., still: 0., cast: 0., flame: None, arms: vec![], revs: 0, who: Delver::ALL[0], leg: None, found: None, shield: [0.; 2], jolt: [0.; 2], torch: [0.; 2], support_pass: None, torch_key: support::TORCH_KEYS, blaze: Flames::default(), bed: vec![], parried: None, parry_contact: None, fired: None, pickup: None, worked: None, crossing: None, returning: [None; 2], placement: None, last_held: [None; 2], muzzle: None, ready_shaft: None } } }
 
 /// Dress only the weapon. Bands run round the actual grip axis, across the joins between parts.
-fn inlay(b: &mut Body, f: Figure, m: Make) {
+pub(crate) fn inlay(b: &mut Body, f: Figure, m: Make) {
     let (at, turn) = gem_matter::hands::grip(f, Do::Idle, 0.);
     let (metal, rune) = (m.colour(), m.inlay());
+    // What there is no other of is its own stuff through and through, and has no bands to count.
+    let tiered = matches!(m.grade(), gem_core::make::Grade::Tier(_));
     let mut parts = vec![];
     pose(f, Do::Idle, 0., &mut parts);
     let offset = (m.seed() & 255) as f32 / 255.;
@@ -80,11 +82,11 @@ fn inlay(b: &mut Body, f: Figure, m: Make) {
         let edge = (z * 7. + (x.abs() + y.abs()) * 4. + offset).rem_euclid(1.);
         let colour = if m.enchant() != 0 && edge < 0.13 {
             rune.map(|c| c.saturating_add(38))
-        } else if ring >= 0. && ring < m.tier() as f32 && ring.fract() < 0.42 {
+        } else if ring >= 0. && ring < m.tier() as f32 && ring.fract() < 0.42 && tiered {
             [236, 190, 100]
         } else { metal };
         let polish = 0.82 + m.quality() as f32 * 0.003;
-        let k = if colour == metal { 0.57 } else { 0.89 };
+        let k = if colour == metal && tiered { 0.57 } else { 0.89 };
         grain.rgb = std::array::from_fn(|i| (grain.rgb[i] as f32 * (1. - k) + colour[i] as f32 * k * polish) as u8);
     }
 }

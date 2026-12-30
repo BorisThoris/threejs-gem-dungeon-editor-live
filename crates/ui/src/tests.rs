@@ -98,7 +98,7 @@ fn finger(h: f32) -> f32 { if h < 300. { 30. } else { 40. } }
 #[test]
 fn every_button_is_tall_enough_for_a_finger() {
     let (atlas, _) = stage::atlas();
-    for (w, h) in SIZES.into_iter().chain([(844., 393.), (540., 1170.)]) { for name in ["title", "choose", "seed", "options", "records", "pause", "abandon", "satchel", "naming", "crossroads", "won", "lost", "forge", "forge_coals", "forge_arm"] {
+    for (w, h) in SIZES.into_iter().chain([(844., 393.), (540., 1170.)]) { for name in ["title", "worlds", "choose", "seed", "options", "records", "pause", "abandon", "satchel", "naming", "crossroads", "won", "lost", "forge", "forge_coals", "forge_arm"] {
         let mut sc = scene(name);
         let mut ui = Ui::new(&atlas);
         ui.finger = finger(h);
@@ -285,6 +285,26 @@ fn a_belt_key_in_the_satchel_moves_the_highlighted_item() {
     let bind = Press { belt_key: Some(3), ..Press::default() };
     let (_, acts) = drive("pause", vec![down(), ok(), right(), bind]);
     assert_eq!(acts, vec![Action::Swap(1, 3)]);
+}
+#[test]
+fn a_world_is_gone_on_with_or_begun_or_deleted_once_it_is_sure() {
+    use stage::*;
+    let page = |more: Vec<Press>| drive("title", [vec![down(), down(), ok()], more].concat());
+    assert_eq!(page(vec![ok()]).1, vec![Action::World(WorldDo::Open(0)), Action::Resume]);
+    let (ui, acts) = page(vec![down(), ok()]);
+    assert_eq!((ui.top(), acts), (crate::ui::Screen::Choose, vec![Action::World(WorldDo::Open(1))]), "where nobody is, somebody has to be chosen");
+    // Asked once, and pressed twice in one breath, nothing is gone.
+    let (ui, acts) = page(vec![right(), ok(), ok()]);
+    assert!(ui.sure && ui.doomed == 0 && acts.is_empty());
+    let wait = vec![Press::default(); 6];
+    assert_eq!(page([vec![right(), ok()], wait.clone(), vec![ok()]].concat()).1, vec![Action::World(WorldDo::Delete(0))]);
+    // Sure of one is not sure of the next.
+    assert!(page([vec![right(), ok(), down()], wait, vec![ok()]].concat()).1.is_empty());
+}
+#[test]
+fn a_run_can_be_left_without_ending_it() {
+    use stage::*;
+    assert_eq!(drive("pause", vec![up(), up(), ok()]).1, vec![Action::Leave]);
 }
 #[test]
 fn abandoning_asks_first_and_the_crossroads_has_three_ways() {
@@ -686,7 +706,7 @@ fn a_blow_reads_by_its_shape() {
 #[test]
 fn the_handbook_is_leafed_through() {
     use stage::*;
-    let open = || vec![down(), down(), down(), ok()];
+    let open = || vec![down(), down(), down(), down(), ok()];
     let told = |a: &[Action]| a.iter().filter_map(|a| match a { Action::Told(t) => Some(t.clone()), _ => None }).collect::<Vec<_>>();
     let shows = |ui: &Ui, t: &str| ui.log.lines.iter().any(|l| l.2.contains(t));
     let with = |script: Vec<Press>| { let mut p = open(); p.extend(script); drive("handbook", p) };
@@ -1109,6 +1129,37 @@ fn armory_fits_and_only_apply_spends_a_step() {
     bad.sort();
     bad.dedup();
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn a_rare_weapon_has_a_colour_and_a_word_of_its_own() {
+    use gem_core::make::Make;
+    let (atlas, _) = stage::atlas();
+    let mark = |a: Weapon, stock: u8| Make::read(&format!("00000001{:02x}10{stock:x}0", a as u8)).expect("a mark that can be read");
+    let plain = (0..).map(|n| Make::roll(n, 1, Weapon::Sword)).find(|m| m.tier() == 1).unwrap();
+    let shown = [(Weapon::Sword, mark(Weapon::Sword, 8), "Unique"), (Weapon::Knife, mark(Weapon::Knife, 11), "Cursed"), (Weapon::Sword, plain, "Tier 1")];
+    for (i, &(a, m, word)) in shown.iter().enumerate() { for screen in [crate::ui::Screen::Satchel, crate::ui::Screen::Armory] {
+        let mut sc = scene("satchel");
+        let mut ui = Ui::new(&atlas);
+        let mut out = UiFrame::default();
+        stage::play(&mut ui, &mut sc, 640., 360., &mut out, |_, _| {});
+        let mut s = sc.settings.clone();
+        let p = &mut sc.world.as_mut().unwrap().player;
+        (p.weapon, p.weapons, p.loot.offer) = (a, vec![a], None);
+        p.loot.put(a, m);
+        // The first arm beside the satchel, or the same one in the list of arms.
+        let id = if screen == crate::ui::Screen::Armory { ui.open(screen); 300 + a as u32 } else { 30 };
+        for _ in 0..3 {
+            ui.nav.focus = id;
+            ui.log = Log::default();
+            ui.frame(&Ctx { dt: 0.1, ..ctx(&sc, 640., 360.) }, &mut s, &mut out);
+        }
+        assert!(ui.log.lines.iter().any(|l| l.2.contains(word)), "{screen:?} does not say {word}");
+        for (j, (_, other, name)) in shown.iter().enumerate() {
+            let there = out.quads.iter().any(|q| q.color[..3] == other.grade().rgb());
+            assert_eq!(there, i == j, "{screen:?} with {word} in hand, and the colour of {name}");
+        }
+    } }
 }
 
 #[test]

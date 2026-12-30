@@ -410,3 +410,29 @@ fn what_a_thrown_blade_was_dipped_in_goes_in_with_it() {
     assert_eq!(blows(&mut w, 1.).len(), 1);
     assert_eq!(left(&w), Some(was - 1));
 }
+
+#[test]
+fn a_thrown_blade_there_is_no_other_of_does_what_it_is_and_not_what_is_in_the_hand() {
+    use gem_core::uniques::Unique;
+    let drops = |w: &World| thrown(w).wear.as_ref().and_then(|wear| wear.coat).map_or(0, |c| c.left);
+    for one in [Unique::Lodger, Unique::Pick] {
+        let mut bit = 0;
+        for far in [1.6, 2., 2.4, 2.8] {
+            let mut w = armed(Weapon::Sword, Some(far));
+            w.lab_unique(one, 0.3);
+            throw(&mut w, -0.1);
+            let was = drops(&w);
+            if blows(&mut w, 1.).len() != 1 { continue; }
+            let m = w.mobs.last().unwrap();
+            let rime = (0..m.body.skin.len()).any(|i| m.body.stain(i).rime > 0);
+            println!("{one:?} from {far}: {was} drops, then {}, rime {rime}", drops(&w));
+            // It turns over on its way. With the flat or the butt it only knocks, as any other does.
+            bit += if one == Unique::Pick { rime } else { drops(&w) > was } as u32;
+            assert!(!rime || one == Unique::Pick && drops(&w) < was, "whoever is cold of it has some of it");
+            assert!(thrown(&w).wear.as_ref().unwrap().made.is_some_and(|m| !matches!(m.grade(), gem_core::make::Grade::Tier(_))), "{one:?} is itself still");
+            assert!(w.player.loot.get(Weapon::Sword).is_none() && w.player.gear.bound.coats[Weapon::Sword as usize].is_none(), "and the sword in the hand is a sword");
+            w.audit().unwrap();
+        }
+        assert!(bit > 0, "{one:?} never goes in");
+    }
+}

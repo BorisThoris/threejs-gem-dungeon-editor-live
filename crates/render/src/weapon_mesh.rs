@@ -382,6 +382,9 @@ fn shows_plain_steel(f: Figure, skin: &Body, share: f32) -> bool {
         && !length.keeps(gem_core::snaps::Broke::Snapped, i))
 }
 
+/// Steel is never dark, whatever a smith puts in it. Blood and void are nothing like it, and have all of their colour.
+fn deep(rgb: [u8; 3]) -> bool { let (low, high) = (rgb.iter().min().unwrap(), rgb.iter().max().unwrap()); *low < 50 && high - low > 60 }
+
 fn steel_grain(figure: Figure, anchor: usize) -> Option<usize> {
     static STEEL: [OnceLock<Option<usize>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     *STEEL[figure as usize].get_or_init(|| plan(figure).slots.iter().position(|s| s.part as usize == anchor && s.normal.1.abs() > 0.9))
@@ -391,6 +394,21 @@ fn steel_grain(figure: Figure, anchor: usize) -> Option<usize> {
 mod tests {
     use super::*;
     use gem_matter::{hands, pose};
+
+    #[test]
+    fn only_what_is_no_metal_is_dark() {
+        use gem_core::{Weapon, make::Make};
+        for (w, stock) in [(Weapon::Sword, 8), (Weapon::Knife, 11)].into_iter().chain((1..=7).flat_map(|s| [Weapon::Sword, Weapon::Knife, Weapon::Greatsword].map(|w| (w, s)))) {
+            for seed in 1..30 {
+                let m = Make::read(&format!("{seed:08x}{:02x}10{stock:x}0", w as u8)).expect("a mark that can be read");
+                let f = w.arm();
+                let mut b = Body::whole(f);
+                crate::hands::inlay(&mut b, f, m);
+                let at = steel_grain(f, if w == Weapon::Greatsword { BLADE_PART } else { handheld::model(f).unwrap().0 }).unwrap();
+                assert_eq!(deep(b.skin[at].rgb), stock > 7, "{} of stock {stock}: {:?}", m.name(w), b.skin[at].rgb);
+            }
+        }
+    }
 
     #[test]
     fn a_parry_keeps_the_blade_across_the_sight_while_the_grip_yields() {

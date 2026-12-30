@@ -16,8 +16,10 @@ pack!(Seat { player, delver, prompt, notice, notice_at, fate, haven, under, air,
 pack!(Aside { place, after, lamps });
 pack!(After { mob, seat, till });
 
-const HEAD: &str = "party8";
-/// The same, from before a slime was made of lumps and a body knew the side it goes round by.
+const HEAD: &str = "party9";
+/// The same, from before a run could hold one of a kind.
+const UNGIFTED: &str = "party8";
+/// And from before a slime was made of lumps and a body knew the side it goes round by.
 const UNCLUMPED: &str = "party7";
 /// And from before a staff gathered.
 const UNGATHERED: &str = "party6";
@@ -62,14 +64,14 @@ impl World {
     pub fn party_again(text: &str) -> Option<World> {
         let mut words = text.trim_end().splitn(3, ' ');
         let (head, of, all) = (words.next()?, words.next()?, words.next()?);
-        if ![HEAD, UNCLUMPED, UNGATHERED, DUSTLESS, PLACED].contains(&head) || of != format!("{:016x}", sum(&[all])) { return None; }
-        World::party_unpack_version(&miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?, head == PLACED, head == PLACED || head == DUSTLESS, ![HEAD, UNCLUMPED].contains(&head), head != HEAD)
+        if ![HEAD, UNGIFTED, UNCLUMPED, UNGATHERED, DUSTLESS, PLACED].contains(&head) || of != format!("{:016x}", sum(&[all])) { return None; }
+        World::party_unpack_version(&miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes(all)?, MOST).ok()?, head == PLACED, head == PLACED || head == DUSTLESS, ![HEAD, UNGIFTED, UNCLUMPED].contains(&head), ![HEAD, UNGIFTED].contains(&head), head != HEAD)
     }
     /// Whoever leads a party can send anything, with the right sum under it: what comes of it can be played, or is None.
-    pub fn party_unpack(packed: &[u8]) -> Option<World> { World::party_unpack_version(packed, false, false, false, false) }
-    fn party_unpack_version(packed: &[u8], placed: bool, dustless: bool, no_gathers: bool, no_clump: bool) -> Option<World> {
+    pub fn party_unpack(packed: &[u8]) -> Option<World> { World::party_unpack_version(packed, false, false, false, false, false) }
+    fn party_unpack_version(packed: &[u8], placed: bool, dustless: bool, no_gathers: bool, no_clump: bool, no_gifts: bool) -> Option<World> {
         let mut i = In::new(packed);
-        (i.before_pairs, i.before_mob_rejoin, i.before_dust, i.before_gathers, i.before_clump) = (placed, placed, dustless, no_gathers, no_clump);
+        (i.before_pairs, i.before_mob_rejoin, i.before_dust, i.before_gathers, i.before_clump, i.before_gifts) = (placed, placed, dustless, no_gathers, no_clump, no_gifts);
         let lives = i32::get(&mut i)?;
         let mut w = World::get(&mut i)?;
         let n = usize::get(&mut i).filter(|n| *n <= PARTY_MAX && *n != 1)?;

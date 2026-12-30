@@ -1,8 +1,8 @@
 //! Two smiths can start with the same pattern. The stock, the cut and how it sits in the hand all tell in the blow.
 //! The seed stays with it. The smith can hone it or write a different stroke on it.
 use gem_matter::same::Same;
-use crate::{Player, Weapon, powers::Verb, rng::Rng, tuning::{ether::ETHER_SHOT, make::*, uniques::{LEECH_HARM, LEECH_HOLDS, LEECH_SPAN}}};
-use gem_matter::Stuff;
+use crate::{Player, Weapon, powers::Verb, rng::Rng, tuning::{ether::ETHER_SHOT, make::*, uniques::*}};
+use gem_matter::{Stuff, bank::{hungers, slops}};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Make {
@@ -46,18 +46,43 @@ pub fn proportions(w: Weapon, made: Option<Make>) -> (f32, f32) {
     }
 }
 pub const STOCK: [Stuff; 7] = [Stuff::Iron, Stuff::Wood, Stuff::Stone, Stuff::Bone, Stuff::Brick, Stuff::Gem, Stuff::Lightstone];
-/// Stock no smith has. Its numbers go on from his, and what is made of it has a name of its own.
-const RARE: [(Stuff, Weapon, &str, &str); 2] = [
-    (Stuff::Blood, Weapon::Sword, "Leech Blade", "It is blood. Every cut that bleeds makes it longer. It dries and shrinks, and water washes it away."),
-    (Stuff::Gold, Weapon::Spear, "Lightning Rod", "Any charge in the room goes to its point, in your hand or on the floor. In your hand it burns you too."),
+/// How rare a make is, for whoever shows it. Each has a colour and a word: nobody has to tell them apart by the colour alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Grade { /// Of a smith's work, 1 to 5.
+    Tier(u8), Unique, /// The same, and it wants something for it.
+    Cursed }
+impl Grade {
+    pub fn word(self) -> String { match self { Grade::Tier(n) => format!("Tier {n}"), Grade::Unique => "Unique".into(), Grade::Cursed => "Cursed".into() } }
+    /// The same where there is little room.
+    pub fn short(self) -> String { if let Grade::Tier(n) = self { format!("T{n}") } else { self.word() } }
+    pub fn rgb(self) -> [u8; 3] {
+        match self {
+            Grade::Tier(0 | 1) => [206, 200, 188], Grade::Tier(2) => [126, 214, 122], Grade::Tier(3) => [112, 176, 255], Grade::Tier(4) => [198, 142, 255], Grade::Tier(_) => [240, 188, 88],
+            Grade::Unique => [255, 138, 48], Grade::Cursed => [244, 78, 104],
+        }
+    }
+}
+/// How long something that fills is, dry and full, of what the smith made it, and what that adds to a blow, by what it is of.
+fn fills(s: Stuff) -> ((f32, f32), (f32, f32)) {
+    if hungers(s) { (VOID_SPAN, VOID_HARM) } else if slops(s) { (SLOP_SPAN, SLOP_HARM) } else if s.row().warmth.melts.is_some() { (ICE_SPAN, ICE_HARM) } else { (LEECH_SPAN, LEECH_HARM) }
+}
+type Rare = (Stuff, Weapon, [u8; 3], &'static str, &'static str);
+/// Stock no smith has. Its numbers go on from his, and what is made of it has a name and a look of its own.
+const RARE: [Rare; 5] = [
+    (Stuff::Blood, Weapon::Sword, [168, 22, 26], "Leech Blade", "It is blood. Every cut that bleeds makes it longer. It dries and shrinks, and water washes it away."),
+    (Stuff::Gold, Weapon::Spear, [246, 186, 62], "Lightning Rod", "Any charge in the room goes to its point, in your hand or on the floor. In your hand it burns you too."),
+    (Stuff::Ice, Weapon::Pick, [112, 190, 255], "Ice Pick", "It is what it says. Whoever it cuts is cold to the bone. It melts, sooner by a fire, and grows again in the cold and in standing water."),
+    (Stuff::Void, Weapon::Knife, [60, 18, 106], "The Lodger", "It lives on what it touches. Fed, it is long, heavy and terrible. In your hand and unfed, it will make do with you. Put it away in time."),
+    (Stuff::Quicksilver, Weapon::Greatsword, [204, 216, 236], "The Thermometer", "It goes up and down, and gives no reason. Nobody has swung the same length twice. Do not warm it."),
 ];
 impl Make {
     pub(crate) fn rare(seed: u32, which: usize) -> Self { Self::roll(seed, 1, RARE[which].1).from_stock((STOCK.len() + 1 + which) as u8) }
-    fn is_rare(self) -> Option<&'static (Stuff, Weapon, &'static str, &'static str)> { RARE.get((self.stock as usize).wrapping_sub(STOCK.len() + 1)) }
+    fn is_rare(self) -> Option<&'static Rare> { RARE.get((self.stock as usize).wrapping_sub(STOCK.len() + 1)) }
     /// The same as it is seen and swung with only so much of it there, 0 to 1.
     pub(crate) fn filled(self, k: f32) -> Self { Self { drops: 1 + (k * LEECH_HOLDS as f32) as u8, ..self } }
     fn fullness(self) -> Option<f32> { (self.drops > 0).then(|| (self.drops - 1) as f32 / LEECH_HOLDS as f32) }
-    fn grown(self) -> f32 { self.fullness().map_or(1., |k| LEECH_SPAN.0 + (LEECH_SPAN.1 - LEECH_SPAN.0) * k) }
+    fn grown(self) -> f32 { let (dry, full) = fills(self.stuff).0; self.fullness().map_or(1., |k| dry + (full - dry) * k) }
+    pub fn grade(self) -> Grade { if self.is_rare().is_none() { Grade::Tier(self.tier) } else if hungers(self.stuff) { Grade::Cursed } else { Grade::Unique } }
     pub(crate) fn from_stock(mut self, stock: u8) -> Self {
         if let Some(&s) = STOCK.get(stock.wrapping_sub(1) as usize) { self.stuff = s; self.stock = stock; }
         if let Some(&(s, w, ..)) = RARE.get((stock as usize).wrapping_sub(STOCK.len() + 1)) && w == self.kind { self.stuff = s; self.stock = stock; }
@@ -116,7 +141,7 @@ impl Make {
         made.set_enchant(rune);
         Some(made)
     }
-    pub fn colour(self) -> [u8; 3] { crate::flakes::colour(self.stuff) }
+    pub fn colour(self) -> [u8; 3] { self.is_rare().map_or_else(|| crate::flakes::colour(self.stuff), |r| r.2) }
     pub fn inlay(self) -> [u8; 3] { Verb::ALL.get(self.rune.wrapping_sub(1) as usize).map_or_else(|| self.colour(), |v| inlaid(*v)) }
     pub fn stats(self, w: Weapon) -> Stats {
         let shot = shoots(w);
@@ -165,7 +190,9 @@ impl Make {
         let mut a = self.stats(w);
         if let Some(k) = self.fullness() {
             a.reach *= self.grown();
-            a.damage += (LEECH_HARM.0 + (LEECH_HARM.1 - LEECH_HARM.0) * k).floor() as i32;
+            let (dry, full) = fills(self.stuff).1;
+            a.damage += (dry + (full - dry) * k).floor() as i32;
+            if hungers(self.stuff) { a.windup *= 1. + VOID_HEAVY * k; }
         }
         if self.awake(p) {
             match self.sign {
@@ -207,7 +234,7 @@ impl Make {
         format!("{} {}, {grip}", self.stuff.row().name, self.pattern(w))
     }
     pub fn name(self, w: Weapon) -> String {
-        if let Some(r) = self.is_rare() { return r.2.into(); }
+        if let Some(r) = self.is_rare() { return r.3.into(); }
         use Weapon::*;
         let tool = match w {
             Sword => "sword", Spear => "spear", Axe => "axe", Pistol => "flintlock", Blunderbuss => "blunderbuss", Found => "shard",
@@ -246,7 +273,7 @@ impl Make {
             line.push_str(&format!(" {words}."));
         }
         if let Some(verb) = Verb::ALL.get(self.rune.wrapping_sub(1) as usize) { line.push_str(&format!(" {verb:?} on impact.")); }
-        if let Some(r) = self.is_rare() { line.push(' '); line.push_str(r.3); }
+        if let Some(r) = self.is_rare() { line.push(' '); line.push_str(r.4); }
         if self.sign != 0 { line.push(' '); line.push_str(self.perk()); }
         line
     }
@@ -275,7 +302,7 @@ mod tests {
                 assert!(!m.sane(w));
             }
         }
-        for bad in ["", "busted", "00000000ff1100", "00000000000100", "00000000004f00", "00000000001700", "00000000001004", "000000000010a0", "00000000001090", "0000000000██"] {
+        for bad in ["", "busted", "00000000ff1100", "00000000000100", "00000000004f00", "00000000001700", "00000000001004", "000000000010d0", "00000000001090", "0000000000██"] {
             assert_eq!(Make::read(bad), None, "{bad}");
         }
     }

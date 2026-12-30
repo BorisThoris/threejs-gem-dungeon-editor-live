@@ -248,12 +248,13 @@ impl World {
         under.dedup();
         // What that adds may lie on the next tile's: the step after this one finds it.
         self.floor.crumbs.seen = Some(self.pools.rev);
-        for tile in under { self.crumbs_real(tile, buried); }
+        // What there was no room for is looked for again in the next step. Whoever opens a save does so too, and must not come to anything else.
+        for tile in under { if !self.crumbs_real(tile, buried) { self.floor.crumbs.seen = None; } }
     }
-    /// The share of a tile is real from now on, if there is room for it among the cells and the loose grains.
-    fn crumbs_real(&mut self, tile: usize, buried: bool) {
-        let Some(k) = self.floor.crumbs.place(tile) else { return };
-        if self.pools.heaps() + (CELLS * CELLS) as usize > HEAPS_MAX / 4 || self.grains.len() > GRAINS_MAX / 2 { return; }
+    /// The share of a tile is real from now on, if there is room for it among the cells and the loose grains. Whether there was.
+    fn crumbs_real(&mut self, tile: usize, buried: bool) -> bool {
+        let Some(k) = self.floor.crumbs.place(tile) else { return true };
+        if self.pools.heaps() + (CELLS * CELLS) as usize > HEAPS_MAX / 4 || self.grains.len() > GRAINS_MAX / 2 { return false; }
         let s = self.floor.crumbs.lie.remove(k);
         self.floor.crumbs.rev += 1;
         // Under what has come down on it nobody tells a chip from the rest.
@@ -261,6 +262,7 @@ impl World {
         for c in s.without(&self.floor, &bits) { let (x, y) = self.pools.spot(c.at); self.pour(c.stuff, x, y, c.deep); }
         if !bits.is_empty() { self.heaps_sized(); }
         for g in bits { self.grains.push(g); self.settle(self.grains.len() - 1); }
+        true
     }
     /// How high crumbs lie in a cell that nobody has touched, in tiles: a heap beside them leans on them.
     pub(crate) fn crumbs_top(&self, at: u32) -> f32 {
@@ -360,5 +362,21 @@ mod tests {
             assert!(was == lies(&w), "seed {seed} depth {depth}: {} cells have something in them, and laid again it is {}", was.len(), w.pools.cells.len());
         }
         assert!(pools > 0);
+    }
+    /// What a heap came down on while there was no room for it is real as soon as there is some, whether or not anything else was poured. A save does not say
+    /// what was looked at before it, and whoever opens it comes to the same.
+    #[test]
+    fn crumbs_there_was_no_room_for_are_not_forgotten() {
+        let mut w = gem_asked::among(0..12).map(|s| World::lab_on(Floor::generate(s, 1, Default::default()))).find(|w| !w.floor.crumbs.lie.is_empty()).expect("a floor with crumbs");
+        let tile = w.floor.crumbs.lie[0].tile as usize;
+        let (x, y) = ((tile as i32 % w.floor.w) as f32 + 0.5, (tile as i32 / w.floor.w) as f32 + 0.5);
+        w.lab_strew(Stuff::Gravel, x, y, 1.);
+        let dust = Grain::dust(x, y, 0., (0., 0., 0.), Stuff::Gravel, [0; 3]);
+        w.grains = vec![dust; GRAINS_MAX / 2 + 1];
+        w.crumbs_covered(false);
+        assert!(w.floor.crumbs.on(tile).is_some(), "there was no room");
+        w.grains.clear();
+        w.crumbs_covered(false);
+        assert!(w.floor.crumbs.on(tile).is_none(), "now there is");
     }
 }

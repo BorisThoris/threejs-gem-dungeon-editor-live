@@ -605,6 +605,7 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
             if p.owed > 0 { h.i(&[p.owed]); }
             if p.swing != crate::contact::Swing::default() { h.f(&[p.swing.lean.0, p.swing.lean.1, p.swing.hold, p.swing.back, p.swing.met]); }
             if p.ill > 0. || p.mends > 0. { h.f(&[p.ill, p.mends]); }
+            if p.starved > 0. { h.f(&[p.starved]); }
             if !p.wounds.whole() { h.f(&p.wounds.told_by()); }
             for (s, n) in slab.heaps.iter().flatten() { h.i(&[*s as i32, *n as i32]); }
             for (at, l) in p.limbs.all() { h.i(&[at as i32, l.stuff as i32, l.left as i32]); h.f(&[l.heat, l.frail]); }
@@ -681,7 +682,7 @@ fn sums_one(w: &World) -> Vec<(&'static str, u64)> {
         part("hoard", &|h| {
             for c in hoard { h.u(&[c.thing, c.whose as usize]); h.t(&c.holds); h.b(&[c.known]); }
             if let Some(m) = wonder { h.u(&[m.what as usize, m.room]); h.f(&[m.at.0, m.at.1, m.since, m.dark, m.hums]); h.i(&[m.rung as i32]); h.b(&[m.seen, m.read]); }
-            if odds.draw.what.is_some() || odds.known.is_some() { h.t(odds); }
+            if odds.draw.what.is_some() || odds.known.is_some() || odds.gift != Default::default() { h.t(odds); }
         }),
         part("furniture", &|h| for k in &w.props { h.at(k.thing); h.n(k.holds.map_or(0, |s| s as u64 + 1)); h.f(&[k.left, k.hole.0, k.hole.1, k.sunk]); h.body(&k.body); }),
         part("lost", &|h| { for l in &w.lost { h.i(&[l.id as i32, l.owner as i32, l.figure as i32]); h.b(&[l.rests, l.suit.is_some()]); h.f(&[l.at.0, l.at.1, l.at.2, l.v.0, l.v.1, l.v.2, l.spin.0, l.spin.1, l.spin.2, l.t, l.suit.unwrap_or(0.)]); for q in &l.parts { h.f(&[q.at.0, q.at.1, q.at.2]); } if let Some(k) = &l.shard { h.f(&[k.mass]); h.b(&[k.rooted]); h.n(k.of as u64); h.n(k.goods.map_or(0, |i| i as u64 + 1)); } if let Some(k) = &l.wear { h.t(k); } h.body(&l.body); } for b in bowled { h.i(&[b.thing as i32, b.id as i32]); h.f(&[b.left]); } }),

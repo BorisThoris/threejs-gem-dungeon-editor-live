@@ -50,11 +50,13 @@ impl Ui {
     pub(crate) fn pause(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
         let Some(w) = ctx.world else { return };
         self.scrim(ctx, pen, 0.62);
-        const ALL: [&str; 7] = ["Resume", "Satchel", "Map", "Handbook", "Options", "Abandon the run", "Village work"];
+        const ALL: [&str; 8] = ["Resume", "Satchel", "Map", "Handbook", "Options", "Abandon the run", "Village work", "Save and leave"];
         // Nobody abandons a run that others play as well: they leave it, on the page that says who is there.
         let together = !self.friends.mates.is_empty();
         let work = !together && !self.practice && w.ways.above && w.floor.is_country() && w.seats() == 1 && w.home.road;
-        let names = if work { &ALL[..] } else { &ALL[..ALL.len() - 1] };
+        // What ends a run stands under what keeps it.
+        let leave = !together && !self.practice && self.keeps;
+        let names: Vec<usize> = [0, 1, 2, 3, 4, 7, 5, 6].into_iter().filter(|i| match i { 6 => work, 7 => leave, _ => true }).collect();
         let touch = ctx.device == Device::Touch;
         let step = if touch { self.thumb(ctx, 0.) + 3. } else { ((ctx.h - 125.) / names.len() as f32).clamp(18., 22.).floor() };
         // Two and two where a column of them is too tall for fingers.
@@ -64,12 +66,12 @@ impl Ui {
         pen.line(room.top(11.), Al::Mid, place, TEXT, On::Shade);
         pen.line(room.top(14.), Al::Mid, &format!("{}, seed {}", clock(w.stats.seconds), w.seed), DIM, On::Shade);
         room.top(3.);
-        for (i, name) in names.iter().enumerate() {
-            let name = if i == 5 && self.practice { "Return to run" } else if i == 5 && together { "Friends" } else { *name };
+        for (at, &i) in names.iter().enumerate() {
+            let name = if i == 5 && self.practice { "Return to run" } else if i == 5 && together { "Friends" } else { ALL[i] };
             let all = room.pad(14., 0.);
             let w = ((all.w - (cols - 1) as f32 * 8.) / cols as f32).floor();
-            if !self.button(pen, i as Id, r(all.x + (i % cols) as f32 * (w + 8.), all.y + (i / cols) as f32 * step, w, step - 3.), name, true) { continue; }
-            match i { 0 => acts.push(Action::Pause(false)), 1 => self.open(Screen::Satchel), 2 => self.open(Screen::Chart), 3 => self.open(Screen::Handbook), 4 => self.open(Screen::Options), 6 => self.open(Screen::Village), _ if self.practice => acts.push(Action::Practice), _ => self.open(if together { Screen::Friends } else { Screen::Abandon }) }
+            if !self.button(pen, i as Id, r(all.x + (at % cols) as f32 * (w + 8.), all.y + (at / cols) as f32 * step, w, step - 3.), name, true) { continue; }
+            match i { 0 => acts.push(Action::Pause(false)), 1 => self.open(Screen::Satchel), 2 => self.open(Screen::Chart), 3 => self.open(Screen::Handbook), 4 => self.open(Screen::Options), 6 => self.open(Screen::Village), 7 => acts.push(Action::Leave), _ if self.practice => acts.push(Action::Practice), _ => self.open(if together { Screen::Friends } else { Screen::Abandon }) }
         }
         self.end_window(pen);
         if self.footer(ctx, pen, "Choose", "Resume") || (ctx.press.pause && self.t > ctx.dt) { self.nav.sounds.push(2); acts.push(Action::Pause(false)); }
@@ -289,13 +291,13 @@ impl Ui {
             return;
         }
         if let Some((weapon, made)) = p.loot.offer {
-            let name = made.name(weapon);
+            let name = format!("{} · {}", made.name(weapon), made.grade().word());
             let width = arms.w - 24.;
             let h = pen.height(&name, width);
             if arms.h > h + 100. {
                 let at = arms.top(h + 5.);
                 pen.thumbnail(self.art.held(&p.gear, weapon), r(at.x, at.y, 19., at.h - 2.), crate::armory::tint(Some(made), WHITE));
-                pen.para(r(at.x + 23., at.y + 1., width, h), Al::Left, &name, GOLD, On::Shade);
+                pen.para(r(at.x + 23., at.y + 1., width, h), Al::Left, &name, crate::armory::grade(made).0, On::Shade);
             }
         }
         use gem_core::wield::{Hand, LoadSlot, Support};
@@ -364,7 +366,8 @@ impl Ui {
             let tint = crate::armory::tint(made, if shown_in_hand { WHITE } else { [170, 162, 174, 255] });
             pen.whole(self.art.held(&p.gear, a), r(at.x + 2., at.y + 1., 34., at.h - 2.), tint);
             if let Some(m) = made {
-                for j in 0..m.tier() { pen.rect(r(at.x + 4. + j as f32 * 5., at.bottom() - 3., 4., 1.), GOLD); }
+                let (rare, marks) = crate::armory::grade(m);
+                for j in 0..marks { pen.rect(r(at.x + 4. + j as f32 * 5., at.bottom() - 3., 4., 1.), rare); }
             }
             // Shorten the name only where the two hand buttons leave little room.
             let name = made.map(|m| m.name(a));
@@ -374,7 +377,7 @@ impl Ui {
                 .or_else(|| Some(k.name).filter(fits))
                 .or_else(|| k.name.split_whitespace().last().filter(fits))
                 .unwrap_or("");
-            pen.line(r(at.x + 38., at.y, name_width, at.h), Al::Left, name, if shown_in_hand { PALE } else { TEXT }, On::Shade);
+            pen.line(r(at.x + 38., at.y, name_width, at.h), Al::Left, name, made.map_or(if shown_in_hand { PALE } else { TEXT }, |m| crate::armory::grade(m).0), On::Shade);
             let mut inspect = hit.on;
             for (hand, id, rect, label) in [(Hand::Left, ARM_LEFT, left, "L"), (Hand::Right, ARM_RIGHT, right, "R")] {
                 let button = self.nav.item(id + i as Id, rect, None);
@@ -404,7 +407,7 @@ impl Ui {
                 shown = Some(a);
                 let location = crate::armory::weapon_where(p, a, grounded);
                 seen = Some(if let Some(m) = made {
-                    (k.name, format!("{location} · Tier {}    {}", m.tier(), m.parts(a)), m.details(a), GOLD)
+                    (k.name, format!("{location} · {}    {}", m.grade().word(), m.parts(a)), m.details(a), crate::armory::grade(m).0)
                 } else { (k.name, format!("{location} · {}{}", stats(w, a), bound(w, a)), k.blurb.into(), if shown_in_hand { PALE } else { TEXT }) });
             }
         }

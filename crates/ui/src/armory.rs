@@ -14,6 +14,12 @@ pub(crate) fn tint(made: Option<gem_core::make::Make>, base: Color) -> Color {
     let [r, g, b] = m.colour().map(|c| ((c as u16 + 255) / 2) as u8);
     [((r as u16 * base[0] as u16) / 255) as u8, ((g as u16 * base[1] as u16) / 255) as u8, ((b as u16 * base[2] as u16) / 255) as u8, base[3]]
 }
+/// What colour a make is named in, and how many marks stand under it. Whoever uses the colour writes `Grade::word` or draws the marks too.
+pub(crate) fn grade(m: gem_core::make::Make) -> (Color, u8) {
+    use gem_core::make::Grade;
+    let [r, g, b] = m.grade().rgb();
+    ([r, g, b, 255], if let Grade::Tier(n) = m.grade() { n } else { 5 })
+}
 
 const PRACTICE: Id = 250;
 const HELD: Id = 300;
@@ -280,7 +286,10 @@ impl Ui {
                 if *id >= FIND { self.selected = 108; }
                 self.nav.pointing = false;
             }
-            let mut heading = card.top((pen.height(name, card.w - 37.) + 3.).max(28.));
+            // A weapon that is there to be had says under its name how rare it is.
+            let rare = if *id >= HELD || matches!(*id, 108 | 109 | 113) { weapon.and_then(|a| made(*id, a)) } else { None };
+            let title = rare.map_or_else(|| name.clone(), |m| format!("{name}\n{}", m.grade().word()));
+            let mut heading = card.top((pen.height(&title, card.w - 37.) + 3.).max(28.));
             let badge = heading.left(32.).inset(1.);
             if (gem_core::village_jobs::FORGE_WATCH as Id..=gem_core::village_jobs::COLLECT_SUPPLIES as Id).contains(id) { pen.icon_mid(Icon::Hammer, badge, GOLD); }
             else if *id == UNARMED { pen.icon_mid(Icon::Fist, badge, GOLD); }
@@ -289,7 +298,7 @@ impl Ui {
                 pen.thumbnail(self.art.held(&p.gear, a), badge, tint(made(*id, a), WHITE));
             }
             heading.left(5.);
-            pen.para(heading, Al::Left, name, if *id == 7 { ORANGE } else { GOLD }, On::Shade);
+            pen.para(heading, Al::Left, &title, if *id == 7 { ORANGE } else { rare.map_or(GOLD, |m| grade(m).0) }, On::Shade);
             let part = if fitting || *id <= 11 || *id >= 100 { note } else { &choices.status };
             let mut words = |text: &str, c| {
                 let h = pen.height(text, card.w);
@@ -303,11 +312,11 @@ impl Ui {
             if matches!(*id, 108 | 109 | 113) && let Some((a, m)) = p.loot.offer {
                 let compare = w.compare_loot();
                 if !note.contains(&compare) { words(&compare, TEXT); }
-                let old = p.loot.get(a).map_or_else(|| a.info().name.to_owned(), |it| it.name(a));
-                words(&format!("Against {old}"), DIM);
-                if *id != 113 { words(&m.parts(a), GOLD); }
+                let (old, c) = p.loot.get(a).map_or_else(|| (a.info().name.to_owned(), DIM), |it| (format!("{}   {}", it.name(a), it.grade().word()), grade(it).0));
+                words(&format!("Against {old}"), c);
+                if *id != 113 { words(&m.parts(a), grade(m).0); }
             } else if (100..=112).contains(id) && let Some(m) = p.loot.get(p.weapon) {
-                words(&format!("{}   Tier {}", m.name(p.weapon), m.tier()), GOLD);
+                words(&format!("{}   {}", m.name(p.weapon), m.grade().word()), grade(m).0);
                 if *id != 112 { words(&m.parts(p.weapon), TEXT); }
                 if m.awake(p) { words("The mark is awake.", TEAL); }
             }

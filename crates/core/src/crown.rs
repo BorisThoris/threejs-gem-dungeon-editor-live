@@ -108,8 +108,8 @@ impl World {
     fn crown_stands(&self, m: &Mob, is: impl Fn(f32, f32) -> bool) -> bool { (0..16).any(|k| { let (s, c) = (k as f32 / 16. * TAU).sine_cosine(); [FOOT, FOOT - 0.3].iter().any(|r| is(m.x + c * r, m.y + s * r)) }) }
     pub(crate) fn crown_wet(&self, m: &Mob) -> bool { m.kind == MobKind::Crown && !self.pools.cells.is_empty() && self.crown_stands(m, |x, y| self.soaked_at(x, y)) }
     /// A bomb at its feet.
-    pub(crate) fn crown_blasted(&mut self, x: f32, y: f32) {
-        self.crown_struck(|m| (m.x - x).hypotenuse(m.y - y) < BOMB_RADIUS + 0.8, BLASTED, |m| { let d = V(m.x - x, m.y - y, 1.8); Cut::Ball { eye: V(x, y, 0.1), dir: d * (1. / d.len()) } });
+    pub(crate) fn crown_blasted(&mut self, x: f32, y: f32, reach: f32) {
+        self.crown_struck(|m| (m.x - x).hypotenuse(m.y - y) < reach + 0.8, BLASTED, |m| { let d = V(m.x - x, m.y - y, 1.8); Cut::Ball { eye: V(x, y, 0.1), dir: d * (1. / d.len()) } });
     }
     /// The roof on its head.
     pub(crate) fn crown_buried(&mut self, m: &mut Mob) { let a = m.face; self.wound(m, BURIED, a, 0., Cut::Ball { eye: V(m.x, m.y, 6.), dir: V(0., 0., -1.) }); }

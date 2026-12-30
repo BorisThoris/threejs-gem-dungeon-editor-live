@@ -360,6 +360,143 @@ fn every_page_can_be_turned_and_done() {
     }
 }
 
+/// The page of tools, with one of them in hand.
+fn tools(w: &mut World, tool: &str, size: &str) -> Bench {
+    let mut b = Bench::on(Page::Might);
+    assert!(b.set(w, Page::Might, "tool", tool), "{tool}");
+    if !size.is_empty() { assert!(b.set(w, Page::Might, "size", size), "{size}"); }
+    b
+}
+
+/// The same blast as a bomb's, only wider, and a bomb is what it always was.
+#[test]
+fn a_big_bomb_reaches_who_a_bomb_does_not() {
+    let hit = |size: &str| {
+        let mut w = guard(false, None);
+        let (x, y) = (w.mobs[0].x, w.mobs[0].y);
+        let far = if x > 9. { x - 5. } else { x + 5. };
+        let at = aim(&w, far, y, 0.);
+        w.lab_unharmed(true);
+        if size.is_empty() { w.lab_do(|w| w.lab_bomb(far, y)); } else { tools(&mut w, "big bomb", size).act(&mut w, &at); }
+        let mut wide = 0.;
+        for _ in 0..60 {
+            w.step(&Input::default());
+            w.audit().unwrap();
+            for e in &w.events { if e.kind == Ev::Boom { wide = e.n; } }
+            w.events.clear();
+        }
+        (wide, w.mobs[0].hp)
+    };
+    assert_eq!(hit(""), (gem_core::tuning::BOMB_RADIUS, 90));
+    let (wide, left) = hit("8 tiles");
+    assert!(wide == 8. && left < 90, "{wide} {left}");
+}
+
+/// The widest there is, on real floors, and it may take a moment, but not a long one.
+#[test]
+fn the_biggest_bomb_leaves_a_floor_that_holds_together() {
+    for seed in [3, 7, 11] {
+        let mut w = World::new(seed, Delver::ALL[0]);
+        w.lab_unharmed(true);
+        let at = aim(&w, w.player.x, w.player.y, 0.);
+        let mut b = tools(&mut w, "big bomb", "18 tiles");
+        let mut longest = 0f64;
+        for _ in 0..3 {
+            b.act(&mut w, &at);
+            for _ in 0..60 { let t = std::time::Instant::now(); w.step(&Input::default()); longest = longest.max(t.elapsed().as_secs_f64()); w.audit().unwrap(); }
+        }
+        println!("{seed}: {:.1} ms at most", longest * 1e3);
+        assert!(longest < 2., "{seed}: {longest} s");
+    }
+}
+
+/// In the walls of a run, whatever is in them, from room to room. What is laid to stay does, as the edge of the lab is.
+#[test]
+fn a_dig_goes_through_walls() {
+    let open = |w: &World| w.floor.tiles.iter().filter(|t| t.open()).count();
+    let mut w = bare();
+    let (at, was) = (aim(&w, w.player.x, 0.5, 1.), open(&w));
+    tools(&mut w, "dig", "5 across").act(&mut w, &at);
+    assert_eq!(open(&w), was);
+    for (size, most) in [("1 across", 1), ("3 across", 9), ("5 across", 25)] {
+        for seed in [3, 7, 11] {
+            let mut w = World::new(seed, Delver::ALL[0]);
+            let mut b = tools(&mut w, "dig", size);
+            let mut dug = 0;
+            for k in 0..32 {
+                let a = k as f32 * 0.7;
+                let at = aim(&w, w.player.x + a.cos() * 3., w.player.y + a.sin() * 3., 1.);
+                let was = open(&w);
+                b.act(&mut w, &at);
+                let went = open(&w) - was;
+                assert!(went <= most, "{size} {seed}: {went}");
+                dug += (went > 0) as i32;
+                run(&mut w, 1);
+            }
+            assert!(dug > 2, "{size} {seed}: {dug}");
+        }
+    }
+}
+
+/// Where floors break a pit is a way down, and whoever stands in it takes it.
+#[test]
+fn a_dig_goes_through_the_floor() {
+    let mut w = World::lab_breaks(0);
+    let depth = w.depth;
+    w.lab_unharmed(true);
+    let mut b = tools(&mut w, "dig", "2 across");
+    for _ in 0..40 {
+        let at = aim(&w, w.player.x + 0.02, w.player.y, 0.);
+        b.act(&mut w, &at);
+        for _ in 0..20 { w.step(&Input::default()); w.audit().unwrap(); }
+        if w.depth > depth { break; }
+    }
+    assert!(w.depth > depth);
+}
+
+/// Neither a blast, nor a blow, nor another floor.
+#[test]
+fn nothing_harms_whoever_has_god_mode() {
+    let hurt = |on: bool| {
+        let mut w = World::new(7, Delver::ALL[0]);
+        w.lab_unharmed(on);
+        let blast = |w: &mut World| {
+            // Whoever has just come is let be for a while.
+            while w.time < w.player.safe_until { w.step(&Input::default()); }
+            let (x, y, lives) = (w.player.x, w.player.y, w.player.lives);
+            w.lab_bomb(x + 0.5, y);
+            for _ in 0..90 { w.step(&Input::default()); w.audit().unwrap(); }
+            w.player.lives < lives
+        };
+        let first = blast(&mut w);
+        w.lab_down().unwrap();
+        (first, blast(&mut w), w.depth)
+    };
+    assert_eq!(hurt(true), (false, false, 2));
+    assert_eq!(hurt(false), (true, true, 2));
+}
+
+/// The errands: one more floor, all of its map, nobody on it, and as much as one can hold.
+#[test]
+fn the_errands_do_what_they_say() {
+    let mut w = World::new(7, Delver::ALL[0]);
+    let at = aim(&w, w.player.x + 1., w.player.y, 0.);
+    tools(&mut w, "floor down", "").act(&mut w, &at);
+    assert_eq!(w.depth, 2);
+    tools(&mut w, "show map", "").act(&mut w, &at);
+    assert!(w.mapped);
+    w.player.lives = 1;
+    tools(&mut w, "fill up", "").act(&mut w, &at);
+    assert_eq!(w.player.lives, w.player.max_lives);
+    tools(&mut w, "clear floor", "").act(&mut w, &at);
+    assert!(w.mobs.iter().all(|m| m.kind == MobKind::Warden || !m.fightable()));
+    let (x, y) = (w.player.x + 0.5, w.player.y);
+    let there = aim(&w, x, y, 0.);
+    tools(&mut w, "go there", "").act(&mut w, &there);
+    assert!((w.player.x - x).abs() < 0.01);
+    for _ in 0..60 { w.step(&Input::default()); w.audit().unwrap(); }
+}
+
 /// `cargo test -p gem_core --release --test lab -- --ignored --nocapture`: what a copy costs.
 #[test]
 #[ignore]
@@ -371,6 +508,13 @@ fn what_a_copy_costs() {
         let mut best = f64::MAX;
         for _ in 0..200 { let t = std::time::Instant::now(); let c = w.clone(); best = best.min(t.elapsed().as_secs_f64() * 1e3); std::hint::black_box(&c); }
         println!("{name}: {best:.3} ms, {} grains", w.grains.len());
+    }
+    // And of a run, which is copied as often once the tools are in it.
+    for (name, mut w) in [("a floor", World::new(7, Delver::ALL[0])), ("the yard", World::above(7, Delver::ALL[0]))] {
+        for _ in 0..60 { w.step(&Input::default()); }
+        let mut best = f64::MAX;
+        for _ in 0..50 { let t = std::time::Instant::now(); let c = w.clone(); best = best.min(t.elapsed().as_secs_f64() * 1e3); std::hint::black_box(&c); }
+        println!("{name}: {best:.3} ms");
     }
 }
 
