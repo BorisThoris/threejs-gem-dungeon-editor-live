@@ -529,8 +529,10 @@ mod tests {
                 let long = |v: &Vertex| v.local[2];
                 // The grip and what is under it.
                 assert!(blow.iter().filter(|v| long(v) < 0.05).all(|v| v.depth < 0.1), "{f:?} {act:?}: the hand lies over everything");
-                let end = blow.iter().map(long).fold(0., f32::max);
-                let tip: Vec<_> = blow.iter().filter(|v| long(v) > end - 0.01).collect();
+                // A hide tells its places in a measure of its own, and no weapon ends in one.
+                let hard = || blow.iter().filter(|v| (v.color[3] * 0.5) as u8 != gem_matter::looks::Lies::Creased as u8);
+                let end = hard().map(long).fold(0., f32::max);
+                let tip: Vec<_> = hard().filter(|v| long(v) > end - 0.01).collect();
                 let far = tip.iter().map(|v| {
                     let d = vector(v.at);
                     looks(v, &cam) * d.len() / d.0
