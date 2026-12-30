@@ -345,14 +345,14 @@ fn cells(zone: Zone) -> &'static [Cell] {
     static ALL: [[OnceLock<Vec<Cell>>; 2]; Figure::ALL.len()] = [const { [const { OnceLock::new() }; 2] }; Figure::ALL.len()];
     ALL[moves::own_class() as usize][usize::from(zone == Zone::ArmR)].get_or_init(|| {
         let (limb, side) = (places(zone), usize::from(zone == Zone::ArmR));
-        let grain = plan(Figure::OwnLimbs).grain;
+        let (grain, hand) = (plan(Figure::OwnLimbs).grain, tiles(side));
         let mut all: Vec<(usize, Spot)> = limb.iter().flat_map(|p| p.grains.iter().copied()).collect();
         all.sort_by(|a, b| a.1.along.total_cmp(&b.1.along).then(a.0.cmp(&b.0)));
         if all.len() < ABOUT { return vec![Cell { about: [(0, 0.); ABOUT], rime: 0 }; SHEETS * CELLS.0 * CELLS.1]; }
         (0..SHEETS * CELLS.0 * CELLS.1).map(|k| {
             let s = middle_of(k);
             // The grains know no fingers: under one lies what is under its place on the whole hand.
-            let s = if s.on_digit().is_some() { glove::rest(s, side).map_or(s, |at| glove::on_hand(at, side)) } else { s };
+            let s = if s.on_digit().is_some() { hand[k].map_or(s, |at| glove::on_hand(at, side)) } else { s };
             let part = &limb[(s.along as usize).min(2)];
             // The way over the arm, in tiles.
             let down = |o: Spot| (o.along - s.along) * part.long;

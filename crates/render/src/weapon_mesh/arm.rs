@@ -332,7 +332,8 @@ impl Arm {
             v.color = rim[i % wide].color;
             v
         };
-        self.weave(out, form.skin.len(), wide, grown, |_| [1.; 4]);
+        let grown: Vec<Vertex> = (0..form.skin.len() * wide).map(grown).collect();
+        self.weave(out, form.skin.len(), wide, |i| grown[i], |_| [1.; 4]);
         let cloth: Vec<Vertex> = self.sheet(&form.sleeve, false).into_iter().zip(&form.tone)
             .map(|(v, &tone)| put(Vertex { color: [tone, tone, tone, 1.], ..v })).collect();
         let columns = form.sleeve[0].at.len();

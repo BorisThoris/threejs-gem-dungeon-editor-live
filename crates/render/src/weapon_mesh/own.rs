@@ -40,7 +40,8 @@ pub(super) fn most(of: &[Stuff]) -> Stuff {
 /// a strap, and those are leather.
 pub(super) fn say(mesh: &mut [Vertex], of: Stuff) {
     let of = if of == Stuff::Cloth { Of::Leather } else { Of::Is(of) };
-    for v in mesh { v.color[3] = lying(of.lies() as u8 as f32, told(v.color[3]).1); }
+    let lies = of.lies() as u8 as f32;
+    for v in mesh { v.color[3] = lying(lies, told(v.color[3]).1); }
 }
 
 fn at(v: &Vertex) -> V { V(v.at[0], v.at[1], v.at[2]) }
