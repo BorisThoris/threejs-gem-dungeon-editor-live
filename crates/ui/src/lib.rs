@@ -159,7 +159,8 @@ pub struct Settings {
     pub simple: bool,
     /// Horizontal field of view at 16:9, in degrees, 70 to 110; how fast the view turns, 0.2 to 3, on mouse, stick and finger alike.
     pub fov: f32, pub sensitivity: f32, pub invert_y: bool, /// The view rocks with each step.
-    pub bob: bool,
+    pub bob: bool, /// What is worn over the face, what lands on it, and the blinks that clear it.
+    pub eyes: bool,
     /// Reduced motion: pictures fade into each other instead of pouring, and nothing on the strip comes loose.
     pub calm: bool, /// The crosshair tells armour from flesh, and a limb that gives way.
     pub marks: bool, /// How much a blow leaves on the player besides the heart it took.
@@ -178,7 +179,7 @@ pub const PREFER: [&str; 3] = ["Both", "Smooth", "Sharp"];
 /// Pictures a second in a window of our own: as the screen shows them, at most so many, or as many as will go.
 pub const RATE: [&str; 6] = ["Screen", "60", "120", "144", "240", "Unlimited"];
 impl Default for Settings {
-    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, subtitles: true, over_heads: true, high_contrast: false, ui_scale: 1, fullscreen: false, touch_controls: false, keys: [0; Bind::ALL.len()], quick: 5, toggle_heavy: false, assist: true, pad_deadzone: 0.22, left_touch: false, simple: false, fov: 90., sensitivity: 1., invert_y: false, bob: true, calm: false, marks: true, wounds: Default::default(), quality: 0, sharp: 0, prefer: 0, rate: 0 } }
+    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, subtitles: true, over_heads: true, high_contrast: false, ui_scale: 1, fullscreen: false, touch_controls: false, keys: [0; Bind::ALL.len()], quick: 5, toggle_heavy: false, assist: true, pad_deadzone: 0.22, left_touch: false, simple: false, fov: 90., sensitivity: 1., invert_y: false, bob: true, eyes: true, calm: false, marks: true, wounds: Default::default(), quality: 0, sharp: 0, prefer: 0, rate: 0 } }
 }
 
 /// How loud somebody says it.

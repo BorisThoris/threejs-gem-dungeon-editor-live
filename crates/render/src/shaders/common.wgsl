@@ -50,6 +50,9 @@ struct Globals {
     // Of a place seen through a hole (beyond.rs): how high the hole is, and 1 if it is seen from over it, -1 from under it, 0 if it is no such place.
     // Of a place with a hole in it that is looked through: how high that is, and 1.
     gate: vec4f,
+    // What is before the player's eyes (gaze.rs). 0: how far the lids are down; pixels of the picture to one of the pane's; whether there is
+    // anything on it; how hot the air is. 1: the light on the face, last. 2: what a flash has left, and how much of that.
+    gaze: array<vec4f, 3>,
 }
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var atlas_color: texture_2d<f32>;

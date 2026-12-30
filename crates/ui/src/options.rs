@@ -23,9 +23,9 @@ impl Bind {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Row { Head(&'static str), Slide(Id), Switch(Id), Scale, Wounds, Quality, Key(usize), Reset, Sharp, Prefer, Rate, Mouse(usize), Words }
-const ROWS: [Row; 66] = [
+const ROWS: [Row; 67] = [
     Row::Head("Sound"), Row::Slide(0), Row::Slide(1), Row::Words, Row::Switch(2),
-    Row::Head("Sight"), Row::Switch(14), Row::Slide(10), Row::Switch(11), Row::Switch(15), Row::Switch(3), Row::Switch(4), Row::Switch(5), Row::Scale, Row::Switch(7),
+    Row::Head("Sight"), Row::Switch(14), Row::Slide(10), Row::Switch(11), Row::Switch(27), Row::Switch(15), Row::Switch(3), Row::Switch(4), Row::Switch(5), Row::Scale, Row::Switch(7),
     Row::Sharp, Row::Quality, Row::Prefer, Row::Rate,
     Row::Head("Hands"), Row::Slide(12), Row::Switch(13), Row::Switch(8), Row::Switch(9), Row::Switch(24), Row::Slide(25), Row::Switch(26),
     Row::Head("Harm"), Row::Wounds,
@@ -35,7 +35,7 @@ const ROWS: [Row; 66] = [
     Row::Reset,
 ];
 /// Name, and what it does, by id.
-const WORDS: [(&str, &str); 27] = [
+const WORDS: [(&str, &str); 28] = [
     ("Volume", "Everything you hear."),
     ("Music", "What plays under the dark."),
     ("Captions", "Writes out the sounds that matter, and where they came from."),
@@ -63,6 +63,7 @@ const WORDS: [(&str, &str); 27] = [
     ("Left-handed touch", "Put combat on the left and movement on the right."),
     ("Stick dead zone", "Raise it to stop drift or lower it for smaller stick movements."),
     ("Fewer buttons", "Interact also bars the door you face. Next weapon ends on empty hands. The old ones still work."),
+    ("Eyes", "You blink, a helmet has a rim, and dust, wet and frost get in your eyes. Off keeps the view clear."),
 ];
 /// What the smaller set of buttons does without. Those buttons go on working, and only their rows are not shown.
 const SPARED: [Bind; 2] = [Bind::Bar, Bind::Sheath];
@@ -139,7 +140,7 @@ impl Ui {
                 }
                 Row::Switch(id) => {
                     let hit = begin(self, pen, id, WORDS[id as usize].0, true);
-                    let v = match id { 2 => &mut s.captions, 3 => &mut s.shake, 4 => &mut s.flashes, 5 => &mut s.high_contrast, 7 => &mut s.fullscreen, 8 => &mut s.toggle_sprint, 11 => &mut s.bob, 14 => &mut s.calm, 15 => &mut s.marks, 13 => &mut s.invert_y, 22 => &mut s.toggle_heavy, 23 => &mut s.assist, 24 => &mut s.left_touch, 26 => &mut s.simple, _ => &mut s.touch_controls };
+                    let v = match id { 2 => &mut s.captions, 3 => &mut s.shake, 4 => &mut s.flashes, 5 => &mut s.high_contrast, 7 => &mut s.fullscreen, 8 => &mut s.toggle_sprint, 11 => &mut s.bob, 14 => &mut s.calm, 15 => &mut s.marks, 13 => &mut s.invert_y, 22 => &mut s.toggle_heavy, 23 => &mut s.assist, 24 => &mut s.left_touch, 26 => &mut s.simple, 27 => &mut s.eyes, _ => &mut s.touch_controls };
                     if hit.go || (hit.by > 0 && !*v) || (hit.by < 0 && *v) { *v = !*v; self.nav.sounds.push(1); }
                     let v = *v;
                     if hit.on { about.push_str(WORDS[id as usize].1); }

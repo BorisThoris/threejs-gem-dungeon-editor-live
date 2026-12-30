@@ -9,7 +9,9 @@ fn wide(uv: vec2f) -> vec3f {
 @fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let v = at.xy;
     let px = vec2i(at.xy);
-    var c = textureLoad(t0, px / i32(g.fine.z), 0).rgb;
+    let any = g.gaze[0].z > 0.5; let on = pane_dot(v);
+    var c = vec3f(0.0);
+    if (any) { c = through(v, on); } else { c = textureLoad(t0, px / i32(g.fine.z), 0).rgb; }
     c += textureSampleLevel(t1, smooth_, v / g.fine.xy, 0.0).rgb * 0.35 + wide(v / g.fine.xy) * 0.5;
     c *= g.out_.y * g.high.a;
     let s = at.xy / g.fine.xy * 2.0 - 1.0;
@@ -24,6 +26,8 @@ fn wide(uv: vec2f) -> vec3f {
     c = mix(vec3f(grey), c, g.low.a) * mix(g.low.rgb, g.high.rgb, t);
     c += vec3f(0.42, 0.012, 0.008) * g.post.x * smoothstep(0.1, 1.5, far);
     c += vec3f(1.0, 0.86, 0.6) * g.post.z + vec3f(0.05, 0.038, 0.012) * g.post.w;
+    if (any) { c = smeared(c, on); }
+    if (g.gaze[0].x > 0.0) { c = lidded(c, on); }
     // A gentle shoulder, and a toe that keeps black black.
     // What is bright and strongly coloured gets it by its strongest part, or a fire goes yellow and then white. Lamplit stone is
     // neither, and keeps its shine.

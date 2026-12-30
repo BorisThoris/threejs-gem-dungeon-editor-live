@@ -759,6 +759,12 @@ the lamp raised and makes more noise. A Sentry’s rewards standing still. A Wid
 on the last life. Inscriptions use the same impact workings as hand-set runes, including their costs,
 fuel checks and effects on the room. See `core/src/make.rs`, `loot.rs`, `enchant.rs` and `make_costs.rs`.
 
+### On the player's eyes
+
+What gets into the player's eyes is made of grains like everything else (`crates/render/src/pane.rs`). The pane is a sheet of the game's own large pixels, about 180 of them high. Each drop, speck and flake on it is a body with a stuff, a size, a speed and a warmth, and its rows say what it does. What has a `flow` hangs until it is heavy enough, runs, leaves a trail, joins what it meets with the momentum of both, and dries. What has none lies where it fell. A head that is thrown round leaves it all behind; `melts` and `freezes` turn one stuff into another as the face warms it; a lid pushes it down and off. Mist gathers into drops, rime grows in from the edge and thaws into water, and tears swing along the lower lid. A helmet is seen from the inside as the grains it has left, so where one has been knocked out there is a hole (`Gear::brow`).
+
+`crates/render/src/gaze.rs` says what gets there: what `Ev::Off` throws near the face, what runs in whoever is cut close by, what hangs in the air there, rain and snow. Nothing of this is in the world, in a save or in a tape, and no rule asks for it. Nobody blinks of themselves while a blow is coming or a bow is drawn. "Calm" stops all that moves, no flashes means no lids, high contrast halves what lands, and "Eyes" turns it off.
+
 ## 3. What comes of it
 
 None of these were written as such:
