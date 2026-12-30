@@ -238,7 +238,7 @@ impl Bot {
                 (k, Mode::Windup) if crate::beings::made(k) && md < 2.2 && !i.attack => flee = Some((m.x, m.y)),
                 (_, Mode::Chase) if gem_matter::anatomy(m.figure()).hard && md < 2.6 && gun.is_none() => flee = Some((m.x, m.y)),
                 (MobKind::Warden, Mode::Chase) if md < 6. => { i.sprint = true; if md < 2.8 && w.time < p.kick_at { flee = Some((m.x, m.y)); } }
-                (MobKind::Reaper, _) if md < 9. => { i.sprint = true; if md < 3. { flee = Some((m.x, m.y)); } }
+                (MobKind::Reaper, Mode::Chase) if md < 5. => i.aim = Some((m.y - p.y).arctangent2(m.x - p.x)),
                 _ => {}
             }
         }

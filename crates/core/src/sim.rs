@@ -2321,7 +2321,7 @@ impl World {
                     let (x, y) = self.far_room();
                     self.spawn(MobKind::Reaper, x, y);
                     self.emit(Ev::ReaperComes, x, y, 0.);
-                    self.say("The floor has stopped putting up with you. Leave.");
+                    self.say("Something follows you now. It cannot bear to be looked at.");
                 }
             }
         }
