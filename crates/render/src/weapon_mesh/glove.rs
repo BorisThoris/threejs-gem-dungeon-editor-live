@@ -664,6 +664,15 @@ pub(super) fn spots(side: usize) -> &'static [Spot] {
     })
 }
 
+/// For every place in that list, the first place that has the same vertex.
+pub(super) fn first_corners(side: usize) -> &'static [u32] {
+    static FIRST: [OnceLock<Vec<u32>>; 2] = [const { OnceLock::new() }; 2];
+    FIRST[side].get_or_init(|| {
+        let mut seen = vec![u32::MAX; hand().skin.at.len()];
+        corners(side).enumerate().map(|(i, k)| { let first = &mut seen[k as usize]; if *first == u32::MAX { *first = i as u32; } *first }).collect()
+    })
+}
+
 /// The four corners of a face, on the sheet of the finger that has most of it.
 fn on_sheet(face: &[usize; 4], side: usize) -> [Spot; 4] {
     let hand = hand();
@@ -807,5 +816,21 @@ mod tests {
         }
         assert!(rest(Spot::BACK, 1).unwrap().1 > rest(Spot::PALM, 1).unwrap().1 + 0.03);
         assert!(rest(Spot { along: 1.4, round: 0. }, 1).is_none());
+    }
+
+    #[test]
+    fn whatever_is_bent_once_for_six_triangles_is_the_same_vertex_in_all_of_them() {
+        for side in 0..2 {
+            let first = first_corners(side);
+            for open in [false, true] {
+                let all = vertices(Shape::Sword, side, open, 0.034);
+                assert_eq!(first.len(), all.len());
+                for (i, &k) in first.iter().enumerate() {
+                    let (a, b) = (&all[i], &all[k as usize]);
+                    assert!(k as usize <= i && (a.at, a.normal, a.local, a.color) == (b.at, b.normal, b.local, b.color));
+                }
+            }
+            assert!(first.iter().enumerate().filter(|(i, k)| *i == **k as usize).count() * 4 < first.len());
+        }
     }
 }

@@ -544,17 +544,26 @@ impl Sleeve {
             normal: array(vector(base.normal).lerp(vector(other.normal), weight).norm()),
             ..base
         };
+        // Six triangles meet in a vertex of the glove. It is bent for the first of them, and the others take it from there.
+        let corners = super::glove::first_corners(side);
+        let mut lays = |of: &dyn Fn(usize) -> Vertex| for i in 0..hand.len() {
+            let first = corners[i] as usize;
+            let v = if first < i { out[hand_at + first] } else { draw(of(i)) };
+            out.push(v);
+        };
         if hook + pinch > 0. {
             let [hooked, pinched] = hold.others().map(|other| other.hand(side, false));
-            out.extend(hand.iter().zip(hooked).zip(pinched).map(|((&brace, hook_mesh), pinch_mesh)| {
+            lays(&|i| {
+                let (brace, hook_mesh, pinch_mesh) = (hand[i], &hooked[i], &pinched[i]);
                 let at = vector(brace.at) * rest + vector(hook_mesh.at) * hook + vector(pinch_mesh.at) * pinch;
                 let normal = vector(brace.normal) * rest + vector(hook_mesh.normal) * hook + vector(pinch_mesh.normal) * pinch;
-                draw(Vertex { at: array(at), normal: array(normal.norm()), ..brace })
-            }));
+                Vertex { at: array(at), normal: array(normal.norm()), ..brace }
+            });
         } else if t > 0. {
-            out.extend(hand.iter().zip(hold.hand(side, true)).map(|(&closed, open)| draw(blend(closed, open, t))));
+            let opened = hold.hand(side, true);
+            lays(&|i| blend(hand[i], &opened[i], t));
         } else {
-            out.extend(hand.iter().copied().map(draw));
+            lays(&|i| hand[i]);
         }
         say(&mut out[hand_at..], of);
         let sleeve_of = |part: usize| { let [r, g, b, gloss] = self.colors[part]; [r, g, b, lying(self.stuffs[part].lies() as u8 as f32, gloss)] };
