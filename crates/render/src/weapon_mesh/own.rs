@@ -207,8 +207,12 @@ pub(super) fn dress(out: &mut Vec<Vertex>, from: usize, f: Figure, body: &Body, 
                     for (sum, c) in rgb.iter_mut().zip(c) { *sum += c * much; }
                     gloss += g * much;
                 }
-                // Nothing is lighter for it than the grains are that make it so.
-                for i in 0..3 { color[i] = (color[i] * (rgb[i] + DARK) / (p.made[i] + DARK)).min(color[i].max(rgb[i] / FULL)); }
+                // Nothing is lighter for it than the grains are that make it so, and what has lost most of a color has lost its polish too.
+                for i in 0..3 {
+                    let (left, own) = ((rgb[i] + DARK) / (p.made[i] + DARK), rgb[i] / FULL);
+                    let to = (color[i] * left).min(color[i].max(own));
+                    color[i] = to + (to.min(own) - to) * (1. - left).max(0.);
+                }
                 color[3] = if gloss < p.gloss { color[3] * gloss / p.gloss } else { color[3] + (1. - color[3]).max(0.) * (gloss - p.gloss) };
             }
             color[3] = lying(p.lies as u8 as f32, color[3]);
