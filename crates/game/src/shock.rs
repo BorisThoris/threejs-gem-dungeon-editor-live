@@ -5,17 +5,13 @@ use gem_matter::struck::{Beat, Contact, Has, Sent, Shaken, ready};
 use gem_core::map::MobKind;
 use gem_core::doors::DoorPose;
 use gem_core::{Act, Mob, Mode, Weapon, World};
-use gem_core::tuning::{kick, traversal::AIR_KICK_WINDUP, tumble::{BACKS, SLIDES}};
+use gem_core::tuning::{felt::{BOOT, DRAGS, EDGE}, kick, traversal::AIR_KICK_WINDUP, tumble::{BACKS, SLIDES}};
 use gem_matter::hands::{BLOW_LANDS, LIVE_SPAN};
 use gem_matter::{Figure, Part, Stuff, V, Zone, plan};
 
-/// How fast an edge comes, in metres a second, and how long it takes to give up its push in what it goes into, in seconds. Estimated, until the
-/// arm that swings it says so itself.
-const EDGE: f32 = 5.3;
-const DRAGS: f32 = 0.03;
-/// The kilograms behind a boot, and behind a fist or whatever else strikes. Estimated.
-const BOOT: f32 = 11.;
+/// The kilograms behind whatever the rules do not tell of, and behind a pressure, which gives all it has. Estimated.
 const FIST: f32 = 2.5;
+const ALL_OF_IT: f32 = 1e5;
 /// For how long a hit holds the world still, in seconds, about: `game.rs` has .035 to .09 of it.
 const HOLDS: f32 = 0.05;
 /// The shortest windup there is, of a quick blow with a knife, in seconds. An edge is live before that is over.
@@ -49,7 +45,8 @@ impl Shock {
             let now = Seen { id: m.id, hurt: m.hurt_until, slips: m.slips, flung: m.flung, fresh: true };
             let was = match self.seen.iter_mut().find(|s| s.id == m.id) { Some(s) => std::mem::replace(s, now), None => { self.seen.push(now); continue; } };
             // What only burns or bleeds pushes nobody.
-            if was.hurt != m.hurt_until && m.mode != Mode::Dead && (m.stuck > 0. || m.slips != was.slips || m.flung != was.flung) { self.met(w, m, held); }
+            let pushed = was.hurt != m.hurt_until && (m.stuck > 0. || m.slips != was.slips || m.flung != was.flung) || w.felt().iter().any(|f| f.who == m.id);
+            if pushed && m.mode != Mode::Dead { self.met(w, m, held); }
         }
         let newest = w.lost.iter().map(|l| l.id).max().unwrap_or(0).max(self.last);
         if newest > self.last {
@@ -83,7 +80,7 @@ impl Shock {
         // One that has no bones of its own slides as a whole, and faster the further it has to go.
         let far = V(m.slips.0, m.slips.1, 0.);
         let slides = far.norm() * (far.len() * SLIDES).min(BACKS);
-        let Some((c, heavy)) = contact(w, f, &self.parts, bone, if m.flung == (0., 0.) { m.slips } else { m.flung }, &|i| whole || m.body.skin[i].held) else { return };
+        let Some((c, heavy)) = told(w, m.id).or_else(|| contact(w, f, &self.parts, bone, if m.flung == (0., 0.) { m.slips } else { m.flung }, &|i| whole || m.body.skin[i].held)) else { return };
         let flung = V(m.flung.0, m.flung.1, m.vz);
         let sent = |k: usize| m.limp.as_ref().and_then(|l| l.limbs.get(k)).map_or((slides + flung, V::default()), |l| (l.v + flung, l.spin));
         // Whoever neither reels nor slides gets the push itself.
@@ -97,7 +94,7 @@ impl Shock {
         let Some(limp) = &l.limp else { return };
         let held = |i: usize| if l.body.skin[i].held { Some(l.body.skin[i].stuff) } else { None };
         let sent = |k: usize| limp.limbs.get(k).map_or(Default::default(), |l| (l.v, l.spin));
-        let Some((c, heavy)) = contact(w, l.figure, &l.parts, Some(limp.met as usize), limp.tips, &|i| l.body.skin[i].held) else { return };
+        let Some((c, heavy)) = told(w, id).or_else(|| contact(w, l.figure, &l.parts, Some(limp.met as usize), limp.tips, &|i| l.body.skin[i].held)) else { return };
         self.of.meets(id, l.figure, &l.parts, Some(&held), Some(0.), &c, &Sent { heavy, still: limp.waits.max(0.) + if still { HOLDS } else { 0. }, goes: Some(&sent), dead: true, slides: false });
     }
 }
@@ -110,7 +107,14 @@ fn flies(m: &Mob) -> bool { matches!(m.kind, MobKind::Bats | MobKind::Moth | Mob
 fn open(w: &World, x: f32, y: f32) -> bool { w.floor.tiles[w.floor.idx(x, y)].open() }
 fn near_wall(w: &World, x: f32, y: f32) -> bool { [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)].iter().any(|d| !open(w, x + d.0, y + d.1)) }
 
-/// Where it was met, by what and how hard, until the arm says so. The bone is the one the rules pushed. The place is the one of it nearest to
+/// The hardest push that one was told of in this step, and the kilograms behind it.
+fn told(w: &World, id: u32) -> Option<(Contact, f32)> {
+    let f = w.felt().iter().filter(|f| f.who == id && f.push.len() > 1e-3).max_by(|a, b| a.push.len().total_cmp(&b.push.len()))?;
+    let heavy = if f.behind > 0. { f.kilos() } else { ALL_OF_IT };
+    Some((Contact { at: f.at, way: f.push.norm(), push: f.newton_seconds(), drags: f.over, on: f.on, by: f.by }, heavy))
+}
+
+/// Where it was met, by what and how hard, where the rules do not say so. The bone is the one the rules pushed. The place is the one of it nearest to
 /// where the nearest player looks. And how many kilograms were behind it.
 fn contact(w: &World, f: Figure, parts: &[Part], bone: Option<usize>, slips: (f32, f32), held: &dyn Fn(usize) -> bool) -> Option<(Contact, f32)> {
     let (p, b) = (plan(f), gem_matter::bones::frame(f));

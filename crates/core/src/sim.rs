@@ -64,7 +64,9 @@ pub struct Hidden {
     /// How much of the last one arrived under the iron it met, 0 to 1.
     pub felt: f32,
     /// While an edge lands: where, and which way it goes. And the places of whoever it may meet.
-    pub touch: Option<crate::contact::Touch>, pub spots: Vec<(gem_matter::V, bool)>,
+    pub touch: Option<crate::contact::Touch>, /// What the blow under way has met. See `World::blow_met`.
+    pub struck_by_blow: Vec<crate::contact::Struck>, /// Who was pushed in this step. See `World::felt`.
+    pub felt_by: Vec<crate::felt::Felt>, pub spots: Vec<(gem_matter::V, bool)>,
     /// How much of what a creature's weapon has just struck was as hard as itself. Until when there is a charge in which cells.
     pub rung: f32, pub live: (f32, std::collections::BTreeSet<u32>),
     /// While a foot lands that does harm. See `crate::limbs`.
@@ -153,7 +155,7 @@ crate::pack::pack!(Hidden {
     // `ether::minds` empties these and fills them in every step, before anybody reads them; `mobs_step` does so with `folk`.
     crowd: vec![], spot: vec![], view: vec![], feet: vec![], folk: vec![],
     // Scratch: whoever reads one of these has just written it.
-    pose: vec![], spare: [vec![], vec![]], blows: Default::default(), cut: Default::default(), touch: None, spots: vec![],
+    pose: vec![], spare: [vec![], vec![]], blows: Default::default(), cut: Default::default(), touch: None, struck_by_blow: vec![], felt_by: vec![], spots: vec![],
     // The floor below is its seed and nothing else, and is drawn again when it is wanted.
     below: Below(None),
     // The lab's, and the lab is not saved.
@@ -633,6 +635,7 @@ impl World {
     }
     pub(crate) fn steps(&mut self, given: &crate::party::Given, nearby: crate::links::NearbyFloors<'_>) {
         self.sim.cries.clear();
+        self.sim.felt_by.clear();
         let input = &given.any;
         #[cfg(feature = "test-costs")]
         crate::test_costs::step();
@@ -994,6 +997,7 @@ impl World {
             } else { 0. };
             p.act_t = drawn;
             self.sim.struck = false;
+            self.sim.struck_by_blow.clear();
             p.swing = Default::default();
             if kick { p.arms.beat = 0; p.arms.taps = 0; p.arms.rang = false; p.act = Act::Kick; p.kick_at = time + p.kick_windup() + kick::RECOVERY * sore; }
             else { p.act = Act::Attack; let (a, b) = p.swing_times();
@@ -1113,6 +1117,7 @@ impl World {
             self.wound_melee(m, damage, a, 0.35 * self.heft(), cut);
             let stopped = self.sim.touch.take().map_or(0., |t| t.stopped);
             let stopped = if self.events[first..].iter().any(|e| e.kind == Ev::Blocked) { stopped.larger(crate::tuning::contact::GUARD_REBUFF) } else { stopped };
+            self.tells_body(m, touch, met, self.events[first..].iter().any(|e| e.kind == Ev::Blocked));
             heard = heard.larger(self.blow_heard(met, stopped));
             self.sticks(m, met.force, stopped);
             self.coat_lands(m, lit);

@@ -209,3 +209,28 @@ pub const STEPS: f32 = 240.;
 pub const PICTURE: (f32, f32) = (1., 9. / 16.);
 pub const HALF_FIST: f32 = 0.05;
 pub const HIDDEN: f32 = 100.;
+
+/// What meets an edge. For how many seconds the hardest and the softest slow it down; how much what catches takes of its speed; what share of
+/// that is left at least where it goes through; what share two hard things throw back, and how much of that is left where one gives way; and
+/// for how long what catches holds on to it. Estimated: a hard blow is over in some milliseconds, a cut through flesh takes some hundredths.
+pub const DRAGS: (f32, f32) = (0.003, 0.055);
+pub const CATCHES: f32 = 0.5;
+pub const PASSES: f32 = 0.25;
+pub const SPRINGS: f32 = 0.45;
+/// But no faster than this, in metres a second: the line of the rules is quicker than an arm, and what comes off a wall is not. Estimated.
+pub const REBOUNDS: f32 = 4.5;
+/// No arm brings a place on what it holds to something faster than this, in metres a second. The line of the rules is there in one leap at the
+/// moment a blow lands, which is no speed that anything has. Estimated: the end of a sword goes some 10 to 15 in a hard cut, and its edge less, the nearer to the hand.
+pub const ARRIVES: f32 = 9.;
+pub const YIELDS: f32 = 0.25;
+pub const HOLDS_ON: f32 = 0.15;
+/// A blade of iron shivers at so many radians a second, if it is so long in metres; what share of a push goes into that; and how many swings
+/// the hand on it leaves. Estimated.
+pub const SHIVERS: (f32, f32) = (125., 0.8);
+pub const SHAKES: f32 = 0.35;
+pub const IN_HAND: f32 = 5.;
+/// The trunk turned by a blow: how hard it is to turn, with the head and the other arm on it, in kilograms times square metres; what share of
+/// a push an arm hands on to it; and how fast it comes back, in radians a second. Estimated.
+pub const TRUNK: f32 = 0.6;
+pub const HANDS_ON: f32 = 0.6;
+pub const COMES_BACK: f32 = 14.;

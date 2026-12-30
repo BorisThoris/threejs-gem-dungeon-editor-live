@@ -98,7 +98,8 @@ impl Strike {
 /// A blade that is longer than its figure has it: from `at` on each length of `way` is so much more than one.
 #[derive(Clone, Copy)]
 pub(crate) struct Grown { pub at: V, pub way: V, pub by: f32, /// Which way its two edges lie.
-    pub side: V }
+    pub side: V, /// How far its end is bent aside, and how long the blade is that bends.
+    pub bent: V, pub long: f32 }
 
 /// How much narrower a real blade is than the figure has it, at so much of its length: it tapers evenly from 5 cm at the cross to 2 near the
 /// point. Measured from the Knight of Albion, a sword of type XII, 80 cm long and 2 inches wide at its base.
@@ -108,16 +109,18 @@ fn tapers(at: f32) -> f32 { TAPER.windows(2).find(|w| at < w[1].0).map_or(1., |w
 const BLADE_LONG: f32 = 1.;
 
 impl Grown {
-    pub(crate) fn placed(self, place: impl Fn(V) -> V, go: impl Fn(V) -> V) -> Grown { Grown { at: place(self.at), way: go(self.way), side: go(self.side), ..self } }
+    pub(crate) fn placed(self, place: impl Fn(V) -> V, go: impl Fn(V) -> V) -> Grown { Grown { at: place(self.at), way: go(self.way), side: go(self.side), bent: go(self.bent), ..self } }
     /// The grains go by their parts and the surface by itself, since one part of it bears the hilt as well.
     /// Of the surface only what looks at the eye is left: in a blow its depth changes so much along so little of it that the far side would
     /// come through.
     pub(crate) fn grow(self, parts: &mut [Part], mesh: &mut Vec<Vertex>, first: usize, eye: V) {
         let long = self.way.dot(self.way);
         let more = |v: V| self.way * (v.dot(self.way) / long * self.by);
+        // A blade that is held at one end bends the more the further out.
+        let aside = |v: V| { let far = v.dot(self.way) / long / self.long; self.bent * (far * far) };
         for p in parts {
             if (p.at - self.at).dot(self.way) <= 0. { continue; }
-            p.at = p.at + more(p.at - self.at);
+            p.at = p.at + more(p.at - self.at) + aside(p.at - self.at);
             p.turn = R(p.turn.0 + more(p.turn.0), p.turn.1 + more(p.turn.1), p.turn.2 + more(p.turn.2));
         }
         let less = self.by / (1. + self.by) / long;
@@ -126,7 +129,7 @@ impl Grown {
             if (at - self.at).dot(self.way) <= 0. { continue; }
             let (d, wide) = (at - self.at, self.side.dot(self.side));
             let slim = self.side * (d.dot(self.side) / wide * (tapers(d.dot(self.way) / long / BLADE_LONG) - 1.));
-            v.at = array(at + more(d) + slim);
+            v.at = array(at + more(d) + slim + aside(d));
             v.normal = array((n - self.way * (n.dot(self.way) * less)).norm());
         }
         let mut kept = first;

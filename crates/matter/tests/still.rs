@@ -24,7 +24,9 @@ fn a_step_asks_for_no_memory() {
     let mut a = Arms::new(&w.tool, &rest(w.f), [1.; 2]);
     let before = ASKED.load(Relaxed);
     for k in &asks { a.step(&w.tool, k); }
-    a.struck(&w.tool, a.haft().at, gem_matter::V(1., 0., 0.), 0.2, 0.);
+    a.meets(&w.tool, &gem_matter::sinew::meets::Met { along: 0.75, on: gem_matter::Stuff::Stone, by: gem_matter::Stuff::Iron, ends: true, gives: false });
+    a.shoved(&w.tool, 0.5, gem_matter::V(-6., 0., 0.), 0.012, gem_matter::Stuff::Iron);
+    for k in &asks { a.step(&w.tool, k); }
     a.hurt(1, 0.5);
-    assert_eq!(ASKED.load(Relaxed) - before, 0, "240 steps asked for memory");
+    assert_eq!(ASKED.load(Relaxed) - before, 0, "480 steps and a blow against stone asked for memory");
 }

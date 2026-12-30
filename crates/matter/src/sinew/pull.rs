@@ -74,14 +74,26 @@ impl Chain {
         out
     }
     /// How fast a place on the hand and what it holds goes.
-    fn runs(&self, p: V, speed: &Row) -> V { (0..7).fold(V::default(), |sum, i| sum + self.axes[i].cross(p - self.at[i]) * speed[i]) }
-    /// What it held has stuck in something at `p`, and comes out of it at `speed`: how fast each joint goes then, if nothing else pulls at them.
-    pub fn struck(&self, p: V, speed: V) -> Row {
-        let way = speed.norm();
+    pub fn runs(&self, p: V, speed: &Row) -> V { (0..7).fold(V::default(), |sum, i| sum + self.axes[i].cross(p - self.at[i]) * speed[i]) }
+    /// How far each joint is driven by a push of one newton second at `p`, and how fast that place goes along it then.
+    fn driven(&self, p: V, way: V) -> (Row, f32) {
         let hit: Row = std::array::from_fn(|i| self.axes[i].cross(p - self.at[i]).dot(way));
         let gives = self.gives(hit);
-        let light = (0..7).fold(0., |sum, i| sum + hit[i] * gives[i]);
-        gives.map(|g| g * speed.len() / light.larger(1e-4))
+        (gives, (0..7).fold(0., |sum, i| sum + hit[i] * gives[i]))
+    }
+    /// How light the arm and what it holds is at `p` for something that pushes along `way`: one through the mass it would feel there.
+    pub fn light(&self, p: V, way: V) -> f32 { self.driven(p, way).1 }
+    /// Makes that place go faster by `more` along `way`, and says how many newton seconds that took.
+    pub fn sends(&self, p: V, way: V, more: f32, speed: &mut Row) -> f32 {
+        let (gives, light) = self.driven(p, way);
+        let push = more / light.larger(0.02);
+        for i in 0..7 { speed[i] += gives[i] * push; }
+        push
+    }
+    /// So many newton seconds come against it there.
+    pub fn pushed(&self, p: V, push: V, speed: &mut Row) {
+        let (gives, _) = self.driven(p, push);
+        for i in 0..7 { speed[i] += gives[i]; }
     }
 }
 

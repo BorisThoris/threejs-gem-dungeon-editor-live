@@ -5,7 +5,8 @@ use game::*;
 use gem_matter::{Act, Figure, R, V, yaw};
 use judge::*;
 use gem_matter::sinew::guards::{self, Guard, Haft, Stance};
-use gem_matter::sinew::{Arms, Ask, Limb, Tool, measure::*};
+use gem_matter::sinew::{Arms, Ask, Limb, Tool, measure::*, meets::Met};
+use gem_matter::Stuff;
 
 const BOTH: [Figure; 2] = [Figure::ArmSword, Figure::ArmMaul];
 fn sides(w: &Weapon) -> std::ops::Range<usize> { if w.tool.other.is_some() { 0..2 } else { 1..2 } }
@@ -23,6 +24,8 @@ fn every(mut see: impl FnMut(&Weapon, &Clip, f32, &Arms)) {
         }
     } }
 }
+/// An edge of iron meets stone that does not give way, so far along it.
+fn wall(along: f32) -> Met { Met { along, on: Stuff::Stone, by: Stuff::Iron, ends: true, gives: false } }
 /// What the judge says of an arm, with the trunk turned back to the front.
 fn wrong(side: usize, l: &Limb, trunk: f32) -> [f32; 5] {
     let b = yaw(trunk);
@@ -172,12 +175,12 @@ fn a_weapon_that_strikes_something_is_thrown_back_and_comes_home() {
         for i in 1..=((c.long() + 0.6) * STEPS) as usize {
             let (act, u) = c.at(i as f32 / STEPS);
             a.step(&w.tool, &ask(&w, &plan, act, u));
-            if i == hits { way = tip(&a) - end; a.struck(&w.tool, tip(&a), way, 0.3, 0.); }
+            if i == hits { way = tip(&a) - end; a.meets(&w.tool, &wall(1.)); }
             if i > hits && i <= hits + 3 { ways.push((tip(&a) - end).dot(way.norm()) * STEPS); }
             end = tip(&a);
         }
         println!("{}: its end came at {:.1} m/s and goes on at {ways:.1?}", w.name, way.len() * STEPS);
-        assert!(ways[0] < 0., "{}: its end goes on at {ways:?} m/s after it struck", w.name);
+        assert!(ways[0] < way.len() * STEPS && ways[2] < 0., "{}: its end goes on at {ways:?} m/s after it struck", w.name);
         assert!(a.off() < 0.01, "{}: {} m from its guard long after", w.name, a.off());
     }
 }
@@ -383,7 +386,7 @@ fn a_maul_that_meets_or_misses_comes_home_evenly_and_is_there_when_the_rules_say
             let way = now - was;
             if t <= through { ends = now.2; } else { lowest = lowest.min(now.2); }
             if t > if meets { met + STOPS } else { through + 1. / STEPS } { fastest = fastest.max(way.len() * STEPS); }
-            if meets && i == hits { a.struck(&w.tool, now, way, 0.12, STOPS); }
+            if meets && i == hits { a.meets(&w.tool, &wall(1.)); }
             if (now - home).len() > 0.05 { back = t; }
             for side in 0..2 { let p = wrong(side, &a.limb(side).unwrap(), a.trunk()); assert!(p.iter().all(|&x| x < 1.), "{} meets {meets} at {t}, side {side}: past its end by {p:.1?}", c.name); }
             was = now;
@@ -430,4 +433,58 @@ fn it_uses_only_its_own_arithmetic() {
             for (i, line) in text.lines().enumerate() { assert!(!line.contains(bad), "{name}.rs:{}: {bad} in {line}", i + 1); }
         }
     }
+}
+
+/// A light blow of that weapon meets `met` as it lands. How fast the end of it goes in each step from the one before on, along the way it came, and
+/// what went over.
+fn hits(w: &Weapon, met: &Met) -> (Vec<f32>, f32, Arms) {
+    let c = clips(w.f)[1];
+    let plan = plan_of(w, c.act, [true; 2]);
+    let mut a = Arms::new(&w.tool, &rest(w.f), [1.; 2]);
+    let tip = |a: &Arms| a.haft().at + a.haft().turn.go(w.tool.end);
+    let at = (c.wind * STEPS) as usize;
+    let (mut was, mut way, mut push, mut goes) = (tip(&a), V::default(), 0., vec![]);
+    for i in 1..=(c.long() * STEPS) as usize {
+        let t = i as f32 / STEPS;
+        let (act, u) = c.at(t);
+        let ask = if i <= at { ask(w, &plan, act, u) } else if met.ends { ask_back(w, &c, at as f32 / STEPS, t) }
+            else if u > gem_matter::hands::LIVE_SPAN.1 { ask(w, &plan, act, u) } else { w.wields.strikes(&plan, u, 0., |u| ruled(w, act, u)) };
+        a.step(&w.tool, &ask);
+        if i == at { way = (tip(&a) - was).norm(); push = a.meets(&w.tool, met).expect("it was going").push; }
+        if i >= at { goes.push((tip(&a) - was).dot(way) * STEPS); }
+        was = tip(&a);
+        for side in sides(w) { let p = wrong(side, &a.limb(side).unwrap(), a.trunk()); assert!(p.iter().all(|&x| x < 1.), "{} on {:?} at {t}, side {side}: past its end by {p:.1?}", w.name, met.on); }
+    }
+    (goes, push, a)
+}
+
+#[test]
+fn flesh_drags_at_an_edge_plate_stops_it_and_stone_throws_it_back() {
+    for w in BOTH.map(weapon) {
+        let on = |on, ends, gives| hits(&w, &Met { along: 0.75, on, by: Stuff::Iron, ends, gives });
+        let (flesh, plate, stone) = (on(Stuff::Flesh, false, true), on(Stuff::Iron, true, true), on(Stuff::Stone, true, false));
+        // The slowest it gets within a twentieth of a second.
+        let least = |goes: &[f32]| goes[1..12].iter().copied().fold(f32::MAX, f32::min) / goes[0];
+        let (a, b, c) = (least(&flesh.0), least(&plate.0), least(&stone.0));
+        println!("{}: of its speed there is left {a:.2} in flesh, {b:.2} on plate and {c:.2} on stone; {:.1}, {:.1} and {:.1} Ns go over", w.name, flesh.1, plate.1, stone.1);
+        assert!(a > 0.1 && a < 0.95 && a > b + 0.1 && b > c + 0.02 && c < 0., "{}: flesh {a}, plate {b}, stone {c}", w.name);
+        // Hard things have it at once, and flesh little by little.
+        assert!(flesh.0[1] > plate.0[1] + 0.2 * flesh.0[0], "{}: flesh leaves it {} at first and plate {}", w.name, flesh.0[1], plate.0[1]);
+        for (what, goes) in [("flesh", &flesh.0), ("plate", &plate.0), ("stone", &stone.0)] {
+            let most = goes[1..24].iter().fold(0f32, |m, v| m.max(v.abs()));
+            assert!(most <= goes[0] * 1.02, "{}: from {what} it comes away at {most} m/s, and it came at {}", w.name, goes[0]);
+        }
+        for (what, a) in [("flesh", flesh.2), ("plate", plate.2), ("stone", stone.2)] { assert!(a.off() < 0.06, "{}: {} m from its guard when it may strike again after {what}", w.name, a.off()); }
+    }
+}
+
+#[test]
+fn a_heavier_weapon_gives_more_of_a_push() {
+    let push = |w: &Weapon| hits(w, &wall(0.75)).1;
+    let [sword, maul] = BOTH.map(weapon);
+    let mut heavy = sword;
+    heavy.tool.mass *= 1.5;
+    heavy.wields.tool.mass *= 1.5;
+    let (light, more, most) = (push(&sword), push(&heavy), push(&maul));
+    assert!(more > light * 1.05 && most > light * 1.5, "{light} Ns, {more} with half its weight again and {most} from a maul");
 }

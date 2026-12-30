@@ -4577,7 +4577,18 @@ pub mod guard {
     pub const STEPPED: f32 = 0.3;
     pub const SIDELONG: f32 = 0.45;
 }
+/// What a push is told with where the rules have no weight or speed of their own for it.
+pub mod felt {
+    /// How many pushes of one step are kept.
+    pub const KEEPS: usize = 64;
+    /// How fast an edge comes, in metres a second, for how many seconds it presses, and the kilograms of the arm behind it. Estimated.
+    pub const EDGE: f32 = 5.3; pub const DRAGS: f32 = 0.03; pub const ARM: f32 = 1.;
+    /// The kilograms behind a boot. Estimated.
+    pub const BOOT: f32 = 11.;
+}
 pub mod contact {
+    /// How far along its edge a blow is taken to land where no one place is known, and how many it met are kept for the picture.
+    pub const MOSTLY_MEETS: f32 = 0.75; pub const KEEPS_STRUCK: usize = 8;
     /// Moments the swing is looked at in, and how much of a weapon's length its end is.
     pub const STEPS: usize = 24; pub const END: f32 = 0.16;
     /// In how many steps a thrust is followed through somebody it does not land on.

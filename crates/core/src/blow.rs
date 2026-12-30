@@ -26,7 +26,7 @@ impl Met {
 pub fn energy(weight: f32, speed: f32) -> f32 { ((weight * speed * speed).larger(1.).logarithm2() * LOUDER - FAINT).clamp(LEAST, 1.) }
 
 /// What a weapon weighs, in grains of stone, and what it strikes with, worked out from its figure.
-fn weighed(w: Weapon) -> (f32, Stuff) {
+pub(crate) fn weighed(w: Weapon) -> (f32, Stuff) {
     static ALL: [OnceLock<(f32, Stuff)>; Weapon::ALL.len()] = [const { OnceLock::new() }; Weapon::ALL.len()];
     *ALL[w as usize].get_or_init(|| { let f = w.figure(); (plan(f).slots.iter().map(|s| s.stuff.weighs()).sum(), crate::groan::mostly(f)) })
 }

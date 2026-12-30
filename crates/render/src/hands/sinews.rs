@@ -2,13 +2,13 @@
 //! that needs from one picture to the next, and how it goes over into the arm as it is posed, which draws all the rest. The rules see nothing of it.
 
 use super::{BLOW_LANDS, Fit, live_share, smooth, stroke_phase};
-use gem_core::contact::edge;
+use gem_core::contact::{Struck, edge};
 use gem_core::make::{Make, proportions};
 use gem_core::tuning::{contact::SEEN, guard::DRAWN};
 use gem_core::{Player, Weapon};
 use gem_matter::hands::{LIVE_SPAN, grip};
-use gem_matter::sinew::{Arms, Limb, Tool, guards::Sight, measure::{STEPS, UNIT}, plan::{Plan, Planning}, wields::{Wields, beats}};
-use gem_matter::{Act as Do, Figure, Part, R, V, aim, lerp};
+use gem_matter::sinew::{Arms, Limb, guards::Sight, meets::{Contact, Met}, measure::{STEPS, UNIT}, plan::{Plan, Planning}, wields::{Wields, beats}};
+use gem_matter::{Act as Do, Figure, Part, R, Stuff, V, aim, lerp};
 use crate::weapon_mesh::Grown;
 
 /// No more steps than this in one picture. After a longer pause the arms begin anew, or a slow picture would make the next one slower.
@@ -17,6 +17,14 @@ const MOST: usize = 24;
 const GOES_OVER: f32 = 0.12;
 /// By this share of a windup it is over there, which is before the edge can touch anybody.
 const OVER_BY: f32 = 0.6;
+/// A blow that is caught comes against the middle of the blade with so many newton seconds, in so many seconds, and as much of it from the side.
+/// Estimated: a kilogram of blade and arm at some six metres a second.
+const CAUGHT: (f32, f32) = (6., 0.012);
+const FROM_ASIDE: f32 = 0.5;
+/// A blow that hurts turns the trunk by so many radians a second, if it comes wholly from one side. Estimated.
+const JARS: f32 = 2.2;
+/// The other hand is so far ahead of the spine and so far beside it, in metres. Estimated.
+const OTHER: (f32, f32) = (0.45, 0.22);
 /// How many bits of a plan are worked out in a picture while nothing is asked for, and how many when the blow has begun.
 const AT_EASE: usize = 32;
 const IN_HASTE: usize = 128;
@@ -55,16 +63,23 @@ pub(super) struct Sinews {
     blow: Option<Do>, age: f32, struck: bool, left: bool,
     /// How far it was drawn back in a stroke that was then not struck, and how much of that is left.
     drawn: Option<(Key, f32, f32)>,
+    /// What went over to the first that the last blow met.
+    met: Option<Contact>,
     /// When its way home began and when the rules let the player act again.
     home: Option<(f32, f32)>,
 }
 
 /// The arm, where it has the weapon and how that is turned, how much of it is seen, and how much longer the blade is and from where on.
-type Own = (Limb, V, R, f32, (f32, f32));
+type Own = (Limb, V, R, f32, (f32, f32, f32));
+
+/// What has come against the arm since the last picture, and what its own blow has met. `caught`: from which side a blow came that was turned aside
+/// just now, -1 to 1. `hurt`: the same for one that did harm.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Felt<'a> { pub struck: &'a [Struck], pub caught: Option<f32>, pub hurt: Option<f32> }
 
 /// Where the arm has the weapon in this picture, in the eye's own space, and how much of it is seen so and not as it is posed.
 #[derive(Clone, Copy)]
-pub(super) struct Shown { pub at: V, pub turn: R, pub fit: Fit, grows: f32, cross: f32, own: Fit, pose: Fit, share: f32, along: V, limb: Limb, moved: V, shift: V }
+pub(super) struct Shown { pub at: V, pub turn: R, pub fit: Fit, grows: f32, cross: f32, bent: f32, own: Fit, pose: Fit, share: f32, along: V, limb: Limb, moved: V, shift: V }
 
 impl Holds {
     fn new(f: Figure, weapon: Weapon, made: Option<Make>) -> Option<Holds> {
@@ -110,6 +125,11 @@ fn held_by(arms: &Arms) -> Option<(Limb, V, R)> { let haft = arms.haft(); Some((
 
 impl Sinews {
     pub fn forget(&mut self) { *self = Sinews::default(); }
+    /// How far a hand on the other side of the trunk is carried along by what this arm has met, as the picture has it.
+    pub fn shifts(&self, side: f32) -> V {
+        let turned = self.holds.as_ref().map_or(0., |h| h.arms.jolted() * self.share);
+        V(-turned * side * OTHER.1, turned * OTHER.0, 0.) * (1. / UNIT)
+    }
     /// A new picture, in which nothing is drawn yet.
     pub fn begins(&mut self) { (self.was, self.by) = (self.by, By::Nobody); }
     /// The weapon is drawn as it is posed.
@@ -117,7 +137,7 @@ impl Sinews {
 
     /// Brings the arm to this picture. `now` is none while it does what these arms cannot do yet, and `wind` how long it takes to strike if it
     /// strikes then. None if the weapon is to be drawn as it is posed.
-    pub fn step(&mut self, p: &Player, f: Figure, weapon: Weapon, made: Option<Make>, now: Option<Now>, strikes: Option<(f32, f32)>, (time, dt): (f32, f32), hurt: f32) -> Option<Own> {
+    pub fn step(&mut self, p: &Player, f: Figure, weapon: Weapon, made: Option<Make>, now: Option<Now>, strikes: Option<(f32, f32)>, (time, dt): (f32, f32), hurt: f32, felt: Felt) -> Option<Own> {
         if self.holds.as_ref().is_none_or(|h| (h.weapon, h.made) != (weapon, made)) {
             now?;
             *self = Sinews { was: self.was, ..Default::default() };
@@ -125,6 +145,8 @@ impl Sinews {
         }
         let h = self.holds.as_mut()?;
         h.arms.hurt(1, hurt);
+        if let Some(from) = felt.caught { h.arms.shoved(&h.held.tool, 0.5, V(-1., -from * FROM_ASIDE, 0.) * CAUGHT.0, CAUGHT.1, Stuff::Iron); }
+        if let Some(from) = felt.hurt { h.arms.jarred(-from * JARS); }
 
         // A blow begins when the last one is over, when it is another one or when it is younger than it was.
         let does = now.map_or(Does::Rests, |n| n.does);
@@ -146,10 +168,17 @@ impl Sinews {
             let _ = [Do::Attack, Do::Stir].into_iter().any(|act| h.works(Key { act, wind, recover }, AT_EASE));
         }
 
-        // Steps of its own, whatever the pictures do. What has stuck in something stands still, and so does the arm.
+        // Steps of its own, whatever the pictures do. The rules hold a blow for a moment where it struck. Until it got there and since it was let
+        // go it runs as the clock does.
         let swing = p.swing;
-        let sticks = matches!(does, Does::Strikes(_)) && swing.hold > 0. && !swing.bounces();
-        let goes = if sticks { (age - self.age).max(0.) } else { dt.max(if blow.is_some() { age - self.age } else { 0. }) };
+        let goes = dt.max(if blow.is_some() { age - self.age } else { 0. });
+        let began = self.age;
+        let runs = |back: f32| {
+            let at = age - back;
+            if swing.met <= 0. || age < swing.met { return at; }
+            let at = at.max((began + goes - back).min(swing.met));
+            if swing.hold > 0. { at.min(swing.met) } else { at }
+        };
         self.age = age;
         // It goes as far as the step after this picture, which is drawn between that and the one before. Else it would go by jerks in every
         // picture rate that its own is no multiple of.
@@ -166,7 +195,7 @@ impl Sinews {
         for i in (0..n).rev() {
             let back = (i as f32 - self.ahead) / STEPS;
             if i == 0 { self.last = held_by(&h.arms); }
-            let (then, at) = (time - back, (age - back).max(0.));
+            let (then, at) = (time - back, runs(back).max(0.));
             let home = |home: &mut Option<(f32, f32)>| home.map_or_else(|| held.stands(), |(from, to)| held.returns((then - from) / (to - from).max(0.05)));
             let ask = match (does, now) {
                 (Does::Wards, _) => held.wards(p.parry_raise_at(at)),
@@ -179,25 +208,29 @@ impl Sinews {
                 (Does::Strikes(act), Some(n)) => {
                     let Some(plan) = plan else { h.arms.step(&held.tool, &held.stands()); continue; };
                     let through = n.wind + n.recover * (LIVE_SPAN.1 - BLOW_LANDS) * 7. / 4.;
-                    let meets = swing.bounces() && at >= swing.met;
                     let ends = if swing.bounces() { swing.met } else { through };
-                    if meets && !self.struck {
-                        // It comes as far as where it struck, and is thrown back from there.
+                    if swing.met > 0. && at >= swing.met && !self.struck {
+                        // It lies on the line of the rules as far as where it struck, and from there on it is on its own. They look for all that a
+                        // blow meets in one step, so nothing else is still to come.
                         let u = stroke_phase(swing.met, n.wind, n.recover);
-                        let tip = |a: &Arms, t: &Tool| { let h = a.haft(); h.at + h.turn.go(t.end) };
-                        let was = tip(&h.arms, &held.tool);
                         h.arms.step(&held.tool, &held.strikes(&plan, u, live_share(act, u), |u| line(f, act, u, size)));
-                        let is = tip(&h.arms, &held.tool);
-                        h.arms.struck(&held.tool, is, is - was, 0.12, swing.hold);
+                        // What is hardest has the most to say of it.
+                        let hard = felt.struck.iter().max_by(|a, b| a.on.ring().hard.total_cmp(&b.on.ring().hard));
+                        let met = hard.map_or(Met { along: 0.75, on: Stuff::Stone, by: Stuff::Iron, ends: swing.bounces(), gives: false },
+                            |s| Met { along: s.along, on: s.on, by: s.by, ends: swing.bounces(), gives: s.gives });
+                        self.met = h.arms.meets(&held.tool, &met);
                         self.struck = true;
-                        self.home = Some((then, p.ready_at));
+                        self.home = swing.bounces().then_some((then, p.ready_at));
                         continue;
                     }
                     let u = stroke_phase(at, n.wind, n.recover);
-                    if self.struck || at > ends {
+                    if self.struck && swing.bounces() || at > ends {
                         self.home.get_or_insert((then - (at - ends), p.ready_at));
                         home(&mut self.home)
-                    } else { self.home = None; held.strikes(&plan, u, live_share(act, u), |u| line(f, act, u, size)) }
+                    } else {
+                        self.home = None;
+                        held.strikes(&plan, u, if self.struck { 0. } else { live_share(act, u) }, |u| line(f, act, u, size))
+                    }
                 }
                 _ => {
                     // Back the way it came, until it is where it rests.
@@ -232,18 +265,18 @@ impl Sinews {
             (is.1, is.2) = (between(is.1, last.1), turned(is.2, last.2));
         }
         let (limb, at, turn) = is;
-        Some((limb, at * (1. / UNIT), turn, smooth(self.share), (h.grows, CROSS * h.size.0)))
+        Some((limb, at * (1. / UNIT), turn, smooth(self.share), (h.grows, CROSS * h.size.0, h.arms.shivers() / UNIT)))
     }
 }
 
 impl Shown {
     /// `pose`: the fit, the grip and the shift that the pose is drawn with. `moved`: how far all of it is out of its place, as the eye sees that.
-    pub fn new((limb, at, turn, share, (grows, cross)): Own, (pose, grip, shift): (Fit, (V, R), V), moved: V) -> Shown {
+    pub fn new((limb, at, turn, share, (grows, cross, bent)): Own, (pose, grip, shift): (Fit, (V, R), V), moved: V) -> Shown {
         // The widening of the view for what is held is in the line the arm goes by already. What is left of the fit is the shape of the window.
         let own = Fit { scale: pose.scale / SEEN, by: (pose.by.0 / SEEN, pose.by.1 / SEEN), tan: pose.tan };
         let mix = |a, b| lerp(a, b, share);
         let fit = Fit { scale: mix(pose.scale, own.scale), by: (mix(pose.by.0, own.by.0), mix(pose.by.1, own.by.1)), tan: pose.tan };
-        let mut s = Shown { at, turn, fit, grows: mix(1., grows), cross, own, pose, share, along: turn.2, limb, moved: V(moved.0, moved.1 * SEEN, moved.2 * SEEN), shift };
+        let mut s = Shown { at, turn, fit, grows: mix(1., grows), cross, bent: mix(0., bent), own, pose, share, along: turn.2, limb, moved: V(moved.0, moved.1 * SEEN, moved.2 * SEEN), shift };
         s.at = s.place(grip.0, at);
         s.turn = s.turned(grip.1, turn);
         s
@@ -270,7 +303,7 @@ impl Shown {
             p.turn = R(self.turn.go(turn.back(p.turn.0)), self.turn.go(turn.back(p.turn.1)), self.turn.go(turn.back(p.turn.2)));
         }
     }
-    pub fn grown(&self) -> Grown { Grown { at: self.at + self.turn.2 * self.cross, way: self.turn.2, by: self.grows - 1., side: self.turn.0 } }
+    pub fn grown(&self) -> Grown { Grown { at: self.at + self.turn.2 * self.cross, way: self.turn.2, by: self.grows - 1., side: self.turn.0, bent: self.turn.1 * self.bent, long: 1. } }
     pub fn open(&self) -> f32 { if self.limb.holds { 0. } else { self.share } }
     pub fn whole(&self) -> bool { self.share >= 1. }
 }

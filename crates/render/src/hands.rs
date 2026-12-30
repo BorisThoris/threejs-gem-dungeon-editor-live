@@ -751,13 +751,20 @@ impl Hands {
                 else if matches!(act, Do::Attack | Do::Stir) && !p.arms.heavy() && !p.arms.quick { now(Does::Strikes(act), t) }
                 else { None };
             let strikes = (p.act == Act::Attack).then_some((t, wind));
-            self.sinews.step(p, f, weapon, made, now, strikes, (time, dt), 1. - 0.5 * shaken)
+            let seat = w.seated();
+            let felt = sinews::Felt { struck: w.blow_met(), caught: events.iter().find_map(|e| e.parry().filter(|q| *q == (seat, draw_hand, weapon)).map(|_| e.n.clamp(-1., 1.) * if left { -1. } else { 1. })),
+                hurt: events.iter().find(|e| e.kind == gem_core::Ev::Hurt && p.act == Act::Hurt).map(|e| {
+                    let (x, y) = (e.x - p.x, e.y - p.y);
+                    let (s, c) = p.face.sin_cos();
+                    (y * c - x * s) / x.hypot(y).max(0.1) * if left { -1. } else { 1. }
+                }) };
+            self.sinews.step(p, f, weapon, made, now, strikes, (time, dt), 1. - 0.5 * shaken, felt)
         }).flatten();
         if shows && bones.is_none() { self.sinews.posed(); }
         let posed = (fit, grip, shift);
         let own = bones.map(|own| {
             // The arm hangs by itself where it is hurt, and all that moves the pose besides moves it as well.
-            let moved = (drift + V(0., 0., sag)) * (1. - live) + V(-0.15 * jolt, 0., -low) + draw_shift + pull(main_tight);
+            let moved = (drift + V(0., 0., sag)) * (1. - live) + V(0., 0., -low) + draw_shift + pull(main_tight);
             sinews::Shown::new(own, (fit, grip.unwrap_or_else(|| gem_matter::hands::grip(f, act, u)), shift), moved)
         });
         let (fit, grip, shift) = own.map_or(posed, |own| (own.fit, Some((own.at, own.turn)), V::default()));
@@ -943,6 +950,8 @@ impl Hands {
         // A load, a draw or the long swing wants the lantern hand.
         let busy = visible && (weapon.needs_both_hands() && (!resting || self.rest < 0.70) || gun && act == Do::Open)
             || stowing.iter().flatten().any(|(weapon, ..)| weapon.needs_both_hands());
+        // It hangs on the same trunk, and feels there what the other arm has met.
+        let hangs = self.sinews.shifts(if p.lamp_hand() == Hand::Right { 1. } else { -1. });
         self.lamp += ((if p.lamp_hand_free() && p.lamp_up && !busy && p.act != Act::Dead { p.raise.clamp(0.12, 1.) } else { 0. }) - self.lamp).clamp(-dt * 6., dt * 6.);
         let shield_shift = V(0., (-bx * 0.7 + sway.0 * 1.1) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.1 + sink) * k);
         let torch_shift = V(0., (-bx * 0.5 + sway.0) * k, -(by + breath + sway.1 + sink) * k + 0.045 - kicked * 0.1);
@@ -950,7 +959,7 @@ impl Hands {
         if passed.is_some() || placing_hand[p.lamp_hand().index()] || putting[p.lamp_hand().index()] { self.lamp = 0.; }
         if self.lamp > 0. {
             let (act, u) = if self.lamp < 1. { (Do::Cast, smooth(self.lamp)) } else { (Do::Idle, idle_phase(self.still, Figure::ArmLantern)) };
-            let shift = V(0., (-bx * 0.7 + sway.0 * 1.25) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.2 + sink) * k);
+            let shift = V(0., (-bx * 0.7 + sway.0 * 1.25) * k, -(-by * 0.6 + breath * 0.7 + sway.1 * 1.2 + sink) * k) + hangs;
             if let Some(at) = out.held_on(Figure::ArmLantern, self.arm(Figure::ArmLantern, None, p, bled), act, u, shift, cam, 0., 0., p.lamp_hand() == Hand::Right) {
                 // Where its fire is on the screen, for the light it throws and the glass it shines through.
                 self.flame = Some((size.0 * (0.5 + at.0 * 0.5), size.1 * (0.5 - at.1 * 0.5)));

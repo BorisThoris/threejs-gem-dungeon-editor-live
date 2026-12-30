@@ -49,6 +49,7 @@ mod fair;
 mod first;
 pub mod facing;
 pub mod fate;
+pub mod felt;
 mod gap;
 pub mod gods;
 pub mod ground;

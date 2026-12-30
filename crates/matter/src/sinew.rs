@@ -11,16 +11,19 @@ pub mod bend;
 pub mod guards;
 mod home;
 pub mod measure;
+pub mod meets;
 pub mod plan;
 pub mod pull;
 pub mod wields;
 
 use crate::same::Alike;
 use crate::sdf::*;
+use crate::Stuff;
 use bend::{Bent, Habit, Placed, shoulder};
 use guards::{Haft, Sight, Stance};
 use home::{Home, Pose};
 use measure::*;
+use meets::{Contact, Drag, Met, Shiver, takes};
 use plan::{Knot, hold, lay};
 use pull::{Chain, Load, pull};
 
@@ -72,13 +75,19 @@ struct Arm { left: bool, /// How much of its strength it has, and whether it is 
 pub struct Limb { pub shoulder: V, pub elbow: V, pub wrist: V, pub fist: V, pub hand: R, /// Whether it has hold of the weapon.
     pub holds: bool }
 
+/// Something that pushes on what is held: where on it, how hard, in newtons, and for how long yet.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Shove { on: V, force: V, left: f32 }
+
 /// Both arms, the trunk they hang on, and what they hold.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Arms {
     arms: [Arm; 2],
-    trunk: f32,
-    haft: Haft, slide: f32, other: f32, holds: bool,
-    tone: f32, loose: f32, stopped: f32, /// The way back from the last blow, and whether that met something.
+    /// How far the trunk is turned: as it was led, and by what it was given besides, with how fast that goes.
+    trunk: f32, body: f32, jolt: (f32, f32),
+    haft: Haft, was: Haft, slide: f32, other: f32, holds: bool,
+    tone: f32, loose: f32, /// What the edge is in or was pushed by just now, and how its blade shivers from that.
+    drag: Option<Drag>, shove: Option<Shove>, shiver: Shiver, by: Stuff, /// The way back from the last blow, and whether that met something.
     home: Option<Home>, met: bool, /// What share of its time that has had, and for how long yet what it is asked for has to come over from where it was, since it was cut short.
     share: f32, turns: f32, /// Which way the end of the weapon went of late, and how fast.
     went: V, /// And in the last step.
@@ -94,6 +103,14 @@ fn mirrored(left: bool, r: R) -> R { if left { let (x, z) = (mirror(true, r.0), 
 fn left(side: usize) -> bool { side == 0 }
 fn into(r: R, a: R) -> R { R(r.back(a.0), r.back(a.1), r.back(a.2)) }
 
+/// A push on the weapon at `at` goes through the arm to the trunk, and turns that as far as it goes round it.
+fn jolts(jolt: &mut (f32, f32), at: V, push: V, trunk: f32) {
+    let off = at - V(SPINE.0, 0., SPINE.1);
+    // Turned a little further, the same place would have gone this way.
+    let goes = yaw(trunk + 0.01).go(yaw(trunk).back(off)) - off;
+    jolt.1 += push.dot(goes) * 100. * HANDS_ON / TRUNK;
+}
+
 impl Arm {
     fn trunk(&self, turn: f32) -> f32 { if self.left { -turn } else { turn } }
     fn root(&self, trunk: f32, fist: V) -> V { shoulder(self.trunk(trunk), mirror(self.left, fist)) }
@@ -108,8 +125,8 @@ impl Arms {
     /// Standing in a guard. `has`: how much of its strength the left arm has and the right, 0 for one that is gone.
     pub fn new(tool: &Tool, stance: &Stance, has: [f32; 2]) -> Arms {
         let arm = |left: bool| Arm { left, has: has[usize::from(!left)], bent: bend::HANGING, speed: STILL, want: bend::HANGING, habit: Habit::default(), held: Habit::default(), root: V::default(), root_speed: V::default() };
-        let mut a = Arms { arms: [arm(true), arm(false)], trunk: stance.trunk, haft: stance.haft, slide: stance.slide, other: stance.other, holds: false,
-            tone: 1., loose: 0., stopped: 0., home: None, met: false, share: 1., turns: 0., went: V::default(), goes: V::default(), grasp: R::ID, off: 0., helped: 0. };
+        let mut a = Arms { arms: [arm(true), arm(false)], trunk: stance.trunk, body: stance.trunk, jolt: (0., 0.), haft: stance.haft, was: stance.haft, slide: stance.slide, other: stance.other, holds: false,
+            tone: 1., loose: 0., drag: None, shove: None, shiver: Shiver::default(), by: Stuff::Iron, home: None, met: false, share: 1., turns: 0., went: V::default(), goes: V::default(), grasp: R::ID, off: 0., helped: 0. };
         for side in 0..2 {
             let up = if side == a.leads() { a.slide } else { a.other };
             let arm = &mut a.arms[side];
@@ -149,14 +166,75 @@ impl Arms {
         let z = self.grasp.2;
         Load { mass: tool.mass, middle: z * (tool.middle - self.slide), along: z, across: tool.across, about: tool.about }
     }
-    /// The weapon has met something at `p` while going `way`. It stands still for `stop` seconds, and the arm with it, and comes back with a
-    /// share `back` of the speed its end had. The shock goes through the wrist into the elbow and the shoulder, and for a moment the arm is slack.
-    pub fn struck(&mut self, tool: &Tool, p: V, way: V, back: f32, stop: f32) {
-        let load = self.load(tool);
-        let fast = self.goes.len();
-        let a = &mut self.arms[usize::from(self.arms[1].has > 0.)];
-        a.speed = Chain::of(&a.bent.put(a.root), &load).struck(mirror(a.left, p), mirror(a.left, way.norm()) * (-back * fast));
-        (self.stopped, self.loose, self.tone, self.met) = (stop, LOOSE, SLACK, true);
+    /// The edge meets something, on the line it is on just now. From here on the arm goes where its weight, that push and its muscles take it.
+    /// What goes over to whatever it met, or none if the weapon hardly moves.
+    pub fn meets(&mut self, tool: &Tool, m: &Met) -> Option<Contact> {
+        let on = tool.foot.lerp(tool.end, m.along.larger(0.).smaller(1.));
+        let at = self.haft.at + self.haft.turn.go(on);
+        let goes = (at - self.was.at - self.was.turn.go(on)) * STEPS;
+        let leaps = goes.len();
+        if leaps < 0.1 { return None; }
+        let (way, fast) = (goes * (1. / leaps), leaps.smaller(ARRIVES));
+        let t = takes(m);
+        let (lead, load) = (self.leads(), self.load(tool));
+        let a = &mut self.arms[lead];
+        let chain = Chain::of(&a.bent.put(a.root), &load);
+        let mass = 1. / chain.light(mirror(a.left, at), mirror(a.left, way)).larger(0.02);
+        // The joints go as the line did, and are brought to what an arm can do.
+        let whips = chain.runs(mirror(a.left, at), &a.speed).len();
+        if whips > fast { for v in &mut a.speed { *v *= fast / whips; } }
+        let push = mass * fast * (1. - t.keeps + t.springs);
+        let flat = way.dot(self.haft.turn.1);
+        self.shiver.struck(if flat < 0. { -push } else { push }, t.drags, tool.mass, m.by, tool.end.2);
+        self.by = m.by;
+        self.drag = Some(Drag { on, way, fast, takes: t, since: 0. });
+        self.met = true;
+        if m.ends { self.loose = t.drags + t.holds + LOOSE; }
+        self.tone = self.tone.smaller(lerp(SLACK, 1., t.keeps));
+        Some(Contact { at, way, push, drags: t.drags, on: m.on, by: m.by })
+    }
+    /// Something else comes against what is held, so far along its edge, with so many newton seconds in all, within so many seconds.
+    pub fn shoved(&mut self, tool: &Tool, along: f32, push: V, lasts: f32, by: Stuff) {
+        let on = tool.foot.lerp(tool.end, along);
+        self.shove = Some(Shove { on, force: push * (1. / lasts), left: lasts });
+        let flat = push.dot(self.haft.turn.1);
+        self.shiver.struck(if flat < 0. { -push.len() } else { push.len() }, lasts, tool.mass, by, tool.end.2);
+        (self.by, self.loose, self.tone) = (by, self.loose.larger(lasts + LOOSE), self.tone.smaller(SLACK));
+    }
+    /// The body itself is struck: how fast its trunk is turned by that, in radians a second.
+    pub fn jarred(&mut self, turns: f32) { self.jolt.1 += turns; }
+    /// How far the end of the blade is off to its flat side from shivering, in metres, and how far the trunk is turned by what the arm met.
+    pub fn shivers(&self) -> f32 { self.shiver.off }
+    pub fn jolted(&self) -> f32 { self.jolt.0 }
+
+    /// What stands against the weapon in this step, before the muscles do their part: the joints lose or gain speed by it, and the trunk too.
+    fn yields(&mut self, tool: &Tool, chain: &Chain, dt: f32) {
+        let lead = self.leads();
+        let (left, turned, rides) = (self.arms[lead].left, self.trunk, self.arms[lead].root_speed);
+        let place = |on: V, haft: &Haft| haft.at + haft.turn.go(on);
+        if let Some(d) = &mut self.drag {
+            let at = place(d.on, &self.haft);
+            let (p, way) = (mirror(left, at), mirror(left, d.way));
+            let speed = &mut self.arms[lead].speed;
+            // The shoulder goes as well, and takes all of it along.
+            let now = (chain.runs(p, speed) + rides).dot(way);
+            let (most, both, free) = d.lets(dt);
+            // It can only push against the way the edge goes, unless it has hold of it.
+            if now > most || both && now < most { let push = d.way * chain.sends(p, way, most - now, speed); jolts(&mut self.jolt, at, push, turned); }
+            d.since += dt;
+            if free { self.drag = None; }
+        }
+        if let Some(s) = &mut self.shove {
+            let at = place(s.on, &self.haft);
+            let push = s.force * dt.smaller(s.left);
+            chain.pushed(mirror(left, at), mirror(left, push), &mut self.arms[lead].speed);
+            jolts(&mut self.jolt, at, push, turned);
+            s.left -= dt;
+            if s.left <= 0. { self.shove = None; }
+        }
+        self.shiver.step(self.by, tool.end.2, dt);
+        self.jolt.1 -= (self.jolt.0 * COMES_BACK * COMES_BACK + 2. * COMES_BACK * self.jolt.1) * dt;
+        self.jolt.0 += self.jolt.1 * dt;
     }
 
     /// How it all stands in a guard, once it is there.
@@ -168,17 +246,17 @@ impl Arms {
         Pose { bent, grasp: into(bent.put(root).hand, mirrored(a.left, guard.turn)), fist: ask.fist, trunk: s.trunk, slide: s.slide, other: s.other, held: self.arms[1 - lead].habit }
     }
     /// The way home from where it is now.
+    /// What jolts the trunk is over by itself, and is not a part of the way.
     fn leaves(&self, tool: &Tool, stance: &Stance, begins: f32) -> Home {
         let (lead, a) = (self.leads(), &self.arms[self.leads()]);
         let p = a.bent.put(a.root);
-        let from = Pose { bent: a.bent, grasp: self.grasp, fist: p.fist, trunk: self.trunk, slide: self.slide, other: self.other, held: self.arms[1 - lead].held };
+        let from = Pose { bent: a.bent, grasp: self.grasp, fist: p.fist, trunk: self.body, slide: self.slide, other: self.other, held: self.arms[1 - lead].held };
         Home::new(tool, stance, a.left, from, &self.haft, self.went, &a.held, self.met, begins)
     }
 
     /// One of `STEPS` steps in a second.
     pub fn step(&mut self, tool: &Tool, ask: &Ask) {
         let dt = 1. / STEPS;
-        if self.stopped > 0. { self.stopped -= dt; return; }
         let loose = self.loose > 0.;
         // What has been thrown back sets out for home anew once the arm has it again, from wherever it has got to by then.
         let ends = self.met && loose && self.loose <= dt;
@@ -189,7 +267,7 @@ impl Arms {
         // Something else is asked for before it was home: it goes over to that, and does not leap.
         if self.home.is_some() && home.is_none() && self.share < HOME_BY { self.turns = TURNS_TO; }
         self.share = home.unwrap_or(1.);
-        if home.is_none() { self.home = None; if ask.home.is_some() || blow.is_none() { self.met = false; } }
+        if home.is_none() { if self.home.take().is_some() || ask.home.is_some() || blow.is_none() { self.met = false; } }
         else if self.home.is_none() || ends { self.home = Some(self.leaves(tool, &ask.stance, home.unwrap_or(0.))); let a = &mut self.arms[lead]; a.want = a.bent; }
         let (way, live) = blow.map_or((0., 0.), |b| (b.way, if loose || self.turns > 0. && b.live < 1. { 0. } else { b.live }));
 
@@ -200,7 +278,8 @@ impl Arms {
         // The trunk goes first, and everything hangs on it.
         let back = home.zip(self.home).map(|(k, h)| { let rest = self.rests(tool, &guard, &ask.stance); h.at(k, &rest) });
         let body = back.map_or_else(|| blow.map_or(ask.stance.trunk, |b| lerp(ask.stance.trunk, b.knot.trunk, way)), |p| p.trunk);
-        self.trunk += (body - self.trunk).larger(-TRUNK_TURNS * dt).smaller(TRUNK_TURNS * dt);
+        self.body += (body - self.body).larger(-TRUNK_TURNS * dt).smaller(TRUNK_TURNS * dt);
+        self.trunk = self.body + self.jolt.0;
 
         // From there to the line of the blow joints go from the one to the other, and so no bone is ever longer and none turns further than
         // it can.
@@ -243,6 +322,8 @@ impl Arms {
         let couple = if two && self.holds { COUPLE * (self.slide - self.other).abs() } else { 0. };
         let placed = arm.bent.put(root);
         let chain = Chain::of(&placed, &load);
+        self.yields(tool, &chain, dt);
+        let arm = &mut self.arms[lead];
         pull(&mut arm.bent, &mut arm.speed, &chain, placed, &want, &along, carried, self.tone * lerp(LIMP, 1., has) * has.larger(LEAST), couple, dt);
         // Held to the line of the rules, the more the nearer the edge is to touching. Where it goes over from something else it is taken hold
         // of little by little, and not all at once in the end.
@@ -252,9 +333,9 @@ impl Arms {
         let (p, to) = (arm.bent.put(root), want.put(root));
         let end = |p: &Placed| p.fist + p.hand.go(grasp.2) * (tool.end.2 - self.slide);
         // At times the rules want more than there are muscles for, and then the weapon is helped along. After a blow it has far more leash.
-        let leash = if blow.is_none() && ask.held <= 0. || turns < 1. { SLIPPED } else { LEASH };
+        let leash = if blow.is_none() && ask.held <= 0. || turns < 1. || self.met { SLIPPED } else { LEASH };
         let strays = ((p.fist - to.fist).len() / leash.0).larger((end(&p) - end(&to)).len() / leash.1);
-        self.helped = if loose { 0. } else { (1. - 1. / strays.larger(1.)).smaller(HELPED) };
+        self.helped = if loose || self.drag.is_some() { 0. } else { (1. - 1. / strays.larger(1.)).smaller(HELPED) };
         share = share.larger(self.helped);
         if share > 0. {
             if share >= 1. { arm.bent = want; } else { arm.bent = arm.bent.turned(arm.bent.toward(&want).map(|d| d * share)); }
@@ -264,6 +345,7 @@ impl Arms {
         // A joint that is stopped by its end stands still. On the line of the rules it may only lie at its end, and goes as fast as it is led.
         if share < 1. { for (v, held) in arm.speed.iter_mut().zip(held) { if held { *v = 0.; } } }
 
+        self.was = self.haft;
         let ended = self.haft.at + self.haft.turn.go(tool.end);
         // The weapon is where that hand has it, and nowhere else.
         let p: Placed = arm.bent.put(root);
