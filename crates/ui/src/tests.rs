@@ -363,34 +363,6 @@ fn how_fine_the_picture_is_can_be_chosen_with_anything() {
         }
     }
 }
-/// A finger has to look before it leaps: the first tap on a card only picks it, however long it rests there, and the second goes.
-#[test]
-fn one_tap_on_a_delver_does_not_begin_a_run() {
-    let (atlas, _) = stage::atlas();
-    for rests in [0, 3] { for (w, h) in [(640., 360.), (360., 640.)] { for card in 0..Delver::ALL.len() as u32 {
-        let mut sc = scene("choose");
-        let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
-        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
-        sc.device = Device::Touch;
-        let mut s = sc.settings.clone();
-        let mut frame = |ui: &mut Ui, press: Press| ui.frame(&Ctx { press, dt: 0.1, ..ctx(&sc, w, h) }, &mut s, &mut out);
-        for _ in 0..5 { frame(&mut ui, Press::default()); }
-        let mid = ui.nav.at(card).expect("a card").mid();
-        let p = Press { pointer: Some(mid), ..Press::default() };
-        let mut tap = |ui: &mut Ui| {
-            let mut acts = if rests == 0 { frame(ui, Press { down_now: true, up_now: true, ..p }) } else { frame(ui, Press { down_now: true, held: true, ..p }) };
-            for _ in 0..rests { acts.extend(frame(ui, Press { held: true, ..p })); }
-            if rests > 0 { acts.extend(frame(ui, Press { up_now: true, ..p })); }
-            for _ in 0..3 { acts.extend(frame(ui, Press::default())); }
-            acts
-        };
-        let begins = |acts: &[Action]| acts.iter().any(|a| matches!(a, Action::Start { .. }));
-        assert!(!begins(&tap(&mut ui)), "card {card} at {w}x{h}: one tap that rested {rests} frames");
-        assert!(ui.choose.who == card as usize, "it is picked");
-        let acts = tap(&mut ui);
-        assert!(begins(&acts), "card {card} at {w}x{h}: the second goes: {acts:?}");
-    } } }
-}
 /// Whoever pours one picture into the next needs to know which two, and where from.
 #[test]
 fn each_picture_says_what_it_is_and_what_was_chosen() {

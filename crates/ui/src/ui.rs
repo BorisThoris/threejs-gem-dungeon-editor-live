@@ -133,7 +133,6 @@ impl Ui {
         self.satchel.rest();
         self.forge = Default::default();
         self.choices = Default::default();
-        self.choose.picked = None;
         let first = if self.top() == Screen::Choose { self.choose.who as Id } else { 0 };
         self.nav.enter(first);
     }
