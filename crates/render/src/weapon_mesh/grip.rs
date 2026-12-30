@@ -15,6 +15,8 @@ const SLEEVE_TOP: f32 = 1.0;
 const LEATHER: f32 = 0.30;
 /// How much of the sleeve's color the binding at the wrist keeps.
 const HEM: f32 = 0.34;
+/// So much of an arm has to be there.
+const THERE: f32 = 0.5;
 /// Where the rows of the lower sleeve are between the elbow and the cuff.
 const DOWN_SLEEVE: [f32; 8] = [0., 0.10, 0.22, 0.36, 0.50, 0.62, 0.73, 0.82];
 /// How far before the wrist the rows of the cuff are, along the glove. The binding begins with an edge of its own.
@@ -350,6 +352,9 @@ pub(crate) struct Sleeve {
     long: [f32; 2],
     marks: Marks,
     pub(super) bracer: Option<Bracer>,
+    /// What the glove is of and looks like, if it goes with what is worn; and in how many eighths the arm is wet.
+    glove: Option<(Finish, Stuff, bool)>,
+    wet: u8,
 }
 
 /// Bare hands go down in dark leather that keeps their own cast, so that they stand out from the wood they hold.
@@ -365,7 +370,8 @@ impl Sleeve {
     /// Match the class's upper sleeve, forearm and hand in the same blueprint that supplies the pose.
     pub(crate) fn of(body: &Body, side: usize) -> Option<Self> {
         let zone = [Zone::ArmL, Zone::ArmR][side];
-        if body.share(zone) < 1. || body.hot > 0 || body.spent > 0. { return None; }
+        // What is missing, hot or spent is seen in its marks. Without half its grains there is no arm to put a sleeve on.
+        if body.share(zone) < THERE { return None; }
         let mut parts = [usize::MAX; WIDE];
         for s in plan(Figure::OwnLimbs).slots.iter().filter(|s| s.zone == zone) {
             let id = s.part as usize;
@@ -382,8 +388,8 @@ impl Sleeve {
         let mut of = [const { vec![] }; WIDE];
         let mut radius: f32 = 0.;
         let mut long = [0f32; 2];
-        for (s, g) in plan(Figure::OwnLimbs).slots.iter().zip(&body.skin) {
-            if s.zone != zone || s.core || !g.held { continue; }
+        for s in &plan(Figure::OwnLimbs).slots {
+            if s.zone != zone || s.core { continue; }
             if let Some(i) = parts.iter().position(|&id| id == s.part as usize) {
                 // The sleeve as it was made: what lies on it, and what it has turned into, are its marks.
                 for (sum, c) in colors[i].iter_mut().zip(s.rgb) { *sum += f32::from(c); }
@@ -399,11 +405,24 @@ impl Sleeve {
             let [r, g, b] = colors[i].map(|c| (c / (235. * counts[i])).min(1.));
             [r, g, b, gloss[i]]
         });
-        Some(Self { parts, colors, stuffs: of.map(|s| most(&s)), radius: radius.clamp(0.058, 0.125), long, marks: Marks::of(body, zone), bracer: None })
+        Some(Self { parts, colors, stuffs: of.map(|s| most(&s)), radius: radius.clamp(0.058, 0.125), long, marks: Marks::of(body, zone), bracer: None, glove: None, wet: 0 })
     }
 
-    /// The plate over the forearm, as its wearer has it now.
-    pub(crate) fn wear(&mut self, gear: &gem_core::gear::Gear, side: usize) { self.bracer = Bracer::of(gear, side); }
+    /// The plate over the forearm and the glove that goes with it, as their wearer has them now. True if what lost hearts leave is seen
+    /// otherwise from now on, which a hard glove covers in part.
+    pub(crate) fn wear(&mut self, gear: &gem_core::gear::Gear, side: usize) -> bool {
+        let hard = |g: &Self| g.glove.is_some_and(|g| g.2);
+        let was = hard(self);
+        (self.bracer, self.glove) = (Bracer::of(gear, side), super::worn::glove(gear, side));
+        hard(self) != was
+    }
+    /// Whether nothing at all lies on it.
+    #[cfg(test)]
+    pub(crate) fn clean(&self) -> bool { self.marks.none() && self.glove.is_none() && self.wet == 0 }
+    /// What lost hearts have left on it.
+    pub(crate) fn batter(&mut self, p: &gem_core::Player, side: usize) { self.marks.batter(&gem_core::battered::hurts(p, side == 1), [Zone::ArmL, Zone::ArmR][side]); }
+    /// How wet it is, in eighths.
+    pub(crate) fn soaks(&mut self, eighths: u8) { self.wet = eighths; }
     #[cfg(test)]
     pub(crate) fn plated(&self) -> bool { self.bracer.is_some() }
 
@@ -434,7 +453,10 @@ impl Sleeve {
         let [upper, lower, _] = self.parts.map(|i| parts.get(i));
         let (Some(upper), Some(lower)) = (upper, lower) else { return false; };
         let wrist = cuff.at - cuff.turn.2 * 0.085;
-        self.draw_arm(out, scratch, hold, side, palm, [upper.at, lower.at, wrist], go, eye, shift, string, (open, width, fingers), true)
+        let first = out.len();
+        let drawn = self.draw_arm(out, scratch, hold, side, palm, [upper.at, lower.at, wrist], go, eye, shift, string, (open, width, fingers), true);
+        super::worn::soak(&mut out[first..], self.wet);
+        drawn
     }
 
     pub(crate) fn in_world(&self, out: &mut Vec<Vertex>, scratch: &mut Vec<Vertex>, HoldAt { hold, grip, side, open }: HoldAt,
@@ -454,6 +476,22 @@ impl Sleeve {
         drawn
     }
 
+    /// The one before the eye in the world, where it takes hold of something that lies there. `size`: of the one before the eye.
+    pub(crate) fn reach(&self, out: &mut Vec<Vertex>, scratch: &mut Vec<Vertex>, HoldAt { hold, grip, side, open }: HoldAt,
+        joints: [V; 2], size: f32, eye: V) -> bool
+    {
+        let there = |p: V| (p - eye) * (1. / size);
+        let [shoulder, elbow] = joints.map(there);
+        let hand = if side == 0 { -1. } else { 1. };
+        let palm = Part { at: there(grip.at) + grip.turn.go(V(-0.012, (hold.radii().0 + 0.045) * hand, 0.)), turn: grip.turn };
+        let first = out.len();
+        let drawn = self.draw_arm(out, scratch, hold, side, palm, [shoulder, elbow, there(grip.at)], &|v| v * size,
+            eye, V::default(), None, (open, 1., (0., 0.)), true);
+        super::worn::soak(&mut out[first..], self.wet);
+        for vertex in &mut out[first..] { vertex.depth = 1.; }
+        drawn
+    }
+
     fn draw_arm(&self, out: &mut Vec<Vertex>, scratch: &mut Vec<Vertex>, hold: Hold, side: usize,
         palm: Part, [shoulder, elbow, wrist]: [V; 3], go: &impl Fn(V) -> V, eye: V, shift: V, string: Option<V>,
         (open, width, fingers): (f32, f32, (f32, f32)), close: bool) -> bool
@@ -468,7 +506,7 @@ impl Sleeve {
         let root = root(hold, side, palm) + hold.seat(side).map_or(V::default(), |seat| palm.turn.go(seat.by) * rest);
         let fit = |r: R| R(go(r.0), go(r.1), go(r.2));
         let origin = |p| eye + go(p + shift);
-        let skin = leather(self.colors[2]);
+        let (skin, of) = self.glove.map_or_else(|| (leather(self.colors[2]), self.stuffs[2]), |g| (g.0, g.1));
         let from = origin(root);
         let hand = hold.hand(side, false);
         let hand_at = out.len();
@@ -518,7 +556,7 @@ impl Sleeve {
         } else {
             out.extend(hand.iter().copied().map(draw));
         }
-        say(&mut out[hand_at..], self.stuffs[2]);
+        say(&mut out[hand_at..], of);
         let sleeve_of = |part: usize| { let [r, g, b, gloss] = self.colors[part]; [r, g, b, lying(self.stuffs[part].lies() as u8 as f32, gloss)] };
         // The glove keeps where each vertex is on the open hand, five times as large. That is the same whatever it holds, so what
         // lies on the hand stays where it is when the weapon changes.

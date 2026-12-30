@@ -232,3 +232,26 @@ fn nothing_runs_through_what_is_shut() {
     }
     assert!(through.is_empty(), "{} let it through, such as {:?}", through.len(), &through[..through.len().min(3)]);
 }
+
+/// The legs are wet from a puddle, and the arms are not. What falls on somebody is on all of them.
+#[test]
+fn a_delver_is_wet_to_the_knee_from_a_puddle_and_all_over_from_rain_and_dries() {
+    use gem_core::{sky::Weather, soaked::on_arms};
+    let mut w = room();
+    wait(&mut w, 0.2);
+    assert_eq!(w.wet_on(0), 0.);
+    let (x, y) = (w.player.x, w.player.y);
+    for _ in 0..3 { w.lab_pour(Stuff::Water, x, y); }
+    wait(&mut w, 0.2);
+    assert!(w.wet_on(0) > 0.2 && on_arms(w.wet_on(0)) == 0, "{}", w.wet_on(0));
+
+    let fair = Weather { hour: 12., cloud: 0.1, rain: 0., snow: 0., mist: 0., wind: 1., warm: 14. };
+    let mut w = World::lab_glade(3, Weather { cloud: 1., rain: 0.65, ..fair });
+    wait(&mut w, 25.);
+    assert!(on_arms(w.wet_on(0)) == 8, "{}", w.wet_on(0));
+    let kept = World::save_unpack(&w.save_pack()).0.expect("it opens");
+    assert_eq!(kept.wet_on(0), w.wet_on(0), "a save keeps it");
+    w.sky.fix(Some(fair));
+    wait(&mut w, 30.);
+    assert_eq!(w.wet_on(0), 0.);
+}

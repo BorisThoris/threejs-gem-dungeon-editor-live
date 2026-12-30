@@ -6,7 +6,7 @@ use super::{CLOSE, Vertex, array, own::{most, say}, spot::Ring};
 use gem_core::ether::Body;
 use gem_core::gear::Gear;
 use gem_matter::looks::shown;
-use gem_matter::{Act, Figure, Part, R, Stuff, V, Zone, plan, pose};
+use gem_matter::{Act, Figure, Part, R, Stuff, V, plan, pose};
 use std::f32::consts::TAU;
 use std::sync::OnceLock;
 
@@ -43,17 +43,8 @@ fn pieces(f: Figure) -> &'static [Option<Pieces>; 2] {
         let p = plan(f);
         let mut parts: Vec<Part> = vec![];
         pose(f, Act::Idle, 0., &mut parts);
-        let mut on: [Vec<u16>; 2] = Default::default();
-        for id in 0..p.parts as u16 {
-            let (sum, n) = p.slots.iter().filter(|s| s.part == id && s.plate()).fold((V::default(), 0.), |e, s| (e.0 + parts[id as usize].put(s.at), e.1 + 1.));
-            if n == 0. { continue; }
-            // Iron is on the arm if there is an arm in the middle of it.
-            let middle = sum * (1. / n);
-            let far = |s: &gem_matter::Slot| (parts[s.part as usize].put(s.at) - middle).len();
-            let under = p.slots.iter().filter(|s| !s.worn && !matches!(s.zone, Zone::Held | Zone::Loose)).min_by(|a, b| far(a).total_cmp(&far(b)));
-            match under.map(|s| s.zone) { Some(Zone::ArmL) => on[0].push(id), Some(Zone::ArmR) => on[1].push(id), _ => {} }
-        }
-        on.map(|ids| {
+        // The iron on an arm is that with an arm in the middle of it.
+        gem_core::gloves::over_arms(f).each_ref().map(|ids| {
             // Its own height on the arm and the way round it, in the frame of the widest part.
             let &first = ids.first()?;
             let R(x, y, z) = parts[first as usize].turn;

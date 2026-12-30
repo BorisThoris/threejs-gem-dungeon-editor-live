@@ -375,6 +375,13 @@ impl Grains {
         fire
     }
     pub(crate) fn wear_arms(&mut self, w: &gem_core::World) {
+        self.dress_arms(w);
+        // They dry without being made again.
+        let wet = gem_core::soaked::on_arms(w.wet_on(w.seated()));
+        if let Some(eyes) = &mut self.eyes { for sleeve in eyes.sleeves.iter_mut().flatten() { sleeve.soaks(wet); } }
+    }
+
+    fn dress_arms(&mut self, w: &gem_core::World) {
         let who = w.delver;
         let shows = gem_core::seen::Shows::of(who, &w.player);
         if let Some(eyes) = &mut self.eyes && eyes.shows == shows {
@@ -383,18 +390,30 @@ impl Grains {
         }
         // A nick in the blade or a dent in a plate leaves the arms as they were.
         if let Some(eyes) = &mut self.eyes && eyes.shows.limb() == shows.limb() {
+            let mut other = false;
             if eyes.shows.worn() != shows.worn() {
-                for (side, sleeve) in eyes.sleeves.iter_mut().enumerate() { if let Some(sleeve) = sleeve { sleeve.wear(&w.player.gear, side); } }
+                for (side, sleeve) in eyes.sleeves.iter_mut().enumerate() { if let Some(sleeve) = sleeve { other |= sleeve.wear(&w.player.gear, side); } }
             }
-            (eyes.shows, eyes.frame) = (shows, self.frame);
-            return;
+            if !other || shows.whole() {
+                (eyes.shows, eyes.frame) = (shows, self.frame);
+                return;
+            }
         }
         let revs = self.eyes.as_ref().map_or([0; 2], |e| e.arms.each_ref().map(|b| b.rev));
         let arms = [gem_matter::Zone::ArmL, gem_matter::Zone::ArmR].map(|z| {
             gem_core::seen::limb_of(who, &w.player, revs[usize::from(z == gem_matter::Zone::ArmR)], z)
         });
-        let sleeves = std::array::from_fn(|side| grip::Sleeve::of(&arms[side], side).map(|mut sleeve| { sleeve.wear(&w.player.gear, side); sleeve }));
+        let sleeves = std::array::from_fn(|side| grip::Sleeve::of(&arms[side], side).map(|mut sleeve| { sleeve.batter(&w.player, side); sleeve.wear(&w.player.gear, side); sleeve }));
         self.eyes = Some(Eyes { shows, arms, sleeves, parts: Vec::new(), mesh: Vec::new(), frame: self.frame });
+    }
+
+    /// One of the player's own arms in the world, where its hand takes hold of something: the same as before the eye, and so many times its
+    /// size. `joints`: its shoulder and its elbow. False if it is not drawn that way.
+    pub(crate) fn reach(&mut self, at: grip::HoldAt, joints: [V; 2], size: f32, cam: &crate::camera::Camera) -> bool {
+        if self.lens != Lens::Off { return false; }
+        let Some(eyes) = self.eyes.as_mut().filter(|e| e.frame == self.frame) else { return false };
+        let Some(sleeve) = &eyes.sleeves[at.side] else { return false };
+        sleeve.reach(&mut self.weapon_mesh, &mut eyes.mesh, at, joints, size, V(cam.eye[0], cam.eye[1], cam.eye[2]))
     }
 
     pub fn held_as_on(&mut self, arm: Figure, f: Figure, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32, left: bool) -> Option<(f32, f32)> {
@@ -910,6 +929,93 @@ mod tests {
         w.lab_wound(Ail::Bleed, 0.);
         g.wear_arms(&w);
         assert!(now(&g).0 != hurt.0, "and it goes again");
+    }
+
+    #[test]
+    fn a_mark_is_on_the_same_place_of_the_hand_whatever_that_holds() {
+        use std::collections::BTreeMap;
+        let mut w = gem_core::World::lab(7);
+        let mut g = Grains::default();
+        let cam = crate::camera::Camera::default();
+        // Each face by where it lies on the arm at rest, and its color.
+        let mut faces = |w: &gem_core::World, hold| {
+            g.begin(1. / 60., Lens::Off);
+            g.wear_arms(w);
+            let grip = gem_matter::moves::Grip { at: V(1., 0., -0.4), turn: gem_matter::aim(V(0., 0., 1.), V(1., 0., 0.)) };
+            assert!(g.reach(grip::HoldAt { hold, grip, side: 1, open: 0. }, [V(-0.5, 0.4, -0.7), V(0.1, 0.2, -0.6)], 1., &cam));
+            g.weapon_mesh.chunks(3).map(|f| ([0, 1, 2].map(|k| (f.iter().map(|v| v.local[k]).sum::<f32>() * 2000.).round() as i32), f[0].color[..3].iter().map(|c| (c * 255.) as i32).collect::<Vec<_>>())).collect::<BTreeMap<_, _>>()
+        };
+        let holds = [grip::Hold::Sword, grip::Hold::Axe, grip::Hold::Bow, grip::Hold::Staff, grip::Hold::Fist];
+        let clean = holds.map(|h| faces(&w, h));
+        w.player.lives = 1;
+        let hurt = holds.map(|h| faces(&w, h));
+        let marked = |n: usize| hurt[n].iter().filter_map(|(at, c)| clean[n].get(at).map(|was| (*at, was != c))).collect::<BTreeMap<_, _>>();
+        let first = marked(0);
+        for n in 1..holds.len() {
+            let both: Vec<(bool, bool)> = marked(n).iter().filter_map(|(at, is)| first.get(at).map(|was| (*was, *is))).collect();
+            let (on, off) = (both.iter().filter(|b| b.0 && b.1).count(), both.iter().filter(|b| b.0 != b.1).count());
+            println!("{:?}: {} faces in both, {on} marked, {off} in one alone", holds[n], both.len());
+            assert!(on > 20 && off * 20 <= on, "{:?}: {on} marked in both and {off} in one alone", holds[n]);
+        }
+    }
+
+    #[test]
+    fn nothing_lies_on_a_whole_arm_and_one_that_is_hot_or_half_gone_keeps_its_shape() {
+        use gem_core::limbs::Place;
+        let sleeves = |w: &gem_core::World| { let mut g = Grains::default(); g.begin(1. / 60., Lens::Off); g.wear_arms(w); let e = g.eyes.unwrap(); e.sleeves.map(|s| s.map(|s| s.clean())) };
+        let mut w = gem_core::World::lab(7);
+        assert_eq!(sleeves(&w), [Some(true); 2]);
+        w.player.lives -= 1;
+        assert_eq!(sleeves(&w), [Some(false); 2]);
+        w.player.lives += 1;
+        assert_eq!(sleeves(&w), [Some(true); 2]);
+        w.lab_limb(Place::Hands, gem_matter::Stuff::Iron, 0.7);
+        w.lab_limb_is(Place::Hands, 200., 0.);
+        // The stuff goes to one arm first, and there may be none of it on the other.
+        let hot = sleeves(&w);
+        assert!(hot.iter().all(Option::is_some) && hot.contains(&Some(false)), "a hot arm of iron: {hot:?}");
+    }
+
+    #[test]
+    fn a_suit_put_on_or_taken_off_shows_the_cuts_as_it_would_from_the_start() {
+        let cam = crate::camera::Camera::default();
+        let seen = |g: &mut Grains, w: &gem_core::World| {
+            g.begin(1. / 60., Lens::Off);
+            g.wear_arms(w);
+            let grip = gem_matter::moves::Grip { at: V(1., 0., -0.4), turn: gem_matter::aim(V(0., 0., 1.), V(1., 0., 0.)) };
+            assert!(g.reach(grip::HoldAt { hold: grip::Hold::Fist, grip, side: 1, open: 0. }, [V(-0.5, 0.4, -0.7), V(0.1, 0.2, -0.6)], 1., &cam));
+            g.weapon_mesh.iter().map(|v| v.color).collect::<Vec<_>>()
+        };
+        let mut w = gem_core::World::lab(7);
+        w.player.lives = 1;
+        let mut kept = Grains::default();
+        let bare = seen(&mut kept, &w);
+        w.lab_cut(2, 1.);
+        let suited = seen(&mut kept, &w);
+        assert!(suited != bare && suited == seen(&mut Grains::default(), &w));
+        w.player.gear.plates = None;
+        assert!(seen(&mut kept, &w) == bare);
+    }
+
+    #[test]
+    fn a_wet_arm_is_darker_and_is_not_made_again_as_it_dries() {
+        let mut w = gem_core::World::lab(7);
+        let mut g = Grains::default();
+        let cam = crate::camera::Camera::default();
+        let mut light = |w: &gem_core::World| {
+            g.begin(1. / 60., Lens::Off);
+            g.wear_arms(w);
+            let grip = gem_matter::moves::Grip { at: V(1., 0., -0.4), turn: gem_matter::aim(V(0., 0., 1.), V(1., 0., 0.)) };
+            assert!(g.reach(grip::HoldAt { hold: grip::Hold::Fist, grip, side: 1, open: 0. }, [V(-0.5, 0.4, -0.7), V(0.1, 0.2, -0.6)], 1., &cam));
+            let sum: f32 = g.weapon_mesh.iter().map(|v| v.color[..3].iter().sum::<f32>()).sum();
+            (sum / g.weapon_mesh.len() as f32, g.eyes.as_ref().unwrap().arms[1].rev)
+        };
+        let dry = light(&w);
+        w.lab_wet(1.);
+        let wet = light(&w);
+        assert!(wet.0 < dry.0 * 0.75 && wet.1 == dry.1, "{wet:?} {dry:?}");
+        w.lab_wet(0.);
+        assert_eq!(light(&w), dry);
     }
 
     #[test]

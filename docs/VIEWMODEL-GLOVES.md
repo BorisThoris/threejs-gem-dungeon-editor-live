@@ -27,3 +27,11 @@ Before the eye the forearm, elbow and upper arm grow out of every glove in a clo
 - **Pose.** The rings are stretched between the joints of the pose. The wrist and the elbow are rounded, and the turn of the wrist is spread along the forearm.
 
 The numbers of the form were chosen by hand and by fitting these rules to the arm of the [MakeHuman base mesh](https://github.com/makehumancommunity/makehuman/tree/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data), which is [CC0 1.0](https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/LICENSE.ASSETS.md). No part of that mesh and none of the program's code is in the game.
+
+## What shows on it
+
+One arm shows the state of its owner, whatever the hand holds. Over the open satchel it is the same arm (`Sleeve::reach`).
+
+- **Marks.** Blood, soot, rime, poison, and grains that are gone or of another stuff lie on the grains of `seen::limb_of`, and `marks.rs` takes them over to the mesh. What lost hearts leave lies on the mesh by its places (`battered::hurts`), because a grain is wider than a finger, and on a friend it is on the grains there. `gem_matter::along` says where on an arm those are. The places and sizes are in `tuning::seen`, chosen where a hand that holds something is seen. A cut is open flesh with blood about it, a scrape shows the inside of what it is on, a bruise is dark blood under the skin. A face on the edge of a mark comes apart into small ones, on the hand as on the arm.
+- **Glove.** It is of what most of the suit on that arm is of, in the color it has now (`core/src/gloves.rs`). With no suit, or with less than half of it left there, it is leather. A hard one is of rings, darker than the plates, and shows blood and scrapes and neither a bruise nor the open flesh of a cut.
+- **Wet.** `core/src/soaked.rs` says how wet somebody is: from rain, falling water and swimming, until they are dry. The arm gets darker and shines (`weapon_mesh/worn.rs`), and is not made again for it. It shines less than `compose.wgsl` asks of a wet floor, or every face that looks up would be a mirror.

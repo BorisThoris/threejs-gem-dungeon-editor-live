@@ -15,6 +15,7 @@ mod shaft;
 mod shield;
 mod spot;
 mod torch;
+mod worn;
 pub(crate) mod grip;
 
 use bytemuck::{Pod, Zeroable};
@@ -38,8 +39,8 @@ const MAUL_PARTS: u32 = 18;
 pub(crate) struct Vertex {
     pub(super) at: [f32; 3],
     normal: [f32; 3],
-    local: [f32; 3],
-    color: [f32; 4],
+    pub(crate) local: [f32; 3],
+    pub(crate) color: [f32; 4],
     pub(super) depth: f32,
 }
 
