@@ -22,7 +22,7 @@ const ABOUT: usize = 4;
 /// So much of how light or dark a grain was made is seen: the eye is nearer than it was made for.
 const TONES: f32 = 0.45;
 /// So much is added to both sides before a color is held against what it was, or black would be told from nearly black.
-const DARK: f32 = 10.;
+const DARK: f32 = 1.;
 /// How much farther off, in tiles, a grain may be that is as light, as warm and as glossy as a face, and still be what it is of.
 const ALIKE: f32 = 0.5;
 /// How raw a place looks that something was knocked out of, of 255.
@@ -207,7 +207,8 @@ pub(super) fn dress(out: &mut Vec<Vertex>, from: usize, f: Figure, body: &Body, 
                     for (sum, c) in rgb.iter_mut().zip(c) { *sum += c * much; }
                     gloss += g * much;
                 }
-                for i in 0..3 { color[i] *= (rgb[i] + DARK) / (p.made[i] + DARK); }
+                // Nothing is lighter for it than the grains are that make it so.
+                for i in 0..3 { color[i] = (color[i] * (rgb[i] + DARK) / (p.made[i] + DARK)).min(color[i].max(rgb[i] / FULL)); }
                 color[3] = if gloss < p.gloss { color[3] * gloss / p.gloss } else { color[3] + (1. - color[3]).max(0.) * (gloss - p.gloss) };
             }
             color[3] = lying(p.lies as u8 as f32, color[3]);

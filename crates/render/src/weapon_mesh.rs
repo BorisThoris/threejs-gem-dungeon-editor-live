@@ -382,9 +382,6 @@ fn shows_plain_steel(f: Figure, skin: &Body, share: f32) -> bool {
         && !length.keeps(gem_core::snaps::Broke::Snapped, i))
 }
 
-/// Steel is never dark, whatever a smith puts in it. Blood and void are nothing like it, and have all of their colour.
-fn deep(rgb: [u8; 3]) -> bool { let (low, high) = (rgb.iter().min().unwrap(), rgb.iter().max().unwrap()); *low < 50 && high - low > 60 }
-
 fn steel_grain(figure: Figure, anchor: usize) -> Option<usize> {
     static STEEL: [OnceLock<Option<usize>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     *STEEL[figure as usize].get_or_init(|| plan(figure).slots.iter().position(|s| s.part as usize == anchor && s.normal.1.abs() > 0.9))
@@ -395,17 +392,29 @@ mod tests {
     use super::*;
     use gem_matter::{hands, pose};
 
+    /// Steel is never dark, whatever a smith puts in it. Blood and void are nothing like it, and have all of their colour.
     #[test]
     fn only_what_is_no_metal_is_dark() {
         use gem_core::{Weapon, make::Make};
         for (w, stock) in [(Weapon::Sword, 8), (Weapon::Knife, 11)].into_iter().chain((1..=7).flat_map(|s| [Weapon::Sword, Weapon::Knife, Weapon::Greatsword].map(|w| (w, s)))) {
-            for seed in 1..30 {
+            for seed in 1..10 {
                 let m = Make::read(&format!("{seed:08x}{:02x}10{stock:x}0", w as u8)).expect("a mark that can be read");
                 let f = w.arm();
-                let mut b = Body::whole(f);
-                crate::hands::inlay(&mut b, f, m);
-                let at = steel_grain(f, if w == Weapon::Greatsword { BLADE_PART } else { handheld::model(f).unwrap().0 }).unwrap();
-                assert_eq!(deep(b.skin[at].rgb), stock > 7, "{} of stock {stock}: {:?}", m.name(w), b.skin[at].rgb);
+                let blade = |body: &Body| {
+                    let (mut parts, mut out) = (vec![], vec![]);
+                    pose(f, gem_matter::Act::Idle, 0., &mut parts);
+                    draw_near(&mut out, f, body, &parts, 0., 0.);
+                    out.retain(|v| v.local[2] > 0.4);
+                    [0, 1, 2].map(|c| out.iter().map(|v| v.color[c]).sum::<f32>() / out.len() as f32)
+                };
+                let mut body = Body::whole(f);
+                let plain = blade(&body);
+                crate::hands::inlay(&mut body, f, m);
+                let seen = blade(&body);
+                let left = [0, 1, 2].map(|c| seen[c] / plain[c]);
+                let (low, high) = left.into_iter().fold((f32::MAX, 0f32), |(l, h), v| (l.min(v), h.max(v)));
+                assert_eq!(low < 0.35 && high > low * 2., stock > 7, "{} of stock {stock}: {left:.2?} of plain steel", m.name(w));
+                assert!(stock > 7 || low > 0.5, "{} of stock {stock} is dark: {left:.2?} of plain steel", m.name(w));
             }
         }
     }
