@@ -632,6 +632,24 @@ fn every_wreck_does_what_it_says() {
     assert!(did.iter().all(|n| *n >= 2), "{did:?}");
 }
 
+/// Nobody comes any more for whoever stands and waits, so the bot has to find its own way on: with gems, and with none.
+#[test]
+fn the_bot_asks_for_another_bomb_when_it_has_wasted_its_own() {
+    for (n, gems) in gem_asked::seeds(4).flat_map(|n| [(n, toll_for(3) + BOMB_PRICE), (n, 0)]) {
+        let mut w = alone(on(seed(n), 0, 3));
+        spent(&mut w);
+        wasted(&mut w);
+        w.player.gems = gems;
+        let mut bot = Bot::new(false);
+        for _ in 0..60 * 60 * 5 {
+            if w.phase != Phase::Play { break; }
+            let i = bot.play(&w);
+            step(&mut w, i);
+            w.events.clear();
+        }
+        assert_eq!(w.phase, Phase::Crossroads, "{}: {} gems of {}, {:?}, {}", at(&w), w.player.gems, w.toll, w.player.items, bot.goal_text(&w));
+    }
+}
 #[test]
 fn the_bot_gets_out_of_wrecked_floors_too() {
     let alone = each(3, |n, depth| {
