@@ -9,6 +9,7 @@ mod glove;
 mod hafted;
 mod handheld;
 mod marks;
+mod own;
 mod shaft;
 mod shield;
 mod spot;
@@ -288,7 +289,7 @@ pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[
         return if whole_shaft(figure, skin) { shaft::draw(out, figure, parts) } else { 0 };
     }
     if separate_haft(figure) {
-        return if shows_plain_steel(figure, skin, share) { hafted::draw(out, figure, skin, parts, share) } else { 0 };
+        return if shows_plain_steel(figure, skin, share) { hafted::draw(out, figure, parts, share) } else { 0 };
     }
     let (anchor, centre, hidden, geometry) = match figure {
         Figure::ArmGreatsword | Figure::WGreatsword if share == 1. => (BLADE_PART, V(0., 0., BLADE_CENTRE), GREATSWORD_PARTS, greatsword()),
@@ -300,7 +301,8 @@ pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[
         }
     };
     let Some(part) = parts.get(anchor) else { return 0; };
-    let Some(steel) = steel_grain(figure, anchor).and_then(|i| skin.skin.get(i)) else { return 0; };
+    // As it was made: what has become of it since is on each place by itself (`own`).
+    let Some(steel) = steel_grain(figure, anchor).filter(|_| !skin.skin.is_empty()).map(|i| &plan(figure).slots[i]) else { return 0; };
     let color = steel.rgb.map(|c| (c as f32 / 150.).clamp(0.60, 1.20));
     let at = part.at - part.turn.go(centre);
     out.extend(geometry.iter().map(|&v| {
@@ -312,13 +314,24 @@ pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[
     hidden
 }
 
+/// The same in a hand, close to the eye, where every place looks like the grains that are there. A shaft keeps its faces, for it is the
+/// same one in the air.
+pub(crate) fn draw_near(out: &mut Vec<Vertex>, f: Figure, body: &Body, parts: &[Part], glow: f32, hot: f32) -> u32 {
+    let from = out.len();
+    let hidden = draw(out, f, body, parts, glow, hot);
+    own::dress(out, from, f, body, hidden, !shaft::draws(f));
+    hidden
+}
+
 /// Complete weapons with shared surface models use them in the world and in a hand.
 pub(crate) fn draw_loose(out: &mut Vec<Vertex>, f: Figure, body: &Body, parts: &[Part], ground: f32, depth: f32) -> bool {
     if !matches!(f, Figure::WGreatsword | Figure::WMaul | Figure::WCrossbow) || body.left as usize != body.skin.len() {
         return false;
     }
     let from = out.len();
-    if draw(out, f, body, parts, 0., 0.) == 0 { return false; }
+    let covered = draw(out, f, body, parts, 0., 0.);
+    if covered == 0 { return false; }
+    own::dress(out, from, f, body, covered, false);
     place_mesh(&mut out[from..], ground, depth);
     true
 }
@@ -332,6 +345,7 @@ pub(crate) fn draw_world_shaft(out: &mut Vec<Vertex>, f: Figure, body: &Body, pa
     if !shaft::draws(f) || !whole_shaft(f, body) { return false; }
     let from = out.len();
     let covered = shaft::draw(out, f, parts);
+    own::dress(out, from, f, body, covered, false);
     place_mesh(&mut out[from..], ground, 1.);
     covered != 0
 }
@@ -345,6 +359,7 @@ fn whole_shaft(f: Figure, body: &Body) -> bool {
 pub(crate) fn draw_world_torch(out: &mut Vec<Vertex>, body: &Body, parts: &[Part]) -> u32 {
     let from = out.len();
     let covered = torch::draw(out, body, parts, 0.);
+    own::dress(out, from, Figure::Torch, body, covered, false);
     place_mesh(&mut out[from..], 0., 1.);
     covered
 }

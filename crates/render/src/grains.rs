@@ -335,7 +335,7 @@ impl Grains {
         if let Some(item) = self.items.last_mut() {
             let from = item.parts.0 as usize;
             let hidden = if self.lens == Lens::Off {
-                crate::weapon_mesh::draw(&mut self.weapon_mesh, figure, &body, &self.parts[from..], 0., 0.)
+                crate::weapon_mesh::draw_near(&mut self.weapon_mesh, figure, &body, &self.parts[from..], 0., 0.)
             } else { 0 };
             item.flags |= HAND;
             item.covered = hidden;
@@ -481,7 +481,7 @@ impl Grains {
         let fire = plan(f).flame.and_then(|(k, v)| one.get(k as usize).map(|p| p.put(v) + shift)).filter(|v| v.0 > 0.05).map(|v| { let at = fit.seen(v); (at.0 * side, at.1) });
         let solid = self.weapon_mesh.len();
         let hidden = if self.lens == Lens::Off {
-            crate::weapon_mesh::draw(&mut self.weapon_mesh, f, body, &self.parts[from as usize..], glow, hot)
+            crate::weapon_mesh::draw_near(&mut self.weapon_mesh, f, body, &self.parts[from as usize..], glow, hot)
         } else { 0 };
         // The weapon alone: hands and sleeves have been drawn before it, and what is fitted to it is no edge.
         if let Some(strike) = self.strike.filter(|_| arm == f) {

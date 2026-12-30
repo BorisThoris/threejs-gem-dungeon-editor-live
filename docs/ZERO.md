@@ -107,7 +107,6 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | swarm_draw.wgsl draw | 1 | 64 |
 | swarm_step.wgsl curl | 5 | 64 |
 | swarm_step.wgsl advance | 1 | 64 |
-| weapon_mesh.wgsl fs | 3 | 75 |
 | broke.rs | 1 | 0 |
 | camera.rs | 9 | 0 |
 | company/draw.rs | 5 | 0 |

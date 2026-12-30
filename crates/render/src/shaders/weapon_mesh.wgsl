@@ -31,13 +31,54 @@ struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
     return o;
 }
 
+/// `Lies` in `gem_matter::looks`: how a stuff is made within a grain. The bank says which, and `own.rs` puts it before the gloss.
+const THREADS: f32 = 1.0;
+const FIBRES: f32 = 2.0;
+const DRAWN: f32 = 3.0;
+const CREASED: f32 = 4.0;
+/// So many threads, rings, layers and creases go to a unit of the mesh's own space, and so much darker is the seam between two of them.
+const FINE: vec4f = vec4f(46.0, 210.0, 330.0, 34.0);
+const DEEP: vec4f = vec4f(0.24, 0.26, 0.055, 0.22);
+/// Where the heart of the tree was that a haft was split from, across it, and how much it leans from there to a unit along.
+const HEART: vec2f = vec2f(0.031, -0.047);
+const LEANS: vec2f = vec2f(0.021, 0.013);
+/// By how many rings or layers one lies higher where the grains about it are as light as can be.
+const HEAVES: f32 = 7.0;
+
+/// How high a thread is over the seams at its two sides, 0 to 1.
+fn back_of(x: f32) -> f32 { return 1.0 - 4.0 * (x - round(x)) * (x - round(x)); }
+/// What is finer than two pixels is not seen by itself, but as what it comes to.
+fn told(high: f32, mean: f32, wide: f32) -> f32 { return mix(high, mean, smoothstep(0.25, 0.6, wide)); }
+
 @fragment fn fs(m: Mid) -> Surface {
-    let work = noise(vec2f(m.local.x * 450.0, m.local.z * 28.0));
-    let grain = noise(vec2f(m.local.x * 58.0 + m.local.y * 37.0, m.local.z * 54.0));
-    let cloth = 0.76 * grain + 0.24 * noise(vec2f(m.local.y * 41.0, m.local.z * 198.0));
-    let finish = mix(cloth, work, m.color.a);
+    let lies = floor(m.color.a * 0.5);
+    let shine = m.color.a - lies * 2.0;
+    // The two ways along the face it is on.
+    let p = m.local;
+    let away = abs(cross(dpdx(p), dpdy(p)));
+    let q = select(select(p.xz, p.yz, away.x > away.y), p.xy, away.z > max(away.x, away.y));
+    // The grains that are lighter lie higher, and carry what is in them along.
+    let heave = luma(m.color.rgb) * HEAVES;
+    let ring = length(p.xy - HEART - LEANS * p.z) * FINE.y + heave;
+    let layer = (p.y + 0.12 * p.x) * FINE.z + heave * 0.3;
+    let crease = vec2f(q.x + 0.55 * q.y, q.y - 0.7 * q.x) * FINE.w + heave;
+    let thread = q * FINE.x;
+    let wide = vec4f(max(fwidth(thread.x), fwidth(thread.y)), fwidth(ring), fwidth(layer), max(fwidth(crease.x), fwidth(crease.y)));
+    var high = 1.0; var deep = 0.0;
+    if (lies == THREADS) {
+        // Over two and under one, a thread further on in each row.
+        let k = vec2i(round(thread));
+        let over = ((k.x + k.y) % 3 + 3) % 3 != 0;
+        high = told(select(back_of(thread.x), back_of(thread.y), over), 0.67, wide.x); deep = DEEP.x;
+    } else if (lies == FIBRES) {
+        high = told(back_of(ring), 0.67, wide.y); deep = DEEP.y;
+    } else if (lies == DRAWN) {
+        high = told(back_of(layer), 0.67, wide.z); deep = DEEP.z;
+    } else if (lies == CREASED) {
+        high = told(sqrt(min(back_of(crease.x), back_of(crease.y))), 0.7, wide.w); deep = DEEP.w;
+    }
+    let seam = 1.0 - deep * (1.0 - high);
     let n = normalize(select(-m.normal, m.normal, dot(m.normal, m.view) >= 0.0));
-    let color = to_linear(m.color.rgb * (0.86 + 0.21 * finish));
-    let gloss = m.color.a * (0.78 + 0.22 * finish);
-    return Surface(vec4f(color * 0.85, pack_alpha(0.0, gloss)), pack_shape(n, m.z));
+    let color = to_linear(m.color.rgb * seam);
+    return Surface(vec4f(color * 0.85, pack_alpha(0.0, shine * seam)), pack_shape(n, m.z));
 }

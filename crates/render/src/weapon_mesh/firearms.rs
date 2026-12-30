@@ -200,16 +200,19 @@ fn model(f: Figure) -> Option<&'static Model> {
     Some(MESHES[i].get_or_init(|| Model::new(f)))
 }
 
+/// Which of its loads are not there, a bit for each.
+pub(super) fn gaps(f: Figure, skin: &Body) -> u64 {
+    let Some(m) = model(f) else { return 0; };
+    m.loaded.iter().enumerate().filter(|(_, slot)| !slot.and_then(|i| skin.skin.get(i)).is_some_and(|g| g.held)).map(|(i, _)| 1 << i).sum()
+}
+
 pub(super) fn draw(out: &mut Vec<Vertex>, f: Figure, skin: &Body, parts: &[Part]) -> Option<u32> {
     let m = model(f)?;
     let Some((at, turn)) = m.frame(parts) else { return Some(0); };
     let slots = &plan(f).slots;
     // A changed structure still uses grains. Loads are drawn independently from their own slots.
     if !m.structure.iter().all(|&i| skin.skin.get(i).is_some_and(|g| g.held && g.heat == 0 && g.stuff == slots[i].stuff)) { return Some(0); }
-    let iron = m.structure.iter().find(|&&i| slots[i].stuff == Stuff::Iron)
-        .map_or([1.; 3], |&i| std::array::from_fn(|c| ((10. + f32::from(skin.skin[i].rgb[c])) / (10. + f32::from(slots[i].rgb[c]))).clamp(0.75, 1.18)));
-    out.extend(m.solid.iter().map(|&v| grip::set(v, at, turn,
-        if v.color[3] > 0.65 { [iron[0], iron[1], iron[2], 1.] } else { [1.; 4] })));
+    out.extend(m.solid.iter().map(|&v| grip::set(v, at, turn, [1.; 4])));
     for (load, slot) in m.load.iter().zip(m.loaded) {
         let Some(g) = slot.and_then(|i| skin.skin.get(i)).filter(|g| g.held) else { continue; };
         let tint = match g.stuff {

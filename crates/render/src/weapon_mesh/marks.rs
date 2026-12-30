@@ -1,9 +1,9 @@
 //! What the world has left on the first-person arm: blood, soot and rime, from the grains of the same limb. A limb that is
 //! something else by now looks it. Nothing here has a color of its own: the grains and `gem_matter::looks` say them all.
 
-use super::{Vertex, spot::Spot, vector};
+use super::{Vertex, own::{lying, told}, spot::Spot, vector};
 use gem_core::ether::Body;
-use gem_matter::looks::{State, shown};
+use gem_matter::looks::{Lies, State, shown};
 use gem_matter::{Act, Figure, Stuff, V, Zone, moves, plan, pose};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -29,15 +29,16 @@ const WETS: f32 = 0.8;
 
 /// What there is to see on a grain. `own`: what it is seen in without that.
 #[derive(Clone, Copy, PartialEq)]
-struct Mark { stuff: Stuff, lies: Lies, state: State, own: [u8; 3], at: V, i: usize }
+struct Mark { stuff: Stuff, lies: Of, state: State, own: [u8; 3], at: V, i: usize }
 #[derive(Clone, Copy, PartialEq)]
-enum Lies { Nothing, /// This has run over it.
+enum Of { Nothing, /// This has run over it.
     Wet([f32; 3]), /// It is all of another stuff, in this color.
     Other([f32; 3]) }
 
 /// What becomes of a color and a gloss under a mark: so much of them still shows, and this is added; and the gloss is at least so much.
 #[derive(Clone, Copy, PartialEq)]
-struct Coat { shows: [f32; 3], adds: [f32; 3], gloss: (f32, f32) }
+struct Coat { shows: [f32; 3], adds: [f32; 3], gloss: (f32, f32), /// How it lies, where it is another stuff.
+    lies: Option<Lies> }
 
 /// `cells`: which of the coats lies on each cell, counted from 1. `laid`: what each mesh so far looks like with that on it.
 #[derive(Default)]
@@ -66,9 +67,9 @@ impl Marks {
             if !marked(i) { return None; }
             let (s, g) = (&slots[i], &limb.skin[i]);
             let rgb = g.rgb.map(f32::from);
-            let lies = if g.stuff != s.stuff { Lies::Other(rgb) }
-                else if g.rgb != s.rgb { Lies::Wet(std::array::from_fn(|c| (rgb[c] - f32::from(s.rgb[c]) * (1. - WETS)) / WETS)) }
-                else { Lies::Nothing };
+            let lies = if g.stuff != s.stuff { Of::Other(rgb) }
+                else if g.rgb != s.rgb { Of::Wet(std::array::from_fn(|c| (rgb[c] - f32::from(s.rgb[c]) * (1. - WETS)) / WETS)) }
+                else { Of::Nothing };
             Some(Mark { stuff: g.stuff, lies, state: limb.state(i), own: s.rgb, at: s.at, i })
         }).collect();
         Marks::seen(&on, cells)
@@ -96,7 +97,7 @@ impl Marks {
                 let lies = &mut m.state.stain;
                 lies.char = (f32::from(lies.char) * (0.55 + 0.45 * left)) as u8;
                 lies.rime = (f32::from(lies.rime) * left * cell.rime as f32 / STEPS as f32) as u8;
-                if m.lies == Lies::Nothing && m.state == State::default() { return 0; }
+                if m.lies == Of::Nothing && m.state == State::default() { return 0; }
                 // Grains that look alike share a coat, and a face between them stays whole.
                 let c = Coat::of(&m);
                 *coat = *alike.entry(c.steps()).or_insert_with(|| { coats.push(c); coats.len() as u16 });
@@ -170,7 +171,7 @@ impl Coat {
         let own = m.own.map(f32::from);
         let under = |tone: f32| {
             let rgb = own.map(|c| c * tone);
-            let rgb = match m.lies { Lies::Nothing => rgb, Lies::Wet(by) => std::array::from_fn(|c| rgb[c] + (by[c] - rgb[c]) * WETS), Lies::Other(by) => by };
+            let rgb = match m.lies { Of::Nothing => rgb, Of::Wet(by) => std::array::from_fn(|c| rgb[c] + (by[c] - rgb[c]) * WETS), Of::Other(by) => by };
             if m.state == State::default() { return (rgb, 0); }
             let (rgb, glaze) = shown(m.stuff, rgb.map(|c| c.clamp(0., 255.) as u8), &m.state, m.at, m.i);
             (rgb.map(f32::from), glaze)
@@ -180,22 +181,26 @@ impl Coat {
         // Soot is matt, whatever is under it.
         let left = 1. - f32::from(m.state.stain.char) / 255.;
         let (keeps, least) = match m.lies {
-            Lies::Nothing => (left, 0.),
-            Lies::Wet(_) => (left, shine(Stuff::Blood.row().gloss) * WETS * left),
-            Lies::Other(_) => (0., shine(m.stuff.row().gloss) * left),
+            Of::Nothing => (left, 0.),
+            Of::Wet(_) => (left, shine(Stuff::Blood.row().gloss) * WETS * left),
+            Of::Other(_) => (0., shine(m.stuff.row().gloss) * left),
         };
-        Coat { shows, adds: std::array::from_fn(|c| (light[c] - own[c] * shows[c]) / FULL), gloss: (keeps, least.max(shine(glaze))) }
+        Coat { shows, adds: std::array::from_fn(|c| (light[c] - own[c] * shows[c]) / FULL), gloss: (keeps, least.max(shine(glaze))),
+            lies: matches!(m.lies, Of::Other(_)).then(|| m.stuff.lies()) }
     }
 
     /// The same for two that no eye tells apart.
-    fn steps(&self) -> [i16; 8] {
+    fn steps(&self) -> [i16; 9] {
         let [[a, b, c], [d, e, f]] = [self.shows, self.adds];
-        [a, b, c, d, e, f, self.gloss.0, self.gloss.1].map(|v| (v * 32.).round() as i16)
+        let lies = self.lies.map_or(-1., |l| l as u8 as f32);
+        [a, b, c, d, e, f, self.gloss.0, self.gloss.1, lies].map(|v| (v * 32.).round() as i16)
     }
 
     fn on(&self, [r, g, b, gloss]: [f32; 4]) -> [f32; 4] {
         let (k, a) = (self.shows, self.adds);
-        [(r * k[0] + a[0]).max(0.), (g * k[1] + a[1]).max(0.), (b * k[2] + a[2]).max(0.), (gloss * self.gloss.0).max(self.gloss.1)]
+        let (under, gloss) = told(gloss);
+        [(r * k[0] + a[0]).max(0.), (g * k[1] + a[1]).max(0.), (b * k[2] + a[2]).max(0.),
+            lying(self.lies.map_or(under, |l| l as u8 as f32), (gloss * self.gloss.0).max(self.gloss.1))]
     }
 }
 
@@ -408,7 +413,7 @@ mod tests {
         let _view = moves::near_view(seen::figure(w.delver));
         let of = |zone| Marks::of(&seen::limb_of(w.delver, &w.player, 0, zone), zone);
         let (left, right) = (of(Zone::ArmL), of(Zone::ArmR));
-        assert!(spots().filter(|s| left.stain(*s, CLOTH)[3] == shine(Stuff::Iron.row().gloss)).count() > 90 * 40 * 9 / 10);
+        assert!(spots().filter(|s| (told(left.stain(*s, CLOTH)[3]).1 - shine(Stuff::Iron.row().gloss)).abs() < 0.001).count() > 90 * 40 * 9 / 10);
         assert!(spots().all(|s| right.stain(s, CLOTH) == CLOTH));
     }
 
@@ -475,7 +480,7 @@ mod tests {
         let mut state = State::default();
         state.stain.rime = 255;
         let _view = moves::near_view(seen::figure(World::lab(5).delver));
-        let on: Vec<_> = plan(Figure::OwnLimbs).slots.iter().enumerate().map(|(i, s)| Some(Mark { stuff: s.stuff, lies: Lies::Nothing, state, own: s.rgb, at: s.at, i })).collect();
+        let on: Vec<_> = plan(Figure::OwnLimbs).slots.iter().enumerate().map(|(i, s)| Some(Mark { stuff: s.stuff, lies: Of::Nothing, state, own: s.rgb, at: s.at, i })).collect();
         let all = Marks::seen(&on, cells(Zone::ArmL));
         let share = |round: f32| spots().filter(|s| (s.round - round).abs() < 0.1).fold((0, 0), |(on, n), s| (on + usize::from(all.stain(s, CLOTH) != CLOTH), n + 1));
         let [(up, n), (down, m)] = [0.875, 0.375].map(share);

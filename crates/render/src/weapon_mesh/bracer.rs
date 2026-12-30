@@ -2,11 +2,11 @@
 //! each arm and none below the elbow, so those two are what the plate near the eye is made of, piece by piece: the upper edge of
 //! the cop lies at the elbow and the lower edge of the band at the wrist.
 
-use super::{CLOSE, Vertex, array, spot::Ring};
+use super::{CLOSE, Vertex, array, own::say, spot::Ring};
 use gem_core::ether::Body;
 use gem_core::gear::Gear;
 use gem_matter::looks::shown;
-use gem_matter::{Act, Figure, Part, R, V, Zone, plan, pose};
+use gem_matter::{Act, Figure, Part, R, Stuff, V, Zone, plan, pose};
 use std::f32::consts::TAU;
 use std::sync::OnceLock;
 
@@ -120,6 +120,7 @@ impl Bracer {
             let gone = about.iter().filter(|(a, b)| self.has(*a, *b)).map(|(a, b)| self.pieces[*a as usize * WIDE + *b as usize].map_or(0., |p| p.worn)).sum::<f32>();
             -(gone * 0.5).min(1.) * CLEAR
         };
+        let first = out.len();
         for row in 0..LONG { for column in 0..WIDE {
             let Some(piece) = self.pieces[row * WIDE + column] else { continue; };
             let corners = [(row, column), (row, column + 1), (row + 1, column + 1), (row + 1, column)];
@@ -139,6 +140,7 @@ impl Bracer {
                 flat(out, [top[b], top[a], under[a], under[b]], [on[b], on[a], on[a], on[b]], lit(piece.finish, if !border { 1.25 } else if there.0 == r { 0.55 } else { 1.1 }));
             }
         } }
+        say(&mut out[first..], Stuff::Iron);
         // Two straps close it under the arm, for as long as there is a piece at each end to hold them.
         for row in [0, LONG - 1] {
             if !self.has(row as isize, 0) || !self.has(row as isize, WIDE as isize - 1) { continue; }
@@ -157,12 +159,15 @@ impl Bracer {
             low.at.lerp(high.at, t) + x * (c * (half.0 + up)) + y * (s * (half.1 + up))
         };
         let open = 1. - ROUND;
+        let first = out.len();
         for k in 0..BITS {
             let [a, b] = [k, k + 1].map(|k| 0.5 * ROUND - 0.03 + (open + 0.06) * k as f32 / BITS as f32);
             let up = CLEAR + THICK * 0.5;
             let corners = [(0.34, a), (0.34, b), (0.66, b), (0.66, a)];
             flat(out, corners.map(|(t, r)| place(t, r, up)), corners.map(|(t, r)| still(r, low.along + t * (high.along - low.along))), LEATHER);
         }
+        let rivets = out.len();
+        say(&mut out[first..], Stuff::Cloth);
         // A rivet at each end of it: four sides to a point.
         for round in [-0.5 * ROUND + 0.035, 0.5 * ROUND - 0.035] {
             let up = CLEAR + THICK;
@@ -170,6 +175,7 @@ impl Bracer {
             let head = place(0.5, round, up + THICK * 0.7);
             for i in 0..4 { flat(out, [foot[i], foot[(i + 1) % 4], head, foot[i]], [still(round, low.along); 4], BRASS); }
         }
+        say(&mut out[rivets..], Stuff::Gold);
     }
 }
 
@@ -244,7 +250,7 @@ mod tests {
                 let t = -v.at[0] / 0.3;
                 let (y, z) = ((v.at[1] - 0.02 * t * t) / (0.034 + 0.03 * t), v.at[2] / (0.05 + 0.02 * t));
                 assert!(y.hypot(z) > 0.99, "{:?} is in the arm", v.at);
-                assert!((super::super::vector(v.normal).len() - 1.).abs() < 0.01 && v.color.iter().all(|c| (0. ..=1.).contains(c)));
+                assert!((super::super::vector(v.normal).len() - 1.).abs() < 0.01 && v.color[..3].iter().chain([&super::super::own::told(v.color[3]).1]).all(|c| (0. ..=1.).contains(c)));
             }
         }
     }
