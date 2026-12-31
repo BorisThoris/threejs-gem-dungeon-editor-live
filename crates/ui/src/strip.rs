@@ -16,6 +16,8 @@ use gem_core::tuning::ether::ETHER_SHOT;
 use gem_core::tuning::gear::{BLOW_CHIPS, MENDS_AT};
 use gem_core::tuning::{BANDS, OIL_MAX};
 
+/// Large type on a small window: the lowest there is.
+pub(crate) fn low(ctx: &Ctx) -> bool { ctx.h < 270. }
 /// How tall the status strip is in interface pixels. Hands and weapons should rise from its upper edge.
 pub const STRIP: f32 = 36.;
 
@@ -31,7 +33,9 @@ fn watched_look(exposure: f32, seen: bool) -> (Icon, &'static str, Color) {
 struct Lay { y: f32, face: R, zoom: f32, life: (f32, f32), ether: R, bag: (f32, f32), arms: (f32, f32), belt: (f32, f32), lamp: (f32, f32) }
 fn lay(ctx: &Ctx) -> Lay {
     let y = ctx.h - STRIP;
-    let mid = (ctx.w / 2.).round();
+    // In large type there is no room for the lantern in the row: it stands on the edge, and the face moves over.
+    let packed = packed(ctx);
+    let mid = (ctx.w / 2.).round() + if packed { 45. } else { 0. };
     // The face stands proud of the strip, twice life size wherever there is height to spare.
     let zoom = if ctx.h >= 330. { 2. } else { 1. };
     let f = 24. * zoom + 6.;
@@ -41,8 +45,10 @@ fn lay(ctx: &Ctx) -> Lay {
     // The vessel takes what room there is between the arms and the face.
     let vw = (face.x - bag - 24. - 98. - 12.).clamp(14., 50.);
     let ether = r(face.x - 4. - vw, y + 5., vw, 28.);
-    Lay { y, face, zoom, life: (edge, y), ether, bag: (bag, y), arms: (ether.x - 101., y), belt: (face.right() + 8., y), lamp: (ctx.w - edge.max(8.) - 86., y) }
+    Lay { y, face, zoom, life: (edge, y), ether, bag: (bag, y), arms: (ether.x - 101., y), belt: (face.right() + 8., y), lamp: if packed { (ctx.w - 82., y - 37.) } else { (ctx.w - edge.max(8.) - 86., y) } }
 }
+/// Whether the row is too short for everything that belongs in it.
+fn packed(ctx: &Ctx) -> bool { ctx.w < 460. }
 /// The picture of the power that is to hand.
 pub(crate) fn power_icon(w: &World) -> Icon { [Icon::PowerSet, Icon::PowerDraw, Icon::PowerMend][w.player.craft.power as usize] }
 /// How far apart the hearts stand.
@@ -289,6 +295,7 @@ impl Ui {
         // What it can be spent on, on a tab of its own.
         if !self.packing() { self.power_tab(ctx, w, s, pen, l.ether.right(), l.y - 14.); }
 
+        if packed(ctx) { pen.rect(r(l.lamp.0 - 4., l.y - 35., ctx.w - l.lamp.0 + 4., 35.), fade(INK, 0.9)); }
         self.lantern(w, pen, l.lamp.0, l.lamp.1 + 33.);
         self.face(ctx, w, s, pen, l.face, l.zoom);
         self.matter.draw(pen);

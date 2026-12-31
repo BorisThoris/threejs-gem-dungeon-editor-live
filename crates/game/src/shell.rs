@@ -168,7 +168,7 @@ impl App {
         let size = window.inner_size();
         if size.width == 0 || size.height == 0 { let _ = self.output.note(gem_render::Frame::ZeroExtent); return; }
 
-        let ui = gfx.ui_size(self.game.settings.ui_scale);
+        let ui = gfx.ui_size(&self.game.settings);
         let k = (ui.0 / size.width as f32, ui.1 / size.height as f32);
         #[cfg(target_arch = "wasm32")]
         { let (x, y) = crate::mouse::moved(); if self.grabbed && (x, y) != (0., 0.) { self.hands.turn(x, y); } }

@@ -8,7 +8,7 @@ use crate::draw::{Log, r};
 use crate::*;
 use gem_core::*;
 
-pub(crate) const SIZES: [(f32, f32); 3] = [(480., 270.), (640., 360.), (854., 360.)];
+pub(crate) const SIZES: [(f32, f32); 4] = [(427., 240.), (480., 270.), (640., 360.), (854., 360.)];
 
 fn faults(name: &str, w: f32, h: f32, log: &Log, out: &UiFrame) -> Vec<String> {
     let mut bad: Vec<String> = log.faults.iter().map(|f| format!("{name} {w}x{h}: {f}")).collect();
@@ -396,7 +396,7 @@ fn each_picture_says_what_it_is_and_what_was_chosen() {
     for (w, h) in SIZES {
         stage::play(&mut ui, &mut scene("hud"), w, h, &mut out, |_, _| {});
         let a = out.anchors;
-        for p in [a.lives, a.gems, a.ether, a.charges, a.weapon, a.lamp].into_iter().chain(a.belt) { assert!(p.1 > h - STRIP && p.1 < h && p.0 > 0. && p.0 < w, "{p:?} at {w}x{h}"); }
+        for p in [a.lives, a.gems, a.ether, a.charges, a.weapon, a.lamp].into_iter().chain(a.belt) { let top = h - STRIP - if h < 270. && p == a.lamp { 37. } else { 0. }; assert!(p.1 > top && p.1 < h && p.0 > 0. && p.0 < w, "{p:?} at {w}x{h}"); }
     }
 }
 /// Someone with fewer lives than the last delver had has not just lost one.

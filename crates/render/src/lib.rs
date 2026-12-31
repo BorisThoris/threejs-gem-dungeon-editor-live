@@ -104,7 +104,7 @@ pub struct Renderer {
     faults: std::sync::Arc<frame::Faults>,
     gpu: Gpu, targets: Targets, surface: Option<(Surface<'static>, SurfaceConfiguration)>, /// Stands in for the window when there is none.
     offscreen: Option<Texture>, format: TextureFormat,
-    w: u32, h: u32, scale: u32, ui_scale: u32,
+    w: u32, h: u32, scale: u32, large: bool,
     /// Grains to be seen and nothing else: see `Scene::shown`.
     pub shown: Vec<gem_core::ether::Grain>,
     /// How many grains the trees in sight may come to; 0 is what is right for this card.
@@ -140,8 +140,13 @@ pub struct Renderer {
     crown: Vec<gem_art::Rect>,
 }
 
-/// Window pixels to one of the game's.
-fn scale_for(w: u32, h: u32) -> u32 { (w as f32 / 640.).min(h as f32 / 360.).round().max(1.) as u32 }
+/// Window pixels to one of the game's. `large` is what somebody asked for who wants bigger words: up to twice the size, and as
+/// far as the menus still fit.
+fn scale_for(w: u32, h: u32, large: bool) -> u32 {
+    let (w, h) = (w as f32, h as f32);
+    let plain = (w / 640.).min(h / 360.).round().max(1.);
+    if large { (plain * 2.).min((w / 426.).min(h / 240.).floor()).max(plain) as u32 } else { plain as u32 }
+}
 
 impl Renderer {
     /// `surface: None` renders to a texture for `read_pixels`.
@@ -188,7 +193,7 @@ impl Renderer {
     pub fn afresh(mut self, w: u32, h: u32) -> Renderer { self.gpu.wipe(); Renderer::over(self.gpu, None, self.format, w.max(1), h.max(1)) }
 
     fn over(gpu: Gpu, surface: Option<(Surface<'static>, SurfaceConfiguration)>, format: TextureFormat, w: u32, h: u32) -> Renderer {
-        let scale = scale_for(w, h);
+        let scale = scale_for(w, h, false);
         let targets = gpu.targets(Way { dot: scale, step: 0 }.sizes((w, h), scale), None);
         let ether = ether::Ether::new(&gpu);
         let mut r = Renderer {
@@ -238,7 +243,7 @@ impl Renderer {
 
     pub fn drawn(&self) -> (u32, u32) { self.targets.grid }
     /// Pixels of the picture to one of the game's, and to one of the interface's.
-    fn fine(&self) -> (u32, f32) { let k = self.scale / self.targets.sizes.pixel; (k, (k * self.ui_scale) as f32) }
+    fn fine(&self) -> (u32, f32) { let k = self.scale / self.targets.sizes.pixel; (k, k as f32) }
 
     fn offscreen(&mut self) {
         if self.surface.is_some() { return; }
@@ -264,7 +269,7 @@ impl Renderer {
         if (c.present_mode, c.desired_maximum_frame_latency) != (mode, line) { (c.present_mode, c.desired_maximum_frame_latency) = (mode, line); s.configure(&self.gpu.device, c); }
     }
     fn measure(&mut self) {
-        let was = std::mem::replace(&mut self.scale, scale_for(self.w, self.h));
+        let was = std::mem::replace(&mut self.scale, scale_for(self.w, self.h, self.large));
         self.pace.rest();
         // As coarse as the art stays so, whatever comes to one of its pixels now.
         if self.dot >= was { self.dot = self.dot / was * self.scale; }
@@ -279,10 +284,15 @@ impl Renderer {
     }
 
     /// The size the interface should lay itself out for, in its own pixels.
-    pub fn ui_size(&self, ui_scale: u32) -> (f32, f32) { let k = (self.scale * ui_scale.max(1)) as f32; (self.w as f32 / k, self.h as f32 / k) }
+    /// A pixel that is cut by the edge of the window counts, so that everything stands on whole ones.
+    pub fn ui_size(&mut self, settings: &Settings) -> (f32, f32) {
+        let large = settings.ui_scale > 1;
+        if self.large != large { self.large = large; self.measure(); }
+        (self.w.div_ceil(self.scale) as f32, self.h.div_ceil(self.scale) as f32)
+    }
     /// Where a point `h` above the ground is, in interface pixels; far off the screen when it is behind the eye.
     pub fn to_ui(&self, x: f32, y: f32, h: f32) -> (f32, f32) {
-        let (k, t) = ((self.scale * self.ui_scale) as f32 / self.dot as f32, &self.targets.grid);
+        let (k, t) = (self.scale as f32 / self.dot as f32, &self.targets.grid);
         match self.cam.project([x, y, h + self.level.ground_at(x, y)]) {
             Some((u, v)) => ((u * 0.5 + 0.5) * t.0 as f32 / k, (0.5 - v * 0.5) * t.1 as f32 / k),
             None => (-9999., -9999.),
@@ -336,7 +346,6 @@ impl Renderer {
         if self.guest.is_none() { self.choose((settings.sharp, settings.quality, settings.prefer), if self.gap > 0. { self.gap } else { dt }); }
         let dt = dt.clamp(0., 0.1);
         self.time += dt;
-        self.ui_scale = settings.ui_scale.max(1);
         // One in a frame, so that no frame is late for them.
         if gem_matter::is_made(gem_matter::Figure::Crown) && let Some(r) = self.crown.pop() { self.gpu.picture(r.x as u32, r.y as u32, &gem_art::crown(self.crown.len())); }
 
@@ -894,7 +903,14 @@ mod tests {
     /// The interface has 360 rows or a little more or less, whatever the window.
     #[test]
     fn a_window_of_the_usual_sizes_keeps_its_scale() {
-        assert_eq!([(1280, 720), (1920, 1080), (2560, 1440), (800, 600)].map(|s| super::scale_for(s.0, s.1)), [2, 3, 4, 1]);
+        use super::scale_for;
+        assert_eq!([(1280, 720), (1920, 1080), (2560, 1440), (800, 600)].map(|s| scale_for(s.0, s.1, false)), [2, 3, 4, 1]);
+        // Large is larger wherever a menu still fits, and never smaller.
+        for (w, h, of) in [(1280, 720, 3), (1366, 768, 3), (1920, 1080, 4), (2560, 1440, 6), (3840, 2160, 9), (1024, 768, 2)] {
+            let k = scale_for(w, h, true);
+            assert_eq!(k, of, "{w}x{h}");
+            assert!(k >= scale_for(w, h, false) && w.div_ceil(k) >= 427 && h.div_ceil(k) >= 240, "{w}x{h}");
+        }
     }
     /// Every entry point as WebGL2 gets it, in GLSL ES 3.00: `(shader, entry point, text)`. Whatever does not survive that ends the test.
     fn translated() -> Vec<(&'static str, String, String)> {

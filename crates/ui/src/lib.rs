@@ -69,6 +69,7 @@ pub use which::run_line;
 pub use icons::Icon;
 pub use inspect::{Bench, Panel, Tool};
 pub use strip::STRIP;
+pub(crate) use strip::low;
 pub use ui::Ui;
 
 /// Which texture a quad samples.
@@ -193,7 +194,7 @@ pub struct Speech<'a> { pub who: &'a str, /// The number of whoever it is among 
 /// What the shell tells the interface each frame.
 pub struct Ctx<'a> {
     pub speech: Option<Speech<'a>>,
-    /// Interface size in its own pixels: about 640 x 360, never less than 480 x 270.
+    /// Interface size in its own pixels: about 640 x 360, never less than 427 x 240, or 360 x 640 upright.
     pub w: f32, pub h: f32, /// Seconds since the program started, and since last frame.
     pub time: f32, pub dt: f32,
     pub press: Press, pub device: Device,

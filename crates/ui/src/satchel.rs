@@ -415,7 +415,7 @@ impl Ui {
                 pen.sprite_mid(self.art.relic(rel), c, if have { WHITE } else { [34, 30, 40, 255] });
                 if !have { pen.icon_mid(Icon::Question, c, [200, 190, 200, 255]); }
             }
-            let words = r(at.x + 58., at.y + ((at.h - 20.) / 2.).floor(), at.w - 62., 20.);
+            let words = r(at.x + 56., at.y + ((at.h - 20.) / 2.).floor(), at.w - 57., 20.);
             pen.line(r(words.x, words.y, words.w, 9.), Al::Left, pair.name(), if whole { GOLD } else { DIM }, On::Shade);
             pen.line(r(words.x, words.y + 11., words.w, 9.), Al::Left, if whole { "whole" } else { "one half of two" }, if whole { TEAL } else { FAINT }, On::Shade);
             if hit.on && self.satchel.moving.is_none() {
@@ -488,11 +488,11 @@ impl Ui {
             } else if self.satchel.pick == Some(i) {
                 let b = mid.foot(bh);
                 // The three of them in a row, or the third over the others where words want more room than that.
-                let row = b.w >= 146.;
-                let bw = if row { (b.w - 8.) / 3. } else { (b.w - 4.) / 2. }.floor();
-                let over = if row { r(b.x + (bw + 4.) * 2., b.y, bw, bh) } else { let u = mid.foot(bh + 3.); r(u.x, u.y, u.w, bh) };
+                let (gap, row) = (if low(ctx) { 2. } else { 4. }, b.w >= 146.);
+                let bw = if row { (b.w - gap * 2.) / 3. } else { (b.w - gap) / 2. }.floor();
+                let over = if row { r(b.x + (bw + gap) * 2., b.y, bw, bh) } else { let u = mid.foot(bh + 3.); r(u.x, u.y, u.w, bh) };
                 if self.button(pen, DO, r(b.x, b.y, bw, bh), "Equip", true) { acts.push(Action::ReadyItem(i)); acts.push(Action::Pause(false)); self.satchel.rest(); }
-                else if self.button(pen, DO + 1, r(b.x + bw + 4., b.y, bw, bh), "Move", true) { self.satchel.moving = Some(i); self.satchel.pick = None; self.nav.focus = i as Id; }
+                else if self.button(pen, DO + 1, r(b.x + bw + gap, b.y, bw, bh), "Move", true) { self.satchel.moving = Some(i); self.satchel.pick = None; self.nav.focus = i as Id; }
                 else if self.button(pen, DO + 2, over, if w.goes_in() { "Put in" } else if w.lays_it() { "Lay down" } else { "Throw" }, true) { acts.push(Action::Toss(i)); acts.push(Action::Pause(false)); self.satchel.rest(); }
                 else if p.wears_satchel() && mid.h >= bh + 6. {
                     let to = free(i);

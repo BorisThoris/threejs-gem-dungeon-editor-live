@@ -222,7 +222,7 @@ impl Ui {
             if !in_hud && !e.over_menu { continue; }
             let (f, line) = face(e.loud);
             let name = pen.long(&pen.sheet.small, &e.who);
-            let (rows, widest) = if in_hud { (ROWS, 250f32.min(ctx.w - 24.) - 2. * EDGE) } else { (1, end - 16. - name) };
+            let (rows, widest) = if in_hud && low(ctx) { (2 * ROWS, 126.) } else if in_hud { (ROWS, 250f32.min(ctx.w - 24.) - 2. * EDGE) } else { (1, end - 16. - name) };
             let long = |a: usize, b: usize| { let mut x = 0.; for i in a..b { x += f.advance(e.text[i], e.text[a..b].get(i + 1 - a).copied()); } x };
             let all = pages(&e.text, rows, &|a, b| long(a, b) <= widest);
             if all.is_empty() { continue; }
@@ -301,7 +301,7 @@ impl Ui {
                 if std::mem::replace(&mut below, true) { pen.alpha = 1.; continue; }
                 let wide = wide.max(name + 14. + 2. * EDGE);
                 let b = r(((ctx.w - wide) / 2.).round(), (foot.y - ABOVE - high).round(), wide, high);
-                place = Taken::new(ctx.w, ctx.h, taken.iter().copied()).nearest(b, room, (0., 0.), ctx.h / 2., true);
+                place = Taken::new(ctx.w, ctx.h, taken.iter().copied()).nearest(b, room, (0., 0.), if low(ctx) { ctx.w / 2. } else { ctx.h / 2. }, true);
             }
             let Some(b) = place else { pen.alpha = 1.; continue };
             let jolt = if e.loud == Loud::Shouted && moves && over && e.age < JOLTS { (JOLT * (1. - e.age / JOLTS) * (e.age / JOLTS * 9.).cos().abs()).round() } else { 0. };
