@@ -10,6 +10,8 @@ use gem_matter::bank::degrees;
 use gem_matter::{Can, Figure, Part, Stuff, V, Zone, plan};
 use std::sync::OnceLock;
 
+/// The colours of a lens that says how much, from nothing to all.
+pub const RAMP: [[u8; 3]; 5] = [[36, 70, 190], [30, 170, 190], [70, 210, 80], [255, 210, 40], [255, 40, 30]];
 /// What the picture is coloured by while the inspector is up.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Lens { /// As it looks.
@@ -22,7 +24,7 @@ pub enum Lens { /// As it looks.
     Hangs, /// What a charge runs through.
     Carries, /// What runs, what is frozen and what is dry.
     Wet, /// Whose it is: the body's own, what it has taken in since, the Warden's, on its way to somebody, or nobody's.
-    Owner, /// By how much of what it bears is asked of it, by what lies on it: what is red is about to go. Of the roof, bay by bay.
+    Owner, /// By how much of what it bears is asked of it: what is red is about to go. What nobody works that out for is hatched. See `borne`.
     Load }
 impl Lens {
     pub const ALL: [Lens; 11] = [Lens::Off, Lens::Stuff, Lens::Zone, Lens::Heat, Lens::Bonds, Lens::Worn, Lens::Hangs, Lens::Carries, Lens::Wet, Lens::Owner,

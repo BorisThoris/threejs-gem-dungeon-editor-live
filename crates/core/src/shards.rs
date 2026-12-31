@@ -1896,7 +1896,7 @@ fn far_end(f: Figure, p: &Plan, how: Holds) -> &'static [bool] {
     })
 }
 /// What has no foot.
-fn hangs(f: Figure) -> bool { !plan(f).slots.is_empty() && feet(f, plan(f)).1 != Holds::Floor }
+pub fn hangs(f: Figure) -> bool { !plan(f).slots.is_empty() && feet(f, plan(f)).1 != Holds::Floor }
 /// The places a thing stands on or hangs by.
 fn feet(f: Figure, p: &Plan) -> &'static (Vec<bool>, Holds) {
     use std::sync::OnceLock;
