@@ -67,8 +67,9 @@ fn every_lesson_fits_with_its_button() {
     for (w, h) in SIZES { for device in [Device::Keyboard, Device::Pad] { for l in Lesson::all() {
         sc.device = device;
         sc.records.learnt = Default::default();
-        // The aim would go before anything else.
+        // The aim, and in the yard the way down, would go before anything else.
         if !matches!(l, Lesson::Aim(_)) { sc.records.learnt.told.push("aim".into()); }
+        if l != Lesson::Down { sc.records.learnt.told.push("down".into()); }
         sc.records.runs = 0;
         let mut ui = Ui::new(&atlas);
         let mut out = UiFrame::default();
