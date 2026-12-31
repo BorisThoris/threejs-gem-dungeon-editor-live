@@ -64,7 +64,8 @@ pub struct Ui {
     pub friends: crate::Friends, pub channel: crate::Channel, /// What kind of pad the prompts are drawn for.
     pub pad: crate::PadKind,
     /// The first press of a button that asks twice.
-    pub(crate) sure: bool,
+    pub(crate) sure: bool, /// Whether the village goes with the records.
+    pub(crate) village: bool,
     /// The point last chosen; None after the game itself changed the picture.
     chosen: Option<(f32, f32)>, pub(crate) calm: bool,
     /// How many pixels the scene is drawn in, which the options tell.
@@ -85,7 +86,7 @@ impl Ui {
             chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), raised: None, throw_force: 0, ready: None,
             selected: 0, choices: Default::default(), forge: Default::default(), power: Default::default(),
             project_mark: None,
-            listen: None, swapped: String::new(), kept: String::new(), worlds: vec![], keeps: false, doomed: 0, taken: false, before: Records::default(), two: None, later: false, today: Default::default(), boards: false, guests: vec![], friends: Default::default(), channel: Default::default(), pad: Default::default(), sure: false, chosen: None, calm: false, drawn: (0, 0), #[cfg(any(test, feature = "diagnostics"))] log: Default::default(),
+            village: false, listen: None, swapped: String::new(), kept: String::new(), worlds: vec![], keeps: false, doomed: 0, taken: false, before: Records::default(), two: None, later: false, today: Default::default(), boards: false, guests: vec![], friends: Default::default(), channel: Default::default(), pad: Default::default(), sure: false, chosen: None, calm: false, drawn: (0, 0), #[cfg(any(test, feature = "diagnostics"))] log: Default::default(),
         }
     }
     /// The interface's texture: width, height, RGBA. Texel (0,0) is solid white. Sample with nearest; alpha is straight.

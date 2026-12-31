@@ -746,7 +746,7 @@ impl Game {
             (Action::World(what), _) => self.worlds_do(what),
             (Action::Exit, _) => self.asks.push(Ask::Exit),
             (Action::SettingsChanged, _) => { crate::keys::fill(&mut self.settings.keys); self.store.put("settings", &settings_text(&self.settings)); self.asks.push(Ask::Settings); }
-            (Action::ClearRecords, _) => self.clear_records(),
+            (Action::ClearRecords { village }, _) => self.clear_records(village),
             // The lab leaves no trace, not even of having been told.
             (Action::Told(line), _) => if !self.lab { self.records.learnt.told.push(line); self.store.put("records", &self.records.to_text()); },
             (Action::Sound(n), _) => self.asks.push(Ask::Sound(n)),
@@ -945,7 +945,7 @@ fn between(a: &Action) -> Option<Between> {
         Action::Work(Work::Heat) => Between::Heat,
         // It is one step's intent like any other, and on the tape as that.
         Action::WearPack | Action::Toss(_) | Action::Bench(_) | Action::Practice => return None,
-        Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Leave | Action::World(_) | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) | Action::Which { .. } | Action::Today | Action::Visit(_) | Action::Party(_) | Action::Market(_) => return None,
+        Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Leave | Action::World(_) | Action::Exit | Action::ClearRecords { .. } | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) | Action::Which { .. } | Action::Today | Action::Visit(_) | Action::Party(_) | Action::Market(_) => return None,
     })
 }
 
@@ -1867,8 +1867,17 @@ mod tests {
         back.act(Action::Resume);
         assert!(back.world.as_ref().unwrap().home.road);
         assert_eq!(back.world.as_ref().unwrap().player.craft.store.of(gem_matter::Stuff::Wood), 3);
+        // Forgetting the records alone touches neither the village nor the run that waits.
         let mut title = open();
-        title.act(Action::ClearRecords);
+        title.records.deeds = vec![gem_core::Deed::ALL[0]];
+        (title.records.runs, title.records.counted) = (4, 3);
+        let (above, run) = (title.store.get("above"), title.store.get("run"));
+        title.act(Action::ClearRecords { village: false });
+        assert_eq!((title.store.get("above"), title.store.get("run")), (above, run));
+        assert!(title.home.road && title.records == Records { counted: 3, ..Default::default() }, "the gems that were counted are not counted again");
+        assert!(open().home.road && open().records.runs == 0 && open().records.deeds.is_empty());
+        let mut title = open();
+        title.act(Action::ClearRecords { village: true });
         let mut again = open();
         assert!(!again.home.road);
         again.act(Action::Resume);
@@ -1978,7 +1987,7 @@ mod tests {
         assert!(back.world.as_ref().unwrap().home.hoist.ready());
         assert_eq!(back.world.as_ref().unwrap().player.craft.store.of(Stuff::Iron), 0);
         let mut title = open();
-        title.act(Action::ClearRecords);
+        title.act(Action::ClearRecords { village: true });
         assert!(!open().home.hoist.ready());
     }
 

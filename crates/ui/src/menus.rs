@@ -287,8 +287,30 @@ impl Ui {
         if self.footer(ctx, pen, "", "Back") { self.close(); }
     }
 
+    /// What goes, said before anything does. The village of the world one is in stays, unless it is chosen as well.
+    fn forgetting(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
+        let bh = 18.;
+        let mut room = self.window(ctx, pen, 340., 164. + bh * 2., "Forget the records?");
+        let (left, right) = halves(&mut room, bh);
+        pen.para(room.top(56.), Al::Mid, "Gone for good: every descent, every escape and the best of them, the deeds, and all that has been found out for the handbook.", TEXT, On::Shade);
+        let choice = room.top(bh);
+        if self.button(pen, 2, r((ctx.w / 2. - 74.).round(), choice.y, 148., bh), if self.village { "The village goes too" } else { "The village stays" }, true) { self.village = !self.village; }
+        room.top(6.);
+        let of = self.worlds.first().map_or("this world".into(), |w| w.0.replacen("The ", "the ", 1));
+        let what = if self.village { format!("The village of {of} goes with them: its people, what was built there and all that lies in its locker.") } else { format!("The village of {of} keeps its people, what was built there and all that lies in its locker.") };
+        pen.para(room, Al::Mid, &what, if self.village { RED } else { DIM }, On::Shade);
+        // The one that keeps it all stands where the last button was, for whoever clicks twice.
+        let keep = self.button(pen, 0, right, "Keep everything", true);
+        let gone = self.button(pen, 1, left, if self.village { "Forget all of it" } else { "Forget the records" }, true);
+        self.end_window(pen);
+        let back = self.footer(ctx, pen, "Choose", "Back");
+        if gone { acts.push(Action::ClearRecords { village: self.village }); }
+        if keep || gone || back { self.sure = false; self.nav.enter(0); }
+        if back { self.nav.sounds.push(2); }
+    }
     pub(crate) fn records(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
         pen.night(ctx.w, ctx.h);
+        if self.sure { return self.forgetting(ctx, pen, acts); }
         let bh = 18.;
         let mut room = self.window(ctx, pen, 340., 232. + bh, "Records");
         let k = ctx.records;
@@ -298,7 +320,9 @@ impl Ui {
             ("Deepest floor", some(k.deepest > 0, if k.deepest > 3 { "the Crown Chamber".into() } else { k.deepest.to_string() })),
             ("Fastest escape", some(k.fastest > 0., clock(k.fastest))), ("Gems ever lifted", k.gems_ever.to_string()), ("Deeds", k.deeds.len().to_string()),
         ];
-        let step = ((room.h - 72. - bh) / rows.len() as f32).clamp(12., 15.).floor();
+        // As high as the tallest of them, so that no hat stands in the words over it.
+        let high = self.art.front.iter().map(|d| d[0].ay as f32).fold(0., f32::max) + 6.;
+        let step = ((room.h - 19. - high - bh) / rows.len() as f32).clamp(12., 15.).floor();
         for (i, (a, b)) in rows.iter().enumerate() {
             let at = room.top(step);
             if i % 2 == 0 { pen.rect(at, [255, 255, 255, 9]); }
@@ -308,7 +332,7 @@ impl Ui {
         room.top(5.);
         pen.line(room.top(11.), Al::Mid, "Who has made it out", DIM, On::Shade);
         let w = (room.w / 5.).floor().min(44.);
-        let row = room.top(46.);
+        let row = room.top(high);
         for (i, d) in Delver::ALL.iter().enumerate() {
             let out = k.escaped_as.contains(d);
             let x = (row.x + (row.w - w * 5.) / 2. + w * (i as f32 + 0.5)).round();
@@ -316,13 +340,17 @@ impl Ui {
             pen.sprite(self.art.front[i][0], x, row.bottom() - 6., if out { WHITE } else { [30, 27, 36, 255] });
             if out { pen.icon(Icon::Check, x + 7., row.bottom() - 11.); }
         }
-        let b = r((ctx.w / 2. - 74.).round(), room.bottom() - bh, 148., bh);
-        let label = if self.sure { "Press again to forget" } else { "Forget everything" };
-        if self.button(pen, 0, b, label, k.runs > 0) {
-            // A nervous double press is not an answer.
-            if !self.sure { (self.sure, self.t) = (true, 1.); } else if self.t > 1.6 { acts.push(Action::ClearRecords); self.sure = false; }
-        }
+        let (left, right) = halves(&mut room, bh);
+        // The way out is lit first, so that whoever only presses on loses nothing.
+        if self.button(pen, 0, left, "Back", true) { self.close(); }
+        else if self.button(pen, 1, right, "Forget...", k.runs > 0) { (self.sure, self.village) = (true, false); self.nav.enter(0); }
         self.end_window(pen);
         if self.footer(ctx, pen, "", "Back") { self.close(); }
     }
+}
+/// Two buttons side by side along the foot of a page.
+fn halves(room: &mut R, h: f32) -> (R, R) {
+    let mut foot = room.foot(h);
+    let half = ((foot.w - 10.) / 2.).floor();
+    (foot.left(half), foot.foot_right(half))
 }

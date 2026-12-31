@@ -229,7 +229,8 @@ pub enum Action {
     FaceCrown, ContinueCycle,
     /// At the crossroads: leave now with the haul, which is a win.
     ClimbOut,
-    ClearRecords, SettingsChanged, /// A line has been said, and need never be said again.
+    /// The records are forgotten, and the village of the world one is in with them if that was chosen.
+    ClearRecords { village: bool }, SettingsChanged, /// A line has been said, and need never be said again.
     Told(String),
     /// Play a small interface sound: 0 move, 1 accept, 2 back, 3 refused.
     Sound(u8), /// Of two runs on two machines, the one of this machine goes on, or the other.

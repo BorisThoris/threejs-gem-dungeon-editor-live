@@ -287,6 +287,35 @@ fn a_world_is_gone_on_with_or_begun_or_deleted_once_it_is_sure() {
     // Sure of one is not sure of the next.
     assert!(page([vec![right(), ok(), down()], wait, vec![ok()]].concat()).1.is_empty());
 }
+/// Whoever presses on and on forgets nothing, it is said what goes, and the village goes only if it was chosen.
+#[test]
+fn the_records_are_forgotten_only_by_choice_and_the_village_stays() {
+    use stage::*;
+    let left = || Press { left: true, ..Press::default() };
+    let page = |more: Vec<Press>| drive("records", [vec![up(), up(), up(), ok()], more].concat());
+    let gone = |a: &[Action]| a.iter().find_map(|a| if let Action::ClearRecords { village } = a { Some(*village) } else { None });
+    for n in 1..5 { assert_eq!(gone(&page(vec![ok(); n]).1), None, "{n} times"); }
+    for n in 1..4 { assert_eq!(gone(&page([vec![right()], vec![ok(); n]].concat()).1), None, "asked, and {n} times"); }
+    let (ui, acts) = page(vec![right(), ok()]);
+    let says = |ui: &Ui, s: &str| ui.log.lines.iter().any(|l| l.2.contains(s));
+    assert!(gone(&acts).is_none() && says(&ui, "Gone for good") && says(&ui, "The village stays"), "{:?}", ui.log.lines);
+    assert_eq!(gone(&page(vec![right(), ok(), left(), ok()]).1), Some(false));
+    let (ui, _) = page(vec![right(), ok(), up(), ok()]);
+    assert!(says(&ui, "The village goes too") && says(&ui, "locker"), "{:?}", ui.log.lines);
+    assert_eq!(gone(&page(vec![right(), ok(), up(), ok(), down(), left(), ok()]).1), Some(true));
+}
+/// No hat stands in the words over whoever has made it out.
+#[test]
+fn nobody_who_has_made_it_out_stands_in_the_words() {
+    let (atlas, _) = stage::atlas();
+    for (w, h) in SIZES {
+        let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+        let mut sc = scene("records");
+        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        let words = ui.log.lines.iter().find(|l| l.2.contains("made it out")).expect("it is written").0;
+        for d in &ui.art.front { let who = out.quads.iter().find(|q| q.src == [d[0].x as f32, d[0].y as f32, d[0].w as f32, d[0].h as f32]).expect("they stand there"); assert!(who.y >= words.bottom() - 1., "{w}x{h}: {} over {}", who.y, words.bottom()); }
+    }
+}
 #[test]
 fn a_run_can_be_left_without_ending_it() {
     use stage::*;
