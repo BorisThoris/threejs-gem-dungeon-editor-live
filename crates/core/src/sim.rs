@@ -1000,9 +1000,7 @@ impl World {
             self.sim.struck_by_blow.clear();
             p.swing = Default::default();
             if kick { p.arms.beat = 0; p.arms.taps = 0; p.arms.rang = false; p.act = Act::Kick; p.kick_at = time + p.kick_windup() + kick::RECOVERY * sore; }
-            else { p.act = Act::Attack; let (a, b) = p.swing_times();
-                let delay = if p.arms.heavy() || p.arms.quick { a + b * slow } else { p.gear.bound.takes(p.weapon, &p.working_arm(), slow * p.gear.recovery(p.weapon)) };
-                p.ready_at = time + delay - drawn; }
+            else { p.act = Act::Attack; p.ready_at = time + p.blow_takes(slow) - drawn; }
             if !kick { p.gear.loads_until = if p.weapon.info().balls > 0 { p.ready_at } else { 0. }; }
             if kick { self.emit(Ev::KickWindup, x, y, 0.); }
         }

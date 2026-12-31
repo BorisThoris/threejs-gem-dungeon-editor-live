@@ -279,7 +279,7 @@ fn a_ward_is_seen_as_early_as_that_of_the_pose() {
 fn every_blow_sets_out_as_early_as_its_pose() {
     // How far the foot of the edge and its end have come from where they rested, together, as seen one tile ahead.
     // The authored poses have come that far after 17 and 33 ms, in the order of `clips`.
-    let poses = [[[0.08, 0.21], [0.23, 0.91], [0.01, 0.04], [0.108, 0.29], [0.108, 0.29]], [[0.005, 0.02], [0.02, 0.06], [0., 0.01], [0.007, 0.028], [0.007, 0.028]]];
+    let poses = [[[0.08, 0.21], [0.23, 0.91], [0.01, 0.04], [0.108, 0.29], [0.108, 0.29]], [[0.009, 0.037], [0.02, 0.06], [0., 0.01], [0.011, 0.045], [0.011, 0.045]]];
     for (w, poses) in BOTH.map(weapon).iter().zip(poses) { for (c, pose) in clips(w.f).into_iter().skip(1).zip(poses) {
         let plan = plan_of(w, c.act, [true; 2]);
         let mut a = Arms::new(&w.tool, &rest(w.f), [1.; 2]);

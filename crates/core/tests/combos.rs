@@ -180,6 +180,41 @@ fn stagger_breaks_both_returns_and_heavy_keeps_its_own_stroke() {
     }
 }
 
+/// What a sword and a maul take to land is what an arm of measured strength needs for them, and a maul weighs what its own grains do.
+#[test]
+fn a_cut_lands_as_soon_as_arms_can_bring_it_there() {
+    use gem_matter::{Act as Do, Figure, V, Zone, hands, plan, pose, sinew::wields::HAFT};
+    /// What a sword weighs in kilograms, and how hard it is to turn about the grip. Estimated: see `sinew::wields`.
+    const SWORD: (f32, f32) = (1.1, 0.088);
+    /// How far a light cut turns, how hard two hands pull it round, and how hard the arms themselves are to turn: in radians, newton metres and
+    /// kilogram metres squared. These give the times of a worked-out body for weapons of 0.09 to 2.6 of the last.
+    const CUT: (f32, f32, f32) = (1.69, 45.4, 0.62);
+    let grains = |f: Figure| -> Vec<(V, f32)> {
+        let (p, mut parts) = (plan(f), vec![]);
+        pose(f, Do::Idle, 0., &mut parts);
+        let (at, turn) = hands::grip(f, Do::Idle, 0.);
+        p.slots.iter().filter(|s| s.zone == Zone::Held).map(|s| (turn.back(parts[s.part as usize].put(s.at) - at), s.stuff.weighs())).collect()
+    };
+    let sum = |of: &[(V, f32)]| of.iter().map(|g| g.1).sum::<f32>();
+    let maul = grains(Figure::ArmMaul);
+    let kilos = SWORD.0 / sum(&grains(Figure::ArmSword));
+    let mass = sum(&maul) * kilos;
+    // From its butt to the middle of its head it is as long as a real one, and turns about the middle of its grip.
+    let butt = maul.iter().map(|g| g.0.2).fold(f32::MAX, f32::min);
+    let iron: Vec<_> = maul.iter().copied().filter(|g| g.1 > 1.).collect();
+    let head = iron.iter().map(|g| g.0.2 * g.1).sum::<f32>() / sum(&iron);
+    let long = HAFT / (head - butt);
+    let turns = maul.iter().map(|g| g.1 * kilos * (g.0.dot(g.0)) * long * long).sum::<f32>();
+    let lands = |turns: f32| (2. * CUT.0 * (turns + CUT.2) / CUT.1).sqrt();
+    println!("a maul of {mass:.2} kg and {turns:.2} kg m2 lands after {:.3} s, a sword after {:.3} s", lands(turns), lands(SWORD.1));
+    assert!((2.5..3.5).contains(&mass), "a maul of {mass} kg");
+    for (a, turns) in [(Sword, SWORD.1), (Maul, turns)] {
+        let (is, needs) = (a.info().windup, lands(turns));
+        // What is known of arms is no more exact than a tenth.
+        assert!((is - needs).abs() < needs * 0.1, "{a:?} lands after {is} s, and arms need {needs}");
+    }
+}
+
 /// A blow is as slow as its weapon is heavy, but it answers: the weapon begins to move at once, and as soon as the hand is free again a ward is up.
 #[test]
 fn a_heavier_weapon_lands_later_and_every_one_answers_at_once() {

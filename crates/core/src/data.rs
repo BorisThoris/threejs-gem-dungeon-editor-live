@@ -38,14 +38,14 @@ impl Weapon {
     pub fn uses_shafts(self) -> bool { matches!(self, Self::Bow | Self::Crossbow) }
     pub fn info(self) -> &'static WeaponInfo {
         const T: [WeaponInfo; Weapon::ALL.len()] = [
-            WeaponInfo { name: "Iron sword", damage: 2, reach: 1.9, arc: 60., windup: 0.23, recovery: 0.5, price: 3, blurb: "A balanced blade.", balls: 0, noise: 5. },
+            WeaponInfo { name: "Iron sword", damage: 2, reach: 1.9, arc: 60., windup: 0.23, recovery: 0.41, price: 3, blurb: "A balanced blade.", balls: 0, noise: 5. },
             WeaponInfo { name: "Watchman's spear", damage: 2, reach: 2.9, arc: 26., windup: 0.2, recovery: 0.62, price: 4, blurb: "Long reach, narrow thrust.", balls: 0, noise: 5. },
             WeaponInfo { name: "Executioner's axe", damage: 4, reach: 1.8, arc: 80., windup: 0.32, recovery: 0.95, price: 5, blurb: "A broad swing, slow to recover.", balls: 0, noise: 6. },
             WeaponInfo { name: "Flintlock", damage: 4, reach: 16., arc: 0.6, windup: 0.05, recovery: 1.1, price: 3, blurb: "One ball, straight. Everything hears it.", balls: 1, noise: 26. },
             WeaponInfo { name: "Blunderbuss", damage: 2, reach: 8., arc: 9., windup: 0.07, recovery: 1.7, price: 5, blurb: "Seven balls and no manners.", balls: 7, noise: 34. },
             WeaponInfo { name: "Something found", damage: 1, reach: 1.3, arc: 60., windup: 0.14, recovery: 0.5, price: 0, blurb: "It lay about.", balls: 0, noise: 5. },
-            WeaponInfo { name: "Quarry maul", damage: 2, reach: 1.55, arc: 48.0, windup: 0.45, recovery: 0.58, price: 4, blurb: "Drive a loose stone up on the return.", balls: 0, noise: 8.0 },
-            WeaponInfo { name: "Greatsword", damage: 2, reach: 1.7, arc: 21.0, windup: 0.31, recovery: 0.55, price: 4, blurb: "Thrust in a doorway. Take a long cut in the open.", balls: 0, noise: 6.0 },
+            WeaponInfo { name: "Quarry maul", damage: 2, reach: 1.55, arc: 48.0, windup: 0.34, recovery: 0.48, price: 4, blurb: "Drive a loose stone up on the return.", balls: 0, noise: 8.0 },
+            WeaponInfo { name: "Greatsword", damage: 2, reach: 1.7, arc: 21.0, windup: 0.2, recovery: 0.55, price: 4, blurb: "Thrust in a doorway. Take a long cut in the open.", balls: 0, noise: 6.0 },
             WeaponInfo { name: "Hooked bill", damage: 2, reach: 2.4, arc: 32.0, windup: 0.23, recovery: 0.69, price: 3, blurb: "Catch a rim and haul it close.", balls: 0, noise: 5.0 },
             WeaponInfo { name: "Seam knife", damage: 1, reach: 1.05, arc: 19.0, windup: 0.08, recovery: 0.3, price: 2, blurb: "Slip a point under a loose plate.", balls: 0, noise: 2.0 },
             WeaponInfo { name: "War pick", damage: 2, reach: 1.55, arc: 28.0, windup: 0.26, recovery: 0.7, price: 3, blurb: "Open a small hole and prise it wider.", balls: 0, noise: 6.0 },

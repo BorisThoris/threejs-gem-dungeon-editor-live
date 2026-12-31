@@ -77,7 +77,7 @@ fn plated(w: &World) -> f32 {
 fn worth(w: &World, h: Option<&Hone>, plate: f32) -> f32 {
     let (i, iron) = (w.player.weapon.info(), Stuff::Iron.row());
     let (bite, cuts, heft) = h.map_or((w.player.gear.keen(w.player.weapon), 0, 1.), |h| (h.bite, h.cuts, h.heft));
-    let soft = (i.damage + cuts) as f32 / (i.windup + i.recovery * heft);
+    let soft = (i.damage + cuts) as f32 / crate::tuning::arms::between(i.windup, i.recovery, crate::tuning::arms::drawn_back(w.player.weapon), heft);
     let through = match h { Some(h) if h.blunt => iron.ball, Some(h) if h.shatters => iron.edge, _ => iron.edge / bite }.larger(1.);
     1. / ((1. - plate) / soft + plate * through / soft)
 }

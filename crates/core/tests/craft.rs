@@ -149,7 +149,7 @@ fn bone_is_light_and_stone_is_heavy() {
 fn every_edge_is_plainly_worth_the_stop() {
     for w in [Weapon::Sword, Weapon::Spear, Weapon::Axe] { for s in Stuff::ALL { if let Some(h) = s.hone() {
         let i = w.info();
-        let soft = (i.damage + h.cuts) as f32 / i.damage as f32 * (i.windup + i.recovery) / (i.windup + i.recovery * h.heft);
+        let soft = (i.damage + h.cuts) as f32 / i.damage as f32 * (i.windup + i.recovery) / tuning::arms::between(i.windup, i.recovery, tuning::arms::drawn_back(w), h.heft);
         println!("{w:?} {s:?}: {soft:.2} of the harm in the same time, bites {:.2}, {:.0} blows on the soft", h.bite, EDGE_TAKES as f32 / (EDGE_TAKES as f32 * EDGE_WEAR * h.chips * SOFT).ceil());
         assert!(soft >= 1.15 || h.bite >= 1.25 || h.blunt, "{w:?} {s:?}");
         assert!(soft >= 1., "{w:?} {s:?} is slower for nothing");

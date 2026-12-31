@@ -93,7 +93,15 @@ impl Loot {
 impl Player {
     pub fn handling(&self) -> Stats { self.shown(self.weapon).map_or_else(Stats::default, |m| m.in_hand(self.weapon, self)) }
     /// How long that blow of a row takes to land, and how long after it.
-    pub fn times_in(&self, beat: u8) -> (f32, f32) { let w = self.arm_in(beat); (w.windup, w.recovery * self.gear.recovery(self.weapon)) }
+    pub fn times_in(&self, beat: u8) -> (f32, f32) {
+        let (w, drawn) = (self.arm_in(beat), self.draws(beat));
+        (w.windup, (w.recovery + drawn) * self.gear.recovery(self.weapon) - drawn)
+    }
+    /// How much of the windup of a plain blow only draws the weapon back, in that blow of a row. The later ones have times of their own.
+    pub(crate) fn draws(&self, beat: u8) -> f32 {
+        use crate::tuning::arms::{drawn_back, follow};
+        if follow(self.weapon, beat).is_some() { 0. } else { drawn_back(self.weapon) * self.arm_in(beat).windup / self.weapon.info().windup }
+    }
     pub fn working_arm(&self) -> WeaponInfo { self.arm_in(self.arms.beat) }
     /// The same in that blow of a row.
     fn arm_in(&self, beat: u8) -> WeaponInfo {
@@ -105,7 +113,9 @@ impl Player {
         }
         if self.loot.get(self.weapon).is_none() { return i; }
         let s = self.handling();
-        i.windup *= s.windup; i.recovery *= s.recovery; i.reach *= s.reach;
+        // What the windup draws back is as much less after the blow, whatever the fittings make of either.
+        let drawn = if swing.is_some() { 0. } else { crate::tuning::arms::drawn_back(self.weapon) };
+        i.windup *= s.windup; i.recovery = (i.recovery + drawn) * s.recovery - drawn * s.windup; i.reach *= s.reach;
         i.arc *= if i.balls > 0 || self.weapon.uses_shafts() { s.spread } else { s.arc };
         if swing.is_some_and(|q| q.4 == 180.) { i.arc = 180.; }
         i.noise *= s.noise;

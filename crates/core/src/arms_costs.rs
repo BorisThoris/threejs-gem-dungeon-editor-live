@@ -51,8 +51,16 @@ pub const HEAD_BACKED: f32 = 1900.;
 pub const GATHERS: f32 = 0.32;
 pub const COMES: f32 = 0.1;
 /// How much of the windup of a light blow only draws the weapon back, in seconds. The rest is what brings its head forward, and that alone says
-/// how hard it lands.
-pub fn drawn_back(w: Weapon) -> f32 { match w { Sword => 0.09, Greatsword => 0.11, Maul => 0.21, _ => 0. } }
+/// how hard it lands. Whoever begins sooner is home sooner: as much is gone from the recovery, and from one blow to the next it is as long as
+/// without it.
+///
+/// Reckoned with an arm of measured strength: a cut takes the square root of twice the angle by what has to be turned, against the pull. That is
+/// 0.23 seconds for a sword of 1.1 kg, and 0.34 for a maul as heavy as its own grains, 3 kg. A thrust only pushes a weapon along itself. Two arms
+/// put the point of a greatsword out within 0.14 seconds, so its windup was long enough as it was.
+pub fn drawn_back(w: Weapon) -> f32 { match w { Sword => 0.09, Maul => 0.10, _ => 0. } }
+/// From one blow to the next for an arm so many times as `slow` as a whole one, where `drawn` of the windup only draws back. That part is made up
+/// for as it is, and is no slower.
+pub fn between(windup: f32, recovery: f32, drawn: f32, slow: f32) -> f32 { windup + (recovery + drawn) * slow - drawn }
 /// No head comes faster, in tiles a second. How far one falls that was raised overhead, in degrees.
 pub const HEAD_FASTEST: f32 = 12.;
 pub const FALLS: f32 = 110.;
