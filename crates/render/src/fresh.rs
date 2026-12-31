@@ -14,7 +14,7 @@ pub(crate) fn strict() -> bool { FRESH.get().is_some() }
 
 macro_rules! files { ($($f:literal)+) => { [$(($f, include_str!(concat!("shaders/", $f, ".wgsl")))),+] } }
 /// Every file there is, as it was built in.
-const FILES: [(&str, &str); 34] = files!["above" "air" "bloom" "clouds" "common" "compose" "dug" "ether_copy" "ether_mote" "ether_plane" "ether_pour" "final" "fx" "grain" "grass" "hand" "high_floor" "hole" "land" "level" "level_floor" "light" "reach" "rock" "roof" "sky" "stars" "stream" "swarm_draw" "swarm_step" "ui" "weapon_mesh" "weather" "window"];
+const FILES: [(&str, &str); 35] = files!["above" "air" "bloom" "clouds" "common" "compose" "dug" "ether_copy" "ether_mote" "ether_plane" "ether_pour" "final" "fx" "gaze" "grain" "grass" "hand" "high_floor" "hole" "land" "level" "level_floor" "light" "reach" "rock" "roof" "sky" "stars" "stream" "swarm_draw" "swarm_step" "ui" "weapon_mesh" "weather" "window"];
 /// Which files a shader was put together from, read off its text: so whoever adds one says it once, in `SHADERS`.
 fn parts(name: &str, mut baked: &str) -> Vec<&'static str> {
     let mut out = vec![];

@@ -24,6 +24,7 @@ pub mod fresh;
 mod frame;
 pub use frame::Frame;
 mod fx;
+mod gaze;
 mod glide;
 mod gpu;
 mod grains;
@@ -51,6 +52,7 @@ mod haze;
 pub mod laid;
 mod fields;
 mod pages;
+mod pane;
 mod joists;
 mod pools;
 mod places;
@@ -137,7 +139,8 @@ pub struct Renderer {
     region: [i32; 4], guest: Option<beyond::Guest>, breath: f32, /// What of the light in the air is drawn, how much of its specks (`air::Wants`), and how much of all of it, which comes a
     /// little after the first picture.
     air: air::Wants, motes: f32, aired: f32,
-    plane: plane::Plane, /// Where on the page of pictures those of the Crown go that are not there yet.
+    gaze: gaze::Gaze, /// No blink is drawn, for whoever takes a picture: they go on all the same.
+    pub stares: bool, plane: plane::Plane, /// Where on the page of pictures those of the Crown go that are not there yet.
     crown: Vec<gem_art::Rect>,
 }
 
@@ -204,7 +207,7 @@ impl Renderer {
             ether, hands: Hands::default(), pack_motion: Default::default(), cam: Camera::default(), bow_focus: false, grade: look::under([look::DIM; 3]), time: 0., drift: (0., 0.), title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., stood: 0., stood_ms: 0., lens: Default::default(), glide: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
             step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, held: false, card: None, pace: Pace::new(0), work: 0., gap: 0., screen: 0., cap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, beyond: None, hole: None, hole_at: 0, region: beyond::ALL, guest: None, breath: 0., air: Default::default(), motes: 1., aired: 0.,
-            plane: Default::default(), crown: vec![],
+            gaze: Default::default(), stares: false, plane: Default::default(), crown: vec![],
         };
         r.level.pages.most = if r.gpu.device.limits().max_texture_dimension_2d >= 4096 { pages::TALL } else { pages::MOST };
         r.offscreen();
@@ -242,6 +245,10 @@ impl Renderer {
     pub fn recall(&mut self, found: (u32, usize, f32)) { self.kept = Some(found); }
     /// How many pixels the scene has.
     pub fn bow_focus(&mut self, held: bool) { self.bow_focus = held; }
+
+    /// Puts so much of something in the player's eyes, for pictures: see `Gaze::put`.
+    pub fn in_eyes(&mut self, what: &str, much: f32) -> bool { self.gaze.put(what, much) }
+    pub fn eyes(&self) -> String { self.gaze.told() }
 
     pub fn drawn(&self) -> (u32, u32) { self.targets.grid }
     /// Pixels of the picture to one of the game's, and to one of the interface's.
@@ -416,7 +423,7 @@ impl Renderer {
         let loose = self.level.loose(world, floor, dt).map(|s| s.to_vec());
         let moved = self.beds.follow(floor, &self.level.biomes);
         if let Some(slabs) = self.beds.with(loose, moved) { self.gpu.send_heaps(slabs); }
-        if new { self.pace.rest(); self.scene.forget(); self.grains.forget(); self.fx.clear(); if !world.is_some_and(|w| self.cam.comes_along(w)) { self.cam.forget(); } self.grass.forget(); if floor.is_land() != self.under_sky { self.under_sky = floor.is_land(); self.dazzled = (self.under_sky && world.is_some_and(|w| w.ways.dives > 0)) as u8 as f32; self.grade = if self.under_sky { look::above(Biome::Stone) } else { look::grade(Biome::Stone) }; } }
+        if new { self.pace.rest(); self.scene.forget(); self.grains.forget(); self.fx.clear(); if !world.is_some_and(|w| self.cam.comes_along(w)) { self.cam.forget(); self.gaze = Default::default(); } self.grass.forget(); if floor.is_land() != self.under_sky { self.under_sky = floor.is_land(); self.dazzled = (self.under_sky && world.is_some_and(|w| w.ways.dives > 0)) as u8 as f32; self.grade = if self.under_sky { look::above(Biome::Stone) } else { look::grade(Biome::Stone) }; } }
         let fresh = self.level.update(floor);
         if fresh { self.gpu.send_highs(&self.level.highs); self.grass.ground(); }
         let hazy = self.haze.follow(world, &mut self.level, fresh);
@@ -564,6 +571,8 @@ impl Renderer {
         // Whoever wants nothing to stir sees them hang where they were when that began.
         let drift = world.map_or((0., 0.), |w| w.clouds.drift);
         if !settings.calm || up.is_none() { self.drift = drift; }
+        let gaze = self.gaze.frame(&gaze::Seen { world, events, eye, fwd: self.cam.fwd, dt, on: settings.eyes && self.guest.is_none() && self.lens == Lens::Off && !self.bare, rests: ui.screen != Screen::Play, still: settings.calm, steady: !settings.flashes, plain: settings.high_contrast, stares: self.stares }, self.targets.size);
+        if gaze[0][2] > 0. { self.gpu.see(self.gaze.pane()); }
         let gloom = world.map_or(0., |w| ((w.player.gloom_until - w.time) * 0.5).clamp(0., 1.));
         let last = world.map_or(0., |w| if w.player.lives == 1 { 0.32 + 0.16 * (time * 4.2).sin() } else { 0. });
         let hurt = self.fx.hurt.max(last);
@@ -594,6 +603,7 @@ impl Renderer {
             clouds: [self.drift.0, self.drift.1, world.map_or(0., |w| w.clouds.shed), self.scale as f32 / self.dot as f32],
             fair: day.tints, ill: day.tints, omens, falls: world.map_or([[0.; 4]; 8], |w| sky::falls(w, self.glide.star(w), eye, |x, y| self.level.ground_at(x, y))),
             gate: match (&self.guest, &self.hole) { (Some(g), _) => g.gate(), (None, Some(h)) => h.open.first().map_or([0.; 4], |o| [0., 0., o.1, 1.]), _ => [0.; 4] },
+            gaze,
         };
         self.gpu.queue.write_buffer(&self.gpu.globals, 0, bytemuck::bytes_of(&globals));
         self.title = title;
@@ -816,6 +826,7 @@ impl Renderer {
             let mut p = e.begin_render_pass(&RenderPassDescriptor { label: Some("picture"), color_attachments: &[clear(&t.picture, black)], ..Default::default() });
             p.set_bind_group(0, &g.common, &[]);
             p.set_bind_group(1, &t.to_final, &[]);
+            p.set_bind_group(2, &g.to_eyes, &[]);
             p.set_pipeline(&g.pipes.finish);
             p.draw(0..6, 0..1);
             draws += 1;
@@ -894,7 +905,7 @@ mod tests {
         use crate::gpu::Globals;
         use std::mem::offset_of;
         macro_rules! at { ($($f:ident),+) => { vec![$((stringify!($f).trim_end_matches('_'), offset_of!(Globals, $f))),+] } }
-        let ours = at!(eye, right, up, fwd, size, scr, out, fine, amb, low, high, post, hand_dir, hand_color, movers, wet, air, sun, sunlight, fill, zenith, horizon, disc, moon, under, wind, fall, soak, warmth, gas, clouds, fair, ill, omens, falls, gate);
+        let ours = at!(eye, right, up, fwd, size, scr, out, fine, amb, low, high, post, hand_dir, hand_color, movers, wet, air, sun, sunlight, fill, zenith, horizon, disc, moon, under, wind, fall, soak, warmth, gas, clouds, fair, ill, omens, falls, gate, gaze);
         let module = naga::front::wgsl::parse_str(include_str!("shaders/common.wgsl")).unwrap();
         let (members, span) = module.types.iter().find_map(|(_, t)| match &t.inner { naga::TypeInner::Struct { members, span } if t.name.as_deref() == Some("Globals") => Some((members, *span)), _ => None }).unwrap();
         let theirs: Vec<(&str, usize)> = members.iter().map(|m| (m.name.as_deref().unwrap().trim_end_matches('_'), m.offset as usize)).collect();

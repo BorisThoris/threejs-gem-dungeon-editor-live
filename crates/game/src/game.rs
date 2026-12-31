@@ -1020,7 +1020,7 @@ fn found_from(t: &str) -> Option<(u32, usize, f32)> {
 }
 fn settings_text(s: &Settings) -> String {
     let b = |v: bool| v as u8;
-    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} heads={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} sharp={} prefer={} rate={} heavy={} quick={} assist={} pad_deadzone={} left_touch={} simple={} kick={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.over_heads), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality, s.sharp, s.prefer, s.rate, b(s.toggle_heavy), s.quick, b(s.assist), s.pad_deadzone, b(s.left_touch), b(s.simple), crate::keys::VERSION,
+    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} heads={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} eyes={} calm={} marks={} wounds={} quality={} sharp={} prefer={} rate={} heavy={} quick={} assist={} pad_deadzone={} left_touch={} simple={} kick={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.over_heads), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.eyes), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality, s.sharp, s.prefer, s.rate, b(s.toggle_heavy), s.quick, b(s.assist), s.pad_deadzone, b(s.left_touch), b(s.simple), crate::keys::VERSION,
         s.keys.map(|k| k.to_string()).join(","))
 }
 #[cfg(any(test, not(target_arch = "wasm32")))]
@@ -1035,7 +1035,7 @@ fn settings_and_moved(t: &str) -> (Settings, Vec<crate::keys::Moved>) {
             "volume" => s.volume = n.unwrap_or(s.volume).clamp(0., 1.), "music" => s.music = n.unwrap_or(s.music).clamp(0., 1.),
             "shake" => s.shake = on, "flashes" => s.flashes = on, "toggle_sprint" => s.toggle_sprint = on, "captions" => s.captions = on, "subtitles" => s.subtitles = on, "heads" => s.over_heads = on, "contrast" => s.high_contrast = on,
             "scale" => s.ui_scale = n.unwrap_or(1.).clamp(1., 2.) as u32, "fullscreen" => s.fullscreen = on, "touch" => s.touch_controls = on,
-            "fov" => s.fov = n.unwrap_or(s.fov).clamp(70., 110.), "turn" => s.sensitivity = n.unwrap_or(s.sensitivity).clamp(0.2, 3.), "invert" => s.invert_y = on, "bob" => s.bob = on, "calm" => s.calm = on, "marks" => s.marks = on,
+            "fov" => s.fov = n.unwrap_or(s.fov).clamp(70., 110.), "turn" => s.sensitivity = n.unwrap_or(s.sensitivity).clamp(0.2, 3.), "invert" => s.invert_y = on, "bob" => s.bob = on, "eyes" => s.eyes = on, "calm" => s.calm = on, "marks" => s.marks = on,
             "wounds" => s.wounds = gem_core::wounds::Bites::ALL.into_iter().find(|b| b.word().eq_ignore_ascii_case(v)).unwrap_or_default(),
             "quality" => s.quality = n.unwrap_or(0.).clamp(0., (gem_ui::QUALITY.len() - 1) as f32) as u32,
             "sharp" => sharp = Some(n.unwrap_or(0.).clamp(0., (gem_ui::SHARP.len() - 1) as f32) as u32),
@@ -1059,7 +1059,7 @@ mod tests {
     use super::*;
     #[test]
     fn settings_survive_the_trip() {
-        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, subtitles: false, over_heads: false, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, calm: true, marks: false, wounds: gem_core::wounds::Bites::Full, quality: 2, sharp: 3, prefer: 1, rate: 4, toggle_heavy: true, quick: 15, assist: false, left_touch: true, simple: true, pad_deadzone: 0.08, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
+        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, subtitles: false, over_heads: false, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, eyes: false, calm: true, marks: false, wounds: gem_core::wounds::Bites::Full, quality: 2, sharp: 3, prefer: 1, rate: 4, toggle_heavy: true, quick: 15, assist: false, left_touch: true, simple: true, pad_deadzone: 0.08, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
         assert_eq!(settings_from(&settings_text(&s)), s);
         assert_eq!(settings_from("rubbish volume=NaN scale=900 quality=77 sharp=88 wounds=dire keys=x"), Settings { ui_scale: 2, quality: gem_ui::QUALITY.len() as u32 - 1, sharp: gem_ui::SHARP.len() as u32 - 1, ..Settings::default() });
         assert!(!settings_from("set1 volume=0.8").simple, "nobody loses the buttons they know");

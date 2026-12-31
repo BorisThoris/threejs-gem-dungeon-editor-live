@@ -37,6 +37,8 @@ impl Billow {
         self.takes() * (e * (to - from) - (to.raised(3) - from.raised(3)) / (3. * self.r * self.r)) * parted(mid.clamp(0., far))
     }
     /// For whoever reads it back.
+    /// How thick it is about a point, 0 to 1: all of it in the middle, and nothing at its skin.
+    pub(crate) fn about(&self, x: f32, y: f32, z: f32) -> f32 { let d = (V(x, y, z) - self.at).len() / self.r; if d < 1. { self.each.smaller(1.) * (1. - d * d) } else { 0. } }
     pub(crate) fn sane(&self, w: f32, h: f32) -> bool { (self.kind as usize) < KINDS && (0. ..w).contains(&self.at.0) && (0. ..h).contains(&self.at.1) && self.r > 0.01 && self.r < 20. && (0. ..=100.).contains(&self.holds) && [self.at.2, self.v.0, self.v.1, self.v.2, self.each, self.age].iter().all(|v| v.is_finite()) }
     pub(crate) fn decides(&self, mut n: impl FnMut(u64)) { n(self.kind as u64); for v in [self.at.0, self.at.1, self.at.2, self.v.0, self.v.1, self.v.2, self.r, self.holds, self.each, self.age] { n(v.to_bits() as u64); } }
 }

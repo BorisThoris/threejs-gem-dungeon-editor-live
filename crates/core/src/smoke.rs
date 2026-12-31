@@ -539,6 +539,13 @@ impl World {
         let i = self.floor.idx(x, y);
         (0..KINDS).map(|k| { let v = of(k); if v == 0. { 0. } else { v * at(k, self.smoke.of_kind(k, i), high) } }).sum()
     }
+    /// How much of each kind, in the order of `HANGS`, hangs before the eyes of somebody who stands there: for whoever draws what it does to them.
+    /// A cloud that still hangs together counts where it is, as well as what has gone into the air of the tile.
+    pub fn before_eyes(&self, x: f32, y: f32, z: f32) -> [f32; KINDS] {
+        let mut all = std::array::from_fn(|k| self.gas_at(x, y, EYES, |j| (j == k) as u8 as f32));
+        for b in self.billows() { let much = b.about(x, y, z); if let Some(k) = kind_of(b.stuff()) { all[k] = (all[k] + much).smaller(1.); } }
+        all
+    }
     /// What all but the smoke takes of the light in a tile, `z` high in the world: see `air_takes`.
     pub(crate) fn gas_takes(&self, i: usize, z: f32) -> f32 {
         if !self.smoke.others { return 0.; }
