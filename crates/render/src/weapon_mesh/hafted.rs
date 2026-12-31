@@ -1,8 +1,7 @@
 //! Close polearms use their posed hafts. The flail also uses each posed link and the striking head.
 
 use super::{Vertex, face, grip, handheld::{BRASS, EDGE, IRON, OAK, STEEL, blade, ring, wrap}, round, steel_grain};
-use gem_core::ether::Body;
-use gem_matter::{Figure, Part, V, hands};
+use gem_matter::{Figure, Part, V, hands, plan};
 use std::f32::consts::TAU;
 use std::sync::OnceLock;
 
@@ -143,19 +142,20 @@ fn model(f: Figure) -> Option<Model> {
     Some(Model { butt, iron, meshes })
 }
 
-pub(super) fn draw(out: &mut Vec<Vertex>, f: Figure, skin: &Body, parts: &[Part], share: f32) -> u32 {
+pub(super) fn draw(out: &mut Vec<Vertex>, f: Figure, parts: &[Part], share: f32, tint: bool) -> u32 {
     let Some((hand, _)) = hands::limb_anchors(f)[1] else { return 0; };
     let Some(model) = model(f) else { return 0; };
     let Some(weapon) = parts.get(..hand) else { return 0; };
     let Some(shaft) = weapon.first().copied() else { return 0; };
     if f == Figure::ArmFlail && weapon.len() != FIRST_STUD + STUDS { return 0; }
 
-    let tint = steel_grain(f, model.iron).and_then(|i| skin.skin.get(i))
-        .map_or([1.; 3], |g| g.rgb.map(|c| (c as f32 / 150.).clamp(0.60, 1.20)));
+    let tint = steel_grain(f, model.iron).filter(|_| tint)
+        .map_or([1.; 3], |i| plan(f).slots[i].rgb.map(|c| (c as f32 / 150.).clamp(0.60, 1.20)));
     let clean = [tint[0], tint[1], tint[2], 1. - (1. - share) * 2.];
     let mut draw = |mesh: &[Vertex], part: Part, origin: V| {
         let at = part.at - part.turn.go(origin);
-        out.extend(mesh.iter().map(|&v| grip::set(v, at, part.turn, if v.color[3] > 0.6 { clean } else { [1.; 4] })));
+        let put = grip::Put::new(at, part.turn);
+        out.extend(mesh.iter().map(|&v| put.on(v, if v.color[3] > 0.6 { clean } else { [1.; 4] })));
     };
     draw(model.meshes, shaft, V(0., 0., model.butt));
     if f == Figure::ArmFlail {
@@ -170,6 +170,7 @@ pub(super) fn draw(out: &mut Vec<Vertex>, f: Figure, skin: &Body, parts: &[Part]
 mod tests {
     use super::*;
     use crate::weapon_mesh::{draw, vector};
+    use gem_core::ether::Body;
     use gem_matter::{Act, R, Zone, plan, pose};
 
     #[test]

@@ -330,7 +330,7 @@ fn ready_shield(world: &mut gem_core::World, left: bool) {
 ///     dark (every light there is goes out, the lantern too)
 ///     pair SEED (on a real first floor from here on, beside the two who talk) | line N (until somebody is in the middle of the Nth line from now, for 90 s at most)
 ///     goods gem|key|charges|NUMBER X Y H (a loose thing let go that high over the floor; a number is that item)
-///     belt ITEM... (put these items in the belt) | slot N (use the numbered belt slot through play) | hearts N
+///     belt ITEM... (put these items in the belt) | slot N (use the numbered belt slot through play) | hearts N | wet HOW (0 to 1, the player) | cut N LEFT (a suit of the Nth cut of the counter, so much of it left; 0 is plain iron)
 ///     breaks (open the real generated floor in a linked run) | bore X Y (excavate the next depth of a shaft) | bore-point X Y DEPTH (cut its exposed rock at this point)
 ///     fine-bore [COLUMNS] (stage a generated natural roof and clear this many columns across its mouth)
 ///     yard-bore [open] (show the exposed courtyard pit before or after cutting into the roof below)
@@ -392,6 +392,8 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             }
             "slot" => { input.slot = n(1) as u8; secs = 0.02; }
             "hearts" => { keep_hearts = false; world.player.lives = (n(1) as i32).clamp(1, world.player.max_lives); }
+            "wet" => world.lab_wet(n(1)),
+            "cut" => world.lab_cut(n(1) as u8, n(2)),
 
             // One click and nothing held: the next one goes on from it.
             "click" => (secs, input.attack) = (gem_core::tuning::DT, true),

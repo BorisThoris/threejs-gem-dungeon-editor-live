@@ -4941,11 +4941,66 @@ pub mod aid {
 }
 /// Somebody else who goes down, as they look: see `crate::seen`.
 pub mod seen {
+    use gem_matter::along::Where::{self, Arm, Finger};
     /// Seconds from standing to lying; and those a gun kicks for.
     pub const FALLS: f32 = 0.7;
     pub const KICKS: f32 = 0.35;
     /// Glass with nothing burning behind it.
     pub const SOOT: [u8; 3] = [34, 30, 38];
+    /// What lies on somebody goes in so many steps, and nothing is drawn again in between.
+    pub const EIGHTHS: f32 = 8.;
+    /// What lost hearts leave on the arms, and from what share of all hearts lost on: on the right arm or the left; where on it; half as
+    /// long and half as wide, in tiles; and how it leans, in turns.
+    pub type Place = (bool, f32, Where, [f32; 2], f32);
+    pub const CUTS: &[Place] = &[
+        (true, 0.10, Arm(0.80, 0.66), [0.042, 0.012], 0.06), (false, 0.10, Arm(0.72, -0.07), [0.042, 0.012], -0.10),
+        (true, 0.35, Finger(4, 0.62, 0.78), [0.024, 0.011], 0.08), (false, 0.35, Arm(1.15, -0.15), [0.060, 0.013], 0.07),
+        (true, 0.45, Arm(1.14, 0.42), [0.056, 0.013], 0.06), (true, 0.70, Arm(0.70, 0.60), [0.036, 0.012], 0.17),
+        (false, 0.80, Arm(0.86, 0.06), [0.036, 0.012], 0.14),
+    ];
+    pub const SCRAPES: &[Place] = &[
+        (true, 0.10, Finger(1, 0.27, 0.04), [0.012, 0.009], 0.), (true, 0.20, Finger(2, 0.25, 0.06), [0.011, 0.009], 0.),
+        (false, 0.20, Arm(0.57, -0.05), [0.018, 0.016], 0.), (true, 0.30, Finger(0, 0.28, 0.08), [0.012, 0.009], 0.),
+        (true, 0.30, Finger(1, 0.91, 0.), [0.015, 0.012], 0.), (false, 0.45, Finger(1, 0.91, 0.), [0.015, 0.012], 0.),
+        (true, 0.55, Finger(3, 0.24, 0.05), [0.010, 0.008], 0.), (true, 0.55, Finger(0, 0.91, 0.), [0.015, 0.012], 0.),
+        (false, 0.55, Finger(0, 0.91, 0.), [0.015, 0.012], 0.), (true, 0.60, Arm(1.24, 0.62), [0.052, 0.022], 0.05),
+        (false, 0.70, Arm(1.32, 0.06), [0.052, 0.022], -0.05), (true, 0.80, Finger(2, 0.91, 0.), [0.014, 0.011], 0.),
+    ];
+    pub const BRUISES: &[Place] = &[
+        (false, 0.30, Arm(0.86, -0.18), [0.028, 0.026], 0.), (true, 0.35, Arm(0.90, 0.58), [0.028, 0.026], 0.),
+        (false, 0.45, Arm(1.36, -0.22), [0.050, 0.040], 0.), (true, 0.55, Arm(1.28, 0.30), [0.050, 0.040], 0.),
+        (true, 0.80, Arm(0.72, 0.72), [0.026, 0.022], 0.), (false, 0.85, Arm(0.66, 0.07), [0.024, 0.020], 0.),
+    ];
+    /// Each begins this much of its size and is all there once so much more of the hearts is gone; and on a body of grains none is thinner than so much of one.
+    pub const BEGINS: f32 = 0.8;
+    pub const GROWS: f32 = 0.5;
+    pub const THIN: f32 = 0.75;
+    /// A cut is open for so much of its length and width, with the blood about it.
+    pub const OPEN: [f32; 2] = [0.85, 0.4];
+    /// And it is in its own shade: so bright is the flesh in it.
+    pub const DEEP: f32 = 0.6;
+    /// How much of the blood, of what is under the skin and of a bruise is seen there; and how dark blood is under the skin.
+    pub const BLOODY: f32 = 0.6;
+    pub const SCRAPED: f32 = 0.4;
+    pub const BRUISED: f32 = 0.7;
+    pub const UNDER: f32 = 0.5;
+    /// Poison: so many of 256 grains for each eighth of it, and how violet those are. As `grain.wgsl` has it for whoever is looked at.
+    pub const SICKENS: u32 = 21;
+    pub const VIOLET: f32 = 0.65;
+    /// Which patches it takes, among those that soot and rime take.
+    pub const VIOLET_FROM: u32 = 41;
+    /// With less than this of what is worn on an arm there is no glove to it; and how much darker and lighter than the whole a place of one is.
+    pub const GLOVE_HOLDS: f32 = 0.5;
+    pub const GLOVE_LIGHT: (f32, f32) = (0.6, 1.3);
+    /// A hard glove is of rings, and the shade between them makes it so much of the light of the plates.
+    pub const RINGS: f32 = 0.5;
+    /// How wet wading makes somebody, of 1, which is no higher than the knee; and seconds in the hardest rain until they are wet through.
+    pub const WADED_WET: f32 = 0.28;
+    pub const RAINED: f32 = 10.;
+    /// How high the arms are, of somebody's own height; and how the wet goes down from the top as they dry, as `grain.wgsl` has it: so
+    /// many times their height for all of it, and how sharp its edge is.
+    pub const ARM_HIGH: f32 = 0.5;
+    pub const DRIES_FROM: (f32, f32) = (1.7, 3.);
 }
 /// Several players in one world.
 pub mod party {

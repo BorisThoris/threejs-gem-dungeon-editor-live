@@ -206,7 +206,7 @@ fn mix(a: u32, b: u32) -> u32 { let h = (a ^ b.wrapping_mul(0x9e37_79b1)).wrappi
 fn unit(h: u32) -> f32 { (h >> 8) as f32 / (1 << 24) as f32 }
 /// The worn places of a figure, those that hold out longest first: plates go in flakes a few grains across. Always the same ones, so they
 /// are put in order once.
-fn flakes(f: Figure) -> &'static [usize] {
+pub(crate) fn flakes(f: Figure) -> &'static [usize] {
     static ALL: [OnceLock<Vec<usize>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     ALL[f as usize].get_or_init(|| in_flakes(plan(f)))
 }

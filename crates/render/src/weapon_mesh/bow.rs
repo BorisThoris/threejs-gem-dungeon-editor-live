@@ -1,13 +1,12 @@
 //! The near bow bends on its posed limb sections. Its two lengths of string meet at the nock.
 
-use super::{Vertex, face};
+use super::{Vertex, face, finish::{BOW_GRIP, Finish, HORN, STAVE, STRING}};
 use gem_matter::{Part, V};
 
 const FIRST_LIMB: usize = 8;
 const SECTIONS: usize = 5;
 pub(super) const PARTS: u32 = 20;
 
-type Finish = [f32; 4];
 type Ring = [V; 8];
 const BEVEL: [(f32, f32); 8] = [
     (-1., -0.65), (-0.65, -1.), (0.65, -1.), (1., -0.65),
@@ -54,12 +53,7 @@ pub(crate) fn nock(parts: &[Part]) -> Option<V> {
 pub(super) fn draw(out: &mut Vec<Vertex>, parts: &[Part]) -> u32 {
     let Some(nock) = nock(parts) else { return 0; };
     let grip = parts[0];
-    let hide = [0.26, 0.16, 0.10, 0.25];
-    let trim = [0.51, 0.35, 0.19, 0.41];
-    let wood = [0.39, 0.23, 0.11, 0.31];
-    let horn = [0.63, 0.49, 0.34, 0.46];
-    let cord = [0.70, 0.66, 0.55, 0.17];
-    let binding = [0.47, 0.40, 0.33, 0.15];
+    let (hide, [trim, wood], horn, [cord, binding]) = (BOW_GRIP, STAVE, HORN, STRING);
 
     let bottom = ring(grip, 0.034, 0.039, 0.01);
     let top = ring(grip, 0.034, 0.039, 0.35);
