@@ -62,7 +62,8 @@ pub struct Moves { /// How much faster the head goes than it did, to the right a
 pub struct Pane {
     pub w: usize, pub h: usize, pub bodies: Vec<Body>,
     /// Pixel by pixel: how long a trail stays wet, how thick the mist is, and what is frozen.
-    wet: Vec<u8>, dew: Vec<u8>, ice: Vec<bool>, pub frozen: usize,
+    wet: Vec<u8>, dew: Vec<u8>, ice: Vec<bool>, pub frozen: usize, /// The wettest there can be, and whether there may be any mist: mostly there is neither.
+    damp: u8, misty: bool,
     whose: Vec<u16>, lid: f32, left: f32, dice: u32, /// Tears along the lower lid: how high they stand, and how fast that changes.
     tears: Vec<[f32; 2]>,
     /// Where what is worn hangs, and how fast it goes. Which of its grains is before each pixel, and what each of those looks like.
@@ -125,11 +126,11 @@ impl Pane {
         self.lands(of, rgb, much, thick, at, [0.; 2]);
     }
     /// All of it is washed off, and the water runs down.
-    pub fn washes(&mut self) { self.bodies.clear(); self.dew.fill(0); self.ice.fill(false); self.frozen = 0; self.wet.fill(255); }
+    pub fn washes(&mut self) { self.bodies.clear(); self.dew.fill(0); self.ice.fill(false); self.frozen = 0; self.wet.fill(255); (self.damp, self.misty) = (255, false); }
     /// How many pixels of all that is there runs and is clear, runs and is not, and does not run.
     pub fn holds(&self) -> [f32; 3] { let mut n = [0.; 3]; for b in &self.bodies { n[if !b.runs() { 2 } else if b.thick < 0.3 { 0 } else { 1 }] += b.much; } n }
     /// Whether there is anything to draw.
-    pub fn any_there(&self) -> bool { !self.bodies.is_empty() || self.frozen > 0 || !self.brow.bits.is_empty() || self.tears.iter().any(|t| t[0] > 0.4) || self.dew.iter().any(|d| *d > 12) }
+    pub fn any_there(&self) -> bool { !self.bodies.is_empty() || self.frozen > 0 || !self.brow.bits.is_empty() || self.tears.iter().any(|t| t[0] > 0.4) || self.misty && self.dew.iter().any(|d| *d > 12) }
 
     pub fn goes(&mut self, m: &Moves, dt: f32) {
         self.left = (self.left + dt).min(STEP * 6.);
@@ -188,6 +189,7 @@ impl Pane {
                 b.v[0] += (lean * 90. + (self.any() - 0.5) * 260.) * STEP * 4.;
                 let (x, y) = (b.at[0] as usize, b.at[1] as usize);
                 for x in x.saturating_sub(r as usize / 2)..=(x + r as usize / 2).min(self.w - 1) { let i = y.min(self.h - 1) * self.w + x; self.wet[i] = 255; self.dew[i] = 0; }
+                self.damp = 255;
                 b.ran += fast * STEP;
                 if b.ran > 5. + 9. * b.own && b.much > 5. {
                     b.ran = 0.;
@@ -203,7 +205,7 @@ impl Pane {
         all.truncate(BODIES);
         self.bodies = all;
         self.meets();
-        for v in &mut self.wet { *v = v.saturating_sub(3); }
+        if self.damp > 0 { self.damp = self.damp.saturating_sub(3); for v in &mut self.wet { *v = v.saturating_sub(3); } }
         self.mists(m);
         self.freezes(m);
         self.wells(m, push);
@@ -243,7 +245,8 @@ impl Pane {
     }
     /// It gathers from the air on what is cold, thickest far out, and runs together into drops where there is enough of it.
     fn mists(&mut self, m: &Moves) {
-        if m.mist < 0.01 && m.breath < 0.01 && self.dew.iter().all(|d| *d == 0) { return; }
+        self.misty = m.mist >= 0.01 || m.breath >= 0.01 || self.misty && self.dew.iter().any(|d| *d > 0);
+        if !self.misty { return; }
         for _ in 0..self.w * self.h / 14 {
             let (x, y) = ((self.any() * self.w as f32) as usize, (self.any() * self.h as f32) as usize);
             let i = y * self.w + x;
@@ -354,19 +357,19 @@ impl Pane {
         self.bend.fill([128, 128, 0, 0]);
         let (w, h) = (self.w, self.h);
         let shade = |rgb: [f32; 3], k: f32| rgb.map(|c| (c * k).clamp(0., 255.) as u8);
-        for i in 0..w * h {
+        if self.misty || self.damp > 0 || self.frozen > 0 { for i in 0..w * h {
             let (x, y) = (i % w, i / w);
-            let grain = (x * 7 + y * 13 + (x * y) % 5) % 4;
-            if self.dew[i] as u32 > 26 + beads(x as u32 / 2, y as u32 / 2) { self.look[i] = [172, 184, 190, 74]; self.bend[i][3] = 255; }
+            if self.dew[i] > 26 && self.dew[i] as u32 > 26 + beads(x as u32 / 2, y as u32 / 2) { self.look[i] = [172, 184, 190, 74]; self.bend[i][3] = 255; }
             if self.wet[i] > 0 { self.bend[i] = [128, 136, 0, 0]; self.look[i] = [0; 4]; }
             if self.ice[i] {
+                let grain = (x * 7 + y * 13 + (x * y) % 5) % 4;
                 let lone = |j: usize| !self.ice.get(j).copied().unwrap_or(true);
                 let edge = lone(i.wrapping_sub(w)) || lone(i + w);
                 let [r, g, b] = shade([176., 210., 232.], if edge { 1.1 } else { 0.72 + 0.08 * grain as f32 });
                 self.look[i] = [r, g, b, if edge { 225 } else { 150 }];
                 self.bend[i] = [128 + 8 * (grain as u8), 124, if edge && grain == 0 { 150 } else { 0 }, 255];
             }
-        }
+        } }
         for b in &self.bodies {
             let r = b.wide();
             let hot = ((b.warm - 300.) / 500.).clamp(0., 1.);
@@ -392,8 +395,8 @@ impl Pane {
                 let (along, across) = ((d[0] * way[0] + d[1] * way[1]) / long, d[0] * way[1] - d[1] * way[0]);
                 let thin = r * (1. + 0.28 * (along / r).clamp(-1., 0.7)) / long.sqrt();
                 let q = ((along / r).powi(2) + (across / thin).powi(2)).sqrt();
-                // No two have the same edge.
-                if q > 1. + 0.12 * ((b.own * 50. + d[0].atan2(d[1]) * 3.).sin()) && (x != b.at[0] as i32 || y != b.at[1] as i32) { continue; }
+                // No two have the same edge. It is only asked for near it.
+                if q > 0.87 && (q > 1.13 || q > 1. + 0.12 * ((b.own * 50. + d[0].atan2(d[1]) * 3.).sin())) && (x != b.at[0] as i32 || y != b.at[1] as i32) { continue; }
                 let i = y as usize * w + x as usize;
                 let lit = (d[0] + d[1]) / r.max(1.);
                 let k = if q > 0.72 && lit > 0.2 { 0.62 } else if lit < -0.55 { 1.3 } else { 1. };
@@ -419,6 +422,16 @@ impl Pane {
         }
     }
 }
+/// The rows of a picture that are not as they were when they were last asked for, from the first to the last of them. From now on `had` is what
+/// is there now. Most of what lies on an eye lies still.
+pub fn news(had: &mut Vec<[u8; 4]>, now: &[[u8; 4]], w: usize) -> std::ops::Range<usize> {
+    if had.len() != now.len() { *had = now.to_vec(); return 0..now.len() / w; }
+    let other = |(a, b): (&[[u8; 4]], &[[u8; 4]])| a != b;
+    let Some(from) = had.chunks_exact(w).zip(now.chunks_exact(w)).position(other) else { return 0..0 };
+    let to = had.chunks_exact(w).zip(now.chunks_exact(w)).rposition(other).unwrap_or(from) + 1;
+    had[from * w..to * w].copy_from_slice(&now[from * w..to * w]);
+    from..to
+}
 /// How thick mist has to be before it is seen in a place: it stands in beads, and no two next to each other are as large.
 fn beads(x: u32, y: u32) -> u32 { let h = x.wrapping_mul(0x9e37_79b1) ^ y.wrapping_mul(0x85eb_ca6b); (h ^ h >> 15).wrapping_mul(0x2c1b_3c6d) >> 24 }
 /// How much a fluid colours what is seen through it: water hardly, blood altogether.
@@ -434,6 +447,25 @@ mod tests {
     fn pane() -> Pane { let mut p = Pane::default(); p.fits((1280, 720)); p }
     fn runs(p: &mut Pane, m: Moves, secs: f32) { for _ in 0..(secs * 60.) as u32 { p.goes(&m, STEP); } }
     fn drop(p: &mut Pane, of: Stuff, much: f32, at: [f32; 2]) { p.lands(of, [90.; 3], much, 0., at, [0.; 2]); }
+
+    /// The card has the whole picture though only the rows that changed are sent, and nothing at all is sent of what lies still.
+    #[test]
+    fn only_what_changed_is_sent_and_it_is_the_same_picture() {
+        let mut p = pane();
+        let (mut had, mut card, mut sent) = (vec![], vec![[9; 4]; p.w * p.h], 0);
+        p.splash(Stuff::Blood, [150., 20., 20.], 0.9, 400., 0.);
+        p.splash(Stuff::Stone, [90.; 3], 1., 200., 0.3);
+        for k in 0..400 {
+            p.goes(&Moves { mist: if (100..200).contains(&k) { 0.6 } else { 0. }, rime: if k > 300 { 0.3 } else { 0. }, ..Default::default() }, STEP);
+            p.draws();
+            let rows = news(&mut had, &p.look, p.w);
+            sent += rows.len();
+            card[rows.start * p.w..rows.end * p.w].copy_from_slice(&p.look[rows.start * p.w..rows.end * p.w]);
+            assert!(card == p.look, "step {k}");
+        }
+        assert!(sent < 400 * p.h, "{sent}");
+        assert_eq!(news(&mut had, &p.look, p.w), 0..0);
+    }
 
     /// A small drop hangs where it is and a heavy one runs down, slower the thicker it is, and leaves some of itself behind.
     #[test]

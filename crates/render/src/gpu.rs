@@ -14,7 +14,7 @@ use crate::quality::Sizes;
 use crate::scene::Glow;
 use crate::streams::Skin;
 use bytemuck::{Pod, Zeroable};
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 use gem_art::Atlas;
 use wgpu::*;
 
@@ -134,7 +134,8 @@ pub struct Gpu {
     pub slabs: (Buffer, [std::ops::Range<u32>; Program::ALL.len()]), pub instances: Buffer, pub hdr: TextureFormat, pub range: f32, pub clock: Option<Clock>,
     /// What the swarm can keep its grains in: full floats, half floats, or nothing it can draw into (see swarm.rs).
     pub sim: Option<TextureFormat>, /// What lies on the player's eyes: see `pane`.
-    pane: Texture, pub to_eyes: BindGroup,
+    pane: Texture, /// How wide that was when it was last sent, and what is in both of its pictures.
+    seen: Rc<RefCell<(usize, [Vec<[u8; 4]>; 2])>>, pub to_eyes: BindGroup,
 }
 
 /// Timestamps around the frame, read back now and then rather than every frame.
@@ -388,12 +389,16 @@ impl Gpu {
         let to_draw = reads(d, &self.group, &stones.0, &self.blank);
         Gpu { texts: self.texts.clone(), late: self.late.clone(), hole: self.hole.clone(), opening: self.opening.clone(), air: self.air.clone(), layout: self.layout.clone(), info: self.info.clone(), pipes: self.pipes.clone(), group: self.group.clone(), bodies: self.bodies.clone(),
             shared: self.shared.clone(), samplers: self.samplers.clone(), blank: self.blank.clone(), surfaces: self.surfaces.clone(), pages: stones, to_draw, globals, common, atlas: self.atlas.clone(), sheet: self.sheet.clone(), map, map_tex, ground,
-            blades: (vertices(d, 64), 0), heaps: (vertices(d, 64), [0; 2]), slabs: (vertices(d, 64), Default::default()), instances: vertices(d, 1 << 19), hdr: self.hdr, range: self.range, clock: None, sim: self.sim, pane: self.pane.clone(), to_eyes: self.to_eyes.clone(), device: d.clone(), queue: q.clone() }
+            blades: (vertices(d, 64), 0), heaps: (vertices(d, 64), [0; 2]), slabs: (vertices(d, 64), Default::default()), instances: vertices(d, 1 << 19), hdr: self.hdr, range: self.range, clock: None, sim: self.sim, pane: self.pane.clone(), seen: self.seen.clone(), to_eyes: self.to_eyes.clone(), device: d.clone(), queue: q.clone() }
     }
     /// Both pictures of what lies on the player's eyes.
     pub fn see(&self, p: &crate::pane::Pane) {
-        for (texels, y) in [(&p.look, 0), (&p.bend, MOST.1 as u32)] {
-            self.queue.write_texture(TexelCopyTextureInfo { texture: &self.pane, mip_level: 0, origin: Origin3d { x: 0, y, z: 0 }, aspect: TextureAspect::All }, bytemuck::cast_slice(texels), TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(p.w as u32 * 4), rows_per_image: None }, Extent3d { width: p.w as u32, height: p.h as u32, depth_or_array_layers: 1 });
+        let mut seen = self.seen.borrow_mut();
+        if seen.0 != p.w { *seen = (p.w, Default::default()); }
+        for ((texels, y), had) in [(&p.look, 0), (&p.bend, MOST.1 as u32)].into_iter().zip(&mut seen.1) {
+            let rows = crate::pane::news(had, texels, p.w);
+            if rows.is_empty() { continue; }
+            self.queue.write_texture(TexelCopyTextureInfo { texture: &self.pane, mip_level: 0, origin: Origin3d { x: 0, y: y + rows.start as u32, z: 0 }, aspect: TextureAspect::All }, bytemuck::cast_slice(&texels[rows.start * p.w..rows.end * p.w]), TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(p.w as u32 * 4), rows_per_image: None }, Extent3d { width: p.w as u32, height: rows.len() as u32, depth_or_array_layers: 1 });
         }
     }
     /// Makes one more of those, and says whether there was one.
@@ -498,7 +503,7 @@ impl Gpu {
             read: d.create_buffer(&BufferDescriptor { label: None, size: 16, usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST, mapped_at_creation: false }),
             state: Default::default(), wait: 0, ms: 0., new: None, period: queue.get_timestamp_period(),
         });
-        Gpu { texts, late: Default::default(), hole: Default::default(), opening: Default::default(), air: Default::default(), layout, info: adapter.get_info(), pipes, group, bodies, shared, samplers, blank, surfaces, pages: stones, to_draw, globals, common, atlas: pages, sheet, map, map_tex, ground, blades, heaps, slabs, instances, hdr, range, clock, sim, pane, to_eyes, device, queue }
+        Gpu { texts, late: Default::default(), hole: Default::default(), opening: Default::default(), air: Default::default(), layout, info: adapter.get_info(), pipes, group, bodies, shared, samplers, blank, surfaces, pages: stones, to_draw, globals, common, atlas: pages, sheet, map, map_tex, ground, blades, heaps, slabs, instances, hdr, range, clock, sim, pane, seen: Default::default(), to_eyes, device, queue }
     }
 
     /// `picture`: one of that size to go on drawing into, for a pour may be about to begin from what is in it.
@@ -575,7 +580,7 @@ impl Gpu {
     /// Forgets the last scene: whatever is sent only when it changes would else stay for the next one. All fields are named here,
     /// so that a new one has to be thought of.
     pub fn wipe(&mut self) {
-        let Gpu { ground, blades, heaps, slabs, info: _, pipes: _, late: _, hole: _, opening: _, texts: _, air: _, layout: _, group: _, bodies: _, shared: _, samplers: _, blank: _, surfaces: _, pages: _, to_draw: _, globals: _, common: _, atlas: _, sheet: _, map: _, map_tex: _, instances: _, hdr: _, range: _, clock: _, sim: _, pane: _, to_eyes: _, device: _, queue: _ } = self;
+        let Gpu { ground, blades, heaps, slabs, info: _, pipes: _, late: _, hole: _, opening: _, texts: _, air: _, layout: _, group: _, bodies: _, shared: _, samplers: _, blank: _, surfaces: _, pages: _, to_draw: _, globals: _, common: _, atlas: _, sheet: _, map: _, map_tex: _, instances: _, hdr: _, range: _, clock: _, sim: _, pane: _, seen: _, to_eyes: _, device: _, queue: _ } = self;
         (blades.1, heaps.1, slabs.1) = (0, [0; 2], Default::default());
         let (w, h) = (ground.width() as usize, ground.height() as usize);
         self.send_ground(0, 0, &vec![0; w * h * 4], w, (w, h));
