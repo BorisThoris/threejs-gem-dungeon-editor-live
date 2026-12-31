@@ -1,7 +1,7 @@
 //! What the world has left on the first-person arm: blood, soot and rime, from the grains of the same limb. A limb that is
 //! something else by now looks it. Nothing here has a color of its own: the grains and `gem_matter::looks` say them all.
 
-use super::{Vertex, flesh::Flesh, glove, own::{lying, told}, spot::{SHEETS, Spot}, vector};
+use super::{Vertex, flesh::Flesh, glove, own::{lying, told}, spot::{SHEETS, Spot}};
 use gem_core::ether::Body;
 use gem_matter::looks::{Lies, State, shown};
 use gem_core::{battered::{How, Hurt}, tuning::seen::VIOLET};
@@ -452,6 +452,7 @@ fn places(zone: Zone) -> [Outside; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::vector;
     use gem_core::{World, seen, wounds::Ail};
     use gem_matter::moves;
 

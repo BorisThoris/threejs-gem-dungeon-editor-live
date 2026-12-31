@@ -46,6 +46,33 @@ fn a_blow_goes_in_where_it_is_aimed() {
     let (high, low) = (height(0.), height(-0.55));
     assert!(high > low + 0.3, "{high} and {low}");
 }
+/// Whether the weapon comes down already: from there on the arm has chosen its line.
+fn comes_down(p: &Player) -> bool { let (from, lands) = (gem_matter::hands::LIVE_SPAN.0, gem_matter::hands::BLOW_LANDS); p.act == Act::Attack && p.act_t / p.swing_times().0 * lands >= from }
+/// Whoever is on their feet and leaves the line after the arm has chosen it is missed, to whichever side, and the line stays where it was. Whoever
+/// stays is struck.
+#[test]
+fn whoever_steps_aside_of_their_own_accord_is_not_followed() {
+    for (arm, clad, far, goes) in [(Weapon::Axe, false, 1.2, 4.5), (Weapon::Axe, true, 1.8, 6.), (Weapon::Maul, false, 1.2, 4.5), (Weapon::Maul, true, 1.8, -6.)] {
+        for speed in [0., goes] {
+            let mut w = before(far, 0., |w| { w.lab_guard(9.5, 6., clad); w.mobs[0].face = 0.; });
+            w.player.weapons.push(arm);
+            w.player.weapon = arm;
+            let (aim, mut line, mut hit) = (Some(w.player.face), None, false);
+            for n in 0..50 {
+                let m = &mut w.mobs[0];
+                m.set(Mode::Idle);
+                if line.is_some() { m.y += speed * tuning::DT; m.py = m.y; }
+                w.step(&Input { attack: n == 0, aim, ..Input::default() });
+                hit |= w.events.iter().any(|e| e.kind == Ev::Hit);
+                w.events.clear();
+                if hit || line.is_some() && w.player.act != Act::Attack { break; }
+                if comes_down(&w.player) { let lean = w.player.swing.lean; assert_eq!(*line.get_or_insert(lean), lean, "{arm:?}: the line goes after them"); }
+            }
+            assert!(line.is_some(), "{arm:?} never comes down");
+            assert_eq!(hit, speed == 0., "{arm:?} from {far}, clad {clad}, who goes {speed} tiles a second");
+        }
+    }
+}
 /// The edge as it is drawn when it sticks lies over the wound, and not beside it.
 #[test]
 fn the_edge_is_where_the_wound_is() {

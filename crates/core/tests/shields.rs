@@ -125,6 +125,41 @@ fn kicked_aside(clad: bool) {
     assert!(w.mobs[0].guards(), "and he has it up again");
 }
 
+/// The arm goes with whoever straightens up after a kick, and no faster than an arm turns: the blade never leaps.
+#[test]
+fn a_blow_goes_with_whoever_straightens_up_no_faster_than_an_arm_turns() {
+    use gem_matter::hands::{BLOW_LANDS, LIVE_SPAN};
+    let most = gem_core::tuning::contact::LINE_TURNS * gem_core::tuning::DT;
+    let mut goes = 0;
+    for arm in [Weapon::Sword, Weapon::Axe, Weapon::Maul] { for clad in [true, false] { for later in [0, 6, 12, 20] {
+        let mut w = meet(clad, true, 1.2);
+        if !w.player.weapons.contains(&arm) { w.player.weapons.push(arm); }
+        w.player.weapon = arm;
+        hold(&mut w, Input { kick: true, ..Default::default() });
+        for _ in 0..60 { if w.player.act != Act::Kick { break; } hold(&mut w, Input::default()); }
+        for _ in 0..later { hold(&mut w, Input::default()); }
+        w.player.ready_at = 0.;
+        let mut line: Option<(f32, f32)> = None;
+        for k in 0..60 {
+            hold(&mut w, Input { attack: k == 0, ..Default::default() });
+            let p = &w.player;
+            if p.act != Act::Attack { if line.is_some() { break; } continue; }
+            if p.act_t / p.swing_times().0 * BLOW_LANDS < LIVE_SPAN.0 { continue; }
+            // The first one is the line as it was chosen, or one turn from there.
+            if let Some(was) = line {
+                let turned = (p.swing.lean.0 - was.0).hypot(p.swing.lean.1 - was.1);
+                assert!(turned <= most + 1e-5, "{arm:?}, clad {clad}, {later} ticks later: the line turns {turned} in a tick, and an arm {most}");
+                goes += (turned > 0.) as u32;
+            }
+            line = Some(p.swing.lean);
+            // The tick it strikes in counts as well.
+            if p.swing.met > 0. { break; }
+        }
+        assert!(line.is_some(), "{arm:?} never comes down");
+    } } }
+    assert!(goes > 0, "nobody was followed");
+}
+
 #[test]
 fn a_kick_below_the_shield_leaves_it_raised() {
     use gem_core::tuning::{kick::{DROPS, HIGHEST, LOWEST, SOLE}, wall_pose::SKIN};
