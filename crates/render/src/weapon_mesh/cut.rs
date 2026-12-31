@@ -7,9 +7,10 @@ use crate::gpu::{Gpu, vertices};
 use crate::grains::{WIDE, changed, put_box};
 use gem_core::tuning::contact::END;
 use gem_matter::V;
+use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
-use wgpu::{BindGroup, BindGroupDescriptor, BindGroupEntry, BindingResource, Buffer, BufferDescriptor, BufferUsages, IndexFormat, RenderPass, Texture, TextureFormat, TextureUsages};
+use wgpu::{BindGroup, BindGroupDescriptor, BindGroupEntry, BindingResource, Buffer, BufferDescriptor, BufferUsages, Device, IndexFormat, RenderPass, Texture, TextureFormat, TextureUsages};
 
 /// So many texels say how the blade of a weapon is longer and what it strikes, before those of its corners: `HEAD` in the shader.
 pub(super) const HEAD: usize = 6;
@@ -44,12 +45,42 @@ impl Fine {
 /// One weapon in this picture. `from`: where its corners begin in `Cuts::big`.
 struct Cut { fine: Rc<Fine>, from: usize, grown: Option<Grown>, line: Option<Line> }
 
+/// The corners of the arms, each of them once. They are bent anew in every picture, but which corners their faces share stays as it is for as
+/// long as the same is drawn. `first`: where in the whole list each was found first, and `order`: which of them comes in its place there.
+#[derive(Default)]
+struct Shared { first: Vec<u32>, order: Vec<u32>, corners: Vec<Vertex> }
+
+impl Shared {
+    /// Takes the corners of this picture, and says whether `order` is another one than before.
+    fn take(&mut self, all: &[Vertex]) -> bool {
+        let bits = |v: &Vertex| -> [u32; size_of::<Vertex>() / 4] { bytemuck::cast(*v) };
+        let anew = self.order.len() != all.len();
+        if anew { self.first.clear(); self.order.clear(); }
+        self.corners.clear();
+        self.corners.extend(self.first.iter().map(|&i| all[i as usize]));
+        if !anew && self.order.iter().zip(all).all(|(&i, v)| bits(&self.corners[i as usize]) == bits(v)) { return false; }
+        // Two that only happened to lie in one place part here and are not put together again, or it would never come to rest.
+        let mut met = HashMap::new();
+        for (c, v) in all.iter().enumerate() {
+            let was = if anew { u32::MAX } else { self.order[c] };
+            if !anew && bits(&self.corners[was as usize]) == bits(v) { continue; }
+            let own = *met.entry((was, bits(v))).or_insert_with(|| { self.first.push(c as u32); self.corners.push(*v); self.corners.len() as u32 - 1 });
+            if anew { self.order.push(own); } else { self.order[c] = own; }
+        }
+        true
+    }
+}
+
 /// All of them in this picture.
 #[derive(Default)]
-pub(crate) struct Cuts { all: Vec<Cut>, big: Vec<Vertex>, texels: Vec<[f32; 4]>, bases: Vec<u32>, table: Option<Table> }
+pub(crate) struct Cuts { all: Vec<Cut>, big: Vec<Vertex>, texels: Vec<[f32; 4]>, bases: Vec<u32>, arms: Shared, table: Option<Table> }
 
 /// What of it lives on the card.
-struct Table { posed: Texture, rows: u32, group: BindGroup, had: Vec<u8>, bases: Buffer, told: Vec<u32>, arms: Buffer, wore: Vec<u8>, kept: Vec<(u64, Buffer, Buffer, u32)> }
+struct Table { posed: Texture, rows: u32, group: BindGroup, had: Vec<u8>, bases: Buffer, told: Vec<u32>, arms: Buffer, order: Buffer, wore: Vec<u8>, kept: Vec<(u64, Buffer, Buffer, u32)> }
+
+fn indices(d: &Device, size: usize) -> Buffer {
+    d.create_buffer(&BufferDescriptor { label: Some("order of corners"), size: size as u64, usage: BufferUsages::INDEX | BufferUsages::COPY_DST, mapped_at_creation: false })
+}
 
 /// A fine corner between those of its face.
 fn between(face: &[Vertex], fine: &Vertex) -> Vertex {
@@ -112,8 +143,10 @@ impl Cuts {
         if self.table.as_ref().is_none_or(|t| t.rows < rows) {
             let posed = crate::gpu::texture(d, "posed corners", WIDE, rows, TextureFormat::Rgba32Float, TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST);
             let group = d.create_bind_group(&BindGroupDescriptor { label: Some("posed corners"), layout: &gpu.corners, entries: &[BindGroupEntry { binding: 0, resource: BindingResource::TextureView(&posed.create_view(&Default::default())) }] });
-            let kept = self.table.take().map_or(vec![], |t| t.kept);
-            self.table = Some(Table { posed, rows, group, had: vec![], bases: vertices(d, 64), told: vec![], arms: vertices(d, 1 << 21), wore: vec![], kept });
+            self.table = Some(match self.table.take() {
+                Some(t) => Table { posed, rows, group, had: vec![], ..t },
+                None => Table { posed, rows, group, had: vec![], bases: vertices(d, 64), told: vec![], arms: vertices(d, 1 << 19), order: indices(d, 1 << 17), wore: vec![], kept: vec![] },
+            });
         }
         let t = self.table.as_mut().expect("made above");
         changed(bytemuck::cast_slice(&self.texels), used, &mut t.had, |at, size, bytes| put_box(q, &t.posed, at, size, bytes, 16));
@@ -122,7 +155,12 @@ impl Cuts {
             q.write_buffer(&t.bases, 0, bytemuck::cast_slice(&self.bases));
             t.told.clone_from(&self.bases);
         }
-        let arms: &[u8] = bytemuck::cast_slice(arms);
+        if self.arms.take(arms) {
+            let order: &[u8] = bytemuck::cast_slice(&self.arms.order);
+            if t.order.size() < order.len() as u64 { t.order = indices(d, order.len()); }
+            if !order.is_empty() { q.write_buffer(&t.order, 0, order); }
+        }
+        let arms: &[u8] = bytemuck::cast_slice(&self.arms.corners);
         if t.wore != arms {
             if t.arms.size() < arms.len() as u64 { t.arms = vertices(d, arms.len()); }
             if !arms.is_empty() { q.write_buffer(&t.arms, 0, arms); }
@@ -132,7 +170,7 @@ impl Cuts {
         for c in &self.all {
             if let Some(i) = t.kept.iter().position(|k| k.0 == c.fine.id) { let k = t.kept.remove(i); t.kept.push(k); continue; }
             let order: &[u8] = bytemuck::cast_slice(&c.fine.order);
-            let (corners, by) = (vertices(d, c.fine.corners.len() * size_of::<Vertex>()), d.create_buffer(&BufferDescriptor { label: Some("order of corners"), size: order.len() as u64, usage: BufferUsages::INDEX | BufferUsages::COPY_DST, mapped_at_creation: false }));
+            let (corners, by) = (vertices(d, c.fine.corners.len() * size_of::<Vertex>()), indices(d, order.len()));
             q.write_buffer(&corners, 0, bytemuck::cast_slice(&c.fine.corners));
             q.write_buffer(&by, 0, order);
             t.kept.push((c.fine.id, corners, by, c.fine.order.len() as u32));
@@ -145,7 +183,7 @@ impl Cuts {
     pub(crate) fn draw(&self, p: &mut RenderPass<'_>, arms: u32) -> u32 {
         let Some(t) = self.table.as_ref().filter(|_| arms > 0 || !self.all.is_empty()) else { return 0; };
         p.set_bind_group(2, &t.group, &[]);
-        if arms > 0 { p.set_vertex_buffer(0, t.arms.slice(..)); p.set_vertex_buffer(1, t.bases.slice(..)); p.draw(0..arms, 0..1); }
+        if arms > 0 { p.set_vertex_buffer(0, t.arms.slice(..)); p.set_vertex_buffer(1, t.bases.slice(..)); p.set_index_buffer(t.order.slice(..), IndexFormat::Uint32); p.draw_indexed(0..arms, 0, 0..1); }
         for (k, c) in self.all.iter().enumerate() {
             let Some((_, corners, order, n)) = t.kept.iter().find(|k| k.0 == c.fine.id) else { continue; };
             p.set_vertex_buffer(0, corners.slice(..));
@@ -178,5 +216,53 @@ impl Cuts {
     #[cfg(test)]
     pub(crate) fn weighs(&self) -> (usize, usize) {
         (self.big.len() * 32 + self.all.len() * HEAD * 16, self.all.iter().map(|c| c.fine.corners.len() * size_of::<Vertex>() + c.fine.order.len() * 4).sum())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn corner(x: f32, y: f32) -> Vertex { Vertex { at: [x, y, 0.], normal: [0., 0., 1.], local: [x, y, 0.], color: [1.; 4], depth: 0.02 } }
+    fn whole(s: &Shared) -> Vec<Vertex> { s.order.iter().map(|&i| s.corners[i as usize]).collect() }
+    fn same(a: &[Vertex], b: &[Vertex]) -> bool { bytemuck::cast_slice::<_, u8>(a) == bytemuck::cast_slice::<_, u8>(b) }
+
+    /// Every corner of an arm goes to the card once, its faces are the same as before, and their order goes only when it is another one.
+    #[test]
+    fn a_corner_that_faces_share_is_sent_once() {
+        // A sheet of four by four places that is bent a little more each time.
+        let sheet = |bent: f32| -> Vec<Vertex> {
+            (0..18).flat_map(|f| {
+                let (x, y) = ((f / 2 % 3) as f32, (f / 6) as f32);
+                if f % 2 == 0 { [(x, y), (x + 1., y), (x, y + 1.)] } else { [(x + 1., y), (x + 1., y + 1.), (x, y + 1.)] }
+            }).map(|(x, y)| { let mut v = corner(x, y); v.at[2] = bent * x * x; v }).collect()
+        };
+        let mut s = Shared::default();
+        assert!(s.take(&sheet(0.)));
+        assert_eq!((s.order.len(), s.corners.len()), (54, 16));
+        for bent in [0., 0.1, 0.7] {
+            assert!(!s.take(&sheet(bent)), "its faces have the same corners when it is bent by {bent}");
+            assert!(same(&whole(&s), &sheet(bent)));
+        }
+        // Another thing in the hand, and nothing at all.
+        assert!(s.take(&sheet(0.2)[..30]));
+        assert!(same(&whole(&s), &sheet(0.2)[..30]));
+        assert!(s.take(&[]) && s.corners.is_empty());
+    }
+
+    /// Two corners that only happen to lie in one place are told apart once they do not, and it comes to rest then.
+    #[test]
+    fn corners_that_part_stay_apart() {
+        let two = |off: f32| { let mut v = [corner(0., 0.), corner(1., 0.), corner(1., 0.), corner(0., 0.), corner(1., 0.), corner(1., 0.)]; for v in &mut v[4..] { v.at[1] = off; } v };
+        let mut s = Shared::default();
+        assert!(s.take(&two(0.)));
+        assert_eq!(s.corners.len(), 2);
+        assert!(s.take(&two(0.5)));
+        assert_eq!(s.corners.len(), 3);
+        assert!(same(&whole(&s), &two(0.5)));
+        for off in [0., 0.5, 0., 0.3] {
+            assert!(!s.take(&two(off)), "they were put together again");
+            assert!(same(&whole(&s), &two(off)));
+        }
     }
 }
