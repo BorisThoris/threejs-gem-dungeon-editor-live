@@ -183,21 +183,25 @@ fn stagger_breaks_both_returns_and_heavy_keeps_its_own_stroke() {
 /// What a sword and a maul take to land is what an arm of measured strength needs for them, and a maul weighs what its own grains do.
 #[test]
 fn a_cut_lands_as_soon_as_arms_can_bring_it_there() {
-    use gem_matter::{Act as Do, Figure, V, Zone, hands, plan, pose, sinew::wields::HAFT};
+    use gem_matter::{Act as Do, Figure, Stuff, V, Zone, hands, plan, pose, sinew::wields::HAFT};
     /// What a sword weighs in kilograms, and how hard it is to turn about the grip. Estimated: see `sinew::wields`.
     const SWORD: (f32, f32) = (1.1, 0.088);
     /// How far a light cut turns, how hard two hands pull it round, and how hard the arms themselves are to turn: in radians, newton metres and
     /// kilogram metres squared. These give the times of a worked-out body for weapons of 0.09 to 2.6 of the last.
     const CUT: (f32, f32, f32) = (1.69, 45.4, 0.62);
+    /// What a grain of brass weighs here, where one of iron weighs 3. The fittings of both weapons are drawn with the stuff of gold, and the game
+    /// itself still weighs them as gold, 6. Real brass is some 1.08 times as heavy as iron. When brass is a stuff of its own this goes.
+    const BRASS: f32 = 3.25;
     let grains = |f: Figure| -> Vec<(V, f32)> {
         let (p, mut parts) = (plan(f), vec![]);
         pose(f, Do::Idle, 0., &mut parts);
         let (at, turn) = hands::grip(f, Do::Idle, 0.);
-        p.slots.iter().filter(|s| s.zone == Zone::Held).map(|s| (turn.back(parts[s.part as usize].put(s.at) - at), s.stuff.weighs())).collect()
+        p.slots.iter().filter(|s| s.zone == Zone::Held).map(|s| (turn.back(parts[s.part as usize].put(s.at) - at), if s.stuff == Stuff::Gold { BRASS } else { s.stuff.weighs() })).collect()
     };
     let sum = |of: &[(V, f32)]| of.iter().map(|g| g.1).sum::<f32>();
     let maul = grains(Figure::ArmMaul);
-    let kilos = SWORD.0 / sum(&grains(Figure::ArmSword));
+    let sword = sum(&grains(Figure::ArmSword));
+    let kilos = SWORD.0 / sword;
     let mass = sum(&maul) * kilos;
     // From its butt to the middle of its head it is as long as a real one, and turns about the middle of its grip.
     let butt = maul.iter().map(|g| g.0.2).fold(f32::MAX, f32::min);
@@ -206,6 +210,7 @@ fn a_cut_lands_as_soon_as_arms_can_bring_it_there() {
     let long = HAFT / (head - butt);
     let turns = maul.iter().map(|g| g.1 * kilos * (g.0.dot(g.0)) * long * long).sum::<f32>();
     let lands = |turns: f32| (2. * CUT.0 * (turns + CUT.2) / CUT.1).sqrt();
+    println!("the grains of a sword weigh {sword:.0} and those of a maul {:.0}", sum(&maul));
     println!("a maul of {mass:.2} kg and {turns:.2} kg m2 lands after {:.3} s, a sword after {:.3} s", lands(turns), lands(SWORD.1));
     assert!((2.5..3.5).contains(&mass), "a maul of {mass} kg");
     for (a, turns) in [(Sword, SWORD.1), (Maul, turns)] {
@@ -215,26 +220,32 @@ fn a_cut_lands_as_soon_as_arms_can_bring_it_there() {
     }
 }
 
-/// A blow is as slow as its weapon is heavy, but it answers: the weapon begins to move at once, and as soon as the hand is free again a ward is up.
+/// A cut is as slow as its weapon is heavy, and a thrust, which only pushes a weapon along itself, is not. Every blow answers: the weapon begins to
+/// move at once, and as soon as the hand is free again a ward is up.
 #[test]
 fn a_heavier_weapon_lands_later_and_every_one_answers_at_once() {
     let mut last = 0;
-    for a in [Sword, Greatsword, Maul] {
+    // A greatsword opens with a thrust, and its first cut is the second blow of a row.
+    for (a, beat, cuts) in [(Sword, 1, true), (Greatsword, 1, false), (Greatsword, 2, true), (Maul, 1, true)] {
         let mut w = bay(a);
-        let (mut moves, mut lands, mut free, mut up) = (None, None, None, None);
-        for k in 1..150 {
+        // The tick a blow begins in is the first. One that opens a row begins in the tick it is asked for.
+        if beat == 1 { tick(&mut w, Input { attack: true, ..Default::default() }); } else { tap(&mut w); tap(&mut w); until(&mut w, beat); }
+        assert!(w.player.act == Act::Attack && w.player.act_t < DT * 1.5, "{a:?}, blow {beat}: {:?} for {} s", w.player.act, w.player.act_t);
+        let (mut lands, mut free, mut up) = (None, None, None);
+        for k in 2..150 {
             // The ward is asked for again and again from the blow on.
-            tick(&mut w, Input { attack: k == 1, combat: k > 6 && k % 2 == 0, ..Default::default() });
+            tick(&mut w, Input { combat: k > 6 && k % 2 == 0, ..Default::default() });
             let p = &w.player;
-            if moves.is_none() && p.act == Act::Attack { moves = Some(k); }
             if lands.is_none() && w.events.iter().any(|e| e.kind == Ev::Swing) { lands = Some(k); }
             if free.is_none() && lands.is_some() && w.time >= p.ready_at { free = Some(k); }
             if p.act == Act::Parry && p.act_t >= gem_core::tuning::guard::OPENS { up = Some(k); break; }
         }
-        let [moves, lands, free, up] = [moves, lands, free, up].map(|k| k.unwrap_or_else(|| panic!("{a:?}: {moves:?} {lands:?} {free:?} {up:?}")));
-        println!("{a:?}: it moves in tick {moves}, lands in {lands}, the hand is free in {free} and a ward is up in {up}, after {:.3} s", up as f32 * DT);
-        assert!(moves == 1 && lands > last, "{a:?} lands in {lands}, after {last}");
-        assert!(up as f32 * DT <= free as f32 * DT + gem_core::tuning::guard::OPENS + 3. * DT, "{a:?}: free in {free}, warded in {up}");
-        last = lands;
+        let [lands, free, up] = [lands, free, up].map(|k| k.unwrap_or_else(|| panic!("{a:?}, blow {beat}: {lands:?} {free:?} {up:?}")));
+        println!("{a:?}, blow {beat}: it lands in {lands}, the hand is free in {free} and a ward is up in {up}, after {:.3} s", up as f32 * DT);
+        assert!(up as f32 * DT <= free as f32 * DT + gem_core::tuning::guard::OPENS + 3. * DT, "{a:?}, blow {beat}: free in {free}, warded in {up}");
+        if cuts {
+            assert!(lands > last, "{a:?} lands in {lands}, after {last}");
+            last = lands;
+        }
     }
 }

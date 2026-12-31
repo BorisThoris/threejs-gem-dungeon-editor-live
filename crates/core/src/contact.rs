@@ -451,6 +451,27 @@ impl World {
         let spots = &self.sim.spots;
         ASTRAY.iter().map(|up| (lean.0, lean.1 + up)).find(|l| self.swept_spots(spots, self.eye_on(m.z, *l), reach, (FROM, TO)).is_some()).unwrap_or(lean)
     }
+    /// Whoever was thrown out of their own stance before the arm chose its line straightens up while the weapon comes down, and the line goes with
+    /// them for what is left of its way, as fast as an arm turns it and no faster. Nobody else is followed: whoever steps or leans aside of their
+    /// own accord is missed.
+    fn follows_thrown(&mut self, m: &Mob, reach: f32, (from, to): (f32, f32)) {
+        if !Self::met_by_grain(m) || gem_matter::bulky(m.figure()) { return; }
+        let (wind, back) = self.player.swing_times();
+        let at = |u: f32| if u < LANDS { u / LANDS * wind } else { wind + (u - LANDS) / (1. - LANDS) * back.larger(0.1) };
+        if !m.thrown_for(self.player.act_t - at(from)) { return; }
+        let (was, left) = (self.player.swing.lean, (self.swung((self.player.act_t - crate::tuning::DT).larger(0.)).larger(from), to));
+        let to_them = self.leans_to(m);
+        // Whoever is through with staggering may take a step already, and that is their own.
+        let to_them = (if m.mode == crate::Mode::Stagger { to_them.0 } else { was.0 }, to_them.1);
+        let spots = &self.sim.spots;
+        let meets = |lean: (f32, f32)| self.swept_spots(spots, self.eye_on(m.z, lean), reach, left).is_some();
+        let Some(wants) = ASTRAY.iter().map(|up| (to_them.0, to_them.1 + up)).find(|l| meets(*l)) else { return };
+        let (across, up) = (wants.0 - was.0, wants.1 - was.1);
+        let ticks = ((at(to) - self.player.act_t) / crate::tuning::DT).larger(1.);
+        let k = (1. / ticks).smaller(LINE_TURNS * crate::tuning::DT / across.hypotenuse(up).larger(1e-6));
+        let lean = (was.0 + across * k, was.1 + up * k);
+        if meets(lean) || !meets(was) { self.player.swing.lean = lean; }
+    }
     /// Where the blow meets `m`, between two moments of it: the first place it goes over that it is long enough for.
     pub(crate) fn touches(&mut self, m: &Mob, reach: f32, lean: (f32, f32), span: (f32, f32)) -> Option<Touch> {
         let mut spots = std::mem::take(&mut self.sim.spots);
@@ -623,6 +644,7 @@ impl World {
         // Once it lands it goes where it goes.
         if motion == Act::Dive { self.player.swing.lean = (0., 0.); }
         else if now <= FROM + 0.02 || !landing { self.player.swing.lean = meant.map_or((0., 0.), |i| if gem_matter::bulky(mobs[i].figure()) { (0., 0.) } else { self.arm_finds(&mobs[i], reach) }); }
+        if landing && motion != Act::Dive && let Some(i) = meant { self.follows_thrown(&mobs[i], reach, span); }
         let lean = self.player.swing.lean;
         if there.iter().any(|i| !self.long_enough(&mobs[*i], reach)) {
             let near: Vec<usize> = there.iter().copied().filter(|i| self.long_enough(&mobs[*i], reach)).collect();

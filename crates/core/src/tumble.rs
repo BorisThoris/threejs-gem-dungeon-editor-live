@@ -648,6 +648,11 @@ impl Mob {
         self.slips = (self.slips.0 + angle.cosine() * push, self.slips.1 + angle.sine() * push);
         if self.act().0 != did.0 { self.leave(did); }
     }
+    /// Whether it has been out of its own stance for so many seconds at least: it reels, or a push has not left its bones yet. What only leans on
+    /// a wall has all of its strength.
+    pub(crate) fn thrown_for(&self, secs: f32) -> bool {
+        if self.mode == Mode::Stagger { self.t >= secs } else { self.limp.as_ref().is_some_and(|l| l.firm < 1.) }
+    }
     /// What a blow has done to how it holds itself, at the end of `stand`.
     pub(crate) fn sways(&self, ahead: f32, out: &mut [Part]) { if let Some(l) = &self.limp { l.bends(self.figure(), (1. - ahead) * DT, out); } }
     /// When a leg gives way, the remaining bones are still where the cut met them, with the speed they had.

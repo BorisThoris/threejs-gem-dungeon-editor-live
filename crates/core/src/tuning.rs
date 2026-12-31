@@ -4662,6 +4662,10 @@ pub mod contact {
     pub const UNDER: f32 = 0.16; pub const SHINS: f32 = 0.3; pub const CROWN: f32 = 0.14; pub const WIDE: f32 = 0.16; pub const LEANS: f32 = 1.1;
     /// Where else a hand tries if there is nothing left of somebody where it aims, so far up, in radians.
     pub const ASTRAY: [f32; 5] = [0., -0.18, 0.14, -0.36, 0.28];
+    /// How fast the line of a blow that comes down already turns after whoever straightens up, in radians a second. A shoulder lifts with 75 newton
+    /// metres, and the heaviest weapon and the arms that hold it are 1.7 kilogram metres squared to turn. Whoever has to begin and end such a turn
+    /// within the 0.16 seconds that a cut comes down in goes so fast on the average.
+    pub const LINE_TURNS: f32 = 1.8;
     /// For how long a blow sticks in what it met, the lightest and the hardest, in seconds.
     pub const HOLDS: (f32, f32) = (0.03, 0.085);
     /// How much of the push on a body goes the way of the blade, and not the way one looks.
