@@ -469,6 +469,16 @@ impl Player {
         else { self.weapons.contains(&self.weapon) }
     }
 
+    /// Whatever is not theirs any more goes out of their hands and off their back. What they still have comes to hand instead of it.
+    pub(crate) fn holds_only_own(&mut self) {
+        let own = |w: &Weapon| self.weapons.contains(w);
+        let hands = &mut self.wield;
+        for w in &mut hands.active.quick { *w = w.filter(own); }
+        if !self.weapons.contains(&self.weapon) && !hands.active.empty && let Some(w) = self.weapons.first() { self.weapon = *w; }
+        if self.weapons.is_empty() || hands.active.empty { self.weapon = Weapon::default(); }
+        hands.spare = hands.spare.filter(|w| own(w) && (hands.active.empty || *w != self.weapon));
+    }
+
     pub(crate) fn wield_sane(&self) -> bool {
         self.wield.spare.is_none_or(|w| (self.wield.active.empty || w != self.weapon) && self.weapons.contains(&w))
             && [self.wield.spare_ready, self.wield.spare_loads_until].iter().all(|v| v.is_finite() && *v >= 0.)

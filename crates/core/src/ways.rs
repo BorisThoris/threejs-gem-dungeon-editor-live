@@ -207,6 +207,9 @@ impl World {
         if packed || self.village_jobs_here() {
             (p.items, p.gaps, p.slots) = (had.items.clone(), had.gaps, had.slots);
         }
+        // The weapon one begins with may lie in the yard. Then in hand is what was in hand up there, and nothing if that was nothing.
+        if !p.weapon_selection_sane() { (p.weapon, p.wield) = (had.weapon, had.wield.clone()); }
+        p.holds_only_own();
         // A coat fitted in the yard goes with its wearer. The Bearer's original plates were given at the counter.
         use crate::arsenal::outfit::{KILN, MIRROR, QUILT, QUIET_WATCH, REED, ROOT, WATCH};
         if matches!(had.arms.lining, QUIET_WATCH | REED | ROOT) || matches!(had.arms.lining, KILN | MIRROR | QUILT | WATCH) && self.village_jobs_here()
@@ -286,5 +289,45 @@ impl World {
         self.emit(Ev::Descend, self.player.x, self.player.y, self.depth as f32);
         self.enter(0);
         (self.phase, self.phase_t) = (Phase::Descend, 0.);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Weapon, data::Delver};
+
+    /// Whoever leaves a weapon in the yard goes down without it, by the stair as well as through the shaft, and takes up the run there again.
+    #[test]
+    fn a_weapon_left_in_the_yard_is_in_no_hand_below() {
+        for left in [&[Weapon::Sword][..], &[Weapon::Sword, Weapon::Pistol]] {
+            let mut w = World::above(3, Delver::ALL[0]);
+            for a in left {
+                if !w.player.weapon_selection_sane() || w.player.weapon != *a { assert_eq!(w.equip(*a), ""); }
+                for _ in 0..60 { w.step(&crate::Input::default()); }
+                assert_eq!(w.throw_held_arm(), "", "{a:?}");
+            }
+            w.lab_under();
+            let p = &w.player;
+            assert!(p.weapon_selection_sane() && p.wield_sane() && p.loadout_sane(), "{:?} in hand, of {:?}", p.weapon, p.weapons);
+            assert!(left.iter().all(|a| !p.weapons.contains(a)));
+            assert_eq!(w.audit(), Ok(()));
+            let again = World::resume(w.checkpoint()).expect("the floor from its first step");
+            assert!(again.player.weapon_selection_sane());
+            let again = World::resume(&w.save_exact()).expect("the run as it was left");
+            assert_eq!(w.save_differs(&again), None);
+        }
+    }
+
+    /// Builds up to 2.1.10 wrote runs that hold what they no longer own.
+    #[test]
+    fn a_run_with_a_weapon_in_hand_that_is_not_its_own_opens() {
+        let mut w = World::above(3, Delver::ALL[0]);
+        w.lab_under();
+        w.player.weapons.retain(|a| *a != Weapon::Sword);
+        assert!(w.player.weapon == Weapon::Sword && !w.player.weapon_selection_sane());
+        let back = World::save_unpack(&w.save_pack()).0.expect("the run opens");
+        assert_eq!((back.player.weapon, &back.player.weapons), (Weapon::Pistol, &vec![Weapon::Pistol]));
+        assert_eq!(back.audit(), Ok(()));
     }
 }
