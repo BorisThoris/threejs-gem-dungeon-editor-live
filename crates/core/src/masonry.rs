@@ -1390,7 +1390,7 @@ impl World {
     pub(crate) fn wall_shares(&self, n: usize) -> Vec<f32> {
         let walls = &self.floor.walls;
         if !walls.found { return vec![]; }
-        walls.of[n].blocks.iter().enumerate().map(|(k, b)| if b.there { b.ties.iter().filter(|t| t.side as usize != UP).map(|t| self.wall_asked(n, k, t)).fold(0., f32::larger) } else { 0. }).collect()
+        walls.of[n].blocks.iter().enumerate().map(|(k, b)| if b.there { b.ties.iter().filter(|t| t.side as usize != UP).map(|t| self.wall_asked(n, k, t)).fold(0., Alike::larger) } else { 0. }).collect()
     }
     /// Lets the weight find its way for so many rounds: every block gives a little towards where what lies on it and its
     /// neighbours would have it. Counted from how it was laid, so that what nobody touched is at rest. `rests`: what
