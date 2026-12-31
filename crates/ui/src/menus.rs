@@ -14,6 +14,8 @@ pub struct Choose { pub who: usize, pub seed: String, pub pad: bool, looked: boo
 
 const SEED: Id = 20;
 const GO: Id = 21;
+/// Digits a seed may have.
+const SEED_LONG: usize = 9;
 const TODAY: Id = 22;
 const GUESTS: Id = 23;
 /// What the button says once it has been pressed.
@@ -80,7 +82,8 @@ impl Ui {
         let (lw, lh) = (logo.w as f32, logo.h as f32);
         self.scene(ctx, pen, (ctx.w * 0.7).round(), (ctx.h * 0.62).round());
         let left = (ctx.w * 0.07).round();
-        let ly = (ctx.h * 0.13).round();
+        // In large type the name moves up, so that every row under it has its height.
+        let ly = if low(ctx) { 8. } else { (ctx.h * 0.13).round() };
         pen.alpha = self.fade_in(self.t / 0.4);
         pen.cut(logo, left, ly, WHITE);
         // A glint crosses the name every few seconds.
@@ -95,7 +98,7 @@ impl Ui {
         const ORDER: [usize; 9] = [0, 1, 8, 7, 2, 3, 4, 5, 6];
         let friends = SHOP && self.friends.can;
         let rows = ALL.len() - !friends as usize;
-        let mut y = (ctx.h * 0.42).round();
+        let mut y = if low(ctx) { ly + lh + 20. } else { (ctx.h * 0.42).round() };
         let step = ((ctx.h - 24. - y) / rows as f32).min(23.).floor();
         let x = left + 4.;
         for i in ORDER {
@@ -150,7 +153,7 @@ impl Ui {
         room.top(8.);
         let bh = 18.;
         let foot = room.foot(bh + 4.);
-        let say = room.foot(15.);
+        let say = if low(ctx) { r(0., 0., 0., 0.) } else { room.foot(15.) };
         let mut go = false;
         let (gap, n) = (4., Delver::ALL.len() as f32);
         // Every card is as tall as the wordiest needs.
@@ -160,9 +163,10 @@ impl Ui {
         let words = |pen: &Pen, d: &gem_core::DelverInfo| (pen.height(d.brings, cols), pen.height(d.costs, cols));
         let (mut most_b, mut most_c) = (0f32, 0f32);
         for d in Delver::ALL { let (b, c) = words(pen, d.info()); most_b = most_b.max(b); most_c = most_c.max(c); }
-        // What the card holds besides the figure: name, lives, two headings and their words.
-        let fixed = most_b + most_c + 13. + 13. + 22. + 4. + 12.;
-        let stage = (room.h - fixed).clamp(38., 120.).floor();
+        // What the card holds besides the figure: name, lives, two headings and their words. In large type the colour says which is which.
+        let heads = if low(ctx) { 0. } else { 11. };
+        let fixed = most_b + most_c + 13. + 13. + 2. * heads + 4. + 12.;
+        let stage = (room.h - fixed).clamp(if low(ctx) { 28. } else { 38. }, 120.).floor();
         let ch = stage + fixed;
         let y0 = room.y + ((room.h - ch) / 2.).floor().max(0.);
         for (i, d) in Delver::ALL.iter().enumerate() {
@@ -194,12 +198,13 @@ impl Ui {
             let off = lit && self.taken;
             pen.line(name, Al::Mid, if off { GOING } else { info.name }, if off { GOLD } else if lit { PALE } else { DIM }, On::Shade);
             let c = if lit { TEXT } else { DIM };
-            pen.line(b.top(11.), Al::Left, "Brings", GOLD, On::Shade);
+            let (gain, loss) = if heads > 0. { (c, c) } else { (GOLD, RED) };
+            if heads > 0. { pen.line(b.top(heads), Al::Left, "Brings", GOLD, On::Shade); }
             let slot = b.top(most_b);
-            pen.para(r(slot.x, slot.y, cols, slot.h), Al::Left, info.brings, c, On::Shade);
+            pen.para(r(slot.x, slot.y, cols, slot.h), Al::Left, info.brings, gain, On::Shade);
             b.top(4.);
-            pen.line(b.top(11.), Al::Left, "Costs", RED, On::Shade);
-            pen.para(r(b.x, b.y, cols, b.h.max(LINE)), Al::Left, info.costs, c, On::Shade);
+            if heads > 0. { pen.line(b.top(heads), Al::Left, "Costs", RED, On::Shade); }
+            pen.para(r(b.x, b.y, cols, b.h.max(LINE)), Al::Left, info.costs, loss, On::Shade);
             if hit.go { go = true; }
             pen.dy = 0.;
             pen.alpha = 1.;
@@ -219,12 +224,16 @@ impl Ui {
             acts.push(Action::Start { delver: Delver::ALL[self.choose.who], seed: self.choose.seed.parse().ok() });
         }
         if self.footer(ctx, pen, "Choose", "Back") && !erased { self.close(); }
-        pen.line(say, Al::Mid, Delver::ALL[self.choose.who].info().blurb, TEXT, On::Shade);
+        if say.w > 0. { pen.line(say, Al::Mid, Delver::ALL[self.choose.who].info().blurb, TEXT, On::Shade); }
+    }
+    /// The dungeon whoever started the game asked for, as if it had been typed.
+    pub fn asks_seed(&mut self, seed: &str) {
+        if seed.bytes().all(|b| b.is_ascii_digit()) && seed.len() <= SEED_LONG { self.choose.seed = seed.into(); }
     }
     fn type_seed(&mut self, d: u8) {
         if d > 10 { return; }
         if d == 10 { self.choose.seed.pop(); }
-        else if self.choose.seed.len() < 9 { self.choose.seed.push((b'0' + d.min(9)) as char); self.nav.sounds.push(0); }
+        else if self.choose.seed.len() < SEED_LONG { self.choose.seed.push((b'0' + d.min(9)) as char); self.nav.sounds.push(0); }
         else { self.nav.sounds.push(3); }
     }
     fn keypad(&mut self, ctx: &Ctx, pen: &mut Pen) {

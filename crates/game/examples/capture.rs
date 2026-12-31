@@ -156,7 +156,7 @@ impl Studio {
     }
     fn play_from(&mut self, dt: f32, press: Press, input: Input, look: (f32, f32)) -> (f32, f32) {
         let start = std::time::Instant::now();
-        let ui = self.gfx.ui_size(self.game.settings.ui_scale);
+        let ui = self.gfx.ui_size(&self.game.settings);
         self.game.ui.drawn = self.gfx.drawn();
         let g = &self.gfx;
         let was = self.game.world.as_ref().map(|w| w.floor.place);

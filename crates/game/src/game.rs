@@ -338,6 +338,9 @@ impl Game {
         (!self.ui.channel.near && w.bars_ahead().is_some(), [false, true].map(|back| w.at_last_weapon(back)))
     }
 
+    /// Whether the player stands in the doorway they could bar.
+    pub fn in_doorway(&self) -> bool { self.playing() && self.world.as_ref().is_some_and(|w| w.in_the_way()) }
+
     pub fn frame(&mut self, dt: f32, hands: &Hands) {
         #[cfg(feature = "diagnostics")] self.evidence.begin();
         self.time += dt;

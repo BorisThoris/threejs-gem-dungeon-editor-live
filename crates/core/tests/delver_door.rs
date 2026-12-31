@@ -56,6 +56,55 @@ fn use_may_bar_the_door_that_is_looked_at() {
     assert!(w.prompt.is_some() && w.bars_ahead().is_none(), "now Use takes them down");
 }
 
+/// Somebody has run through a doorway, turns round and presses Bar, once or, in a fright, twice.
+#[test]
+fn a_door_can_be_barred_from_a_few_steps_off_and_a_second_press_leaves_it_so() {
+    for far in [0.9, 1.5, 2.2, 2.9] {
+        let mut w = leaf(Biome::Timber, 0.);
+        for t in &mut w.floor.things { t.gone = true; }
+        let (cx, cy) = w.floor.doors[0].center();
+        puts_delver(&mut w, cx + far, cy);
+        w.player.kits = 2;
+        let bar = Input { aim: Some(std::f32::consts::PI), bar: true, ..Input::default() };
+        steps(&mut w, &bar, 1);
+        assert!(w.floor.doors[0].barred && w.player.kits == 1, "from {far} tiles: {}", w.notice);
+        steps(&mut w, &bar, 1);
+        assert!(w.floor.doors[0].barred && w.player.kits == 1, "a second press takes nothing down");
+        puts_delver(&mut w, cx + 1.2, cy);
+        steps(&mut w, &Input { use_: true, bar: false, ..bar }, 1);
+        assert!(!w.floor.doors[0].barred && w.player.kits == 2, "Use does");
+    }
+}
+
+/// Who runs through one doorway with another close ahead bars the one they have just left, and not their own way out.
+#[test]
+fn planks_go_up_behind_whoever_runs_on_and_not_ahead_of_them() {
+    let mut floor = leaf(Biome::Timber, 0.).floor;
+    let mut ahead = floor.doors[0].clone();
+    ahead.x += 2;
+    floor.doors.push(ahead);
+    let mut w = World::lab_on(floor);
+    w.mobs.clear();
+    for t in &mut w.floor.things { t.gone = true; }
+    let (cx, cy) = w.floor.doors[0].center();
+    puts_delver(&mut w, cx + 0.8, cy);
+    w.player.kits = 2;
+    steps(&mut w, &Input { aim: Some(0.), bar: true, ..Input::default() }, 1);
+    assert!(w.floor.doors[0].barred && !w.floor.doors.last().unwrap().barred, "{}", w.notice);
+}
+
+/// From further off it is the door that is looked at, and none behind a wall or behind one's back.
+#[test]
+fn a_door_that_is_far_off_and_not_looked_at_is_not_barred() {
+    let mut w = leaf(Biome::Timber, 0.);
+    for t in &mut w.floor.things { t.gone = true; }
+    let (cx, cy) = w.floor.doors[0].center();
+    puts_delver(&mut w, cx + 2.5, cy);
+    w.player.kits = 1;
+    steps(&mut w, &Input { aim: Some(0.), bar: true, ..Input::default() }, 1);
+    assert!(!w.floor.doors[0].barred && w.player.kits == 1);
+}
+
 #[test]
 fn the_open_leaf_blocks_a_lane_outside_its_doorway_tiles() {
     let mut w = leaf(Biome::Timber, 1.);

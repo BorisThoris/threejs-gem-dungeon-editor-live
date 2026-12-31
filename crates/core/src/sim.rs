@@ -1444,6 +1444,23 @@ impl World {
     }
     /// A flame has been put out, and its wick or its coals smoke.
     pub(crate) fn goes_out(&mut self, x: f32, y: f32, n: f32) { self.emit(Ev::LampDown, x, y, n); self.billow(gem_matter::Stuff::Ash, gem_matter::V(x, y, 0.9), crate::tuning::flakes::WICK * (1. + n), 1., gem_matter::V(0., 0., 0.5)); }
+    /// How far from the middle of what lies there the sight passes, in tiles, if that is near enough to be looking at it and nothing one
+    /// would have to walk round lies between.
+    fn sights_on(&self, at: V, d: f32, off: f32) -> Option<f32> {
+        if d > SIGHT_REACH { return None; }
+        let p = &self.player;
+        let rise = at.2 - p.z - p.eyes();
+        let miss = (d * off).hypotenuse(d.hypotenuse(rise) * (self.sim.pitch - rise.arctangent2(d)));
+        if miss > SIGHT_NEAR { return None; }
+        let (from, to) = (self.floor.idx(p.x, p.y), self.floor.idx(at.0, at.1));
+        let shut = (1..8).any(|k| { let u = k as f32 / 8.; let i = self.floor.idx(p.x + (at.0 - p.x) * u, p.y + (at.1 - p.y) * u); i != from && i != to && self.sim.walk[i] });
+        (!shut && clear(&self.floor, p.x, p.y, at.0, at.1, false)).then_some(miss)
+    }
+    fn sights_on_thing(&self, t: &Thing, d: f32, off: f32) -> Option<f32> {
+        if t.solid || d > SIGHT_REACH { return None; }
+        let at = self.goods_lie(t.id)?.1;
+        self.sights_on(V(t.x, t.y, self.floor.ground_at(t.x, t.y) + at.2), d, off)
+    }
     /// The thing Use would act on, and what the prompt says about it.
     pub(crate) fn target(&self) -> Option<(Target, Prompt)> {
         let (x, y, face) = (self.player.x, self.player.y, self.player.face);
@@ -1461,12 +1478,17 @@ impl World {
         for t in &self.floor.things {
             let d = (t.x - x).hypotenuse(t.y - y);
             if faces_somebody && d < 0.55 && self.floor.is_inn_hearth(t) { continue; }
-            if t.gone || d > USE_REACH + 0.6 || !self.level_with_thing(t) { continue; }
+            if t.gone || d > SIGHT_REACH || !self.level_with_thing(t) { continue; }
             // Of what stands close together in a satchel, the one that is looked at.
             if t.kind == ThingKind::Drop && self.satchel_at(t.x, t.y).is_some() { continue; }
             // Loose things win over furniture at the same distance.
             let reach = if t.solid { USE_REACH + 0.15 } else if t.kind == ThingKind::Stairs { 1.6 } else { USE_REACH - 0.2 };
             let off = turn(t.x, t.y, d);
+            // What lies under the sight itself comes before whatever is only near.
+            if let Some(miss) = self.sights_on_thing(t, d, off) {
+                if let Some((text, ok)) = self.describe(t) { offer(miss - USE_REACH, Target::Thing(t.id), text, t.x, t.y, ok); }
+                continue;
+            }
             // Many hang side by side, and only the one that is looked at is told of.
             if d > reach || off > if t.kind == ThingKind::Hook { 0.12 } else if t.kind == ThingKind::Keepsake { 0.45 } else { 1.1 } { continue; }
             // What has nothing to do but be looked at stands behind everything else.
@@ -1482,10 +1504,12 @@ impl World {
         for l in &self.lost {
             let d = (l.at.0 - x).hypotenuse(l.at.1 - y);
             let off = turn(l.at.0, l.at.1, d);
-            if d > USE_REACH || off > 1.1 || !self.level_with(l.at.0, l.at.1) { continue; }
-            if let Some(text) = self.offers_suit(l).or_else(|| self.offers_dart(l)) { offer(d + off * 1.4 - 0.3, Target::Suit(l.id), text.into(), l.at.0, l.at.1, true); }
+            let sight = if self.level_with(l.at.0, l.at.1) { self.sights_on(l.at, d, off).map(|miss| miss - USE_REACH) } else { continue };
+            if sight.is_none() && (d > USE_REACH || off > 1.1) { continue; }
+            let order = sight.unwrap_or(d + off * 1.4 - 0.3);
+            if let Some(text) = self.offers_suit(l).or_else(|| self.offers_dart(l)) { offer(order, Target::Suit(l.id), text.into(), l.at.0, l.at.1, true); }
             if self.recoverable_arrow(l) && self.player.arms.arrows < u8::MAX && nav::clear(&self.floor, x, y, l.at.0, l.at.1, false) {
-                offer(d + off * 1.4 - 0.3, Target::Arrow(l.id), "Recover shaft".into(), l.at.0, l.at.1, true);
+                offer(order, Target::Arrow(l.id), "Recover shaft".into(), l.at.0, l.at.1, true);
             }
         }
         for (i, dr) in self.floor.doors.iter().enumerate() {
@@ -1502,7 +1526,7 @@ impl World {
             else if self.iced(i) { offer(d + off * 1.4, Target::Door(i), "Frozen into its frame. A blow would free it".into(), c.0, c.1, false); }
             else if dr.grate_until > self.time {
                 let bomb = self.player.items.contains(&Item::Bomb);
-                offer(d + off * 1.4, Target::Door(i), if bomb { "Jam the grate open with a bomb" } else { "The grate is down" }.into(), c.0, c.1, bomb);
+                offer(d + off * 1.4, Target::Door(i), if bomb { "Jam the grate open with a bomb" } else { "The grate is down. It goes up again by itself" }.into(), c.0, c.1, bomb);
             }
         }
         // A weapon on the floor stands behind all that, unless it is what one looks down at.
@@ -1842,7 +1866,7 @@ impl World {
             else if let Some(k) = self.player.find(Item::Snare) { self.player.take_from(k); }
             self.emit(Ev::Unlock, x, y, 0.);
             self.noise(x, y, noise::DOOR, true);
-        } else if d.barred { return self.bar(); }
+        } else if d.barred { return self.unbar(i); }
         else if d.grate_until > self.time {
             let Some(k) = self.player.find(Item::Bomb) else { return };
             self.player.take_from(k);
@@ -1853,10 +1877,19 @@ impl World {
         self.sim.dirty = true;
     }
 
-    /// The doorway that planks go across from here, and how far off it is.
+    /// The doorway that planks go across from here, and how far off it is: one that is looked at rather than one behind.
     fn doorway(&self) -> Option<(usize, f32)> {
         let (x, y) = (self.player.x, self.player.y);
-        self.floor.doors.iter().enumerate().filter(|(_, d)| !matches!(d.kind, DoorKind::Crack | DoorKind::Arch) && !d.locked).map(|(i, d)| (i, (d.center().0 - x).hypotenuse(d.center().1 - y))).filter(|d| d.1 < 1.9).min_by(|a, b| a.1.against(&b.1))
+        self.floor.doors.iter().enumerate().filter(|(_, d)| !matches!(d.kind, DoorKind::Crack | DoorKind::Arch) && !d.locked).filter_map(|(i, d)| {
+            let (dx, dy) = (d.center().0 - x, d.center().1 - y);
+            let dist = dx.hypotenuse(dy);
+            let aside = angle_gap(dy.arctangent2(dx), self.player.face);
+            // From further off as far as this side of the wall it is in.
+            let far = || { let k = 1. - UNDER_LINTEL / dist; aside < BARS_ASIDE && dist < BARS_FAR && clear(&self.floor, x, y, x + dx * k, y + dy * k, false) };
+            // Whoever has just stepped out of one means that one, whichever way they face.
+            let turn = if dist < BARS_LEFT { 0. } else { aside * BARS_TURN };
+            (dist < BARS_NEAR || far()).then_some((i, dist, dist + turn))
+        }).min_by(|a, b| a.2.against(&b.2)).map(|(i, dist, _)| (i, dist))
     }
     /// What Use may do as well for whoever plays with fewer buttons: bar the doorway that is looked at, where there is nothing else to use.
     pub fn bars_ahead(&self) -> Option<Prompt> {
@@ -1866,15 +1899,30 @@ impl World {
         let aside = angle_gap((y - self.player.y).arctangent2(x - self.player.x), self.player.face);
         (!self.floor.doors[i].barred && dist >= UNDER_LINTEL && aside < BARS_ASIDE).then(|| Prompt { text: "Bar the door".into(), x, y, ok: true })
     }
-    /// Planks across the nearest doorway, or down again. Loud either way.
+    /// Whether somebody stands in the very doorway they could bar, and has to step out of it before the planks go up.
+    pub fn in_the_way(&self) -> bool { self.player.kits > 0 && self.doorway().is_some_and(|(i, dist)| dist < UNDER_LINTEL && !self.floor.doors[i].barred) }
+    /// Planks across the doorway ahead, or the nearest. They come down again by Use, and not by a second press in a fright.
     pub(crate) fn bar(&mut self) {
         let Some((i, dist)) = self.doorway() else { return self.say("There is no doorway here to bar.") };
         let (cx, cy) = self.floor.doors[i].center();
         let d = &mut self.floor.doors[i];
-        if d.barred { d.barred = false; self.player.kits += 1; self.emit(Ev::Unbar, cx, cy, 0.); }
-        else if self.player.kits == 0 { return self.say("You have no planks left. Take some down."); }
-        else if dist < UNDER_LINTEL || self.mobs.iter().any(|m| m.walks() && !m.gone && (m.x - cx).hypotenuse(m.y - cy) < 0.9) { return self.say("Step out of the doorway first."); }
-        else { d.barred = true; self.player.kits -= 1; self.emit(Ev::Bar, cx, cy, 0.); }
+        if d.barred { return self.say("The planks are up. Use the door to take them down."); }
+        if self.player.kits == 0 { return self.say("You have no planks left. Take some down."); }
+        if dist < UNDER_LINTEL { return self.say("Step out of the doorway, and it is barred behind you."); }
+        if self.mobs.iter().any(|m| m.walks() && !m.gone && (m.x - cx).hypotenuse(m.y - cy) < 0.9) { return self.say("Something is in the doorway."); }
+        d.barred = true;
+        self.player.kits -= 1;
+        self.emit(Ev::Bar, cx, cy, 0.);
+        self.noise(cx, cy, noise::BAR, true);
+        self.sim.dirty = true;
+    }
+    /// And down again. Loud either way.
+    fn unbar(&mut self, i: usize) {
+        let d = &mut self.floor.doors[i];
+        let (cx, cy) = d.center();
+        d.barred = false;
+        self.player.kits += 1;
+        self.emit(Ev::Unbar, cx, cy, 0.);
         self.noise(cx, cy, noise::BAR, true);
         self.sim.dirty = true;
     }

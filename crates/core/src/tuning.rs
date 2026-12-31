@@ -28,7 +28,19 @@ pub const CHARGES_PRICE: i32 = 1;
 pub const CHARGES_BOX: i32 = 4;
 pub const HURT_GRACE: f32 = 1.5;
 pub const USE_REACH: f32 = 1.35;
-/// How far to one side of the eyes a doorway may be for Use to bar it, in radians.
+/// How far off a loose thing may lie that is looked at: an arm and a step, in tiles. And how far the sight may pass from its middle.
+pub const SIGHT_REACH: f32 = 2.1;
+pub const SIGHT_NEAR: f32 = 0.3;
+/// How far off a doorway may be to be barred, in tiles: any that is near, and one that is looked at.
+pub const BARS_NEAR: f32 = 1.9;
+pub const BARS_FAR: f32 = 3.2;
+/// How many tiles nearer a doorway has to be to be meant for every radian it lies to one side.
+pub const BARS_TURN: f32 = 0.4;
+/// This near the middle of a doorway somebody has only just stepped out of it, in tiles.
+pub const BARS_LEFT: f32 = 1.2;
+/// For how long the button for planks goes on asking after somebody pressed it in the doorway itself, in seconds.
+pub const BARS_WAITS: f32 = 1.5;
+/// How far to one side of the eyes a doorway may be and still be looked at, in radians.
 pub const BARS_ASIDE: f32 = 0.8;
 /// Nearer than this to the middle of a doorway one stands in it, and it cannot be barred, in tiles.
 pub const UNDER_LINTEL: f32 = 0.75;

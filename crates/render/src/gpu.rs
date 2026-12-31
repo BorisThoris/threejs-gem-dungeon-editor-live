@@ -400,6 +400,13 @@ impl Gpu {
     /// Makes one more of those, and says whether there was one.
     pub fn prepare_air(&self) -> bool { self.air.one_more(&self.device, &self.layout, self.hdr, read(&self.texts, &self.device, AIR)) }
     pub fn slabs_by(&self, which: Program) -> &RenderPipeline { match which { Program::Built => &self.pipes.level, Program::Land => self.late(Late::Land), Program::Cave => self.late(Late::Cave), Program::Dug => self.late(Late::Dug), Program::Box => self.late(Late::Box) } }
+    /// Makes one program that draws some of these slabs and is not there yet. Says whether there was one.
+    pub fn one_for(&self, slabs: &[Slab]) -> bool {
+        let late = |k: Program| match k { Program::Built => None, Program::Land => Some(Late::Land), Program::Cave => Some(Late::Cave), Program::Dug => Some(Late::Dug), Program::Box => Some(Late::Box) };
+        let next = Program::ALL.into_iter().filter(|k| slabs.iter().any(|s| s.program() == *k)).filter_map(late).find(|l| self.late[*l as usize].get().is_none());
+        if let Some(l) = next { self.late(l); }
+        next.is_some()
+    }
     /// The first of `these` that is still to be made.
     pub fn to_make(&self, these: impl Fn(Late) -> bool) -> Option<Late> { Late::ALL.into_iter().find(|k| these(*k) && self.late[*k as usize].get().is_none()) }
     pub fn new(adapter: &Adapter, device: Device, queue: Queue, out: TextureFormat, sheet: (u32, u32, &[u8]), atlas: &Atlas) -> Gpu {

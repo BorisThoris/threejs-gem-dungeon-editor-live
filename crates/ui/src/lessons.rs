@@ -32,7 +32,8 @@ pub enum Lesson { Pieces, Lying, Light, Husk, /// Something was stopped by what 
     Edge, /// Plates lie there, with nobody in them.
     Plates, /// Somebody's weapon lies there.
     Takes, /// A traveller has gathered wood for the village signs.
-    RoadSigns }
+    RoadSigns, /// Somebody new stands in the yard, and the way down is not in front of them.
+    Down }
 
 /// Seconds a line stands; the rest between two of them; and how long one may wait for its turn before the moment is gone.
 /// One that has waited too long is not used up: it comes round again the next time it matters.
@@ -50,6 +51,8 @@ const NEAR: f32 = 9.;
 const FORGE_NEAR: f32 = 5.;
 const ASKS: f32 = 0.25;
 const PLATES_NEAR: f32 = 3.5;
+/// Whoever is this near the gate has found it.
+const GATE_NEAR: f32 = 5.;
 /// The first four were always for people who have not been down often.
 const NEW_HERE: u32 = 6;
 
@@ -79,7 +82,7 @@ impl Lesson {
             Turns => "turns",
             Edge => "edge",
             Plates => "plates",
-            Takes => "takes", RoadSigns => "road_signs",
+            Takes => "takes", RoadSigns => "road_signs", Down => "down",
             Aim(_) => "aim",
             Press(Bind::Slot1) => "press_belt",
             Press(b) => return format!("press_{b:?}").to_lowercase(),
@@ -104,6 +107,7 @@ impl Lesson {
             Plates => "Plates with nobody in them. Worn, they turn a blow, until they are off you too.",
             Takes => "What fell from a hand can go into yours. Look down at it and it stays.",
             RoadSigns => return format!("From the yard, clear the south gap and follow the lamp mark. {} wood pays for cave and cellar signs.", gem_core::tuning::road::WOOD),
+            Down => "The gems are below. The stair down is behind the gate, at the north end of the yard.",
             Turns => "Hold the same button down, and another power comes to hand.",
             Aim(n) => return format!("Find {n} gems on this floor. The door down opens for them."),
             Press(b) => match b {
@@ -128,15 +132,15 @@ impl Lesson {
         use Lesson::*;
         const PRESSES: [Bind; 6] = [Bind::Lamp, Bind::Sprint, Bind::Bar, Bind::Kick, Bind::Slot1, Bind::NextWeapon];
         [Pieces, Lying, Light, Husk, Armour, Dropped, Legs, Eyes, Leaks, Charge, Slick, Hard, Runs, Drinks].into_iter().chain(Ail::ALL.map(Hurt)).chain(Pair::all().map(Met)).chain(Power::ALL.map(Works)).chain([Turns]).chain(PRESSES.map(Press)).chain([Aim(3), Sentry, Spikes, Harrier, Crack, Bomb, Ether])
-            .chain([Edge, Plates, Takes, RoadSigns]).collect()
+            .chain([Edge, Plates, Takes, RoadSigns, Down]).collect()
     }
     /// The button it speaks of, to be shown with it.
     fn button(self) -> Option<Bind> { match self { Lesson::Press(b) => Some(b), Lesson::Works(_) | Lesson::Turns => Some(Bind::Power), _ => None } }
     /// 2 for what saves a life if it is read now, 1 for what comes before narration, 0 for what can wait.
-    fn haste(self) -> u8 { match self { Lesson::Press(Bind::Sprint | Bind::Bar | Bind::Kick) | Lesson::Sentry | Lesson::Bomb => 2, Lesson::Aim(_) => 1, _ => 0 } }
+    fn haste(self) -> u8 { match self { Lesson::Press(Bind::Sprint | Bind::Bar | Bind::Kick) | Lesson::Sentry | Lesson::Bomb => 2, Lesson::Aim(_) | Lesson::Down => 1, _ => 0 } }
     fn urgent(self) -> bool { self.haste() > 0 }
     /// For people who have not been down often.
-    fn basic(self) -> bool { matches!(self, Lesson::Aim(_) | Lesson::Pieces | Lesson::Lying | Lesson::Light | Lesson::Husk | Lesson::Press(_) | Lesson::Sentry | Lesson::Spikes | Lesson::Harrier | Lesson::Crack) }
+    fn basic(self) -> bool { matches!(self, Lesson::Aim(_) | Lesson::Down | Lesson::Pieces | Lesson::Lying | Lesson::Light | Lesson::Husk | Lesson::Press(_) | Lesson::Sentry | Lesson::Spikes | Lesson::Harrier | Lesson::Crack) }
 }
 
 #[derive(Default)]
@@ -242,6 +246,7 @@ impl Hints {
         let p = &w.player;
         let near = |x: f32, y: f32| (x - p.x).hypot(y - p.y);
         if w.depth == 1 && w.toll > 0 && p.gems < w.toll { self.raise(Lesson::Aim(w.toll)); }
+        if w.depth == 0 && w.floor.things.iter().any(|t| t.kind == ThingKind::Stairs && t.n == 0 && near(t.x, t.y) > GATE_NEAR) { self.raise(Lesson::Down); }
         if !p.items.is_empty() { self.raise(Lesson::Press(Bind::Slot1)); }
         for m in w.mobs.iter().filter(|m| !m.gone && m.mode == Mode::Chase) {
             if m.kind == MobKind::Warden {
@@ -407,6 +412,24 @@ mod tests {
     }
 
     /// The first floor of all has plates near the way in, and the line comes when they can be reached, not before.
+    /// Nobody told a new player in the yard what to do, or where the way down is.
+    #[test]
+    fn the_yard_says_where_the_way_down_is_to_whoever_is_new() {
+        let w = World::above(7, gem_core::Delver::ALL[0]);
+        let told = |runs: u32, w: &World| { let (known, mut h) = (Learnt::default(), Hints::default()); (0..300).find_map(|_| h.say(w, &known, runs, true, 1. / 60.).1) };
+        assert_eq!(told(0, &w).as_deref(), Some("down"));
+        assert_ne!(told(NEW_HERE, &w).as_deref(), Some("down"), "who has been down often knows");
+        // Whoever has wood for the signs hears of the gate first, and of the signs all the same.
+        let mut wood = w.clone();
+        wood.lab_store(gem_matter::Stuff::Wood, 1);
+        let (known, mut h) = (Learnt::default(), Hints::default());
+        let all: Vec<String> = (0..60 * 20).filter_map(|_| h.say(&wood, &known, 0, true, 1. / 60.).1).collect();
+        assert_eq!(all.iter().map(String::as_str).filter(|s| ["down", "road_signs"].contains(s)).collect::<Vec<_>>(), ["down", "road_signs"]);
+        let stair = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n == 0).unwrap();
+        let start = (w.player.x, w.player.y);
+        assert!(stair.y < start.1 - 5. && (stair.x - start.0).abs() < 12., "north it is: {start:?}, {:?}", (stair.x, stair.y));
+    }
+
     #[test]
     fn plates_are_spoken_of_beside_them() {
         let mut w = (0..40).map(|s| World::new(s, Delver::ALL[0])).find(|w| w.lost.iter().any(|l| l.suit.is_some())).expect("plates");

@@ -516,8 +516,12 @@ impl Ui {
     /// Each with the side it came from. Only what is underfoot has none.
     fn captions(&mut self, ctx: &Ctx, w: &World, pen: &mut Pen, mut y: f32, dt: f32) {
         let under = w.trap_underfoot().map(|t| (t.x, t.y));
-        for c in &mut self.hud.captions {
+        // A prompt may be as wide as to reach them: then the newest are written, as many as have room above it.
+        let fit = if w.prompt.is_some() { ((ctx.h / 2. + 19. - y) / 14.).floor().max(1.) as usize } else { usize::MAX };
+        let old = self.hud.captions.len().saturating_sub(fit);
+        for (i, c) in self.hud.captions.iter_mut().enumerate() {
             c.t += dt;
+            if i < old { continue; }
             // What is said of a trap is said of the one you stand on, for as long as you do.
             let text = if under == Some((c.x, c.y)) { Cow::Owned(format!("{}, under your feet", c.text)) } else { Cow::Borrowed(&*c.text) };
             pen.alpha = ease(c.t / 0.15) * (1. - smooth((c.t - 2.) / 0.5));

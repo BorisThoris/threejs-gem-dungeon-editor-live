@@ -57,10 +57,11 @@ fn says(p: &Panel) -> f32 { match p.lens { Lens::Off => 0., Lens::Load => 2. * R
 /// to look at.
 fn short(ctx: &Ctx) -> bool { ctx.h < 300. }
 
-/// Where it goes: down the left side under `y`.
+/// Where it goes: down the left side under `y`, and higher where the strip would cut it off.
 pub(crate) fn place(ctx: &Ctx, p: &Panel, y: f32) -> R {
     let foot = if p.bench.is_some() { 7. * ROW } else { ROW };
-    r(6., y, WIDE, 7. * ROW + 15. + foot + says(p) + if short(ctx) { 0. } else { 2. * ROW + 5. })
+    let h = 7. * ROW + 15. + foot + says(p) + if short(ctx) { 0. } else { 2. * ROW + 5. };
+    r(6., y.min(ctx.h - STRIP - h), WIDE, h)
 }
 
 pub(crate) fn draw(ctx: &Ctx, w: &World, pen: &mut Pen, p: &Panel, y: f32) {

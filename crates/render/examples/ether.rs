@@ -59,7 +59,7 @@ impl Stage {
         self.time += dt;
         if let Some(w) = &self.world { self.ui.events(w, events); }
         let view = self.world.as_ref().map_or(View::default(), |w| View { yaw: w.player.face, pitch: self.pitch });
-        let (w, h) = self.r.ui_size(self.set.ui_scale);
+        let (w, h) = self.r.ui_size(&self.set);
         let r = &self.r;
         let records = Records::default();
         let ctx = Ctx { speech: None, w, h, time: self.time, dt, press, device: Device::Keyboard, world: self.world.as_ref(), paused: self.paused, view, records: &records, can_resume: false, panel: None, version: "", key_name: &|_| "K".into(), to_screen: &|x, y, h| r.to_ui(x, y, h), can_exit: true };

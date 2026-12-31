@@ -135,7 +135,8 @@ impl App {
             // Where there are no helpers it is built at once, for the first floor needs the same figures.
             self.room |= if self.shown == 0 { !help::coming() }
                 else { !gfx.unseen && gem_matter::FIRST.iter().all(|f| gem_matter::is_made(*f)) && (!g.yard_first() || self.still > STILL && !gfx.owes()) };
-            gfx.plain = !self.room;
+            // Behind the loading page nobody sees it stand still.
+            (gfx.plain, gfx.gently) = (!self.room, self.shown > 0);
             if self.shown == 0 && gfx.plain && g.world.is_none() { gfx.meanwhile(); }
         }
         // What the first picture shows is on its way: better the loading page than half a second of nothing for each figure.
@@ -168,7 +169,7 @@ impl App {
         let size = window.inner_size();
         if size.width == 0 || size.height == 0 { let _ = self.output.note(gem_render::Frame::ZeroExtent); return; }
 
-        let ui = gfx.ui_size(self.game.settings.ui_scale);
+        let ui = gfx.ui_size(&self.game.settings);
         let k = (ui.0 / size.width as f32, ui.1 / size.height as f32);
         #[cfg(target_arch = "wasm32")]
         { let (x, y) = crate::mouse::moved(); if self.grabbed && (x, y) != (0., 0.) { self.hands.turn(x, y); } }
@@ -178,6 +179,7 @@ impl App {
         self.hands.bow = self.game.playing() && self.game.world.as_ref().is_some_and(|w| w.player.weapon == gem_core::Weapon::Bow);
         self.hands.bow_left = self.hands.bow && self.game.world.as_ref().is_some_and(|w| w.player.weapon_hand() == gem_core::wield::Hand::Left);
         (self.hands.bars, self.hands.empties) = self.game.fewer();
+        self.hands.in_doorway = self.game.in_doorway();
         self.game.ui.raised = self.hands.raised();
         self.game.ui.throw_force = self.hands.throw_force();
         #[cfg(not(target_arch = "wasm32"))]
@@ -213,7 +215,8 @@ impl App {
             self.tried = Some(Instant::now());
             self.grabbed = if want {
                 #[cfg(target_arch = "wasm32")]
-                { crate::mouse::lock(); true }
+                // The browser gives it a little later. That it held it for the run before says nothing of this one.
+                { self.locked = false; crate::mouse::lock(); true }
                 #[cfg(not(target_arch = "wasm32"))]
                 { window.set_cursor_grab(CursorGrabMode::Locked).or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined)).is_ok() }
             } else { let _ = window.set_cursor_grab(CursorGrabMode::None); false };
@@ -650,6 +653,8 @@ pub fn run() {
         // Two who try it out together start when both are there.
         if !trial { game.start(Delver::ALL[0], Some(flag("seed").and_then(|s| s.parse().ok()).unwrap_or(7))); }
     }
+    // `--seed N` in a run that somebody plays: it stands on the page where one is chosen to go down.
+    else if let Some(s) = flag("seed") { game.ui.asks_seed(&s); }
     // `--sharp N`, `--quality N`, `--prefer N`, `--rate N`: as if the player had chosen it, for what plays by itself has no settings of its own.
     for (name, to) in [("sharp", &mut game.settings.sharp), ("quality", &mut game.settings.quality), ("prefer", &mut game.settings.prefer), ("rate", &mut game.settings.rate)] { if let Some(n) = flag(name).and_then(|s| s.parse().ok()) { *to = n; } }
     #[cfg(not(target_arch = "wasm32"))]

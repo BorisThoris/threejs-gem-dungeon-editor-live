@@ -262,3 +262,41 @@ fn what_falls_into_a_hole_is_found_once_on_the_floor_below() {
     let reach = w.floor.reachable(false);
     assert!(w.floor.things.iter().filter(|t| !t.gone && matches!(t.kind, ThingKind::Gem | ThingKind::Key)).any(|t| reach[w.floor.idx(t.x, t.y)]));
 }
+
+/// Stands so far south of it and looks at it, or that much past it.
+fn looks(w: &mut World, i: usize, far: f32, past: f32) -> Option<String> {
+    let (x, y) = at(w, i);
+    let p = &mut w.player;
+    (p.x, p.y, p.px, p.py, p.vx, p.vy) = (x, y + far, x, y + far, 0., 0.);
+    for _ in 0..2 { w.step(&Input { aim: Some(-std::f32::consts::FRAC_PI_2), pitch: past - ((tuning::EYE_H - 0.1) / far).atan(), ..Default::default() }); }
+    w.prompt.as_ref().filter(|p| p.ok).map(|p| p.text.clone())
+}
+
+#[test]
+fn what_lies_under_the_sight_is_what_use_takes() {
+    let mut w = lab();
+    for t in &mut w.floor.things { t.gone = true; }
+    let i = w.lab_goods(ThingKind::Gem, 9.5, 5.5, 0., V(0., 0., 0.));
+    for far in [0.6, 0.9, 1.2, 1.5, 1.8, 2.] { assert_eq!(looks(&mut w, i, far, 0.).as_deref(), Some("Take the gem"), "{far} tiles off, with the sight on it"); }
+    assert_eq!(looks(&mut w, i, 1.8, 0.6), None, "it is out of the sight");
+    assert_eq!(looks(&mut w, i, 2.8, 0.), None, "no arm is that long");
+    // What stands nearer and is not looked at does not come first.
+    w.lab_goods(ThingKind::Key, 9.9, 6.4, 0., V(0., 0., 0.));
+    assert_eq!(looks(&mut w, i, 1.7, 0.).as_deref(), Some("Take the gem"));
+    let had = w.player.gems;
+    let aim = Input { aim: Some(-std::f32::consts::FRAC_PI_2), pitch: -((tuning::EYE_H - 0.1) / 1.7f32).atan(), use_: true, ..Default::default() };
+    w.step(&aim);
+    assert_eq!(w.player.gems, had + 1);
+}
+
+#[test]
+fn a_longer_arm_does_not_go_through_what_is_shut() {
+    let mut w = lab();
+    for t in &mut w.floor.things { t.gone = true; }
+    let i = w.lab_goods(ThingKind::Gem, 9.5, 5.4, 0., V(0., 0., 0.));
+    assert!(looks(&mut w, i, 1.9, 0.).is_some());
+    let k = w.floor.idx(9.5, 6.5);
+    w.lab_rest(ThingKind::Crate, 9.5, 6.5);
+    assert!(w.floor.flags[k] & SOLID != 0);
+    assert_eq!(looks(&mut w, i, 1.9, 0.), None, "a crate stands between");
+}

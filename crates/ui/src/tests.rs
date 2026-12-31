@@ -8,7 +8,7 @@ use crate::draw::{Log, r};
 use crate::*;
 use gem_core::*;
 
-pub(crate) const SIZES: [(f32, f32); 3] = [(480., 270.), (640., 360.), (854., 360.)];
+pub(crate) const SIZES: [(f32, f32); 4] = [(427., 240.), (480., 270.), (640., 360.), (854., 360.)];
 
 fn faults(name: &str, w: f32, h: f32, log: &Log, out: &UiFrame) -> Vec<String> {
     let mut bad: Vec<String> = log.faults.iter().map(|f| format!("{name} {w}x{h}: {f}")).collect();
@@ -377,6 +377,19 @@ fn how_fine_the_picture_is_can_be_chosen_with_anything() {
         }
     }
 }
+/// What the address or the command asks for is on the page before anybody has typed, and only if it could have been typed.
+#[test]
+fn a_seed_that_was_asked_for_is_the_seed_of_the_run() {
+    let (atlas, _) = stage::atlas();
+    for (asked, want) in [("829854", Some(829854)), ("", None), ("7x", None), ("1234567890", None)] {
+        let mut sc = scene("choose");
+        let (mut ui, mut out, mut acts) = (Ui::new(&atlas), UiFrame::default(), vec![]);
+        ui.asks_seed(asked);
+        stage::play(&mut ui, &mut sc, 640., 360., &mut out, |_, _| {});
+        for press in [Press::default(), Press { accept: true, ..Press::default() }] { acts.extend(ui.frame(&Ctx { press, ..ctx(&sc, 640., 360.) }, &mut sc.settings.clone(), &mut out)); }
+        assert!(acts.iter().any(|a| matches!(a, Action::Start { seed, .. } if *seed == want)), "{asked}: {acts:?}");
+    }
+}
 /// Whoever pours one picture into the next needs to know which two, and where from.
 #[test]
 fn each_picture_says_what_it_is_and_what_was_chosen() {
@@ -396,7 +409,7 @@ fn each_picture_says_what_it_is_and_what_was_chosen() {
     for (w, h) in SIZES {
         stage::play(&mut ui, &mut scene("hud"), w, h, &mut out, |_, _| {});
         let a = out.anchors;
-        for p in [a.lives, a.gems, a.ether, a.charges, a.weapon, a.lamp].into_iter().chain(a.belt) { assert!(p.1 > h - STRIP && p.1 < h && p.0 > 0. && p.0 < w, "{p:?} at {w}x{h}"); }
+        for p in [a.lives, a.gems, a.ether, a.charges, a.weapon, a.lamp].into_iter().chain(a.belt) { let top = h - STRIP - if h < 270. && p == a.lamp { 41. } else { 0. }; assert!(p.1 > top && p.1 < h && p.0 > 0. && p.0 < w, "{p:?} at {w}x{h}"); }
     }
 }
 /// Someone with fewer lives than the last delver had has not just lost one.

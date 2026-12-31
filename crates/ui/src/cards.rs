@@ -74,7 +74,8 @@ impl Ui {
         let x0 = room.x + (((room.w - cw * 3. - gap * 2.) / 2.).floor());
         let y0 = room.y + ((room.h - ch) / 2.).floor().max(0.);
         // All three pictures stand on one line, so the names do too.
-        let col = cw - 18.;
+        let (px, py) = if low(ctx) { (5., 4.) } else { (9., 8.) };
+        let col = cw - 2. * px;
         let body = cards.iter().map(|c| pen.height(&c.1, col) + pen.height(&c.2, col)).fold(0., f32::max) + 30.;
         for (i, (name, does, cost, act)) in cards.into_iter().enumerate() {
             let at = r(x0 + i as f32 * (cw + gap), y0, cw, ch);
@@ -83,8 +84,8 @@ impl Ui {
             pen.alpha = k;
             pen.dy = ((1. - k) * 8.).round();
             pen.nine(Nine::Slot, at, WHITE);
-            let mut b = at.pad(9., 8.);
-            let stage = b.top((b.h - body).clamp(44., 110.));
+            let mut b = at.pad(px, py);
+            let stage = b.top((b.h - body).clamp(if low(ctx) { 30. } else { 44. }, 110.));
             let (fx, fy) = (stage.mid().0.round(), stage.bottom() - 8.);
             let tint = if hit.on { WHITE } else { [130, 122, 138, 255] };
             let glow = pen.sheet.glow;
@@ -218,9 +219,14 @@ impl Ui {
         pen.alpha = beat(3);
         if won { pen.line(note, Al::Mid, "Going round again keeps all you carry, and doubles what is down there.", DIM, On::Shade); }
         let bw = ((foot.w - 6. * (n - 1) as f32) / n as f32).floor().min(116.);
-        let x0 = (foot.x + (foot.w - (bw * n as f32 + 6. * (n - 1) as f32)) / 2.).round();
+        // All of one width, unless the longest word does not go into that: then what is over is shared out.
+        let own: Vec<f32> = labels.iter().map(|l| pen.width(l.0).ceil() + 16.).collect();
+        let spare = ((bw * n as f32 - own.iter().sum::<f32>()) / n as f32).floor();
+        let wide = |i: usize| if own.iter().all(|o| *o <= bw) { bw } else { own[i] + spare };
+        let mut x = (foot.x + (foot.w - ((0..n).map(wide).sum::<f32>() + 6. * (n - 1) as f32)) / 2.).round();
         for (i, (label, act)) in labels.into_iter().enumerate() {
-            let at = r(x0 + i as f32 * (bw + 6.), foot.y + 3., bw, bh);
+            let at = r(x, foot.y + 3., wide(i), bh);
+            x += at.w + 6.;
             if self.button(pen, i as Id, at, label, true) { acts.push(act); }
         }
         pen.alpha = 1.;

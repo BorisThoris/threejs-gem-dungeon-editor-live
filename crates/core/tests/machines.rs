@@ -704,6 +704,14 @@ fn a_grate_comes_down_when_its_rope_goes_and_goes_up_again() {
     w.lab_use(cleat);
     goes_on(&mut w, 1.5, |_| {});
     assert!(w.floor.doors[door].grate_until > w.time && w.floor.things[i].gone, "it is down");
+    let (cx, cy) = w.floor.doors[door].center();
+    let mut before = w.clone();
+    let said = [(1.2, 0.), (-1.2, 0.), (0., 1.2), (0., -1.2)].into_iter().find_map(|(x, y)| {
+        sets(&mut before, cx + x, cy + y);
+        before.step(&Input { aim: Some((-y).atan2(-x)), ..Default::default() });
+        before.prompt.clone().filter(|p| p.text.contains("grate"))
+    });
+    assert!(said.as_ref().is_some_and(|p| !p.ok && p.text.contains("by itself")), "whoever stands before it is told how it opens: {said:?}");
     assert!(w.floor.things.iter().all(|t| t.kind != ThingKind::Rope || t.n != i as i32 || t.gone), "and its rope with it");
     goes_on(&mut w, tuning::GRATE_S + 0.5, |_| {});
     assert!(w.floor.doors[door].grate_until <= w.time, "nobody is shut in for long");

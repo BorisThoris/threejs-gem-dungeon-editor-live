@@ -16,6 +16,8 @@ use gem_core::tuning::ether::ETHER_SHOT;
 use gem_core::tuning::gear::{BLOW_CHIPS, MENDS_AT};
 use gem_core::tuning::{BANDS, OIL_MAX};
 
+/// Large type on a small window: the lowest there is.
+pub(crate) fn low(ctx: &Ctx) -> bool { ctx.h < 270. }
 /// How tall the status strip is in interface pixels. Hands and weapons should rise from its upper edge.
 pub const STRIP: f32 = 36.;
 
@@ -27,11 +29,15 @@ fn watched_look(exposure: f32, seen: bool) -> (Icon, &'static str, Color) {
     else { (Icon::EyeShut, "Hidden", DIM) }
 }
 
+/// How far the key of a slot sticks up over it.
+const KEYS_UP: f32 = 11.;
 /// Where each block sits: corners, except the face, which is its niche.
 struct Lay { y: f32, face: R, zoom: f32, life: (f32, f32), ether: R, bag: (f32, f32), arms: (f32, f32), belt: (f32, f32), lamp: (f32, f32) }
 fn lay(ctx: &Ctx) -> Lay {
     let y = ctx.h - STRIP;
-    let mid = (ctx.w / 2.).round();
+    // In large type there is no room for the lantern in the row: it stands on the edge, and the face moves over.
+    let packed = packed(ctx);
+    let mid = (ctx.w / 2.).round() + if packed { 45. } else { 0. };
     // The face stands proud of the strip, twice life size wherever there is height to spare.
     let zoom = if ctx.h >= 330. { 2. } else { 1. };
     let f = 24. * zoom + 6.;
@@ -41,8 +47,12 @@ fn lay(ctx: &Ctx) -> Lay {
     // The vessel takes what room there is between the arms and the face.
     let vw = (face.x - bag - 24. - 98. - 12.).clamp(14., 50.);
     let ether = r(face.x - 4. - vw, y + 5., vw, 28.);
-    Lay { y, face, zoom, life: (edge, y), ether, bag: (bag, y), arms: (ether.x - 101., y), belt: (face.right() + 8., y), lamp: (ctx.w - edge.max(8.) - 86., y) }
+    Lay { y, face, zoom, life: (edge, y), ether, bag: (bag, y), arms: (ether.x - 101., y), belt: (face.right() + 8., y), lamp: if packed { (ctx.w - 82., y - 41.) } else { (ctx.w - edge.max(8.) - 86., y) } }
 }
+/// Whether the row is too short for everything that belongs in it.
+fn packed(ctx: &Ctx) -> bool { ctx.w < 460. }
+/// What the lantern stands on where it is over the row: clear of the keys that stick up from the belt.
+fn lamp_plate(ctx: &Ctx) -> R { let l = lay(ctx); r(l.lamp.0 - 4., l.y - 39., ctx.w - l.lamp.0 + 4., 35.) }
 /// The picture of the power that is to hand.
 pub(crate) fn power_icon(w: &World) -> Icon { [Icon::PowerSet, Icon::PowerDraw, Icon::PowerMend][w.player.craft.power as usize] }
 /// How far apart the hearts stand.
@@ -271,7 +281,7 @@ impl Ui {
 
         }
         // Buttons sit on the strip's edge like tabs.
-        let mut tab = |b: Bind, at: R| { let gw = bind_glyph(pen, ctx, s, b, 0., 0., false); if gw <= 40. { bind_glyph(pen, ctx, s, b, (at.x + (at.w - gw) / 2.).round(), at.y - 11., true); } };
+        let mut tab = |b: Bind, at: R| { let gw = bind_glyph(pen, ctx, s, b, 0., 0., false); if gw <= 40. { bind_glyph(pen, ctx, s, b, (at.x + (at.w - gw) / 2.).round(), at.y - KEYS_UP, true); } };
         for (b, at) in [Bind::Slot1, Bind::Slot2, Bind::Slot3, Bind::Slot4].into_iter().zip(belt(ctx)) { tab(b, at); }
         if p.weapons.len() > 1 || !p.weapons.is_empty() && p.weapon_in(p.weapon_hand()).is_none() { tab(Bind::NextWeapon, r(x, y + 8., 40., 24.)); }
 
@@ -289,6 +299,7 @@ impl Ui {
         // What it can be spent on, on a tab of its own.
         if !self.packing() { self.power_tab(ctx, w, s, pen, l.ether.right(), l.y - 14.); }
 
+        if packed(ctx) { pen.rect(lamp_plate(ctx), fade(INK, 0.9)); }
         self.lantern(w, pen, l.lamp.0, l.lamp.1 + 33.);
         self.face(ctx, w, s, pen, l.face, l.zoom);
         self.matter.draw(pen);
@@ -351,5 +362,16 @@ mod tests {
             assert!(eye == Icon::EyeOpen && word == "Seen", "{light}: {word}");
         }
         assert_eq!([0., 0.4, 1.].map(|light| watched_look(light, false).1), ["Hidden", "Half seen", "In plain sight"]);
+    }
+
+    /// The plate lay over the upper edge of the keys, and cut the heads off a 6 and a 7.
+    #[test]
+    fn the_lantern_hides_no_key_of_the_belt() {
+        let sc = crate::tests::stage::scenes().into_iter().find(|s| s.name == "hud").unwrap();
+        let ctx = crate::tests::ctx(&sc, 427., 240.);
+        assert!(packed(&ctx));
+        let (plate, belt) = (lamp_plate(&ctx), belt(&ctx));
+        assert!(plate.x < belt[3].right(), "it stands over the belt");
+        for at in belt { assert!(plate.bottom() <= at.y - KEYS_UP, "{plate:?} over the key of {at:?}"); }
     }
 }
