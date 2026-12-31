@@ -90,6 +90,13 @@ impl Chain {
         for i in 0..7 { speed[i] += gives[i] * push; }
         push
     }
+    /// The shoulder went faster by so much, and nobody saw it coming: all that hangs on it stays behind by its weight.
+    pub fn left_behind(&self, faster: V, speed: &mut Row) {
+        let mut pull = [0.; 7];
+        for b in &self.bodies { for (k, p) in pull.iter_mut().enumerate().take(b.joints) { *p -= self.axes[k].cross(b.middle - self.at[k]).dot(faster) * b.mass; } }
+        let gives = self.gives(pull);
+        for i in 0..7 { speed[i] += gives[i]; }
+    }
     /// So many newton seconds come against it there.
     pub fn pushed(&self, p: V, push: V, speed: &mut Row) {
         let (gives, _) = self.driven(p, push);

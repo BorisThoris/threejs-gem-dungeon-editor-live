@@ -102,8 +102,8 @@ impl Player {
     pub fn swing_times(&self) -> (f32, f32) {
         if let Some(blow) = self.arms.hand_blow() { return blow.times(); }
         let w = self.working_arm();
-        let (start, end) = if self.arms.charged() { (w.windup * CHARGE_WIND + CHARGE_SET, w.recovery * CHARGE_RETURN) }
-        else if self.arms.special() { let (a, b, ..) = stroke(self.weapon); (a * self.handling().windup, b * self.handling().recovery) }
+        let (start, end) = if self.arms.charged() { return self.charged_times(); }
+        else if self.arms.special() { return self.special_times(); }
         else if self.arms.quick { (w.windup * 0.5, w.recovery) }
         else { (w.windup, w.recovery) };
         (start, end * self.gear.recovery(self.weapon))
@@ -116,7 +116,12 @@ impl Player {
         let times = if self.arms.charged() { CHARGE_WIND } else if self.arms.quick { 0.5 } else { 1. };
         wind - drawn_back(self.weapon) * times * self.working_arm().windup / self.weapon.info().windup
     }
-    /// The same for a plain blow, whatever this arm is doing now.
+    /// The same for a blow with full weight, a special and a plain one, whatever this arm is doing now.
+    pub fn charged_times(&self) -> (f32, f32) { let w = self.working_arm(); (w.windup * CHARGE_WIND + CHARGE_SET, w.recovery * CHARGE_RETURN * self.gear.recovery(self.weapon)) }
+    pub fn special_times(&self) -> (f32, f32) {
+        let ((wind, back, ..), h) = (stroke(self.weapon), self.handling());
+        (wind * h.windup, back * h.recovery * self.gear.recovery(self.weapon))
+    }
     pub fn plain_times(&self) -> (f32, f32) { let w = self.working_arm(); (w.windup, w.recovery * self.gear.recovery(self.weapon)) }
     pub fn crossbow_loaded(&self) -> bool {
         self.weapon == Crossbow && self.arms.draw >= 1. && self.arms.arrows > 0

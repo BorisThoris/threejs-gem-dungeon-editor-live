@@ -1,5 +1,5 @@
 //! Attack edges queue a return and a finish. A held button repeats the ordinary blow.
-use gem_core::{World, Input, Act, Mode, Ev, Weapon::{self,*}, make::Make, map::{ThingKind, Biome}};
+use gem_core::{tuning::DT, World, Input, Act, Mode, Ev, Weapon::{self,*}, make::Make, map::{ThingKind, Biome}};
 const UP: f32 = -std::f32::consts::FRAC_PI_2;
 fn bay(a: Weapon) -> World {
     let mut w = World::lab(7);
@@ -177,5 +177,29 @@ fn stagger_breaks_both_returns_and_heavy_keeps_its_own_stroke() {
         assert_eq!(w.player.arms.beat,0);
         let (start,end,..) = gem_core::tuning::arms::stroke(a);
         assert_eq!(w.player.swing_times(),(start,end));
+    }
+}
+
+/// A blow is as slow as its weapon is heavy, but it answers: the weapon begins to move at once, and as soon as the hand is free again a ward is up.
+#[test]
+fn a_heavier_weapon_lands_later_and_every_one_answers_at_once() {
+    let mut last = 0;
+    for a in [Sword, Greatsword, Maul] {
+        let mut w = bay(a);
+        let (mut moves, mut lands, mut free, mut up) = (None, None, None, None);
+        for k in 1..150 {
+            // The ward is asked for again and again from the blow on.
+            tick(&mut w, Input { attack: k == 1, combat: k > 6 && k % 2 == 0, ..Default::default() });
+            let p = &w.player;
+            if moves.is_none() && p.act == Act::Attack { moves = Some(k); }
+            if lands.is_none() && w.events.iter().any(|e| e.kind == Ev::Swing) { lands = Some(k); }
+            if free.is_none() && lands.is_some() && w.time >= p.ready_at { free = Some(k); }
+            if p.act == Act::Parry && p.act_t >= gem_core::tuning::guard::OPENS { up = Some(k); break; }
+        }
+        let [moves, lands, free, up] = [moves, lands, free, up].map(|k| k.unwrap_or_else(|| panic!("{a:?}: {moves:?} {lands:?} {free:?} {up:?}")));
+        println!("{a:?}: it moves in tick {moves}, lands in {lands}, the hand is free in {free} and a ward is up in {up}, after {:.3} s", up as f32 * DT);
+        assert!(moves == 1 && lands > last, "{a:?} lands in {lands}, after {last}");
+        assert!(up as f32 * DT <= free as f32 * DT + gem_core::tuning::guard::OPENS + 3. * DT, "{a:?}: free in {free}, warded in {up}");
+        last = lands;
     }
 }

@@ -92,10 +92,14 @@ impl Loot {
 }
 impl Player {
     pub fn handling(&self) -> Stats { self.shown(self.weapon).map_or_else(Stats::default, |m| m.in_hand(self.weapon, self)) }
-    pub fn working_arm(&self) -> WeaponInfo {
+    /// How long that blow of a row takes to land, and how long after it.
+    pub fn times_in(&self, beat: u8) -> (f32, f32) { let w = self.arm_in(beat); (w.windup, w.recovery * self.gear.recovery(self.weapon)) }
+    pub fn working_arm(&self) -> WeaponInfo { self.arm_in(self.arms.beat) }
+    /// The same in that blow of a row.
+    fn arm_in(&self, beat: u8) -> WeaponInfo {
         let mut i = *self.holds();
         if let Some(k) = self.found().filter(|_| self.helping_hand()) { i.windup *= k.eased(); i.recovery *= k.eased(); }
-        let swing = crate::tuning::arms::follow(self.weapon, self.arms.beat);
+        let swing = crate::tuning::arms::follow(self.weapon, beat);
         if let Some((_, start, end, reach, arc, damage, _)) = swing {
             (i.windup, i.recovery, i.reach, i.arc, i.damage) = (start, end, reach, arc, damage);
         }

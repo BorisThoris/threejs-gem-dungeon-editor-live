@@ -93,7 +93,8 @@ pub struct Arms {
     went: V, /// And in the last step.
     goes: V,
     /// How the weapon lies in the leading hand.
-    grasp: R,
+    grasp: R, /// How the trunk speeds up under it all, in metres a second squared.
+    rides: V,
     off: f32, helped: f32,
 }
 
@@ -126,7 +127,7 @@ impl Arms {
     pub fn new(tool: &Tool, stance: &Stance, has: [f32; 2]) -> Arms {
         let arm = |left: bool| Arm { left, has: has[usize::from(!left)], bent: bend::HANGING, speed: STILL, want: bend::HANGING, habit: Habit::default(), held: Habit::default(), root: V::default(), root_speed: V::default() };
         let mut a = Arms { arms: [arm(true), arm(false)], trunk: stance.trunk, body: stance.trunk, jolt: (0., 0.), haft: stance.haft, was: stance.haft, slide: stance.slide, other: stance.other, holds: false,
-            tone: 1., loose: 0., drag: None, shove: None, shiver: Shiver::default(), by: Stuff::Iron, home: None, met: false, share: 1., turns: 0., went: V::default(), goes: V::default(), grasp: R::ID, off: 0., helped: 0. };
+            tone: 1., loose: 0., drag: None, shove: None, shiver: Shiver::default(), by: Stuff::Iron, home: None, met: false, share: 1., turns: 0., went: V::default(), goes: V::default(), grasp: R::ID, rides: V::default(), off: 0., helped: 0. };
         for side in 0..2 {
             let up = if side == a.leads() { a.slide } else { a.other };
             let arm = &mut a.arms[side];
@@ -203,6 +204,10 @@ impl Arms {
     }
     /// The body itself is struck: how fast its trunk is turned by that, in radians a second.
     pub fn jarred(&mut self, turns: f32) { self.jolt.1 += turns; }
+    /// The trunk speeds up so, in metres a second squared: ahead, to the right and up. It holds until something else is said.
+    pub fn rides(&mut self, a: V) { self.rides = a; }
+    /// What is asked for now lies elsewhere than what was asked for before: it goes over to that in so many seconds, and does not leap.
+    pub fn crosses(&mut self, lasts: f32) { self.turns = lasts; }
     /// How far the end of the blade is off to its flat side from shivering, in metres, and how far the trunk is turned by what the arm met.
     pub fn shivers(&self) -> f32 { self.shiver.off }
     pub fn jolted(&self) -> f32 { self.jolt.0 }
@@ -232,6 +237,7 @@ impl Arms {
             s.left -= dt;
             if s.left <= 0. { self.shove = None; }
         }
+        if self.rides != V::default() { chain.left_behind(mirror(left, self.rides * dt), &mut self.arms[lead].speed); }
         self.shiver.step(self.by, tool.end.2, dt);
         self.jolt.1 -= (self.jolt.0 * COMES_BACK * COMES_BACK + 2. * COMES_BACK * self.jolt.1) * dt;
         self.jolt.0 += self.jolt.1 * dt;

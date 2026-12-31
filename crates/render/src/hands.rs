@@ -31,6 +31,7 @@ pub(crate) mod crossbow;
 mod place;
 mod returning;
 mod sinews;
+mod trunk;
 pub(crate) mod parry;
 pub(crate) mod item;
 
@@ -592,6 +593,9 @@ impl Hands {
         let drift = V(0., (bx + sway.0) * k, -(by + breath + sway.1 + sink) * k - sag);
         let ready_turn = sway.0 * 0.003 + gait * step.sin() * 0.017;
         let ready_tilt = sway.1 * 0.003 - breath * 0.018;
+        // An arm that is worked out lags behind the eyes by its own weight, and nothing of that is put on top of it.
+        let as_posed = 1. - self.sinews.seen();
+        let (ready_turn, ready_tilt) = (ready_turn * as_posed, ready_tilt * as_posed);
 
         let (info, like) = (p.gear.info(weapon), p.gear.like(weapon));
         let t = time - self.since;
@@ -745,10 +749,13 @@ impl Hands {
             let now = if counter.is_some() || kicking || reaching || p.act == Act::Dead { None }
                 else if p.act == Act::Parry { now(Does::Wards, act_t) }
                 else if guard > 0. { now(Does::Caught(guard), 0.) }
-                else if drawing { let (wind, recover) = p.plain_times(); (act == Do::Attack).then_some(Now { does: Does::Draws, age: act_t, wind, recover }) }
+                else if drawing {
+                    let (wind, recover) = if act == Do::Attack { p.plain_times() } else { p.charged_times() };
+                    matches!(act, Do::Attack | Do::Charge | Do::Reap).then_some(Now { does: Does::Draws(act), age: act_t, wind, recover })
+                }
                 else if t >= whole { now(Does::Rests, 0.) }
-                // What is answered with and what is struck with full weight is still drawn as it is posed.
-                else if matches!(act, Do::Attack | Do::Stir) && !p.arms.heavy() && !p.arms.quick { now(Does::Strikes(act), t) }
+                // What is answered with is still drawn as it is posed.
+                else if matches!(act, Do::Attack | Do::Stir | Do::Charge | Do::Reap | Do::Open) && !p.arms.quick { now(Does::Strikes(act), t) }
                 else { None };
             let strikes = (p.act == Act::Attack).then_some((t, wind));
             let seat = w.seated();
@@ -758,13 +765,14 @@ impl Hands {
                     let (s, c) = p.face.sin_cos();
                     (y * c - x * s) / x.hypot(y).max(0.1) * if left { -1. } else { 1. }
                 }) };
-            self.sinews.step(p, f, weapon, made, now, strikes, (time, dt), 1. - 0.5 * shaken, felt)
+            let goes = trunk::Goes { eyes: (view.yaw - view.swing_heading, view.pitch), goes: V(p.vx, p.vy, p.vz), stride: view.stride, gait: if view.calm { 0. } else { gait }, since: time - w.time, left };
+            self.sinews.step(p, f, weapon, made, now, strikes, (time, dt), 1. - 0.5 * shaken, felt, (goes, thrust.map(|t| (t, p.swing.lean, left))))
         }).flatten();
         if shows && bones.is_none() { self.sinews.posed(); }
         let posed = (fit, grip, shift);
         let own = bones.map(|own| {
-            // The arm hangs by itself where it is hurt, and all that moves the pose besides moves it as well.
-            let moved = (drift + V(0., 0., sag)) * (1. - live) + V(0., 0., -low) + draw_shift + pull(main_tight);
+            // The arm hangs by itself where it is hurt and stays behind by its weight. What it breathes, and how low it is held, moves it as well.
+            let moved = V(0., 0., -(breath + sink) * k) * (1. - live) + V(0., 0., -low) + draw_shift + pull(main_tight);
             sinews::Shown::new(own, (fit, grip.unwrap_or_else(|| gem_matter::hands::grip(f, act, u)), shift), moved)
         });
         let (fit, grip, shift) = own.map_or(posed, |own| (own.fit, Some((own.at, own.turn)), V::default()));

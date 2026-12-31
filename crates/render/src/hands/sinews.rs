@@ -1,10 +1,11 @@
 //! The arm before the eye worked out from its bones, joints and weight, for the weapons that can be held so: see `gem_matter::sinew`. Here is what
 //! that needs from one picture to the next, and how it goes over into the arm as it is posed, which draws all the rest. The rules see nothing of it.
 
-use super::{BLOW_LANDS, Fit, live_share, smooth, stroke_phase};
-use gem_core::contact::{Struck, edge};
+use super::{BLOW_LANDS, Fit, follow_point, live_share, pointed_grip, smooth, stroke_phase};
+use super::trunk::{Goes, Trunk};
+use gem_core::contact::{Struck, Thrust, edge};
 use gem_core::make::{Make, proportions};
-use gem_core::tuning::{contact::SEEN, guard::DRAWN};
+use gem_core::tuning::{DT, contact::SEEN, guard::DRAWN};
 use gem_core::{Player, Weapon};
 use gem_matter::hands::{LIVE_SPAN, grip};
 use gem_matter::sinew::{Arms, Limb, guards::Sight, meets::{Contact, Met}, measure::{STEPS, UNIT}, plan::{Plan, Planning}, wields::{Wields, beats}};
@@ -25,9 +26,11 @@ const FROM_ASIDE: f32 = 0.5;
 const JARS: f32 = 2.2;
 /// The other hand is so far ahead of the spine and so far beside it, in metres. Estimated.
 const OTHER: (f32, f32) = (0.45, 0.22);
-/// How many bits of a plan are worked out in a picture while nothing is asked for, and how many when the blow has begun.
-const AT_EASE: usize = 32;
-const IN_HASTE: usize = 128;
+/// How many bits of a plan are worked out in a second while nothing waits for them, and how many when the blow has begun. In one picture there are
+/// no more than so many of either, or a slow picture would make the next one slower.
+const AT_EASE: f32 = 32. * 60.;
+const IN_HASTE: f32 = 128. * 60.;
+const AT_ONCE: f32 = 1.5 / 60.;
 /// A plan is not looked at before so many bits, and then again after so many more. A look costs as much as some hundred of them.
 const LOOKED_AT: usize = 240;
 const AND_AGAIN: usize = 96;
@@ -35,12 +38,16 @@ const AND_AGAIN: usize = 96;
 const LETS_DOWN: f32 = 0.20;
 /// By this share of the windup a blow has its plan, or it is drawn as it is posed.
 const PLANNED_BY: f32 = 0.45;
+/// How long it takes from one stroke to another that it is held back in, or that it goes on in, in seconds.
+const CROSSES: f32 = 0.16;
+/// So many plans are kept.
+const PLANS: usize = 12;
 /// Where the blade of a sword leaves its cross, along the figure's own.
 const CROSS: f32 = 0.205;
 
 /// What the weapon is doing in this picture. `Draws`: it is held back in the stroke it would make at once.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(super) enum Does { Rests, Wards, Caught(f32), Draws, Strikes(Do) }
+pub(super) enum Does { Rests, Wards, Caught(f32), Draws(Do), Strikes(Do) }
 /// `age`: how long it has been at it, in seconds.
 #[derive(Clone, Copy)]
 pub(super) struct Now { pub does: Does, pub age: f32, pub wind: f32, pub recover: f32 }
@@ -61,6 +68,10 @@ pub(super) struct Sinews {
     ahead: f32, last: Option<(Limb, V, R)>,
     /// The blow it is in, how old that was in the last picture, whether it has struck something, and whether it is left to the pose.
     blow: Option<Do>, age: f32, struck: bool, left: bool,
+    /// For how long yet it goes over from one stroke to another, and whether it was held back in the last picture.
+    over: f32, drew: bool, trunk: Trunk,
+    /// How many seconds of planning are still owed.
+    bits: f32,
     /// How far it was drawn back in a stroke that was then not struck, and how much of that is left.
     drawn: Option<(Key, f32, f32)>,
     /// What went over to the first that the last blow met.
@@ -98,7 +109,7 @@ impl Holds {
         let line = |u| line(held.f, key.act, u, size);
         let at = self.plans.iter().position(|m| m.key == key).unwrap_or_else(|| {
             // What another edge or another arm has made slower or quicker is a stroke of its own, and only the last few are kept.
-            if self.plans.len() >= 8 { self.plans.remove(0); }
+            if self.plans.len() >= PLANS { self.plans.remove(0); }
             self.plans.push(Made { key, planning: Planning::new(&held.tool, &held.rest, held.body(key.act), beats(key.wind, key.recover), [true; 2], line), bits: 0, looked: 0, sound: None });
             self.plans.len() - 1
         });
@@ -108,23 +119,43 @@ impl Holds {
         if done || m.sound.is_none() && m.bits >= LOOKED_AT.max(m.looked + AND_AGAIN) {
             m.looked = m.bits;
             if m.planning.sound(line) { m.sound = Some(*m.planning.plan()); }
-        } else { m.planning.work(bits); m.bits += bits; }
+        } else {
+            // It is looked at after the same amounts of work, in however many portions that was done.
+            let to = if m.sound.is_none() { LOOKED_AT.max(m.looked + AND_AGAIN) - m.bits } else { bits };
+            let bits = bits.min(to);
+            m.planning.work(bits);
+            m.bits += bits;
+        }
         true
     }
 }
 
 /// The line of the rules at a moment of a stroke as the eye sees it, and how the edge looks.
-fn line(f: Figure, act: Do, u: f32, size: (f32, f32)) -> (Sight, V) {
+fn line(f: Figure, act: Do, u: f32, size: (f32, f32)) -> (Sight, V) { aimed(f, act, u, size, None) }
+/// The same for a point that goes to what it is meant for, and not only ahead.
+fn aimed(f: Figure, act: Do, u: f32, size: (f32, f32), at: Aimed) -> (Sight, V) {
     let wide = |v: V| V(v.0, v.1 * SEEN, v.2 * SEEN);
-    let [foot, end] = edge(f, act, u, size.0, size.1).map(wide);
-    (Sight { foot, end }, wide(grip(f, act, u).1.0))
+    let (from, turn) = grip(f, act, u);
+    let to = at.and_then(|(thrust, lean, left)| {
+        let tip = thrust.tip(u);
+        pointed_grip((from, turn), tip, follow_point(Fit { scale: SEEN, by: (0., 0.), tan: (1., 1.) }, tip, left, lean, u))
+    }).unwrap_or((from, turn));
+    let [foot, end] = edge(f, act, u, size.0, size.1).map(|v| wide(to.0 + to.1.go(turn.back(v - from))));
+    (Sight { foot, end }, wide(to.1.0))
 }
+/// A thrust, how far to the right and up its mark lies in radians, and whether the left hand makes it.
+type Aimed = Option<(Thrust, (f32, f32), bool)>;
+
+/// How many steps it is from there to the next moment at which one ends. They end at the same moments however many pictures there are.
+fn ahead(time: f32) -> f32 { let steps = time * STEPS; (steps - 1e-3).ceil().max(steps) - steps }
 
 /// The arm that holds it, and where that has it.
 fn held_by(arms: &Arms) -> Option<(Limb, V, R)> { let haft = arms.haft(); Some((arms.limb(1)?, haft.at, haft.turn)) }
 
 impl Sinews {
     pub fn forget(&mut self) { *self = Sinews::default(); }
+    /// How much of the arm was seen as it was worked out in the last picture.
+    pub fn seen(&self) -> f32 { if self.by == By::Sinews || self.was == By::Sinews { smooth(self.share) } else { 0. } }
     /// How far a hand on the other side of the trunk is carried along by what this arm has met, as the picture has it.
     pub fn shifts(&self, side: f32) -> V {
         let turned = self.holds.as_ref().map_or(0., |h| h.arms.jolted() * self.share);
@@ -137,11 +168,13 @@ impl Sinews {
 
     /// Brings the arm to this picture. `now` is none while it does what these arms cannot do yet, and `wind` how long it takes to strike if it
     /// strikes then. None if the weapon is to be drawn as it is posed.
-    pub fn step(&mut self, p: &Player, f: Figure, weapon: Weapon, made: Option<Make>, now: Option<Now>, strikes: Option<(f32, f32)>, (time, dt): (f32, f32), hurt: f32, felt: Felt) -> Option<Own> {
+    pub fn step(&mut self, p: &Player, f: Figure, weapon: Weapon, made: Option<Make>, now: Option<Now>, strikes: Option<(f32, f32)>, (time, dt): (f32, f32), hurt: f32, felt: Felt, (goes, thrust): (Goes, Aimed)) -> Option<Own> {
+        self.trunk.goes(&goes, dt);
         if self.holds.as_ref().is_none_or(|h| (h.weapon, h.made) != (weapon, made)) {
             now?;
-            *self = Sinews { was: self.was, ..Default::default() };
+            *self = Sinews { was: self.was, trunk: self.trunk, ..Default::default() };
             self.holds = Some(Holds::new(f, weapon, made)?);
+            self.ahead = ahead(time - dt);
         }
         let h = self.holds.as_mut()?;
         h.arms.hurt(1, hurt);
@@ -150,60 +183,85 @@ impl Sinews {
 
         // A blow begins when the last one is over, when it is another one or when it is younger than it was.
         let does = now.map_or(Does::Rests, |n| n.does);
-        let blow = match does { Does::Draws => Some(Do::Attack), Does::Strikes(act) => Some(act), _ => None };
-        let age = now.map_or(0., |n| n.age);
-        if blow != self.blow || age < self.age - 1e-3 { (self.struck, self.left) = (false, false); if blow != self.blow && self.blow.is_none() || age < self.age - 1e-3 { self.age = 0.; } }
-        self.blow = blow;
+        let blow = match does { Does::Draws(act) | Does::Strikes(act) => Some(act), _ => None };
+        // Whoever asks counts the age back from the clock, and is out by a little. Where it struck it is as old as it was then, or that would be missed.
+        let met = p.swing.met;
+        let age = now.map_or(0., |n| if met > 0. && !self.struck && (n.age - met).abs() < DT / 3. { met } else { n.age });
+        let (draws, drew) = (matches!(does, Does::Draws(_)), self.drew);
+        if blow != self.blow || age < self.age - 1e-3 {
+            (self.struck, self.left) = (false, false);
+            // One that was held back goes on from there, and the heavier move begins with the weapon drawn: nothing of either is made up for.
+            if self.blow.is_none() || age < self.age - 1e-3 { self.age = if blow.is_some() && age > dt + 2. * DT { age - dt } else { 0. }; }
+            // To another stroke than the one it is drawn back in it goes across.
+            if blow.is_some() && now.is_some() && (drew && blow != self.blow || !draws && self.age > 0. && self.blow != blow) { self.over = CROSSES; h.arms.crosses(CROSSES); }
+        }
+        // Who lets go on the way is there well before the blow lands.
+        if let (Does::Strikes(_), Some(n)) = (does, now) && self.over > 0. {
+            let left = (n.wind * (1. - (1. - DRAWN) * 0.4) - age).max(0.02);
+            if self.over > left { self.over = left; h.arms.crosses(left); }
+        }
+        (self.blow, self.drew) = (blow, draws);
         if matches!(does, Does::Strikes(_)) { self.drawn = None; }
         if !matches!(does, Does::Rests | Does::Strikes(_)) { self.home = None; }
 
         // Its plan is made while there is time, and in haste if there was none.
-        let (wind, recover) = p.plain_times();
+        let wind = p.plain_times().0;
         let asked = blow.zip(now).map(|(act, n)| Key { act, wind: n.wind, recover: n.recover });
-        if let Some(key) = asked {
-            if h.plan(key).is_none() {
-                if age > key.wind * PLANNED_BY || self.left { self.left = true; } else { h.works(key, IN_HASTE); }
-            }
+        self.bits += dt.min(AT_ONCE);
+        let mut bits = |rate: f32| { let n = (self.bits * rate + 1e-3) as usize; self.bits -= n as f32 / rate; n };
+        if let Some(key) = asked.filter(|key| h.plan(*key).is_none()) {
+            if !draws && age > key.wind * PLANNED_BY || self.left { self.left = true; } else { h.works(key, bits(IN_HASTE)); }
         } else if now.is_some() {
-            let _ = [Do::Attack, Do::Stir].into_iter().any(|act| h.works(Key { act, wind, recover }, AT_EASE));
+            // What is held back longer gets its full weight, from whichever side, and is wanted first.
+            let (full, heavy) = (p.charged_times(), p.special_times());
+            let all = [(Do::Attack, p.times_in(1)), (Do::Stir, p.times_in(2)), (Do::Attack, p.times_in(3)), (Do::Charge, full), (Do::Reap, full), (Do::Open, heavy)];
+            let n = bits(AT_EASE);
+            let _ = all.into_iter().skip(if draws { 3 } else { 0 }).map(|(act, (wind, recover))| Key { act, wind, recover }).any(|key| asked != Some(key) && h.works(key, n));
         }
 
         // Steps of its own, whatever the pictures do. The rules hold a blow for a moment where it struck. Until it got there and since it was let
         // go it runs as the clock does.
         let swing = p.swing;
         let goes = dt.max(if blow.is_some() { age - self.age } else { 0. });
+        // What a blow has to make up for is whole steps, so that they still end at the same moments.
+        let goes = dt + ((goes - dt) * STEPS).round() / STEPS;
         let began = self.age;
         let runs = |back: f32| {
-            let at = age - back;
+            // In its first tick a blow stands at its beginning, and the step after this picture does too.
+            let at = if age > 0. { age - back } else { 0. };
             if swing.met <= 0. || age < swing.met { return at; }
-            let at = at.max((began + goes - back).min(swing.met));
+            // Up to there it goes on in the steps that it came in, or it would arrive at another speed where there are few pictures.
+            let at = if began < swing.met && back > age - swing.met { (began + goes - back).min(swing.met) } else { at.max(swing.met) };
             if swing.hold > 0. { at.min(swing.met) } else { at }
         };
         self.age = age;
         // It goes as far as the step after this picture, which is drawn between that and the one before. Else it would go by jerks in every
         // picture rate that its own is no multiple of.
         let need = goes * STEPS - self.ahead;
-        let n = need.ceil().max(0.);
-        self.ahead = n - need;
+        let n = (need - 1e-3).ceil().max(0.);
+        self.ahead = (n - need).max(0.);
         if n as usize > MOST {
             h.arms = Arms::new(&h.held.tool, &h.held.rest, [1.; 2]);
-            (self.ahead, self.last, self.home) = (0., None, None);
+            (self.ahead, self.last, self.home) = (ahead(time), None, None);
         }
         let n = (n as usize).min(MOST);
+        let rides = self.trunk.feels(n, self.ahead);
         let (size, held) = (h.size, h.held);
         let plan = asked.and_then(|key| h.plan(key)).copied().filter(|_| !self.left);
         for i in (0..n).rev() {
             let back = (i as f32 - self.ahead) / STEPS;
             if i == 0 { self.last = held_by(&h.arms); }
+            self.over = (self.over - 1. / STEPS).max(0.);
+            h.arms.rides(rides * if let (Does::Strikes(act), Some(n)) = (does, now) { 1. - live_share(act, stroke_phase(runs(back).max(0.), n.wind, n.recover)) } else { 1. });
             let (then, at) = (time - back, runs(back).max(0.));
             let home = |home: &mut Option<(f32, f32)>| home.map_or_else(|| held.stands(), |(from, to)| held.returns((then - from) / (to - from).max(0.05)));
             let ask = match (does, now) {
                 (Does::Wards, _) => held.wards(p.parry_raise_at(at)),
                 (Does::Caught(up), _) => held.wards(up),
-                (Does::Draws, Some(n)) => plan.map_or_else(|| held.stands(), |plan| {
-                    let u = (at / n.wind).min(DRAWN) * BLOW_LANDS;
+                (Does::Draws(act), Some(_)) => plan.map_or_else(|| held.stands(), |plan| {
+                    let u = (at / wind).min(DRAWN) * BLOW_LANDS;
                     self.drawn = asked.map(|key| (key, u, 1.));
-                    held.strikes(&plan, u, 0., |u| line(f, Do::Attack, u, size))
+                    held.strikes(&plan, u, 0., |u| line(f, act, u, size))
                 }),
                 (Does::Strikes(act), Some(n)) => {
                     let Some(plan) = plan else { h.arms.step(&held.tool, &held.stands()); continue; };
@@ -213,7 +271,7 @@ impl Sinews {
                         // It lies on the line of the rules as far as where it struck, and from there on it is on its own. They look for all that a
                         // blow meets in one step, so nothing else is still to come.
                         let u = stroke_phase(swing.met, n.wind, n.recover);
-                        h.arms.step(&held.tool, &held.strikes(&plan, u, live_share(act, u), |u| line(f, act, u, size)));
+                        h.arms.step(&held.tool, &held.strikes(&plan, u, live_share(act, u), |u| aimed(f, act, u, size, thrust)));
                         // What is hardest has the most to say of it.
                         let hard = felt.struck.iter().max_by(|a, b| a.on.ring().hard.total_cmp(&b.on.ring().hard));
                         let met = hard.map_or(Met { along: 0.75, on: Stuff::Stone, by: Stuff::Iron, ends: swing.bounces(), gives: false },
@@ -229,7 +287,8 @@ impl Sinews {
                         home(&mut self.home)
                     } else {
                         self.home = None;
-                        held.strikes(&plan, u, if self.struck { 0. } else { live_share(act, u) }, |u| line(f, act, u, size))
+                        let live = if self.struck { 0. } else if self.over > 0. { live_share(act, u).min(0.99) } else { live_share(act, u) };
+                        held.strikes(&plan, u, live, |u| aimed(f, act, u, size, thrust))
                     }
                 }
                 _ => {
@@ -313,12 +372,27 @@ mod tests {
     use super::*;
     use crate::{camera::Camera, grains::Grains, hands::Hands};
     use gem_matter::moves::Grip;
-    use gem_core::{Act, Input, World, tuning::DT, wield::Hand};
+    use gem_core::{Act, Input, World, wield::Hand};
 
     /// A sword alone in one hand, looked at so often in every tick while `input` says what is done in it. Each look has the grip.
-    fn plays(simulated: bool, looks: usize, hand: Hand, tan: (f32, f32), ticks: usize, input: impl Fn(usize) -> Input, mut look: impl FnMut(usize, &World, &Camera, &Hands, &Grains, Grip)) {
+    fn plays(simulated: bool, looks: usize, hand: Hand, tan: (f32, f32), ticks: usize, input: impl Fn(usize) -> Input, look: impl FnMut(usize, &World, &Camera, &Hands, &Grains, Grip)) {
+        before(None, simulated, looks, hand, tan, ticks, input, look);
+    }
+    /// Which way whoever faces that guard looks.
+    const AHEAD: f32 = -std::f32::consts::FRAC_PI_2;
+    /// The same, before somebody in plate who stands so far off. The eyes go where the input aims.
+    fn before(guarded: Option<f32>, simulated: bool, looks: usize, hand: Hand, tan: (f32, f32), ticks: usize, input: impl Fn(usize) -> Input, mut look: impl FnMut(usize, &World, &Camera, &Hands, &Grains, Grip)) {
         let mut w = World::lab(5);
         w.mobs.clear();
+        if let Some(off) = guarded {
+            for t in &mut w.floor.things { t.gone = true; }
+            let p = &mut w.player;
+            (p.x, p.y, p.px, p.py, p.stood, p.face) = (9.5, 8.6, 9.5, 8.6, (9.5, 8.6), AHEAD);
+            w.lab_guard(9.5, 8.6 - off, true);
+            let m = w.mobs.last_mut().unwrap();
+            m.set(gem_core::Mode::Stagger);
+            m.timer = 9.;
+        }
         (w.player.weapons, w.player.weapon, w.player.lamp_up) = (vec![Weapon::Sword], Weapon::Sword, false);
         if hand == Hand::Left { assert!(w.equip_in(hand, Weapon::Sword).is_empty()); }
         let (mut hands, mut out, mut camera) = (Hands { simulated, ..Hands::default() }, Grains::default(), Camera::default());
@@ -327,9 +401,9 @@ mod tests {
             for i in 0..looks {
                 let dt = DT / looks as f32;
                 out.begin(dt, gem_core::inspect::Lens::Off);
-                camera.follow(&w, 0., gem_core::View::default(), 0., dt, false);
+                camera.follow(&w, 0., gem_core::View { yaw: input(k.max(60) - 60).aim.unwrap_or(if guarded.is_some() { AHEAD } else { 0. }), ..Default::default() }, 0., dt, guarded.is_some());
                 camera.tan = tan;
-                hands.hold(&w, if i == 0 { &w.events } else { &[] }, &camera, &mut out, (640., 360.), w.time + dt * i as f32, dt, false, false, None);
+                hands.hold(&w, if i == 0 { &w.events } else { &[] }, &camera, &mut out, (640., 360.), w.time + dt * i as f32, dt, guarded.is_some(), false, None);
                 if k >= 60 { look(k - 60, &w, &camera, &hands, &out, hands.last_held[hand.index()].expect("the sword is seen").grip()); }
             }
         }
@@ -369,6 +443,79 @@ mod tests {
         } } }
     }
 
+    /// A blow with full weight and the thrust from the guard are the same arm's as a plain cut, and their edge is where the rules have it.
+    #[test]
+    fn the_heavier_blows_of_a_sword_lie_where_the_rules_have_their_edge() {
+        let (full, thrust) = (Input { attack: true, combat: true, ..Input::default() }, Input { combat: true, ..Input::default() });
+        for (what, held, does, acts) in [("full weight", 50, full, [Do::Charge, Do::Reap]), ("a thrust", 30, thrust, [Do::Open, Do::Open])] {
+            let mut met = 0;
+            plays(true, 1, Hand::Right, (1., 9. / 16.), 150, |k| if (20..20 + held).contains(&k) { does } else { Input::default() }, |k, w, camera, hands, _, grip| {
+                if w.player.act != Act::Attack { return; }
+                let (act, age, (wind, recover)) = (w.player.blow_motion(Weapon::Sword), w.player.swing_view_age(0.), w.player.swing_times());
+                let u = stroke_phase(age, wind, recover);
+                if !acts.contains(&act) || live_share(act, u) < 1. || hands.sinews.over > 0. { return; }
+                assert!(hands.sinews.by == By::Sinews && hands.sinews.share >= 1., "{what} at {k}: the pose is seen at {u:.2}");
+                let end = grip.at + grip.turn.2 * (hands.sinews.holds.as_ref().unwrap().held.tool.end.2 / UNIT);
+                let [eye, right, up, ahead] = [camera.eye, camera.right, camera.up, camera.fwd].map(|v| V(v[0], v[1], v[2]));
+                let d = end - eye;
+                let to = aimed(Figure::ArmSword, act, u, (1., 1.), w.player.thrust_shape().map(|t| (t, w.player.swing.lean, false))).0.end;
+                let gap = (d.dot(right) / d.dot(ahead) - to.1 / to.0).hypot(d.dot(up) / d.dot(ahead) - to.2 / to.0);
+                assert!(gap < 0.03, "{what}: the end is {gap:.3} off in {act:?} at {u:.2}");
+                met += 1;
+            });
+            assert!(met > 3, "{what}: only {met} moments were looked at");
+        }
+    }
+
+    /// Somebody walks and turns, strikes plate and is thrown back: where the blade is then does not hang on how many pictures there are.
+    #[test]
+    fn the_arm_goes_the_same_way_however_many_pictures_there_are() {
+        let input = |k: usize| Input { attack: k == 30 || k == 32 + 60, my: if k > 110 { 1. } else { 0. }, aim: Some(AHEAD + if k > 110 { (k - 110) as f32 * 0.02 } else { 0. }), ..Input::default() };
+        let ends = |looks: usize| {
+            let (mut at, mut look) = (vec![], 0);
+            before(Some(1.3), true, looks, Hand::Right, (1., 9. / 16.), 170, input, |_, _, _, _, _, grip| {
+                if look % looks == 0 { at.push(grip.at + grip.turn.2 * 1.1); }
+                look += 1;
+            });
+            at
+        };
+        let much = ends(8);
+        // Thrown back it still is before whoever holds it.
+        for (k, end) in much.iter().enumerate() { assert!((0.5..2.4).contains(&end.2), "the end of the blade is {:.2} over the floor in tick {k}", end.2); }
+        for looks in [1, 2, 3] {
+            let (k, off) = ends(looks).iter().zip(&much).map(|(a, b)| (*a - *b).len() * UNIT).enumerate().fold((0, 0.), |m, x| if x.1 > m.1 { x } else { m });
+            if off > 0.005 { println!("{looks}: {:?}", ends(looks).iter().zip(&much).enumerate().map(|(k, (a, b))| (k, ((*a - *b).len() * UNIT * 1000.) as i32)).filter(|o| o.1 > 1).collect::<Vec<_>>()); }
+            println!("{} pictures a second: at most {:.1} mm off, in tick {k}", 60 * looks, off * 1000.);
+            assert!(off < 0.005, "with {} pictures a second the end of the blade is {off} m from where it is with 480, in tick {k}", 60 * looks);
+        }
+    }
+
+    /// Wherever on the edge plate stops it, and from whichever side it came, a blade goes back the way it came and not on round whoever holds it.
+    #[test]
+    fn a_blade_that_plate_stops_goes_back_the_way_it_came() {
+        for off in [1.1, 1.2, 1.3, 1.4, 1.5] {
+            let input = |k: usize| Input { attack: k == 30 || k == 45, aim: Some(AHEAD), ..Input::default() };
+            let (mut last, mut met): (Vec<V>, Vec<(V, usize)>) = (vec![], vec![]);
+            before(Some(off), true, 1, Hand::Right, (1., 9. / 16.), 130, input, |_, w, camera, hands, _, grip| {
+                let d = grip.at + grip.turn.2 * 1.1 - V(camera.eye[0], camera.eye[1], camera.eye[2]);
+                let to = |v: [f32; 3]| d.dot(V(v[0], v[1], v[2])) * UNIT;
+                last.push(V(to(camera.fwd), to(camera.right), to(camera.up)));
+                let n = last.len();
+                assert!(w.player.act != Act::Attack || !w.player.swing.bounces() || hands.sinews.struck, "{off}: the arm knows nothing of what it met in tick {n}");
+                if w.player.swing.met > 0. && (met.is_empty() || w.player.arms.beat == 2 && met.len() == 1) { met.push((hands.sinews.met.map_or(V::default(), |m| m.way), n - 1)); }
+            });
+            for (blow, &(way, at)) in met.iter().enumerate() {
+                let on: Vec<f32> = last[at..(at + 24).min(last.len())].iter().map(|p| (*p - last[at]).dot(way)).collect();
+                // The first glances off along the plate. The second comes from the other side, which is not where the sword rests.
+                let (within, runs) = [(24, 0.20), (12, 0.02)][blow];
+                let on_by = on.iter().take(within).fold(0., |m: f32, x| m.max(*x));
+                assert!(on_by < runs, "{off}: blow {blow} goes on for {on_by:.2} m after plate stopped it");
+                assert!(on.iter().all(|x| *x > -0.40), "{off}: blow {blow} is flung back: {on:.2?}");
+            }
+            assert!(!met.is_empty(), "nothing was met at {off}");
+        }
+    }
+
     /// Drawn back, let go, warded with and struck with again at any moment, it is one arm that does it all.
     #[test]
     fn a_worked_out_arm_never_leaps_from_one_thing_to_the_next() {
@@ -376,7 +523,8 @@ mod tests {
         let ward = Input { combat: true, ..Input::default() };
         let back = Input { attack: true, combat: true, ..Input::default() };
         type Does = (&'static str, fn(usize, Input, Input) -> Input);
-        let all: [Does; 5] = [
+        let all: [Does; 6] = [
+            ("a blow at plate", |k, _, back| if k < 3 { back } else { Input::default() }),
             ("a tap", |k, _, back| if k < 3 { back } else { Input::default() }),
             ("held back a while", |k, _, back| if k < 20 { back } else { Input::default() }),
             ("held back to its full weight", |k, _, back| if k < 50 { back } else { Input::default() }),
@@ -385,10 +533,12 @@ mod tests {
         for (what, does) in all {
             // How far a place on the blade goes from look to look, in the blow and beside it.
             let goes = |simulated| {
-                let (mut was, mut fast): (Option<V>, Vec<(f32, bool)>) = (None, vec![]);
-                plays(simulated, LOOKS, Hand::Right, (1., 9. / 16.), 150, |k| does(k, ward, back), |_, w, _, _, _, grip| {
+                let (mut was, mut fast, mut met): (Option<V>, Vec<(f32, bool)>, bool) = (None, vec![], false);
+                before((what == "a blow at plate").then_some(1.3), simulated, LOOKS, Hand::Right, (1., 9. / 16.), 150, |k| does(k, ward, back), |_, w, _, _, _, grip| {
                     let now = grip.at + grip.turn.2 * 1.1;
-                    if let Some(was) = was { fast.push(((now - was).len(), w.player.act == Act::Attack)); }
+                    // Posed or not, the rules bring the picture to what a blow meets at once, over as much as a tick.
+                    let meets = !std::mem::replace(&mut met, w.player.swing.met > 0.) && met;
+                    if let Some(was) = was.filter(|_| !meets) { fast.push(((now - was).len(), w.player.act == Act::Attack)); }
                     was = Some(now);
                 });
                 fast
