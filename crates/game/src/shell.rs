@@ -135,7 +135,8 @@ impl App {
             // Where there are no helpers it is built at once, for the first floor needs the same figures.
             self.room |= if self.shown == 0 { !help::coming() }
                 else { !gfx.unseen && gem_matter::FIRST.iter().all(|f| gem_matter::is_made(*f)) && (!g.yard_first() || self.still > STILL && !gfx.owes()) };
-            gfx.plain = !self.room;
+            // Behind the loading page nobody sees it stand still.
+            (gfx.plain, gfx.gently) = (!self.room, self.shown > 0);
             if self.shown == 0 && gfx.plain && g.world.is_none() { gfx.meanwhile(); }
         }
         // What the first picture shows is on its way: better the loading page than half a second of nothing for each figure.
@@ -178,8 +179,8 @@ impl App {
         self.hands.bow = self.game.playing() && self.game.world.as_ref().is_some_and(|w| w.player.weapon == gem_core::Weapon::Bow);
         self.hands.bow_left = self.hands.bow && self.game.world.as_ref().is_some_and(|w| w.player.weapon_hand() == gem_core::wield::Hand::Left);
         (self.hands.bars, self.hands.empties) = self.game.fewer();
-        self.game.ui.raised = self.hands.raised();
         self.hands.in_doorway = self.game.in_doorway();
+        self.game.ui.raised = self.hands.raised();
         self.game.ui.throw_force = self.hands.throw_force();
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(a) = &mut self.auto {
@@ -652,10 +653,10 @@ pub fn run() {
         // Two who try it out together start when both are there.
         if !trial { game.start(Delver::ALL[0], Some(flag("seed").and_then(|s| s.parse().ok()).unwrap_or(7))); }
     }
-    // `--sharp N`, `--quality N`, `--prefer N`, `--rate N`: as if the player had chosen it, for what plays by itself has no settings of its own.
-    for (name, to) in [("sharp", &mut game.settings.sharp), ("quality", &mut game.settings.quality), ("prefer", &mut game.settings.prefer), ("rate", &mut game.settings.rate)] { if let Some(n) = flag(name).and_then(|s| s.parse().ok()) { *to = n; } }
     // `--seed N` in a run that somebody plays: it stands on the page where one is chosen to go down.
     else if let Some(s) = flag("seed") { game.ui.asks_seed(&s); }
+    // `--sharp N`, `--quality N`, `--prefer N`, `--rate N`: as if the player had chosen it, for what plays by itself has no settings of its own.
+    for (name, to) in [("sharp", &mut game.settings.sharp), ("quality", &mut game.settings.quality), ("prefer", &mut game.settings.prefer), ("rate", &mut game.settings.rate)] { if let Some(n) = flag(name).and_then(|s| s.parse().ok()) { *to = n; } }
     #[cfg(not(target_arch = "wasm32"))]
     if auto.as_ref().is_some_and(|a| a.stage.is_some_and(Stage::staged)) { let seed = flag("seed").and_then(|s| s.parse().ok()).unwrap_or(5); game.lab(seed); }
     let full = false;
