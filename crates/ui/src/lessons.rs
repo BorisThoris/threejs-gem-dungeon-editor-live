@@ -419,6 +419,12 @@ mod tests {
         let told = |runs: u32, w: &World| { let (known, mut h) = (Learnt::default(), Hints::default()); (0..300).find_map(|_| h.say(w, &known, runs, true, 1. / 60.).1) };
         assert_eq!(told(0, &w).as_deref(), Some("down"));
         assert_ne!(told(NEW_HERE, &w).as_deref(), Some("down"), "who has been down often knows");
+        // Whoever has wood for the signs hears of the gate first, and of the signs all the same.
+        let mut wood = w.clone();
+        wood.lab_store(gem_matter::Stuff::Wood, 1);
+        let (known, mut h) = (Learnt::default(), Hints::default());
+        let all: Vec<String> = (0..60 * 20).filter_map(|_| h.say(&wood, &known, 0, true, 1. / 60.).1).collect();
+        assert_eq!(all.iter().map(String::as_str).filter(|s| ["down", "road_signs"].contains(s)).collect::<Vec<_>>(), ["down", "road_signs"]);
         let stair = w.floor.things.iter().find(|t| t.kind == ThingKind::Stairs && t.n == 0).unwrap();
         let start = (w.player.x, w.player.y);
         assert!(stair.y < start.1 - 5. && (stair.x - start.0).abs() < 12., "north it is: {start:?}, {:?}", (stair.x, stair.y));

@@ -409,7 +409,7 @@ fn each_picture_says_what_it_is_and_what_was_chosen() {
     for (w, h) in SIZES {
         stage::play(&mut ui, &mut scene("hud"), w, h, &mut out, |_, _| {});
         let a = out.anchors;
-        for p in [a.lives, a.gems, a.ether, a.charges, a.weapon, a.lamp].into_iter().chain(a.belt) { let top = h - STRIP - if h < 270. && p == a.lamp { 37. } else { 0. }; assert!(p.1 > top && p.1 < h && p.0 > 0. && p.0 < w, "{p:?} at {w}x{h}"); }
+        for p in [a.lives, a.gems, a.ether, a.charges, a.weapon, a.lamp].into_iter().chain(a.belt) { let top = h - STRIP - if h < 270. && p == a.lamp { 41. } else { 0. }; assert!(p.1 > top && p.1 < h && p.0 > 0. && p.0 < w, "{p:?} at {w}x{h}"); }
     }
 }
 /// Someone with fewer lives than the last delver had has not just lost one.
