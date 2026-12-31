@@ -215,26 +215,32 @@ fn a_cut_lands_as_soon_as_arms_can_bring_it_there() {
     }
 }
 
-/// A blow is as slow as its weapon is heavy, but it answers: the weapon begins to move at once, and as soon as the hand is free again a ward is up.
+/// A cut is as slow as its weapon is heavy, and a thrust, which only pushes a weapon along itself, is not. Every blow answers: the weapon begins to
+/// move at once, and as soon as the hand is free again a ward is up.
 #[test]
 fn a_heavier_weapon_lands_later_and_every_one_answers_at_once() {
     let mut last = 0;
-    for a in [Sword, Greatsword, Maul] {
+    // A greatsword opens with a thrust, and its first cut is the second blow of a row.
+    for (a, beat, cuts) in [(Sword, 1, true), (Greatsword, 1, false), (Greatsword, 2, true), (Maul, 1, true)] {
         let mut w = bay(a);
-        let (mut moves, mut lands, mut free, mut up) = (None, None, None, None);
-        for k in 1..150 {
+        // The tick a blow begins in is the first. One that opens a row begins in the tick it is asked for.
+        if beat == 1 { tick(&mut w, Input { attack: true, ..Default::default() }); } else { tap(&mut w); tap(&mut w); until(&mut w, beat); }
+        assert!(w.player.act == Act::Attack && w.player.act_t < DT * 1.5, "{a:?}, blow {beat}: {:?} for {} s", w.player.act, w.player.act_t);
+        let (mut lands, mut free, mut up) = (None, None, None);
+        for k in 2..150 {
             // The ward is asked for again and again from the blow on.
-            tick(&mut w, Input { attack: k == 1, combat: k > 6 && k % 2 == 0, ..Default::default() });
+            tick(&mut w, Input { combat: k > 6 && k % 2 == 0, ..Default::default() });
             let p = &w.player;
-            if moves.is_none() && p.act == Act::Attack { moves = Some(k); }
             if lands.is_none() && w.events.iter().any(|e| e.kind == Ev::Swing) { lands = Some(k); }
             if free.is_none() && lands.is_some() && w.time >= p.ready_at { free = Some(k); }
             if p.act == Act::Parry && p.act_t >= gem_core::tuning::guard::OPENS { up = Some(k); break; }
         }
-        let [moves, lands, free, up] = [moves, lands, free, up].map(|k| k.unwrap_or_else(|| panic!("{a:?}: {moves:?} {lands:?} {free:?} {up:?}")));
-        println!("{a:?}: it moves in tick {moves}, lands in {lands}, the hand is free in {free} and a ward is up in {up}, after {:.3} s", up as f32 * DT);
-        assert!(moves == 1 && lands > last, "{a:?} lands in {lands}, after {last}");
-        assert!(up as f32 * DT <= free as f32 * DT + gem_core::tuning::guard::OPENS + 3. * DT, "{a:?}: free in {free}, warded in {up}");
-        last = lands;
+        let [lands, free, up] = [lands, free, up].map(|k| k.unwrap_or_else(|| panic!("{a:?}, blow {beat}: {lands:?} {free:?} {up:?}")));
+        println!("{a:?}, blow {beat}: it lands in {lands}, the hand is free in {free} and a ward is up in {up}, after {:.3} s", up as f32 * DT);
+        assert!(up as f32 * DT <= free as f32 * DT + gem_core::tuning::guard::OPENS + 3. * DT, "{a:?}, blow {beat}: free in {free}, warded in {up}");
+        if cuts {
+            assert!(lands > last, "{a:?} lands in {lands}, after {last}");
+            last = lands;
+        }
     }
 }

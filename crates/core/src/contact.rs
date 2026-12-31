@@ -451,6 +451,17 @@ impl World {
         let spots = &self.sim.spots;
         ASTRAY.iter().map(|up| (lean.0, lean.1 + up)).find(|l| self.swept_spots(spots, self.eye_on(m.z, *l), reach, (FROM, TO)).is_some()).unwrap_or(lean)
     }
+    /// Whoever moves out of the way of a weapon that comes down already, and is still within its reach, is followed for what is left of its way. A
+    /// blow takes as long as its weapon is heavy, and someone thrown back by a kick has straightened up before it is there.
+    fn follows_mover(&mut self, m: &Mob, reach: f32, end: f32) {
+        if !Self::met_by_grain(m) || gem_matter::bulky(m.figure()) { return; }
+        let left = (self.swung((self.player.act_t - crate::tuning::DT).larger(0.)).larger(FROM), end);
+        if self.touches(m, reach, self.player.swing.lean, left).is_some() { return; }
+        let lean = self.leans_to(m);
+        let spots = &self.sim.spots;
+        let found = ASTRAY.iter().map(|up| (lean.0, lean.1 + up)).find(|l| self.swept_spots(spots, self.eye_on(m.z, *l), reach, left).is_some());
+        if let Some(l) = found { self.player.swing.lean = l; }
+    }
     /// Where the blow meets `m`, between two moments of it: the first place it goes over that it is long enough for.
     pub(crate) fn touches(&mut self, m: &Mob, reach: f32, lean: (f32, f32), span: (f32, f32)) -> Option<Touch> {
         let mut spots = std::mem::take(&mut self.sim.spots);
@@ -623,6 +634,7 @@ impl World {
         // Once it lands it goes where it goes.
         if motion == Act::Dive { self.player.swing.lean = (0., 0.); }
         else if now <= FROM + 0.02 || !landing { self.player.swing.lean = meant.map_or((0., 0.), |i| if gem_matter::bulky(mobs[i].figure()) { (0., 0.) } else { self.arm_finds(&mobs[i], reach) }); }
+        if landing && motion != Act::Dive && let Some(i) = meant { self.follows_mover(&mobs[i], reach, span.1); }
         let lean = self.player.swing.lean;
         if there.iter().any(|i| !self.long_enough(&mobs[*i], reach)) {
             let near: Vec<usize> = there.iter().copied().filter(|i| self.long_enough(&mobs[*i], reach)).collect();
