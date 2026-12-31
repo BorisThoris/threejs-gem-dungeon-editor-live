@@ -1,6 +1,6 @@
 //! Close hands on the weapon's grip, with sleeves following the delver's posed bones.
 
-use super::{Vertex, array, vector, bracer::Bracer, firearms, glove::SHAPES, held::Held, marks::Marks, own::{lying, most, say}, spot::{Ring, Spot}};
+use super::{Vertex, array, vector, bracer::Bracer, firearms, flesh::Flesh, glove::SHAPES, held::Held, marks::Marks, own::{lying, most, say}, spot::{Ring, Spot}};
 use gem_core::ether::Body;
 use gem_matter::{Figure, Part, R, Stuff, V, Zone, aim, moves, plan};
 use std::f32::consts::TAU;
@@ -439,23 +439,20 @@ impl Sleeve {
     #[cfg(test)]
     fn tube(&self, out: &mut Vec<Vertex>, scratch: &mut Vec<Vertex>, hold: Hold, side: usize, palm: Part, cuff: Part, parts: &[Part]) -> bool {
         let [upper, lower, _] = self.places(parts);
-        self.draw_arm(out, scratch, hold, side, palm, [upper, lower, cuff.at - cuff.turn.2 * 0.085], &|v| v, V::default(), V::default(), None, (0., 1., (0., 0.)), false)
+        self.draw_arm(Onto::Mesh(out), scratch, hold, side, palm, [upper, lower, cuff.at - cuff.turn.2 * 0.085], &|v| v, V::default(), V::default(), None, (0., 1., (0., 0.)))
     }
 
     /// The shoulder, the elbow and the wrist of a posed arm.
     pub(crate) fn places(&self, parts: &[Part]) -> [V; 3] { self.parts.map(|i| parts[i].at) }
 
     /// The wrist and both sleeves move with the same pose as the blade. Color and size come from the delver.
-    pub(crate) fn draw(&self, out: &mut Vec<Vertex>, scratch: &mut Vec<Vertex>, hold: Hold, side: usize,
+    pub(crate) fn draw(&self, out: &mut Flesh, scratch: &mut Vec<Vertex>, hold: Hold, side: usize,
         palm: Part, cuff: Part, parts: &[Part], go: &impl Fn(V) -> V, eye: V, shift: V, string: Option<V>, (open, width, fingers): (f32, f32, (f32, f32))) -> bool
     {
         let [upper, lower, _] = self.parts.map(|i| parts.get(i));
         let (Some(upper), Some(lower)) = (upper, lower) else { return false; };
         let wrist = cuff.at - cuff.turn.2 * 0.085;
-        let first = out.len();
-        let drawn = self.draw_arm(out, scratch, hold, side, palm, [upper.at, lower.at, wrist], go, eye, shift, string, (open, width, fingers), true);
-        super::worn::soak(&mut out[first..], self.wet);
-        drawn
+        self.draw_arm(Onto::Flesh(out), scratch, hold, side, palm, [upper.at, lower.at, wrist], go, eye, shift, string, (open, width, fingers))
     }
 
     pub(crate) fn in_world(&self, out: &mut Vec<Vertex>, scratch: &mut Vec<Vertex>, HoldAt { hold, grip, side, open }: HoldAt,
@@ -469,43 +466,39 @@ impl Sleeve {
         let turn = if share == 0. { grip.turn } else { grip.turn.blend(near, share) };
         let palm = Part { at: grip.at + turn.go(V(-0.012, (hold.radii().0 + 0.045) * hand, 0.)), turn };
         let first = out.len();
-        let drawn = self.draw_arm(out, scratch, hold, side, palm, [shoulder, elbow, grip.at], &|v| yaw.go(v),
-            origin, V::default(), None, (open, 1., (0., 0.)), false);
+        let drawn = self.draw_arm(Onto::Mesh(out), scratch, hold, side, palm, [shoulder, elbow, grip.at], &|v| yaw.go(v),
+            origin, V::default(), None, (open, 1., (0., 0.)));
         for vertex in &mut out[first..] { vertex.depth = 1.; }
         drawn
     }
 
     /// The one before the eye in the world, where it takes hold of something that lies there. `size`: of the one before the eye.
-    pub(crate) fn reach(&self, out: &mut Vec<Vertex>, scratch: &mut Vec<Vertex>, HoldAt { hold, grip, side, open }: HoldAt,
+    pub(crate) fn reach(&self, out: &mut Flesh, scratch: &mut Vec<Vertex>, HoldAt { hold, grip, side, open }: HoldAt,
         joints: [V; 2], size: f32, eye: V) -> bool
     {
         let there = |p: V| (p - eye) * (1. / size);
         let [shoulder, elbow] = joints.map(there);
         let hand = if side == 0 { -1. } else { 1. };
         let palm = Part { at: there(grip.at) + grip.turn.go(V(-0.012, (hold.radii().0 + 0.045) * hand, 0.)), turn: grip.turn };
-        let first = out.len();
-        let drawn = self.draw_arm(out, scratch, hold, side, palm, [shoulder, elbow, there(grip.at)], &|v| v * size,
-            eye, V::default(), None, (open, 1., (0., 0.)), true);
-        super::worn::soak(&mut out[first..], self.wet);
-        for vertex in &mut out[first..] { vertex.depth = 1.; }
+        let first = out.corners.len();
+        let drawn = self.draw_arm(Onto::Flesh(out), scratch, hold, side, palm, [shoulder, elbow, there(grip.at)], &|v| v * size,
+            eye, V::default(), None, (open, 1., (0., 0.)));
+        for vertex in &mut out.corners[first..] { vertex.depth = 1.; }
         drawn
     }
 
     /// The one before the eye with its hand, its shoulder and its elbow where they were worked out to be, and not where a figure has them.
-    pub(crate) fn before_eye(&self, out: &mut Vec<Vertex>, scratch: &mut Vec<Vertex>, HoldAt { hold, grip, side, open }: HoldAt,
+    pub(crate) fn before_eye(&self, out: &mut Flesh, scratch: &mut Vec<Vertex>, HoldAt { hold, grip, side, open }: HoldAt,
         [shoulder, elbow]: [V; 2], width: f32, go: &impl Fn(V) -> V, eye: V) -> bool
     {
         let hand = if side == 0 { -1. } else { 1. };
         let palm = Part { at: grip.at + grip.turn.go(V(-0.012, (hold.radii().0 + 0.045) * hand, 0.)), turn: grip.turn };
-        let first = out.len();
-        let drawn = self.draw_arm(out, scratch, hold, side, palm, [shoulder, elbow, grip.at], go, eye, V::default(), None, (open, width, (0., 0.)), true);
-        super::worn::soak(&mut out[first..], self.wet);
-        drawn
+        self.draw_arm(Onto::Flesh(out), scratch, hold, side, palm, [shoulder, elbow, grip.at], go, eye, V::default(), None, (open, width, (0., 0.)))
     }
 
-    fn draw_arm(&self, out: &mut Vec<Vertex>, scratch: &mut Vec<Vertex>, hold: Hold, side: usize,
+    fn draw_arm(&self, onto: Onto, scratch: &mut Vec<Vertex>, hold: Hold, side: usize,
         palm: Part, [shoulder, elbow, wrist]: [V; 3], go: &impl Fn(V) -> V, eye: V, shift: V, string: Option<V>,
-        (open, width, fingers): (f32, f32, (f32, f32)), close: bool) -> bool
+        (open, width, fingers): (f32, f32, (f32, f32))) -> bool
     {
         if (elbow - shoulder).len() < 0.06 || (wrist - elbow).len() < 0.06 { return false; }
 
@@ -520,9 +513,9 @@ impl Sleeve {
         let (skin, of) = self.glove.map_or_else(|| (leather(self.colors[2]), self.stuffs[2]), |g| (g.0, g.1));
         let from = origin(root);
         let hand = hold.hand(side, false);
-        let hand_at = out.len();
         // Open the grasp to the section of the hilt without scaling up the wrist or the fingers.
         let refit = |V(x, y, z): V| {
+            if width == 1. { return V(x, y, z); }
             let k = 1. + (width - 1.) * radius / x.hypot(y).max(radius);
             V(x * k, y * k, z)
         };
@@ -555,12 +548,21 @@ impl Sleeve {
             normal: array(vector(base.normal).lerp(vector(other.normal), weight).norm()),
             ..base
         };
+        let mut places = vec![];
+        let (out, mut flesh) = match onto {
+            Onto::Mesh(out) => (out, None),
+            Onto::Flesh(flesh) => { places = std::mem::take(&mut flesh.places); places.clear(); (&mut places, Some(flesh)) }
+        };
+        let hand_at = out.len();
         // Six triangles meet in a vertex of the glove. It is bent for the first of them, and the others take it from there.
         let corners = super::glove::first_corners(side);
-        let mut lays = |of: &dyn Fn(usize) -> Vertex| for i in 0..hand.len() {
-            let first = corners[i] as usize;
-            let v = if first < i { out[hand_at + first] } else { draw(of(i)) };
-            out.push(v);
+        let net = flesh.is_some().then(|| super::arm::net(side));
+        let mut lays = |of: &dyn Fn(usize) -> Vertex| if let Some(net) = net { out.extend(net.hand.iter().map(|&i| draw(of(i as usize)))); } else {
+            for i in 0..hand.len() {
+                let first = corners[i] as usize;
+                let v = if first < i { out[hand_at + first] } else { draw(of(i)) };
+                out.push(v);
+            }
         };
         if hook + pinch > 0. {
             let [hooked, pinched] = hold.others().map(|other| other.hand(side, false));
@@ -580,27 +582,26 @@ impl Sleeve {
         let sleeve_of = |part: usize| { let [r, g, b, gloss] = self.colors[part]; [r, g, b, lying(self.stuffs[part].lies() as u8 as f32, gloss)] };
         // The glove keeps where each vertex is on the open hand, five times as large. That is the same whatever it holds, so what
         // lies on the hand stays where it is when the weapon changes.
-        // The arm grows onto the hand's own vertices, so the hand is marked after it.
-        let which = usize::from(close) * 2 + side;
-        let looks = close.then_some(eye);
-        let places = super::glove::spots(side);
-        let hand_spot = |i: usize| places[i];
+        let spots = super::glove::spots(side);
 
         let wrist_turn = grip.then(slant.turn).then(bent.turn);
         let hem = root + grip.go(slant.turn.go(bent.bend(hem_at).0));
-        if close {
-            let arm = super::arm::draw(out, hand_at, side, [shoulder, elbow], wrist_turn, self.radius, [sleeve_of(0), sleeve_of(1)], (origin(V::default()), fit(R::ID)));
+        if let (Some(flesh), Some(net)) = (flesh.take(), net) {
+            // The arm grows onto the hand's own places.
+            let arm = super::arm::lay(out, side, [shoulder, elbow], wrist_turn, self.radius, [sleeve_of(0), sleeve_of(1)], (origin(V::default()), fit(R::ID)));
             let on = super::arm::spots(side);
-            self.marks.lay(which, out, hand_at, looks, |i| i.checked_sub(hand.len()).map_or_else(|| hand_spot(i), |i| on[i]));
+            self.marks.weave(2 + side, flesh, out, &net.order, self.wet, |i| i.checked_sub(hand.len()).map_or_else(|| spots[i], |i| on[i]));
             if let Some(bracer) = &self.bracer {
                 scratch.clear();
                 bracer.draw(scratch, &arm.rings());
+                super::worn::soak(scratch, self.wet);
                 let put = Put::new(origin(V::default()), fit(R::ID));
-                out.extend(scratch.iter().map(|v| put.on(*v, [1.; 4])));
+                flesh.wears(scratch.iter().map(|v| put.on(*v, [1.; 4])));
             }
+            flesh.places = places;
             return true;
         }
-        self.marks.lay(which, out, hand_at, looks, hand_spot);
+        self.marks.lay(side, out, hand_at, |i| spots[i]);
         // Keep the cuff on the glove axis and round the rest of the sleeve back to the elbow.
         let join = ((hem - elbow).len() * 0.22).min(0.16);
         let cuff_at = hem - wrist_turn.0 * join;
@@ -639,7 +640,7 @@ impl Sleeve {
         out.extend(scratch.iter().map(|v| put.on(*v, [1.; 4])));
         // The seam runs along the side of the hand, a quarter of a turn from its back.
         let round = |j: usize| { let (s, c) = (TAU * j as f32 / SIDES as f32).sin_cos(); (-palm_side * c).atan2(-palm_side * s) / TAU };
-        self.marks.lay(usize::MAX - side, out, tube_at, looks, |v| {
+        self.marks.lay(usize::MAX - side, out, tube_at, |v| {
             let (row, j) = (v / (6 * SIDES), v / 6 % SIDES);
             let (up, on) = [(0, 0), (0, 1), (1, 1), (0, 0), (1, 1), (1, 0)][v % 6];
             if row + 1 >= ROWS { return Spot { along: if v / 3 < (ROWS - 1) * 2 * SIDES + SIDES { 3. } else { 1. }, round: 0. }; }
@@ -659,6 +660,9 @@ impl Sleeve {
         true
     }
 }
+
+/// Where an arm goes: that of another, or the player's own before the eye.
+enum Onto<'a> { Mesh(&'a mut Vec<Vertex>), Flesh(&'a mut Flesh) }
 
 pub(crate) struct HoldAt { pub hold: Hold, pub grip: gem_matter::moves::Grip, pub side: usize, pub open: f32 }
 
@@ -870,7 +874,7 @@ mod tests {
         let _view = moves::near_view(Figure::Vagrant);
         let sleeve = Sleeve::of(&Body::whole(Figure::OwnLimbs), 0).unwrap();
         let [Some((palm, cuff)), _] = hands::limb_anchors(f) else { panic!("the crossbow has a support hand"); };
-        let (mut posed, mut parts, mut scratch, mut mesh) = (vec![], vec![], vec![], vec![]);
+        let (mut posed, mut parts, mut scratch, mut mesh) = (vec![], vec![], vec![], Flesh::default());
         for (t, expected) in [(0.34, Hold::CrossbowHook), (0.82, Hold::CrossbowPinch), (1., Hold::CrossbowBrace)] {
             pose(f, Act::Open, t, &mut posed);
             let palm = posed[palm];
@@ -884,7 +888,7 @@ mod tests {
             // The wrist flexes behind the palm. The front of the mesh still carries the contact pose exactly.
             let expected = expected.hand(0, false);
             let mut fingers = 0;
-            for (drawn, local) in mesh.iter().zip(expected) {
+            for (drawn, local) in mesh.faces().iter().zip(expected) {
                 let local = vector(local.at);
                 if local.0 < -0.057 { continue; }
                 fingers += 1;
@@ -1003,7 +1007,7 @@ mod tests {
     fn the_glove_and_sleeve_meet_along_the_same_wrist() {
         let _view = moves::near_view(Figure::Vagrant);
         let body = Body::whole(Figure::OwnLimbs);
-        let (mut posed, mut parts, mut scratch, mut mesh) = (vec![], vec![], vec![], vec![]);
+        let (mut posed, mut parts, mut scratch, mut mesh, mut flesh) = (vec![], vec![], vec![], vec![], Flesh::default());
         for (f, hold) in [Figure::ArmMaul, Figure::ArmGreatsword, Figure::ArmAxe, Figure::ArmKnife,
             Figure::ArmSword, Figure::ArmSpear, Figure::ArmBill, Figure::ArmPick, Figure::ArmStaff, Figure::ArmFlail,
             Figure::ArmShield, Figure::ArmLantern, Figure::ArmBow, Figure::ArmCrossbow].map(|f| (f, hold(f).unwrap()))
@@ -1031,10 +1035,11 @@ mod tests {
                     let near = V(0.040, radius, 0.02);
                     assert!(near.0 > wrist.heel.0 && slant.share(V(near.0, -near.1 * sign, near.2)) == 0., "{f:?} {act:?} side {side} bends the fingers");
 
+                    flesh.clear();
                     mesh.clear();
-                    assert!(sleeve.draw(&mut mesh, &mut scratch, hold, side, palm, posed[cuff], &parts,
+                    assert!(sleeve.draw(&mut flesh, &mut scratch, hold, side, palm, posed[cuff], &parts,
                         &|v| v, V::default(), V::default(), None, (0., 1., (0., 0.))));
-                    assert!(mesh.iter().all(|v| vector(v.at).len().is_finite()));
+                    assert!(flesh.faces().iter().all(|v| vector(v.at).len().is_finite()));
                     // The drawn arm grows out of the glove, and `arm` asks that of it. A companion has the sleeve.
                     assert!(sleeve.tube(&mut mesh, &mut scratch, hold, side, palm, posed[cuff], &parts));
                     let cap = scratch[scratch.len() - 3 * SIDES];
@@ -1063,9 +1068,10 @@ mod tests {
                         let (palm, cuff) = anchor.unwrap();
                         moves::arm_in_view(side, posed[palm], hold.for_side(side).wrist(side, away(f, side, posed[palm])), posed[cuff], &mut parts);
                         let width = if f == Figure::ArmMaul { 1.28 } else { 1.34 };
-                        let mut mesh = vec![];
+                        let mut mesh = Flesh::default();
                         assert!(Sleeve::of(&body, side).unwrap().draw(&mut mesh, &mut scratch, hold,
                             side, posed[palm], posed[cuff], &parts, &|v| v, V::default(), V::default(), None, (0., width, (0., 0.))));
+                        let mesh = mesh.faces();
                         let grip = grip + axes.2 * sockets[side];
                         let palm = posed[palm];
                         let sign = if side == 0 { -1. } else { 1. };

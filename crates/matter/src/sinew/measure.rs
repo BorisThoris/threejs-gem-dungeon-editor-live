@@ -112,8 +112,8 @@ pub const LOOSE: f32 = 0.06;
 /// How far a heavy weapon that met nothing runs on past the line of the rules: for so many seconds as fast as it went of late, and so many
 /// metres down. That is so for one whose weight pulls at the hand with `HEFT`, in kilogram metres, and a lighter one does as much less. What
 /// was half a tenth of a second ago counts little (`FORGETS`). Estimated.
-pub const RUNS_ON: f32 = 0.030;
-pub const SAGS: f32 = 0.14;
+pub const RUNS_ON: f32 = 0.019;
+pub const SAGS: f32 = 0.215;
 pub const HEFT: f32 = 1.4;
 pub const FORGETS: f32 = 0.060;
 /// How much of that the hand does, how far the trunk turns after it in radians if it went `FLUNG` metres a second, and what share of its way
@@ -127,10 +127,15 @@ pub const GATHERS: f32 = 0.5;
 pub const SINKING: f32 = 0.12;
 pub const HOME_BY: f32 = 0.95;
 pub const EASES: f32 = 0.23;
+/// A long haft with a heavy head has no time to stop down there and be thrown up again, and goes home in one sweep that uses all of the time.
+/// How far down that is drawn, in what the head would sink by itself, and in what share of it the head comes to rest. Chosen from some
+/// hundred pairs as those with which the arms of a man keep up best with three kilograms.
+pub const DRAWN_DOWN: f32 = 1.45;
+pub const COMES_IN: f32 = 0.28;
 /// If the way home is cut short, what is asked for next is come over to in so many seconds. Estimated.
 pub const TURNS_TO: f32 = 0.25;
 /// How far from the straight way home a haft goes over the two postures it is brought up by, at the most. Estimated.
-pub const OVER: f32 = 0.8;
+pub const OVER: f32 = 0.74;
 /// For so long a maul sticks in what stops it. The rules have their own figure for every blow (`Swing::hold`). Estimated.
 pub const STOPS: f32 = 0.033;
 /// How far a hand hangs that has no strength left, in metres, and what the least of an arm's tension is. Estimated.
@@ -149,6 +154,8 @@ pub const SLIPPED: (f32, f32) = (0.05, 0.20);
 /// a second. Both only keep a leaping target from tearing at the arm. Estimated.
 pub const JOLT: f32 = 60.;
 pub const WHIPS: f32 = 60.;
+/// How often what a stopped joint had is shared out, where more than one is at its end. Reckoned.
+pub const SHARED_OUT: usize = 4;
 /// The least share of its strength that a hurt arm still pulls with. Estimated.
 pub const LEAST: f32 = 0.2;
 /// How free the arm still is of the rules' line when it is half live: the larger, the later it is taken hold of. Estimated.

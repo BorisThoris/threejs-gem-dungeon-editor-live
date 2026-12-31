@@ -184,6 +184,10 @@ impl Arms {
         // The joints go as the line did, and are brought to what an arm can do.
         let whips = chain.runs(mirror(a.left, at), &a.speed).len();
         if whips > fast { for v in &mut a.speed { *v *= fast / whips; } }
+        // The line comes to where a blow lands in one leap, and no forearm rolls over as fast as that. Else the end of the blade goes on round
+        // what has stopped it.
+        let over = a.speed.iter().zip(FASTEST).fold(1f32, |most, (v, able)| most.larger(v.abs() / able));
+        for v in &mut a.speed { *v *= 1. / over; }
         let push = mass * fast * (1. - t.keeps + t.springs);
         let flat = way.dot(self.haft.turn.1);
         self.shiver.struck(if flat < 0. { -push } else { push }, t.drags, tool.mass, m.by, tool.end.2);
@@ -274,7 +278,7 @@ impl Arms {
         if self.home.is_some() && home.is_none() && self.share < HOME_BY { self.turns = TURNS_TO; }
         self.share = home.unwrap_or(1.);
         if home.is_none() { if self.home.take().is_some() || ask.home.is_some() || blow.is_none() { self.met = false; } }
-        else if self.home.is_none() || ends { self.home = Some(self.leaves(tool, &ask.stance, home.unwrap_or(0.))); let a = &mut self.arms[lead]; a.want = a.bent; }
+        else if self.home.is_none() || ends { self.home = Some(self.leaves(tool, &ask.stance, home.unwrap_or(0.)).evened(tool, &self.rests(tool, &ask.stance.haft, &ask.stance))); let a = &mut self.arms[lead]; a.want = a.bent; }
         let (way, live) = blow.map_or((0., 0.), |b| (b.way, if loose || self.turns > 0. && b.live < 1. { 0. } else { b.live }));
 
         // How it would stand in its guard. A hand that has not all its strength hangs lower.
@@ -282,7 +286,9 @@ impl Arms {
         let mut guard = ask.stance.haft;
         guard.at.2 -= SINKS * (1. - has) * (1. - live);
         // The trunk goes first, and everything hangs on it.
-        let back = home.zip(self.home).map(|(k, h)| { let rest = self.rests(tool, &guard, &ask.stance); h.at(k, &rest) });
+        // Until the arm has it again, what was thrown back does not set out for home.
+        let slack = self.met && loose;
+        let back = home.zip(self.home).map(|(k, h)| { let rest = self.rests(tool, &guard, &ask.stance); h.at(if slack { h.begins } else { k }, &rest) });
         let body = back.map_or_else(|| blow.map_or(ask.stance.trunk, |b| lerp(ask.stance.trunk, b.knot.trunk, way)), |p| p.trunk);
         self.body += (body - self.body).larger(-TRUNK_TURNS * dt).smaller(TRUNK_TURNS * dt);
         self.trunk = self.body + self.jolt.0;
@@ -311,6 +317,9 @@ impl Arms {
             arm.held = b.knot.habits[lead];
         }
         if let Some(p) = back { (want, grasp, arm.root) = (p.bent, p.grasp, shoulder(in_guard.trunk, p.fist)); }
+        // It is wanted nowhere then: the arm bears its weight, and brakes it no harder than its slackness lets it.
+        let slack = slack && back.is_some();
+        if slack { want = arm.bent; }
         if turns < 1. { (want, grasp, arm.root) = (arm.want.turned(arm.want.toward(&want).map(|d| d * turns)), self.grasp.blend(grasp, turns), was.lerp(arm.root, turns)); }
         let root = arm.root;
         let root_speed = (root - was) * STEPS;
@@ -320,6 +329,7 @@ impl Arms {
         let turned = arm.trunk(self.trunk);
         want.hold_back(turned);
         let along = arm.want.toward(&want).map(|d| (d * STEPS).larger(-WHIPS).smaller(WHIPS));
+        let along = if slack { arm.speed.map(|v| v * (1. - SLACK)) } else { along };
         arm.want = want;
         self.grasp = grasp;
         let tight = if loose { SLACK } else { 1. };
@@ -348,8 +358,9 @@ impl Arms {
             for i in 0..7 { arm.speed[i] = lerp(arm.speed[i], along[i], share); }
         }
         let held = arm.bent.hold_back(turned);
-        // A joint that is stopped by its end stands still. On the line of the rules it may only lie at its end, and goes as fast as it is led.
-        if share < 1. { for (v, held) in arm.speed.iter_mut().zip(held) { if held { *v = 0.; } } }
+        // A joint that is stopped by its end stands still, and the rest of the arm feels it. On the line of the rules it may only lie at its
+        // end, and goes as fast as it is led.
+        if share < 1. { chain.stops(held, &mut arm.speed); }
 
         self.was = self.haft;
         let ended = self.haft.at + self.haft.turn.go(tool.end);

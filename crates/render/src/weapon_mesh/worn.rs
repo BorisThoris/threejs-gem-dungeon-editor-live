@@ -23,13 +23,13 @@ pub(super) fn glove(gear: &Gear, side: usize) -> Option<([f32; 4], Stuff, bool)>
 
 /// `eighths`: how wet it is, as `gem_core::soaked::on_arms` has it.
 pub(super) fn soak(mesh: &mut [Vertex], eighths: u8) {
-    if eighths == 0 { return; }
+    if eighths > 0 { for v in mesh { v.color = wetted(v.color, eighths); } }
+}
+pub(super) fn wetted([r, g, b, gloss]: [f32; 4], eighths: u8) -> [f32; 4] {
+    if eighths == 0 { return [r, g, b, gloss]; }
     let wet = f32::from(eighths) / 8.;
-    for v in mesh {
-        let [r, g, b, gloss] = v.color;
-        let ([r, g, b], (lies, gloss)) = ([r, g, b].map(|c| c * (1. - DARKER * wet)), told(gloss));
-        v.color = [r, g, b, lying(lies, gloss + (SHINES - gloss).max(0.) * wet)];
-    }
+    let ([r, g, b], (lies, gloss)) = ([r, g, b].map(|c| c * (1. - DARKER * wet)), told(gloss));
+    [r, g, b, lying(lies, gloss + (SHINES - gloss).max(0.) * wet)]
 }
 
 #[cfg(test)]

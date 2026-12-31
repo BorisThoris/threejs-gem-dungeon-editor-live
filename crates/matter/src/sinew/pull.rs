@@ -97,6 +97,15 @@ impl Chain {
         let gives = self.gives(pull);
         for i in 0..7 { speed[i] += gives[i]; }
     }
+    /// Joints that have come to their ends stop there, and hand on what they had to the rest of the arm: it is one chain with one weight.
+    pub fn stops(&self, held: [bool; 7], speed: &mut Row) {
+        for _ in 0..SHARED_OUT { for i in (0..7).filter(|&i| held[i]) {
+            let gives = self.gives(std::array::from_fn(|k| if k == i { 1. } else { 0. }));
+            let push = speed[i] / gives[i].larger(1e-6);
+            for k in 0..7 { speed[k] -= gives[k] * push; }
+        } }
+        for i in 0..7 { if held[i] { speed[i] = 0.; } }
+    }
     /// So many newton seconds come against it there.
     pub fn pushed(&self, p: V, push: V, speed: &mut Row) {
         let (gives, _) = self.driven(p, push);
