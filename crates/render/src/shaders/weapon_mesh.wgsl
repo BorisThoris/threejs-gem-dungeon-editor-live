@@ -61,7 +61,8 @@ fn sinks(base: u32, at: vec3f, own: f32) -> f32 {
     let line = 1.0 / ((1.0 - on) / hand.z + on / tip.z);
     let reaches = (ARM + (hand.w + GIVES - ARM) * on) / sqrt(1.0 + dot(a, a));
     let shown = max(reaches + z - line, g.size.z);
-    let depth = (1.0 - g.size.z / shown) / (1.0 - g.size.z / z);
+    // Never nearer than at rest, or all of it would be equally deep there.
+    let depth = max((1.0 - g.size.z / shown) / (1.0 - g.size.z / z), own);
     return own + (depth - own) * share * smoothstep(0.0, ROOT, on);
 }
 

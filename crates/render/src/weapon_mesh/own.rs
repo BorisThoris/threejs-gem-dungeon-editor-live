@@ -565,6 +565,35 @@ mod tests {
         assert!(own.iter().step_by(37).all(|v| near(v, &all) < 0.02) && all.iter().step_by(37).all(|v| near(v, &own) < 0.02));
     }
 
+    /// However near the eye a blow is drawn, of two places in one line of sight the further one is the deeper one, so that nothing of a weapon
+    /// shows through what is before it.
+    #[test]
+    fn what_lies_behind_something_of_a_weapon_stays_behind_it_in_a_blow() {
+        use super::super::{CLOSE, Line};
+        use crate::camera::NEAR;
+        let cam = crate::camera::Camera::default();
+        let [eye, right, up, ahead] = [cam.eye, cam.right, cam.up, cam.fwd].map(crate::weapon_mesh::vector);
+        let mut at_the_eye = 0;
+        for share in [0.3, 1.] { for tip in [0.6, 1.2, 2.] {
+            let line = Line { hand: (0.4, -0.5, 0.6), tip: (-0.3, -0.2, tip), reach: 1., share };
+            for (a, b) in [(0.4, -0.5), (0.2, -0.4), (0., -0.3), (-0.2, -0.25), (-0.3, -0.2)] {
+                let mut last = 0.;
+                for step in 0..150 {
+                    let z = 0.15 + step as f32 * 0.01;
+                    let p = eye + (ahead + right * a + up * b) * z;
+                    let mut v = Vertex { at: [p.0, p.1, p.2], normal: [0.; 3], local: [0.; 3], color: [0.; 4], depth: CLOSE };
+                    line.sinks(&mut v, &cam);
+                    let deep = v.depth * (1. - NEAR / z);
+                    // Told apart by a card that keeps 24 bits of it.
+                    assert!(deep > last + 1e-6, "{z:.2} off at ({a}, {b}), its end {tip} off, share {share}: {deep} after {last}");
+                    at_the_eye += usize::from(share == 1. && a < 0.4 && v.depth == CLOSE);
+                    last = deep;
+                }
+            }
+        } }
+        assert!(at_the_eye > 50, "only {at_the_eye} of them came as near as at rest");
+    }
+
     /// What the shader does to a corner is what is done to it here, by the same numbers.
     #[test]
     fn the_shader_has_the_measures_of_a_blow_and_of_a_longer_blade() {

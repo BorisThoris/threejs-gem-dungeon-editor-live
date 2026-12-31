@@ -108,7 +108,8 @@ impl Line {
         let line = 1. / ((1. - on) / hand.2 + on / tip.2);
         let reaches = (ARM + (self.reach + GIVES - ARM) * on) / (1. + a * a + b * b).sqrt();
         let shown = (reaches + z - line).max(NEAR);
-        let depth = (1. - NEAR / shown) / (1. - NEAR / z);
+        // Never nearer than it lies at rest: at the eye itself all of it would be equally deep, and what is behind would show through.
+        let depth = ((1. - NEAR / shown) / (1. - NEAR / z)).max(v.depth);
         v.depth += (depth - v.depth) * self.share * smooth(0., ROOT, on);
     }
 }
