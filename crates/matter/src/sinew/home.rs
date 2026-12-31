@@ -33,7 +33,11 @@ impl Pose {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) struct Home { from: Pose, low: Pose, by: [Pose; 2], over: f32, /// In what share of its time it still goes down.
     sinks: f32, /// How much of the time was behind when it began.
-    pub begins: f32 }
+    pub begins: f32, /// How far on its sweep it is when so many eighths of the head's way are behind.
+    even: [f32; EIGHTHS + 1] }
+const EIGHTHS: usize = 8;
+/// In how many bits the head's way is measured for that.
+const LOOKS: usize = 32;
 impl Home {
     /// `from`: how the arms stand, with their weapon at `haft` and its end having gone at `goes`. `like` is how the leading arm holds it. What was
     /// thrown back does not run on.
@@ -58,11 +62,12 @@ impl Home {
             if left { (s.haft, s.trunk) = (Haft { at: mirror(true, s.haft.at), turn: mirrored(true, s.haft.turn) }, -s.trunk); }
             Pose::of(tool, left, &s, None, from.held)
         });
-        Home { from, low, by, over, sinks: if heavy > 0. { SINKING } else { 0. }, begins }
+        Home { from, low, by, over, sinks: if heavy > 0. { SINKING } else { 0. }, begins, even: std::array::from_fn(|i| i as f32 / EIGHTHS as f32) }
     }
     /// How it stands when such a share of its time is behind it, with the guard it goes to as `rest`.
     pub fn at(&self, k: f32, rest: &Pose) -> Pose {
         let k = ((k - self.begins) / (1. - self.begins).larger(0.01)).larger(0.);
+        if self.sweeps() { return self.sweep(self.evens(comes_in(k)), rest); }
         let down = if self.sinks > 0. { (k / self.sinks).smaller(1.) } else { 1. };
         let start = self.from.toward(&self.low, smooth(0., 1., down));
         let up = eased((k - self.sinks) / (HOME_BY - self.sinks));
@@ -71,6 +76,43 @@ impl Home {
         let (a, b, c) = (start.toward(&a, up), a.toward(&b, up), b.toward(rest, up));
         a.toward(&b, up).toward(&b.toward(&c, up), up)
     }
+    /// Whether it is a long haft with a heavy head that comes over to the other side.
+    fn sweeps(&self) -> bool { self.sinks > 0. && self.over > 0. }
+    /// Down and up again and round in one curve, which is drawn to the low posture twice as hard as to those it is brought up by.
+    fn sweep(&self, up: f32, rest: &Pose) -> Pose {
+        let low = self.from.toward(&self.low, DRAWN_DOWN);
+        let [a, b] = [(0, 0.33), (1, 0.67)].map(|(i, k)| self.low.toward(rest, k).toward(&self.by[i], self.over));
+        let mut p = [self.from, low, low, a, b, *rest];
+        for n in (1..p.len()).rev() { for i in 0..n { p[i] = p[i].toward(&p[i + 1], up); } }
+        p[0]
+    }
+    /// The end of what is held goes as far in one moment of its sweep as in the next: the postures lie further from one another for a long
+    /// haft than for the joints.
+    pub fn evened(mut self, tool: &Tool, rest: &Pose) -> Home {
+        if !self.sweeps() { return self; }
+        let end = |p: Pose| { let at = p.bent.put(shoulder(p.trunk, p.fist)); at.fist + at.hand.then(p.grasp).2 * (tool.end.2 - p.slide) };
+        let (mut far, mut was) = ([0.; LOOKS + 1], end(self.from));
+        for i in 1..=LOOKS { let now = end(self.sweep(i as f32 / LOOKS as f32, rest)); far[i] = far[i - 1] + (now - was).len(); was = now; }
+        let mut i = 1;
+        for n in 1..EIGHTHS {
+            let to = far[LOOKS] * n as f32 / EIGHTHS as f32;
+            while i < LOOKS && far[i] < to { i += 1; }
+            self.even[n] = ((i - 1) as f32 + (to - far[i - 1]) / (far[i] - far[i - 1]).larger(1e-6)) / LOOKS as f32;
+        }
+        self
+    }
+    /// How far on its sweep it is with such a share of the head's way behind it.
+    fn evens(&self, up: f32) -> f32 {
+        let k = up.larger(0.).smaller(1.) * EIGHTHS as f32;
+        let i = if k < EIGHTHS as f32 { k as usize } else { EIGHTHS - 1 };
+        lerp(self.even[i], self.even[i + 1], k - i as f32)
+    }
+}
+/// The head already goes when its sweep begins, and only comes gently in.
+fn comes_in(k: f32) -> f32 {
+    let k = k.larger(0.).smaller(1.);
+    let last = (k - 1. + COMES_IN).larger(0.);
+    (k - last * last / (2. * COMES_IN)) / (1. - COMES_IN / 2.)
 }
 /// Slowly off, then evenly, and gently in.
 fn eased(k: f32) -> f32 {

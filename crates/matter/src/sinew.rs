@@ -278,7 +278,7 @@ impl Arms {
         if self.home.is_some() && home.is_none() && self.share < HOME_BY { self.turns = TURNS_TO; }
         self.share = home.unwrap_or(1.);
         if home.is_none() { if self.home.take().is_some() || ask.home.is_some() || blow.is_none() { self.met = false; } }
-        else if self.home.is_none() || ends { self.home = Some(self.leaves(tool, &ask.stance, home.unwrap_or(0.))); let a = &mut self.arms[lead]; a.want = a.bent; }
+        else if self.home.is_none() || ends { self.home = Some(self.leaves(tool, &ask.stance, home.unwrap_or(0.)).evened(tool, &self.rests(tool, &ask.stance.haft, &ask.stance))); let a = &mut self.arms[lead]; a.want = a.bent; }
         let (way, live) = blow.map_or((0., 0.), |b| (b.way, if loose || self.turns > 0. && b.live < 1. { 0. } else { b.live }));
 
         // How it would stand in its guard. A hand that has not all its strength hangs lower.
@@ -358,8 +358,9 @@ impl Arms {
             for i in 0..7 { arm.speed[i] = lerp(arm.speed[i], along[i], share); }
         }
         let held = arm.bent.hold_back(turned);
-        // A joint that is stopped by its end stands still. On the line of the rules it may only lie at its end, and goes as fast as it is led.
-        if share < 1. { for (v, held) in arm.speed.iter_mut().zip(held) { if held { *v = 0.; } } }
+        // A joint that is stopped by its end stands still, and the rest of the arm feels it. On the line of the rules it may only lie at its
+        // end, and goes as fast as it is led.
+        if share < 1. { chain.stops(held, &mut arm.speed); }
 
         self.was = self.haft;
         let ended = self.haft.at + self.haft.turn.go(tool.end);
