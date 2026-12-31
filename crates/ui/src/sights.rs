@@ -4,7 +4,7 @@ use crate::draw::*;
 use crate::hud::recovering;
 use crate::icons::Icon;
 use crate::sheet::Nine;
-use crate::strip::strip;
+use crate::strip::STRIP;
 use crate::ui::Ui;
 use crate::*;
 use std::f32::consts::{PI, TAU};
@@ -35,7 +35,7 @@ impl Ui {
     /// Something has you: the edge of the screen on its side breathes red. Behind you is the foot of it.
     pub(crate) fn hunted(&self, ctx: &Ctx, w: &World, s: &Settings, pen: &mut Pen) {
         let h = &self.hud;
-        let foot = ctx.h - strip(ctx.w);
+        let foot = ctx.h - STRIP;
         if h.chase > 0.02 {
             let beat = if s.flashes { 0.62 + 0.24 * (h.clock * 6.4).sin() } else { 0.6 };
             let a = bearing(ctx, w, h.hunter.0, h.hunter.1);
@@ -67,7 +67,7 @@ impl Ui {
         let Some(t) = w.trap_underfoot() else { return };
         let out = t.state == 2;
         let high = if out { TOOTH } else { (TOOTH * (0.35 + t.t)).min(TOOTH * 0.7).round() };
-        let (mid, foot) = ((ctx.w / 2.).round(), (ctx.h - strip(ctx.w) - OVER_FACE).round());
+        let (mid, foot) = ((ctx.w / 2.).round(), (ctx.h - STRIP - OVER_FACE).round());
         let wide = (TEETH * GAP) / 2.;
         pen.rect(r(mid - wide - 2., foot - 1., wide * 2. + 4., 4.), INK);
         pen.rect(r(mid - wide - 1., foot, wide * 2. + 2., 2.), if out { RED } else { ORANGE });

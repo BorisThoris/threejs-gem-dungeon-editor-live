@@ -30,8 +30,6 @@ pub struct Sheet {
     pub glow: Cut, /// Fades downwards, one texel wide; and rightwards, one texel tall.
     pub fade_v: Cut, pub fade_h: Cut, /// The same, the other way.
     pub fade_v_back: Cut, pub fade_h_back: Cut,
-    /// Filled discs and rings for the touch controls.
-    pub disc: Cut, pub ring: Cut, pub disc_big: Cut, pub ring_big: Cut,
     faces: Vec<Cut>, pub blood: Cut,
 }
 
@@ -308,15 +306,6 @@ k....", true);
     ]
 }
 
-fn round(d: usize, ring: bool) -> Pic {
-    let c = (d as f32 - 1.) / 2.;
-    Pic::from(d, d, |x, y| {
-        let r = ((x as f32 - c).powi(2) + (y as f32 - c).powi(2)).sqrt();
-        let hit = if ring { r <= c + 0.3 && r > c - 1.2 } else { r <= c + 0.3 };
-        if hit { [255; 4] } else { [0; 4] }
-    })
-}
-
 fn build() -> Sheet {
     let mut p = Packer { w: 512, x: 0, y: 0, row: 0, px: vec![] };
     p.add(&Pic::from(3, 3, |_, _| [255; 4]));
@@ -345,13 +334,11 @@ fn build() -> Sheet {
     let fade_h = p.add(&Pic::from(24, 1, |x, _| fall(x as f32 / 24.)));
     let fade_v_back = p.add(&Pic::from(1, 24, |_, y| fall((23 - y) as f32 / 24.)));
     let fade_h_back = p.add(&Pic::from(24, 1, |x, _| fall((23 - x) as f32 / 24.)));
-    let (disc, ring) = (p.add(&round(38, false)), p.add(&round(38, true)));
-    let (disc_big, ring_big) = (p.add(&round(76, false)), p.add(&round(76, true)));
     let faces = (0..5).flat_map(|who| MOODS.map(|m| (who, m))).map(|(who, m)| p.add(&Pic { w: SIDE, h: SIDE, px: portraits::paint(who, m) })).collect();
     let blood = p.add(&Pic { w: SIDE, h: SIDE, px: portraits::blood() });
     let h = (p.px.len() / 4 / p.w).next_power_of_two();
     p.px.resize(p.w * h * 4, 0);
-    Sheet { w: p.w as u32, h: h as u32, px: p.px, body, title, small, big, icons, nines, logo, glow, fade_v, fade_h, fade_v_back, fade_h_back, disc, ring, disc_big, ring_big, faces, blood }
+    Sheet { w: p.w as u32, h: h as u32, px: p.px, body, title, small, big, icons, nines, logo, glow, fade_v, fade_h, fade_v_back, fade_h_back, faces, blood }
 }
 
 #[cfg(test)]

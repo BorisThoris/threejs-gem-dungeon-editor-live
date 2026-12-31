@@ -17,7 +17,7 @@ impl Ui {
     pub(crate) fn which(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
         let Some([here, there]) = self.two.clone() else { return self.close() };
         self.scrim(ctx, pen, 0.62);
-        let bh = self.thumb(ctx, 19.);
+        let bh = 19.;
         let mut room = self.window(ctx, pen, 330., 146. + bh, "Which run?");
         pen.para(room.top(34.), Al::Mid, "You have played on two machines, and each has a run of its own. The one you leave is gone.", TEXT, On::Shade);
         for (name, run) in [("Here", &here), ("Elsewhere", &there)] {

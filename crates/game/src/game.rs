@@ -463,7 +463,7 @@ impl Game {
         }));
         let ctx = Ctx {
             w: hands.ui.0, h: hands.ui.1, time: self.time, dt, press: Press { inventory: !packing && (hands.press.inventory || fallback_pack), ..hands.press }, device: hands.device, world: self.world.as_ref(), paused: self.paused, view: self.shown_view(), records: &self.records,
-            can_resume: !self.saved.is_empty(), version: env!("GEM_VERSION"), key_name: hands.key_name, to_screen: hands.to_ui, can_exit: cfg!(not(target_arch = "wasm32")), panel: panel.as_ref(), tools: self.may_look(), speech,
+            can_resume: !self.saved.is_empty(), version: env!("GEM_VERSION"), key_name: hands.key_name, to_screen: hands.to_ui, can_exit: cfg!(not(target_arch = "wasm32")), panel: panel.as_ref(), speech,
         };
         self.ui.keeps = self.keeps_one();
         let was = self.paused;
@@ -746,7 +746,7 @@ impl Game {
             (Action::World(what), _) => self.worlds_do(what),
             (Action::Exit, _) => self.asks.push(Ask::Exit),
             (Action::SettingsChanged, _) => { crate::keys::fill(&mut self.settings.keys); self.store.put("settings", &settings_text(&self.settings)); self.asks.push(Ask::Settings); }
-            (Action::ClearRecords, _) => self.clear_records(),
+            (Action::ClearRecords { village }, _) => self.clear_records(village),
             // The lab leaves no trace, not even of having been told.
             (Action::Told(line), _) => if !self.lab { self.records.learnt.told.push(line); self.store.put("records", &self.records.to_text()); },
             (Action::Sound(n), _) => self.asks.push(Ask::Sound(n)),
@@ -945,7 +945,7 @@ fn between(a: &Action) -> Option<Between> {
         Action::Work(Work::Heat) => Between::Heat,
         // It is one step's intent like any other, and on the tape as that.
         Action::WearPack | Action::Toss(_) | Action::Bench(_) | Action::Practice => return None,
-        Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Leave | Action::World(_) | Action::Exit | Action::ClearRecords | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) | Action::Which { .. } | Action::Today | Action::Visit(_) | Action::Party(_) | Action::Market(_) => return None,
+        Action::Start { .. } | Action::Resume | Action::Pause(_) | Action::Quit | Action::Leave | Action::World(_) | Action::Exit | Action::ClearRecords { .. } | Action::SettingsChanged | Action::Told(_) | Action::Sound(_) | Action::Which { .. } | Action::Today | Action::Visit(_) | Action::Party(_) | Action::Market(_) => return None,
     })
 }
 
@@ -1020,7 +1020,7 @@ fn found_from(t: &str) -> Option<(u32, usize, f32)> {
 }
 fn settings_text(s: &Settings) -> String {
     let b = |v: bool| v as u8;
-    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} heads={} contrast={} scale={} fullscreen={} touch={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} sharp={} prefer={} rate={} heavy={} quick={} assist={} pad_deadzone={} left_touch={} simple={} kick={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.over_heads), b(s.high_contrast), s.ui_scale, b(s.fullscreen), b(s.touch_controls), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality, s.sharp, s.prefer, s.rate, b(s.toggle_heavy), s.quick, b(s.assist), s.pad_deadzone, b(s.left_touch), b(s.simple), crate::keys::VERSION,
+    format!("set1 volume={} music={} shake={} flashes={} toggle_sprint={} captions={} subtitles={} heads={} contrast={} scale={} fullscreen={} fov={} turn={} invert={} bob={} calm={} marks={} wounds={} quality={} sharp={} prefer={} rate={} heavy={} quick={} assist={} pad_deadzone={} simple={} kick={} keys={}", s.volume, s.music, b(s.shake), b(s.flashes), b(s.toggle_sprint), b(s.captions), b(s.subtitles), b(s.over_heads), b(s.high_contrast), s.ui_scale, b(s.fullscreen), s.fov, s.sensitivity, b(s.invert_y), b(s.bob), b(s.calm), b(s.marks), s.wounds.word().to_lowercase(), s.quality, s.sharp, s.prefer, s.rate, b(s.toggle_heavy), s.quick, b(s.assist), s.pad_deadzone, b(s.simple), crate::keys::VERSION,
         s.keys.map(|k| k.to_string()).join(","))
 }
 #[cfg(any(test, not(target_arch = "wasm32")))]
@@ -1034,7 +1034,7 @@ fn settings_and_moved(t: &str) -> (Settings, Vec<crate::keys::Moved>) {
         match k {
             "volume" => s.volume = n.unwrap_or(s.volume).clamp(0., 1.), "music" => s.music = n.unwrap_or(s.music).clamp(0., 1.),
             "shake" => s.shake = on, "flashes" => s.flashes = on, "toggle_sprint" => s.toggle_sprint = on, "captions" => s.captions = on, "subtitles" => s.subtitles = on, "heads" => s.over_heads = on, "contrast" => s.high_contrast = on,
-            "scale" => s.ui_scale = n.unwrap_or(1.).clamp(1., 2.) as u32, "fullscreen" => s.fullscreen = on, "touch" => s.touch_controls = on,
+            "scale" => s.ui_scale = n.unwrap_or(1.).clamp(1., 2.) as u32, "fullscreen" => s.fullscreen = on,
             "fov" => s.fov = n.unwrap_or(s.fov).clamp(70., 110.), "turn" => s.sensitivity = n.unwrap_or(s.sensitivity).clamp(0.2, 3.), "invert" => s.invert_y = on, "bob" => s.bob = on, "calm" => s.calm = on, "marks" => s.marks = on,
             "wounds" => s.wounds = gem_core::wounds::Bites::ALL.into_iter().find(|b| b.word().eq_ignore_ascii_case(v)).unwrap_or_default(),
             "quality" => s.quality = n.unwrap_or(0.).clamp(0., (gem_ui::QUALITY.len() - 1) as f32) as u32,
@@ -1042,7 +1042,7 @@ fn settings_and_moved(t: &str) -> (Settings, Vec<crate::keys::Moved>) {
             "kick" => kicks = v.parse().unwrap_or(0),
             "prefer" => s.prefer = n.unwrap_or(0.).clamp(0., (gem_ui::PREFER.len() - 1) as f32) as u32, "rate" => s.rate = n.unwrap_or(0.).clamp(0., (gem_ui::RATE.len() - 1) as f32) as u32,
             "heavy" => s.toggle_heavy = on, "assist" => s.assist = on,
-            "left_touch" => s.left_touch = on, "simple" => s.simple = on, "pad_deadzone" => s.pad_deadzone = n.unwrap_or(s.pad_deadzone).clamp(0., 0.50),
+            "simple" => s.simple = on, "pad_deadzone" => s.pad_deadzone = n.unwrap_or(s.pad_deadzone).clamp(0., 0.50),
             "quick" => s.quick = v.parse().ok().filter(|k| matches!(k, 1..=6 | 8..=19)).unwrap_or(5),
             "keys" => for (to, k) in s.keys.iter_mut().zip(v.split(',')) { *to = k.parse().unwrap_or(0); },
             _ => {}
@@ -1059,7 +1059,7 @@ mod tests {
     use super::*;
     #[test]
     fn settings_survive_the_trip() {
-        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, subtitles: false, over_heads: false, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, calm: true, marks: false, wounds: gem_core::wounds::Bites::Full, quality: 2, sharp: 3, prefer: 1, rate: 4, toggle_heavy: true, quick: 15, assist: false, left_touch: true, simple: true, pad_deadzone: 0.08, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
+        let s = Settings { volume: 0.25, shake: false, ui_scale: 2, captions: true, subtitles: false, over_heads: false, fov: 101., sensitivity: 0.4, invert_y: true, bob: false, calm: true, marks: false, wounds: gem_core::wounds::Bites::Full, quality: 2, sharp: 3, prefer: 1, rate: 4, toggle_heavy: true, quick: 15, assist: false, simple: true, pad_deadzone: 0.08, keys: std::array::from_fn(|i| i as u16 + 3), ..Settings::default() };
         assert_eq!(settings_from(&settings_text(&s)), s);
         assert_eq!(settings_from("rubbish volume=NaN scale=900 quality=77 sharp=88 wounds=dire keys=x"), Settings { ui_scale: 2, quality: gem_ui::QUALITY.len() as u32 - 1, sharp: gem_ui::SHARP.len() as u32 - 1, ..Settings::default() });
         assert!(!settings_from("set1 volume=0.8").simple, "nobody loses the buttons they know");
@@ -1076,6 +1076,8 @@ mod tests {
             let s = settings_from(&format!("set1 volume=0.25 captions=1 subtitles={} contrast=1 scale=2", on as u8));
             assert_eq!(s, Settings { volume: 0.25, captions: true, subtitles: on, over_heads: true, high_contrast: true, ui_scale: 2, ..Settings::default() });
         }
+        // What an older game wrote down and this one does not ask spoils nothing round it.
+        assert_eq!(settings_from("set1 volume=0.25 touch=1 fov=101 left_touch=1 simple=1"), Settings { volume: 0.25, fov: 101., simple: true, ..Settings::default() });
         for (subtitles, over_heads) in [(true, true), (true, false), (false, true), (false, false)] {
             let s = Settings { subtitles, over_heads, ..Settings::default() };
             assert_eq!(settings_from(&settings_text(&s)), s);
@@ -1126,7 +1128,7 @@ mod tests {
 
     #[test]
     fn selecting_an_item_waits_for_a_fresh_primary_press_on_every_device() {
-        for device in [Device::Keyboard, Device::Pad, Device::Touch] {
+        for device in [Device::Keyboard, Device::Pad] {
             let mut g = Game::new(&gem_art::Atlas::load(), Store::Nowhere);
             let mut w = World::lab(7);
             w.mobs.clear();
@@ -1333,7 +1335,7 @@ mod tests {
         let w = g.world.as_ref().unwrap();
         assert_eq!(w.player.at(0), None);
         assert_eq!(w.satchel_holds(i)[0].1, 9);
-        g.frame(1. / 60., &Hands { device: Device::Touch, to_ui: &project, ..hands(Input::default(), (0., 0.)) });
+        g.frame(1. / 60., &Hands { to_ui: &project, ..hands(Input::default(), (0., 0.)) });
         for q in [pocket, belt] { click(&mut g, q, true); click(&mut g, q, false); }
         assert_eq!(g.world.as_ref().unwrap().player.at(0), Some(Item::Healing));
         click(&mut g, belt, true);
@@ -1454,7 +1456,7 @@ mod tests {
         for n in 0..900 {
             let i = Input { mx: 0.3, my: -1., sprint: n % 200 > 150, attack: n % 90 == 0, lamp: n % 400 == 399, use_: n % 50 == 0, ..Input::default() };
             let mut h = hands(i, ((n as f32 * 0.05).sin() * 0.04, 0.002));
-            if n > 500 { h.device = Device::Touch; }
+            if n > 500 { h.device = Device::Pad; }
             g.frame([1. / 144., 1. / 60., 1. / 25.][n % 3], &h);
             if n == 0 { assert!(g.pending.attack, "the opening tap is waiting for its tick"); }
             match n {
@@ -1865,8 +1867,17 @@ mod tests {
         back.act(Action::Resume);
         assert!(back.world.as_ref().unwrap().home.road);
         assert_eq!(back.world.as_ref().unwrap().player.craft.store.of(gem_matter::Stuff::Wood), 3);
+        // Forgetting the records alone touches neither the village nor the run that waits.
         let mut title = open();
-        title.act(Action::ClearRecords);
+        title.records.deeds = vec![gem_core::Deed::ALL[0]];
+        (title.records.runs, title.records.counted) = (4, 3);
+        let (above, run) = (title.store.get("above"), title.store.get("run"));
+        title.act(Action::ClearRecords { village: false });
+        assert_eq!((title.store.get("above"), title.store.get("run")), (above, run));
+        assert!(title.home.road && title.records == Records { counted: 3, ..Default::default() }, "the gems that were counted are not counted again");
+        assert!(open().home.road && open().records.runs == 0 && open().records.deeds.is_empty());
+        let mut title = open();
+        title.act(Action::ClearRecords { village: true });
         let mut again = open();
         assert!(!again.home.road);
         again.act(Action::Resume);
@@ -1976,7 +1987,7 @@ mod tests {
         assert!(back.world.as_ref().unwrap().home.hoist.ready());
         assert_eq!(back.world.as_ref().unwrap().player.craft.store.of(Stuff::Iron), 0);
         let mut title = open();
-        title.act(Action::ClearRecords);
+        title.act(Action::ClearRecords { village: true });
         assert!(!open().home.hoist.ready());
     }
 

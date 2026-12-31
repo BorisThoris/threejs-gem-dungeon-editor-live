@@ -28,7 +28,7 @@ impl Ui {
         let Some(w) = ctx.world else { self.leave(acts); return; };
         self.scrim(ctx, pen, 0.64);
         let mut room = self.window(ctx, pen, 430., 226., "Tally stone");
-        let height = self.thumb(ctx, 22.);
+        let height = 22.;
         let close = room.foot(height);
         room.foot(5.);
         if let Some(o) = w.barter_offer() {

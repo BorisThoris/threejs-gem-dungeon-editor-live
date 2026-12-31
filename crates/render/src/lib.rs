@@ -104,7 +104,7 @@ pub struct Renderer {
     faults: std::sync::Arc<frame::Faults>,
     gpu: Gpu, targets: Targets, surface: Option<(Surface<'static>, SurfaceConfiguration)>, /// Stands in for the window when there is none.
     offscreen: Option<Texture>, format: TextureFormat,
-    w: u32, h: u32, scale: u32, ui_scale: u32, hand: f32,
+    w: u32, h: u32, scale: u32, ui_scale: u32,
     /// Grains to be seen and nothing else: see `Scene::shown`.
     pub shown: Vec<gem_core::ether::Grain>,
     /// How many grains the trees in sight may come to; 0 is what is right for this card.
@@ -117,8 +117,7 @@ pub struct Renderer {
     glide: glide::Glide, /// Which of `STEPS` the scene is drawn at, and who chooses while the player does not.
     step: usize, /// Pixels of the window to one of the scene's, all that may be chosen from (`quality::ways`) and what they were made for, and
     /// what was found the last time, until it is known among which it is.
-    dot: u32, ways: Vec<Way>, made_for: (u32, u32, u32), kept: Option<(u32, usize, f32)>, /// Whether the screen is one that is held in the hand.
-    pub held: bool, /// Milliseconds the card took for a picture, where only the shell can ask it.
+    dot: u32, ways: Vec<Way>, made_for: (u32, u32, u32), kept: Option<(u32, usize, f32)>, /// Milliseconds the card took for a picture, where only the shell can ask it.
     pub card: Option<f32>, pace: Pace, /// Seconds the program itself worked on the last frame, where the shell can tell.
     pub work: f32, /// And how long it is since the one before it, uncut; 0 where that is what `frame` is told.
     pub gap: f32, /// Seconds between two pictures of the screen, and between two at the player's limit; 0 where there is none, or nobody knows.
@@ -141,14 +140,8 @@ pub struct Renderer {
     crown: Vec<gem_art::Rect>,
 }
 
-/// Window pixels to one of the game's. `hand` is how many of them make one pixel of a page on a screen held in the hand,
-/// and nought on any other: there small text has to stay readable, so the game's pixels are no smaller than the page's as
-/// long as the interface has the room it needs.
-fn scale_for(w: u32, h: u32, hand: f32) -> u32 {
-    let (w, h) = (w as f32, h as f32);
-    let room = if w > h { (w / 480.).min(h / 270.) } else { (w / 360.).min(h / 480.) };
-    (w / 640.).min(h / 360.).round().max((hand * 1.1).ceil().min(room.floor())).max(1.) as u32
-}
+/// Window pixels to one of the game's.
+fn scale_for(w: u32, h: u32) -> u32 { (w as f32 / 640.).min(h as f32 / 360.).round().max(1.) as u32 }
 
 impl Renderer {
     /// `surface: None` renders to a texture for `read_pixels`.
@@ -195,15 +188,15 @@ impl Renderer {
     pub fn afresh(mut self, w: u32, h: u32) -> Renderer { self.gpu.wipe(); Renderer::over(self.gpu, None, self.format, w.max(1), h.max(1)) }
 
     fn over(gpu: Gpu, surface: Option<(Surface<'static>, SurfaceConfiguration)>, format: TextureFormat, w: u32, h: u32) -> Renderer {
-        let scale = scale_for(w, h, 0.);
+        let scale = scale_for(w, h);
         let targets = gpu.targets(Way { dot: scale, step: 0 }.sizes((w, h), scale), None);
         let ether = ether::Ether::new(&gpu);
         let mut r = Renderer {
             faults: frame::Faults::watch(&gpu.device),
-            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., level: Level::default(), marks: Default::default(), broke: Default::default(), beds: Default::default(), haze: Default::default(), clouds: Default::default(), heavens: Default::default(), crowns: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), wakes: Default::default(), pools: Pools::default(), faces: Default::default(), roofs: Default::default(),
+            gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, level: Level::default(), marks: Default::default(), broke: Default::default(), beds: Default::default(), haze: Default::default(), clouds: Default::default(), heavens: Default::default(), crowns: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), wakes: Default::default(), pools: Pools::default(), faces: Default::default(), roofs: Default::default(),
             ether, hands: Hands::default(), pack_motion: Default::default(), cam: Camera::default(), bow_focus: false, grade: look::under([look::DIM; 3]), time: 0., drift: (0., 0.), title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., stood: 0., stood_ms: 0., lens: Default::default(), glide: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
-            step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, held: false, card: None, pace: Pace::new(0), work: 0., gap: 0., screen: 0., cap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, beyond: None, hole: None, hole_at: 0, region: beyond::ALL, guest: None, breath: 0., air: Default::default(), motes: 1., aired: 0.,
+            step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, card: None, pace: Pace::new(0), work: 0., gap: 0., screen: 0., cap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, beyond: None, hole: None, hole_at: 0, region: beyond::ALL, guest: None, breath: 0., air: Default::default(), motes: 1., aired: 0.,
             plane: Default::default(), crown: vec![],
         };
         r.level.pages.most = if r.gpu.device.limits().max_texture_dimension_2d >= 4096 { pages::TALL } else { pages::MOST };
@@ -270,10 +263,8 @@ impl Renderer {
         let mode = if screen { PresentMode::AutoVsync } else { PresentMode::AutoNoVsync };
         if (c.present_mode, c.desired_maximum_frame_latency) != (mode, line) { (c.present_mode, c.desired_maximum_frame_latency) = (mode, line); s.configure(&self.gpu.device, c); }
     }
-    /// The screen is held in the hand, and one pixel of its page is this many of its own; nought when it stands on a desk.
-    pub fn hand(&mut self, page: f32) { if self.hand != page { self.hand = page; self.measure(); } }
     fn measure(&mut self) {
-        let was = std::mem::replace(&mut self.scale, scale_for(self.w, self.h, self.hand));
+        let was = std::mem::replace(&mut self.scale, scale_for(self.w, self.h));
         self.pace.rest();
         // As coarse as the art stays so, whatever comes to one of its pixels now.
         if self.dot >= was { self.dot = self.dot / was * self.scale; }
@@ -317,7 +308,7 @@ impl Renderer {
         let [sharp, quality] = [("GEM_SHARP", sharp), ("GEM_QUALITY", quality)].map(|(k, v)| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(v));
         let now = (self.scale, sharp, quality);
         if now != self.made_for && !(pouring && self.kept.is_none()) {
-            let ways = quality::ways(self.scale, self.held, sharp, quality);
+            let ways = quality::ways(self.scale, sharp, quality);
             // A window of another size leaves it as sharp as it was. Whoever has left more of it to us than before sees the best first.
             let at = if let Some((s, step, patience)) = self.kept.take() { let at = quality::place(&ways, self.scale, (s, step)); self.pace.recall((at, patience)); at }
                 else if (sharp, quality) == (self.made_for.1, self.made_for.2) { quality::place(&ways, self.scale, quality::mark(&self.ways, self.pace.step(), self.made_for.0)) } else { 0 };
@@ -325,8 +316,7 @@ impl Renderer {
             (self.ways, self.made_for) = (ways, now);
         }
         if pouring || self.ways.len() < 2 { self.pace.rest(); }
-        // A screen in the hand may be a fast one, and its card is small: sixty is enough there unless more is asked for.
-        self.pace.aim(if self.held && prefer == 0 { 2 } else { prefer }, self.screen, self.cap);
+        self.pace.aim(prefer, self.screen, self.cap);
         self.pace.loading(self.loading);
         if let Some(ms) = self.gpu.clock.as_mut().and_then(|c| c.new.take()).or(self.card.take()) { self.pace.told(ms / 1000.); }
         let at = self.pace.frame(gap, self.work);
@@ -530,7 +520,7 @@ impl Renderer {
         self.fx.draw(&mut self.scene.marks, &self.cam);
         if let Some(w) = world { let s = &mut self.scene; billows::draw(w, &s.glows, &self.cam, alpha, &mut s.marks); }
 
-        let now = ether::Now { world, cam: &self.cam, level: &self.level, flame: self.hands.flame, muzzle: self.hands.muzzle, ui, ui_scale: self.fine().1, fine: self.fine().0, calm: settings.calm, weak: settings.touch_controls, struck: &self.pools.sparks, broke: &self.broke.bits, dt, alpha };
+        let now = ether::Now { world, cam: &self.cam, level: &self.level, flame: self.hands.flame, muzzle: self.hands.muzzle, ui, ui_scale: self.fine().1, fine: self.fine().0, calm: settings.calm, struck: &self.pools.sparks, broke: &self.broke.bits, dt, alpha };
         self.ether.frame(&self.gpu, &self.targets, &now, events);
 
         // --- one buffer for every instance
@@ -631,7 +621,7 @@ impl Renderer {
     fn menu(&mut self, dt: f32, ui: &UiFrame, settings: &Settings) -> Result<Frame, String> {
         self.comes_to(false);
         self.pace.rest();
-        let now = ether::Now { world: None, cam: &self.cam, level: &self.level, flame: None, muzzle: None, ui, ui_scale: self.fine().1, fine: self.fine().0, calm: settings.calm, weak: settings.touch_controls, struck: &[], broke: &[], dt, alpha: 1. };
+        let now = ether::Now { world: None, cam: &self.cam, level: &self.level, flame: None, muzzle: None, ui, ui_scale: self.fine().1, fine: self.fine().0, calm: settings.calm, struck: &[], broke: &[], dt, alpha: 1. };
         self.ether.frame(&self.gpu, &self.targets, &now, &[]);
         self.bytes.clear();
         self.lay_out(ui);
@@ -901,21 +891,10 @@ mod tests {
         assert_eq!(ours, theirs);
         assert_eq!(span as usize, size_of::<Globals>());
     }
-    /// Phones by what their pages are wide, high and dense, lying down and standing: a line of 11 is at least 11 of the page's
-    /// pixels, or as large as the smallest layout leaves room for. A desk keeps the scale it had.
+    /// The interface has 360 rows or a little more or less, whatever the window.
     #[test]
-    fn small_text_is_readable_on_a_phone() {
-        use super::scale_for;
-        for (w, h, dense) in [(390., 844., 3.), (430., 932., 3.), (412., 915., 2.625), (360., 800., 3.), (375., 667., 2.), (768., 1024., 2.)] {
-            for (w, h) in [(w, h), (h, w)] {
-                let (pw, ph) = ((w * dense) as u32, (h * dense) as u32);
-                let k = scale_for(pw, ph, dense);
-                let (uw, uh) = (pw as f32 / k as f32, ph as f32 / k as f32);
-                assert!(k as f32 / dense >= 0.99, "{w}x{h} at {dense}: {k}");
-                assert!(if uw > uh { uw >= 480. && uh >= 270. } else { uw >= 360. && uh >= 480. }, "{w}x{h}: laid out for {uw}x{uh}");
-            }
-        }
-        assert_eq!([(1280, 720), (1920, 1080), (2560, 1440), (800, 600)].map(|s| scale_for(s.0, s.1, 0.)), [2, 3, 4, 1]);
+    fn a_window_of_the_usual_sizes_keeps_its_scale() {
+        assert_eq!([(1280, 720), (1920, 1080), (2560, 1440), (800, 600)].map(|s| super::scale_for(s.0, s.1)), [2, 3, 4, 1]);
     }
     /// Every entry point as WebGL2 gets it, in GLSL ES 3.00: `(shader, entry point, text)`. Whatever does not survive that ends the test.
     fn translated() -> Vec<(&'static str, String, String)> {

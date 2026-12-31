@@ -89,7 +89,7 @@ impl Evidence {
             EquipIn(..) => "EquipIn", AssignLoadout(..) => "AssignLoadout", AssignBack(..) => "AssignBack", SheathLoadout => "SheathLoadout", Unarmed => "Unarmed", ReadySupport(..) => "ReadySupport", ChooseFind(..) => "ChooseFind",
             Share(_) => "Share", Locker(_) => "Locker", ToLocker => "ToLocker", Strap(_) => "Strap", LayArm(_) => "LayArm", StowArm(_) => "StowArm", ThrowArm => "ThrowArm",
             FaceCrown => "FaceCrown", ContinueCycle => "ContinueCycle", ClimbOut => "ClimbOut",
-            ClearRecords => "ClearRecords", SettingsChanged => "SettingsChanged", Told(_) => "Told",
+            ClearRecords { .. } => "ClearRecords", SettingsChanged => "SettingsChanged", Told(_) => "Told",
             Sound(_) => "Sound", Which { .. } => "Which", Today => "Today", Visit(_) => "Visit", Party(_) => "Party",
         });
     }
