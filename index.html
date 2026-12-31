@@ -88,6 +88,8 @@
         document.addEventListener("visibilitychange", () => { last = performance.now(); });
         window.etherStage = mark;
         const canvas = document.getElementById("game");
+        // Keys go to the canvas alone. When a press at the window's edge leaves nobody with them, it takes them back.
+        canvas.addEventListener("blur", () => setTimeout(() => { if (document.hasFocus() && document.activeElement === document.body) canvas.focus(); }));
         let restore;
         canvas.addEventListener("webglcontextlost", () => {
           mark("context-lost");
