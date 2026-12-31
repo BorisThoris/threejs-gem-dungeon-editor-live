@@ -190,6 +190,9 @@ impl Cuts {
         all
     }
     /// How many bytes go to the card in a picture in which all of it moves, and how many stay there.
+    /// Which cuttings these are. One that was cut again is another.
+    #[cfg(test)]
+    pub(crate) fn which(&self) -> Vec<u64> { self.all.iter().map(|c| c.fine.id).collect() }
     #[cfg(test)]
     pub(crate) fn weighs(&self) -> (usize, usize) {
         (self.big.len() * 32 + self.all.len() * HEAD * 16, self.all.iter().map(|c| c.fine.corners.len() * size_of::<Vertex>() + c.fine.order.len() * 4).sum())

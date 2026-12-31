@@ -66,8 +66,8 @@ pub(super) fn draw(out: &mut Vec<Vertex>, body: &Body, parts: &[Part], hot: f32)
     static MODEL: OnceLock<(Vec<Vertex>, Vec<Vertex>)> = OnceLock::new();
     let (shaft, cup) = MODEL.get_or_init(build);
     for (mesh, i) in [(shaft, SHAFT), (cup, CUP)] {
-        let part = parts[i];
-        out.extend(mesh.iter().map(|&v| grip::set(v, part.at, part.turn, [1.; 4])));
+        let put = grip::Put::new(parts[i].at, parts[i].turn);
+        out.extend(mesh.iter().map(|&v| put.on(v, [1.; 4])));
     }
     FUEL
 }

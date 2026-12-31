@@ -4,7 +4,7 @@
 use crate::camera::Camera;
 use bytemuck::{Pod, Zeroable};
 use crate::grains::Grains;
-use crate::weapon_mesh::{Strike, grip::HoldAt};
+use crate::weapon_mesh::{Strike, grip::HoldAt, own::Stamped};
 use gem_matter::{Act as Do, Figure, R, V, aim, plan, pose, span};
 use gem_core::ether::Body;
 use gem_core::make::Make;
@@ -45,11 +45,11 @@ pub struct Hands {
     since: f32, draw: f32, bow_loosed: Option<(f32, f32)>, lever: f32, /// 0 out of sight .. 1 raised.
     up: f32, rest: f32, tight: [f32; 2], motion: strap::Motion, lamp: f32, still: f32, cast: f32, /// The lantern's flame, in scene pixels, while it is up.
     pub flame: Option<(f32, f32)>, /// The arms as worn as they are, and what there was to go by when they were last made.
-    arms: Vec<((Figure, bool), Worn, Body)>, revs: u32,
+    arms: Vec<((Figure, bool), Worn, Stamped)>, revs: u32,
     who: Delver,
     leg: Option<(gem_core::seen::Shows, Body)>,
     /// What was taken up, as worn as it is.
-    found: Option<(Worn, Figure, Body)>,
+    found: Option<(Worn, Figure, Stamped)>,
     /// How far up the shield is, and how hard it has just been struck.
     shield: [f32; 2], jolt: [f32; 2], torch: [f32; 2],
     support_pass: Option<support::Passing>, torch_key: [u64; 2], /// The fire on the blade, and where it stands.
@@ -363,18 +363,18 @@ impl Hands {
     pub fn forget(&mut self) { self.held = None; self.since = -99.; self.draw = 0.; self.bow_loosed = None; self.lever = 0.; self.up = 0.; self.tight = [0.; 2]; self.parried = None; self.parry_contact = None; self.fired = None; self.muzzle = None; self.ready_shaft = None; self.pickup = None; self.worked = None; self.crossing = None; self.let_go = 0.; self.motion.forget_lead(); self.sinews.forget(); self.support_pass = None; self.torch_key = support::TORCH_KEYS; self.prepare_placement(None, &[], 0.); }
 
     /// The body of an arm, made again when what it holds or has on has changed.
-    pub(crate) fn arm(&mut self, f: Figure, w: Option<Weapon>, p: &gem_core::Player, bled: u32) -> &Body {
+    pub(crate) fn arm(&mut self, f: Figure, w: Option<Weapon>, p: &gem_core::Player, bled: u32) -> &Stamped {
         self.arm_in(f, w, p, bled, Hand::Left)
     }
-    fn arm_in(&mut self, f: Figure, w: Option<Weapon>, p: &gem_core::Player, bled: u32, side: Hand) -> &Body {
+    fn arm_in(&mut self, f: Figure, w: Option<Weapon>, p: &gem_core::Player, bled: u32, side: Hand) -> &Stamped {
         let g = &p.gear;
         let key = (f, f == Figure::ArmShield && side == Hand::Right);
         let made = w.and_then(|a| p.shown(a));
         let w = w.filter(|a| a.info().balls == 0);
         let loaded = gear::chamber(f, p);
         let now = (w.map_or(0, |w| g.nicked(w)), g.plates.as_ref().map_or(0, |q| q.1.worn) ^ (p.arms.lining as u32) << 24 ^ (loaded as u32) << 28, g.cracked && f == Figure::ArmLantern || w == Some(Weapon::Found), (w.map_or(0, |w| g.look_of(w) | alight(g, w)), g.shield_in(side).filter(|_| f == Figure::ArmShield).map_or(0, |b| b.rev)), bled, p.limbs.look(), made);
-        let k = self.arms.iter().position(|a| a.0 == key).unwrap_or_else(|| { self.arms.push((key, (u32::MAX, 0, false, (0, 0), 0, 0, None), Body::default())); self.arms.len() - 1 });
-        if self.arms[k].1 != now { let mut b = if f == Figure::ArmShield { gem_core::shields::hand_in(g, side, self.revs) } else { gear::hand(f, w, g, self.revs) }; if let Some(m) = made { inlay(&mut b, f, m); } gear::load(&mut b, f, loaded); gem_core::limbs::dress(&mut b, f, &p.limbs); gem_core::seen::clear_grip_limbs(f, &mut b); gear::bloody(&mut b, bled, p.limbs.bleeds()); self.revs = b.rev; self.arms[k] = (key, now, b); }
+        let k = self.arms.iter().position(|a| a.0 == key).unwrap_or_else(|| { self.arms.push((key, (u32::MAX, 0, false, (0, 0), 0, 0, None), Stamped::new(Body::default()))); self.arms.len() - 1 });
+        if self.arms[k].1 != now { let mut b = if f == Figure::ArmShield { gem_core::shields::hand_in(g, side, self.revs) } else { gear::hand(f, w, g, self.revs) }; if let Some(m) = made { inlay(&mut b, f, m); } gear::load(&mut b, f, loaded); gem_core::limbs::dress(&mut b, f, &p.limbs); gem_core::seen::clear_grip_limbs(f, &mut b); gear::bloody(&mut b, bled, p.limbs.bleeds()); self.revs = b.rev; self.arms[k] = (key, now, Stamped::new(b)); }
         &self.arms[k].2
     }
 
@@ -398,11 +398,11 @@ impl Hands {
     }
 
     /// The body of what was taken up, made again when it has changed.
-    fn piece(&mut self, g: &Gear) -> Option<(Figure, &Body)> {
+    fn piece(&mut self, g: &Gear) -> Option<(Figure, &Stamped)> {
         let k = g.piece.as_ref()?;
         let left = k.body.skin.iter().enumerate().filter(|(_, s)| s.held).fold(0u32, |h, (i, _)| h.wrapping_mul(31).wrapping_add(i as u32));
         let now = (g.nicked(Weapon::Found), left, false, (g.look_of(Weapon::Found), (g.blades[Weapon::Found as usize].char * 20.) as u32), alight(g, Weapon::Found), 0, None);
-        if self.found.as_ref().is_none_or(|f| (f.0, f.1) != (now, k.figure)) { let (f, b) = in_hand(g, self.revs)?; self.revs = b.rev; self.found = Some((now, f, b)); }
+        if self.found.as_ref().is_none_or(|f| (f.0, f.1) != (now, k.figure)) { let (f, b) = in_hand(g, self.revs)?; self.revs = b.rev; self.found = Some((now, f, Stamped::new(b))); }
         self.found.as_ref().map(|f| (f.1, &f.2))
     }
 
@@ -1351,6 +1351,60 @@ mod tests {
         let seen = h.arm(Figure::ArmLantern, None, &p, 0).rev;
         p.gear.cracked = true;
         assert!(h.arm(Figure::ArmLantern, None, &p, 0).changed(seen).count() > 0);
+    }
+
+    /// None of its grains is asked while the weapon is the one it was, so whatever is done to it has to be seen by its number.
+    #[test]
+    fn what_is_done_to_a_weapon_is_seen_in_the_next_picture() {
+        use crate::weapon_mesh::{cut::Cuts, draw_near};
+        // What it looks like, and which cutting of it that is. It is held against one whose grains are all looked at.
+        let look = |h: &mut Hands, p: &gem_core::Player, w: Weapon, bled: u32| {
+            let (f, cam) = (w.arm(), Camera::default());
+            let (mut parts, mut none, mut all, mut cuts) = (vec![], vec![], vec![], Cuts::default());
+            pose(f, Do::Idle, 0., &mut parts);
+            let body = h.arm(f, Some(w), p, bled);
+            assert!(draw_near(&mut none, Some(&mut cuts), f, body, &parts, 0., 0.) > 0 && none.is_empty());
+            let plain: &Body = body;
+            draw_near(&mut all, None, f, plain, &parts, 0., 0.);
+            let [seen, all] = [cuts.corners(&cam), all].map(|c| c.iter().map(|v| (v.local, v.color)).collect::<Vec<_>>());
+            assert!(!seen.is_empty() && seen == all, "{w:?} is not seen as it is");
+            (seen, cuts.which())
+        };
+        let mut w = World::lab(7);
+        w.player.weapons = vec![Weapon::Sword, Weapon::Axe];
+        assert!(w.equip(Weapon::Sword).is_empty());
+        let mut h = Hands::default();
+        let clean = look(&mut h, &w.player, Weapon::Sword, 0);
+        let mut last = clean.clone();
+        let mut then = |h: &mut Hands, w: &World, of: Weapon, bled: u32, what: &str| {
+            let now = look(h, &w.player, of, bled);
+            assert!(now.0 != last.0, "{what} is not seen");
+            assert_eq!(look(h, &w.player, of, bled), now, "nothing was done to it since {what}");
+            last = now;
+        };
+        then(&mut h, &w, Weapon::Sword, 6, "blood");
+        w.player.gear.dull[Weapon::Sword as usize] = 0.7;
+        then(&mut h, &w, Weapon::Sword, 0, "a chip");
+        w.lab_edge(gem_matter::Stuff::Oil);
+        then(&mut h, &w, Weapon::Sword, 0, "a wet coat");
+        let runes = (0..256).map(|s| Make::roll(s, 6, Weapon::Sword)).find(|m| {
+            let mut b = Body::whole(Figure::ArmSword);
+            let was: Vec<_> = b.skin.iter().map(|g| g.rgb).collect();
+            inlay(&mut b, Figure::ArmSword, *m);
+            b.skin.iter().zip(was).any(|(g, was)| g.rgb != was)
+        }).expect("some make is inlaid");
+        w.player.loot.put(Weapon::Sword, runes);
+        then(&mut h, &w, Weapon::Sword, 0, "a rune");
+        then(&mut h, &w, Weapon::Axe, 0, "another weapon");
+        then(&mut h, &w, Weapon::Sword, 0, "the first one again");
+        // A game that is taken up again begins to count from nothing, and so does the next one with another sword.
+        let (saved, _) = World::save_unpack(&w.save_pack());
+        let saved = saved.expect("it is read again");
+        let worn = look(&mut h, &w.player, Weapon::Sword, 0).0;
+        for _ in 0..2 {
+            assert!(look(&mut Hands::default(), &saved.player, Weapon::Sword, 0).0 == worn, "a loaded game has the same sword");
+            assert!(look(&mut Hands::default(), &World::lab(7).player, Weapon::Sword, 0).0 == clean.0, "a new game has a new sword");
+        }
     }
 
     #[test]

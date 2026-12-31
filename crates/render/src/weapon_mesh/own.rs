@@ -7,7 +7,9 @@ use gem_matter::looks::{Lies, State, shown};
 use gem_matter::{Act, Figure, Stuff, V, plan, pose};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::ops::Deref;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// In the hand no edge of a face is longer than this, in tiles: about as far as from one grain to the next but one.
 const SPAN: f32 = 0.05;
@@ -218,17 +220,35 @@ fn split(at: [V; 3], share: [[f32; 3]; 3], span: f32, to: &mut Vec<[f32; 3]>) {
     split([mid, at[j], at[k]], [half, share[j], share[k]], span, to);
 }
 
+/// A body that stays as it is for as long as it is here, with a number that no other ever has. Whoever makes the weapon again, in this game
+/// or in the next, gets another number, and by that alone it is told that there may be something else to see.
+pub(crate) struct Stamped { body: Body, stamp: u64 }
+impl Stamped {
+    pub(crate) fn new(body: Body) -> Stamped {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Stamped { body, stamp: NEXT.fetch_add(1, Ordering::Relaxed) }
+    }
+}
+impl Deref for Stamped { type Target = Body; fn deref(&self) -> &Body { &self.body } }
+
+/// A body as it is given to be drawn. One without a number may be another one in every picture, and all its grains are looked at.
+#[derive(Clone, Copy)]
+pub struct Skin<'a> { body: &'a Body, stamp: Option<u64> }
+impl<'a> From<&'a Body> for Skin<'a> { fn from(body: &'a Body) -> Self { Skin { body, stamp: None } } }
+impl<'a> From<&'a Stamped> for Skin<'a> { fn from(of: &'a Stamped) -> Self { Skin { body: &of.body, stamp: Some(of.stamp) } } }
+impl Deref for Skin<'_> { type Target = Body; fn deref(&self) -> &Body { self.body } }
+
 /// A weapon that was drawn, and which of its faces it had then. `gaps`: which of its pieces were gone.
 struct Known { f: Figure, close: bool, cast: Cast, gaps: u64, faces: Vec<u32>, kept: Option<Kept> }
-/// How it was when it last went to the card, and what it was seen by.
-struct Kept { fine: Rc<Fine>, gaps: u64, now: Vec<([f32; 3], f32)>, colors: Vec<[f32; 4]> }
+/// How it was when it last went to the card, and what it was seen by. `stamp`: of the body that was so.
+struct Kept { fine: Rc<Fine>, stamp: Option<u64>, gaps: u64, now: Vec<([f32; 3], f32)>, colors: Vec<[f32; 4]> }
 
 /// Lays its grains over the mesh of a figure, which begins at `from`. `covered`: how many of its parts that stands for. What is
 /// `close` is cut as fine as its grains lie; the rest keeps its faces. With `cuts` that is left to the card.
-pub(super) fn dress(out: &mut Vec<Vertex>, cuts: Option<&mut Cuts>, from: usize, f: Figure, body: &Body, covered: u32, close: bool) {
+pub(super) fn dress(out: &mut Vec<Vertex>, cuts: Option<&mut Cuts>, from: usize, f: Figure, body: Skin, covered: u32, close: bool) {
     thread_local! { static KNOWN: RefCell<(Vec<Known>, Vec<Vertex>, Vec<([f32; 3], f32)>)> = const { RefCell::new((vec![], vec![], vec![])) }; }
     if covered == 0 || out.len() == from { return; }
-    let gaps = if f == Figure::ArmShield { shield::gaps(body) } else { firearms::gaps(f, body) };
+    let gaps = if f == Figure::ArmShield { shield::gaps(&body) } else { firearms::gaps(f, &body) };
     KNOWN.with_borrow_mut(|(all, mesh, now)| {
         let mut known = match all.iter().position(|k| (k.f, k.close) == (f, close)) {
             Some(i) => all.remove(i),
@@ -239,7 +259,7 @@ pub(super) fn dress(out: &mut Vec<Vertex>, cuts: Option<&mut Cuts>, from: usize,
             }
         };
         if known.gaps != gaps {
-            known.faces = known.cast.left(&plain(f, body).0);
+            known.faces = known.cast.left(&plain(f, &body).0);
             known.gaps = gaps;
         }
         let all_known = known.cast.learn(f, AT_ONCE);
@@ -253,6 +273,14 @@ pub(super) fn dress(out: &mut Vec<Vertex>, cuts: Option<&mut Cuts>, from: usize,
                 let hide = if cast.of[k as usize] == Some(Of::Leather) { HIDES } else { 1. };
                 for v in face { v.color[3] = lying(lies(k), v.color[3]); v.local = v.local.map(|c| c * hide); }
             }
+            return;
+        }
+        let cuts = cuts.filter(|_| close);
+        let looks = |k: &Kept| k.gaps == gaps && k.colors.iter().zip(&out[from..]).all(|(c, v)| *c == v.color);
+        // The same body in the same finish: none of its grains has to be asked.
+        if cuts.is_some() && body.stamp.is_some() && let Some(k) = kept.as_ref().filter(|k| k.stamp == body.stamp && looks(k)) {
+            let fine = k.fine.clone();
+            if let Some(cuts) = cuts { cuts.push(fine, out.drain(from..)); }
             return;
         }
         let slots = &plan(f).slots;
@@ -295,14 +323,14 @@ pub(super) fn dress(out: &mut Vec<Vertex>, cuts: Option<&mut Cuts>, from: usize,
             color
         };
         let places = |k: u32| &cast.places[if k == 0 { 0 } else { cast.ends[k as usize - 1] } as usize..cast.ends[k as usize] as usize];
-        if let Some(cuts) = cuts.filter(|_| close) {
+        if let Some(cuts) = cuts {
             // On the card it stays as it is until something else is seen on it, or some of it is gone.
-            let same = kept.as_ref().filter(|k| k.gaps == gaps && k.now == *now && k.colors.iter().zip(&out[from..]).all(|(c, v)| *c == v.color));
-            let fine = same.map(|k| k.fine.clone()).unwrap_or_else(|| {
+            let same = kept.as_mut().filter(|k| k.now == *now && looks(k));
+            let fine = same.map(|k| { k.stamp = body.stamp; k.fine.clone() }).unwrap_or_else(|| {
                 let mut fine = Fine::new();
                 for (face, &k) in out[from..].chunks_exact(3).zip(faces.iter()) { fine.face(places(k).iter().map(|p| (p.share, p.local, seen(k, p, face)))); }
                 let fine = Rc::new(fine);
-                *kept = Some(Kept { fine: fine.clone(), gaps, now: now.clone(), colors: out[from..].iter().map(|v| v.color).collect() });
+                *kept = Some(Kept { fine: fine.clone(), stamp: body.stamp, gaps, now: now.clone(), colors: out[from..].iter().map(|v| v.color).collect() });
                 fine
             });
             cuts.push(fine, out.drain(from..));
@@ -332,7 +360,7 @@ mod tests {
         let (mut parts, mut out) = (vec![], vec![]);
         pose(f, Act::Idle, 0., &mut parts);
         let covered = draw(&mut out, f, body, &parts, 0., 0.);
-        dress(&mut out, None, 0, f, body, covered, true);
+        dress(&mut out, None, 0, f, body.into(), covered, true);
         out
     }
     fn cast(f: Figure, close: bool) -> Cast { let mut cast = Cast::new(f, close); assert!(cast.learn(f, usize::MAX)); cast }
@@ -419,7 +447,7 @@ mod tests {
             let covered = draw(&mut mesh, f, &body, &parts, 0., 0.);
             if covered == 0 { continue; }
             let own = mesh.clone();
-            dress(&mut mesh, None, 0, f, &body, covered, false);
+            dress(&mut mesh, None, 0, f, (&body).into(), covered, false);
             assert_eq!(own.len(), mesh.len(), "{f:?}");
             for (v, own) in mesh.iter().zip(&own).filter(|(_, own)| [STEEL, EDGE].contains(&own.color)) {
                 steel += 1;

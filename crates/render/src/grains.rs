@@ -104,7 +104,7 @@ fn leafy(k: f32) -> u32 { let age = leaf_step(k); if age == 127 { 0 } else { (1 
 /// What lives on the card.
 struct Card { slots: Texture, rows: u32, bones: Texture, heads: Texture, skins: Texture, group: BindGroup }
 
-use crate::weapon_mesh::grip;
+use crate::weapon_mesh::{grip, own::Skin};
 use crate::hands::Fit;
 
 struct Eyes {
@@ -379,11 +379,11 @@ impl Grains {
 
     /// What the player holds: `f` posed in the eye's own space, moved by `shift`, carried along with the eye and drawn
     /// in front of everything, its iron as hot as `hot` says, 0 to 1. `body`: what is left of it. Says where on the screen its fire is, -1 to 1 to the right and up, if it has one.
-    pub fn held(&mut self, f: Figure, body: &Body, act: Act, t: f32, shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32) -> Option<(f32, f32)> {
+    pub fn held<'a>(&mut self, f: Figure, body: impl Into<Skin<'a>>, act: Act, t: f32, shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32) -> Option<(f32, f32)> {
         self.held_on(f, body, act, t, shift, cam, glow, hot, false)
     }
 
-    pub fn held_on(&mut self, f: Figure, body: &Body, act: Act, t: f32, shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32, left: bool) -> Option<(f32, f32)> {
+    pub fn held_on<'a>(&mut self, f: Figure, body: impl Into<Skin<'a>>, act: Act, t: f32, shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32, left: bool) -> Option<(f32, f32)> {
         let mut one = std::mem::take(&mut self.one);
         pose(f, act, t, &mut one);
         let fire = self.held_as_on(f, f, body, &one, shift, cam, glow, hot, left);
@@ -453,31 +453,32 @@ impl Grains {
         Some((grip::root(hold, side, palm), palm.turn, [shoulder, elbow]))
     }
 
-    pub fn held_as_on(&mut self, arm: Figure, f: Figure, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32, left: bool) -> Option<(f32, f32)> {
+    pub fn held_as_on<'a>(&mut self, arm: Figure, f: Figure, body: impl Into<Skin<'a>>, one: &[Part], shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32, left: bool) -> Option<(f32, f32)> {
         self.held_gripping_on(arm, f, body, one, shift, cam, glow, hot, left, 0.)
     }
 
-    pub(crate) fn held_gripping_on(&mut self, arm: Figure, f: Figure, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32, left: bool, open: f32) -> Option<(f32, f32)> {
+    pub(crate) fn held_gripping_on<'a>(&mut self, arm: Figure, f: Figure, body: impl Into<Skin<'a>>, one: &[Part], shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32, left: bool, open: f32) -> Option<(f32, f32)> {
         self.held_with_open_grips(arm, f, body, one, shift, cam, glow, hot, left, [open, 0.])
     }
 
-    pub(crate) fn held_with_open_grips(&mut self, arm: Figure, f: Figure, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32, left: bool, open: [f32; 2]) -> Option<(f32, f32)> {
+    pub(crate) fn held_with_open_grips<'a>(&mut self, arm: Figure, f: Figure, body: impl Into<Skin<'a>>, one: &[Part], shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32, left: bool, open: [f32; 2]) -> Option<(f32, f32)> {
         if arm == f { self.held_grip_limbs_open(f, one, shift, cam, left, open); }
         self.held_mesh(arm, f, body, one, shift, cam, glow, hot, left, 0)
     }
 
-    pub(crate) fn held_fist(&mut self, f: Figure, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, open: f32) {
+    pub(crate) fn held_fist<'a>(&mut self, f: Figure, body: impl Into<Skin<'a>>, one: &[Part], shift: V, cam: &crate::camera::Camera, open: f32) {
         self.held_hand_meshes(f, one, shift, cam, false, [open; 2], (0., 0.), Some(grip::Hold::Fist), None);
+        let body = body.into();
         if body.left != 0 { self.held_mesh(f, f, body, one, shift, cam, 0., 0., false, 0); }
     }
 
-    pub(crate) fn held_torch_arm(&mut self, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool) {
+    pub(crate) fn held_torch_arm<'a>(&mut self, body: impl Into<Skin<'a>>, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool) {
         let f = Figure::ArmSword;
         self.held_hand_meshes(f, one, shift, cam, left, [0.; 2], (0., 0.), Some(grip::Hold::Torch), None);
         self.held_mesh(f, f, body, one, shift, cam, 0., 0., left, 0);
     }
 
-    pub(crate) fn held_bow_nocking_on(&mut self, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool,
+    pub(crate) fn held_bow_nocking_on<'a>(&mut self, body: impl Into<Skin<'a>>, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool,
         (open, shaft): (f32, Option<V>), (glow, hot): (f32, f32))
     {
         let f = Figure::ArmBow;
@@ -485,7 +486,7 @@ impl Grains {
         self.held_mesh(f, f, body, one, shift, cam, glow, hot, left, 0);
     }
 
-    pub(crate) fn held_crossbow_on(&mut self, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool,
+    pub(crate) fn held_crossbow_on<'a>(&mut self, body: impl Into<Skin<'a>>, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool,
         open: f32, (act, phase): (Act, f32), (glow, hot): (f32, f32))
     {
         let f = Figure::ArmCrossbow;
@@ -526,12 +527,12 @@ impl Grains {
         }
     }
 
-    pub(crate) fn held_limb(&mut self, arm: Figure, f: Figure, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool, limb: u32) {
+    pub(crate) fn held_limb<'a>(&mut self, arm: Figure, f: Figure, body: impl Into<Skin<'a>>, one: &[Part], shift: V, cam: &crate::camera::Camera, left: bool, limb: u32) {
         self.held_mesh(arm, f, body, one, shift, cam, 0., 0., left, ((1 + limb) << 23) | (gem_matter::moves::own_class() as u32) << 10);
     }
 
-    pub(crate) fn held_mesh(&mut self, arm: Figure, f: Figure, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32, left: bool, skin_key: u32) -> Option<(f32, f32)> {
-        let fit = self.fitted(arm, cam);
+    pub(crate) fn held_mesh<'a>(&mut self, arm: Figure, f: Figure, body: impl Into<Skin<'a>>, one: &[Part], shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32, left: bool, skin_key: u32) -> Option<(f32, f32)> {
+        let (body, fit) = (body.into(), self.fitted(arm, cam));
         let side = if left { -1. } else { 1. };
         let (e, go) = held_frame(fit, cam, left);
         let from = self.parts.len() as u32;
@@ -554,7 +555,7 @@ impl Grains {
         }
         let snuffed = f == Figure::Torch && glow == 0.;
         let flags = HAND | if snuffed { DEAD } else { 0 };
-        let skin = self.skin(HELD | (left as u32) << 26 | skin_key | f as u32, f, body);
+        let skin = self.skin(HELD | (left as u32) << 26 | skin_key | f as u32, f, &body);
         self.items.push(Item { f, parts: (from, self.parts.len() as u32), mid: e, r: 9., covered: hidden, skin, hot: hot * bank::ALIGHT as f32, ground: 0., own: None, stands: false, snow: 0., flash: 0., glow, cut: 99., flags });
         fire
     }

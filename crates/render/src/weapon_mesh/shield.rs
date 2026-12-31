@@ -154,12 +154,13 @@ pub(super) fn draw(out: &mut Vec<Vertex>, body: &Body, parts: &[Part]) -> u32 {
         count.1 += u32::from(!grain.held);
     }
     if metal.1 * 12 > metal.0 { return 0; }
+    let put = grip::Put::new(shield.at, shield.turn);
     for (panel, (total, missing)) in boards.panels.iter().zip(wear) {
         if missing * 2 > total { continue; }
         let dim = 1. - 0.6 * missing as f32 / total.max(1) as f32;
-        out.extend(panel.iter().map(|&v| grip::set(v, shield.at, shield.turn, [dim, dim, dim, 1.])));
+        out.extend(panel.iter().map(|&v| put.on(v, [dim, dim, dim, 1.])));
     }
-    out.extend(boards.fittings.iter().map(|&v| grip::set(v, shield.at, shield.turn, [1.; 4])));
+    out.extend(boards.fittings.iter().map(|&v| put.on(v, [1.; 4])));
     palm as u32
 }
 

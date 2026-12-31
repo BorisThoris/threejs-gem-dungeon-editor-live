@@ -32,7 +32,8 @@ pub(super) fn beam(out: &mut Vec<Vertex>, from: V, to: V, a: f32, b: f32, color:
     let turn = aim(to - from, V(1., 0., 0.));
     let before = out.len();
     round(out, &[row(0., 0., 0., a, a), row(0., 0., len, b, b)], &[color]);
-    for v in &mut out[before..] { *v = grip::set(*v, from, turn, [1.; 4]); v.local = v.at; }
+    let put = grip::Put::new(from, turn);
+    for v in &mut out[before..] { *v = put.on(*v, [1.; 4]); v.local = v.at; }
 }
 
 /// An open bore with an inner wall and a recessed, shaded back.

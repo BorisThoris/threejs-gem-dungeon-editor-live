@@ -13,7 +13,7 @@ mod hafted;
 mod handheld;
 mod held;
 mod marks;
-mod own;
+pub(crate) mod own;
 mod shaft;
 mod shield;
 mod spot;
@@ -384,21 +384,21 @@ fn lay(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[Part], (glow
     // As it was made: what has become of it since is on each place by itself (`own`).
     let Some(steel) = steel_grain(figure, anchor).filter(|_| !skin.skin.is_empty()).map(|i| &plan(figure).slots[i]) else { return 0; };
     let color = steel.rgb.map(|c| (c as f32 / 150.).clamp(0.60, 1.20));
-    let at = part.at - part.turn.go(centre);
+    let put = grip::Put::new(part.at - part.turn.go(centre), part.turn);
     out.extend(geometry.iter().map(|&v| {
         let finish = if tint && v.local[2] > 0.15 && v.color[3] > 0.6 {
             [color[0], color[1], color[2], 1. - (1. - share) * 2.]
         } else { [1.; 4] };
-        grip::set(v, at, part.turn, finish)
+        put.on(v, finish)
     }));
     hidden
 }
 
 /// The same in a hand, close to the eye, where every place looks like the grains that are there. A shaft keeps its faces, for it is the
 /// same one in the air. What is cut so finely goes to `cuts`, and without them to `out` with all its corners.
-pub(crate) fn draw_near(out: &mut Vec<Vertex>, cuts: Option<&mut cut::Cuts>, f: Figure, body: &Body, parts: &[Part], glow: f32, hot: f32) -> u32 {
-    let from = out.len();
-    let hidden = draw(out, f, body, parts, glow, hot);
+pub(crate) fn draw_near<'a>(out: &mut Vec<Vertex>, cuts: Option<&mut cut::Cuts>, f: Figure, body: impl Into<own::Skin<'a>>, parts: &[Part], glow: f32, hot: f32) -> u32 {
+    let (from, body) = (out.len(), body.into());
+    let hidden = draw(out, f, &body, parts, glow, hot);
     own::dress(out, cuts, from, f, body, hidden, !shaft::draws(f));
     hidden
 }
@@ -411,7 +411,7 @@ pub(crate) fn draw_loose(out: &mut Vec<Vertex>, f: Figure, body: &Body, parts: &
     let from = out.len();
     let covered = draw(out, f, body, parts, 0., 0.);
     if covered == 0 { return false; }
-    own::dress(out, None, from, f, body, covered, false);
+    own::dress(out, None, from, f, body.into(), covered, false);
     place_mesh(&mut out[from..], ground, depth);
     true
 }
@@ -425,7 +425,7 @@ pub(crate) fn draw_world_shaft(out: &mut Vec<Vertex>, f: Figure, body: &Body, pa
     if !shaft::draws(f) || !whole_shaft(f, body) { return false; }
     let from = out.len();
     let covered = shaft::draw(out, f, parts);
-    own::dress(out, None, from, f, body, covered, false);
+    own::dress(out, None, from, f, body.into(), covered, false);
     place_mesh(&mut out[from..], ground, 1.);
     covered != 0
 }
@@ -439,7 +439,7 @@ fn whole_shaft(f: Figure, body: &Body) -> bool {
 pub(crate) fn draw_world_torch(out: &mut Vec<Vertex>, body: &Body, parts: &[Part]) -> u32 {
     let from = out.len();
     let covered = torch::draw(out, body, parts, 0.);
-    own::dress(out, None, from, Figure::Torch, body, covered, false);
+    own::dress(out, None, from, Figure::Torch, body.into(), covered, false);
     place_mesh(&mut out[from..], 0., 1.);
     covered
 }
