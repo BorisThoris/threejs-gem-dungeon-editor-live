@@ -7,6 +7,7 @@ mod crossbow;
 pub(crate) mod cut;
 mod finish;
 mod firearms;
+pub(crate) mod flesh;
 mod glove;
 mod hafted;
 mod handheld;

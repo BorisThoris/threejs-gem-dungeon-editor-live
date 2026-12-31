@@ -100,6 +100,8 @@ struct Form {
     sleeve: Vec<Cut>,
     /// The tone of the cloth at each of its places.
     tone: Vec<f32>,
+    /// Between which two corners of the glove's rim each column of the cloth lies, and how near to the second: how far off they are pulls it along.
+    pulled: Vec<(usize, usize, f32)>,
     /// Where the elbow's point is, in turns.
     point: f32,
 }
@@ -117,6 +119,13 @@ fn form() -> &'static Form {
         let bare = (0..6).map(|k| cut(1. + 0.125 * (k as f32 / 5.).powf(1.5), &rounds, &|_| 0.)).collect();
 
         const COLUMNS: usize = 28;
+        let pulled = (0..COLUMNS).map(|j| {
+            let round = j as f32 / COLUMNS as f32;
+            let after = rounds.iter().position(|&r| r > round).unwrap_or(0);
+            let before = (after + rounds.len() - 1) % rounds.len();
+            let (a, b) = (rounds[before], rounds[after]);
+            (before, after, (round - a).rem_euclid(1.) / (b - a).rem_euclid(1.).max(1e-4))
+        }).collect();
         let rounds: Vec<f32> = (0..COLUMNS).map(|j| j as f32 / COLUMNS as f32).collect();
         // The sleeve begins inside its own hem, comes round it and is tied down.
         let mut sleeve = vec![cut(HEM + 0.04, &rounds, &|_| 0.01)];
@@ -136,7 +145,7 @@ fn form() -> &'static Form {
             let about = far(row, j + 2) + far(row, j + COLUMNS - 2) + far(row.saturating_sub(1), j) + far((row + 1).min(sleeve.len() - 1), j);
             (0.86 + (far(row, j) - about * 0.25) * 2.).clamp(0.70, 0.96)
         }).collect();
-        Form { skin: bare, sleeve, tone, point: POINT }
+        Form { skin: bare, sleeve, tone, pulled, point: POINT }
     })
 }
 
@@ -296,20 +305,10 @@ impl Arm {
         middle + off
     }
 
-    /// How far off the glove's rim pulls what lies at that place in turns.
-    fn pull(&self, round: f32) -> V {
-        let rim = &form().skin[0].at;
-        let turns = |i: usize| (rim[i].1.atan2(rim[i].0) / TAU).rem_euclid(1.);
-        let after = (0..rim.len()).find(|&i| turns(i) > round).unwrap_or(0);
-        let before = (after + rim.len() - 1) % rim.len();
-        let (a, b) = (turns(before), turns(after));
-        let share = (round - a).rem_euclid(1.) / (b - a).rem_euclid(1.).max(1e-4);
-        self.off[before].lerp(self.off[after], share)
-    }
 
     fn rows(&self, cuts: &[Cut], skin: bool) -> Vec<V> {
         let pulls: Vec<V> = if skin { self.off.clone() }
-            else { (0..cuts[0].at.len()).map(|j| self.pull(j as f32 / cuts[0].at.len() as f32)).collect() };
+            else { form().pulled.iter().map(|&(before, after, share)| self.off[before].lerp(self.off[after], share)).collect() };
         cuts.iter().flat_map(|cut| {
             let axis = self.axis(cut.along);
             let share = 1. - smooth(1., 1. + RIM, cut.along);
@@ -317,31 +316,26 @@ impl Arm {
         }).collect()
     }
 
-    /// The arm up to the shoulder. `put` brings a vertex to the world.
+    /// The places of the arm up to the shoulder, behind those of the hand, as `net` counts them. `put` brings a vertex to the world.
     /// `rim` has the hand's own vertices, which the skin begins with, so nothing can come between.
-    fn draw(&self, out: &mut Vec<Vertex>, rim: &[Vertex], [upper, lower]: [[f32; 4]; 2], put: impl Fn(Vertex) -> Vertex) {
+    fn lay(&self, places: &mut Vec<Vertex>, rim: &[Vertex], dyes: [[f32; 4]; 2], put: impl Fn(Vertex) -> Vertex) {
         let form = form();
-        let skin = self.sheet(&form.skin, true);
         let wide = rim.len();
-        let grown = |i: usize| {
-            if i < wide { return rim[i]; }
+        places.extend(self.sheet(&form.skin, true).into_iter().enumerate().skip(wide).map(|(i, v)| {
             // The light goes over from the glove's own face to the arm's.
             let share = smooth(0., 1., (i / wide) as f32 / (form.skin.len() - 1) as f32);
-            let mut v = put(skin[i]);
+            let mut v = put(v);
             v.normal = array(vector(rim[i % wide].normal).lerp(vector(v.normal), share).norm());
             v.color = rim[i % wide].color;
             v
-        };
-        let grown: Vec<Vertex> = (0..form.skin.len() * wide).map(grown).collect();
-        self.weave(out, form.skin.len(), wide, |i| grown[i], |_| [1.; 4]);
-        let cloth: Vec<Vertex> = self.sheet(&form.sleeve, false).into_iter().zip(&form.tone)
-            .map(|(v, &tone)| put(Vertex { color: [tone, tone, tone, 1.], ..v })).collect();
+        }));
+        let cloth: Vec<Vertex> = self.sheet(&form.sleeve, false).into_iter().map(put).collect();
         let columns = form.sleeve[0].at.len();
-        self.weave(out, form.sleeve.len(), columns, |i| cloth[i], |row| {
-            let along = (form.sleeve[row].along + form.sleeve[row + 1].along) * 0.5;
-            let [r, g, b, gloss] = if along > UPPER { upper } else { lower };
-            [r, g, b, gloss]
-        });
+        // The ring where one cloth meets the other is there in both colors.
+        let turns = turns() * columns;
+        for (rows, [r, g, b, gloss]) in [(0..turns + columns, dyes[1]), (turns..cloth.len(), dyes[0])] {
+            places.extend(rows.map(|i| { let tone = form.tone[i]; Vertex { color: [tone * r, tone * g, tone * b, gloss], ..cloth[i] } }));
+        }
     }
 
     /// A sheet of rings with the way each place of it looks.
@@ -359,17 +353,6 @@ impl Arm {
         }).collect()
     }
 
-    fn weave(&self, out: &mut Vec<Vertex>, rows: usize, wide: usize, vertex: impl Fn(usize) -> Vertex, dye: impl Fn(usize) -> [f32; 4]) {
-        for row in 0..rows - 1 {
-            for j in 0..wide {
-                let k = (j + 1) % wide;
-                let [a, b, c, d] = [row * wide + j, row * wide + k, (row + 1) * wide + k, (row + 1) * wide + j];
-                let color = dye(row);
-                out.extend(facing([a, b, c, d], self.side > 0.).map(|i| { let mut v = vertex(i); for (c, dye) in v.color.iter_mut().zip(color) { *c *= dye; } v }));
-            }
-        }
-    }
-
     /// The forearm over its sleeve, in the pose's own space, from the band at the wrist to the elbow, for what is worn there.
     pub(super) fn rings(&self) -> Vec<Ring> {
         form().sleeve.iter().skip(4).filter(|c| c.along < 2.).map(|cut| {
@@ -381,9 +364,38 @@ impl Arm {
     }
 }
 
-/// Grows an arm onto the hand whose vertices begin at `hand` in `out`. `eye` brings the pose's own space to the world.
-pub(super) fn draw(out: &mut Vec<Vertex>, hand: usize, side: usize, joints: [V; 2], turn: R, radius: f32, colors: [[f32; 4]; 2], (eye, fit): (V, R)) -> Arm {
-    let rim: Vec<Vertex> = rim(side).iter().map(|i| out[hand + i]).collect();
+/// The first ring of the sleeve above which the cloth is that of the upper arm.
+fn turns() -> usize { form().sleeve.windows(2).position(|c| (c[0].along + c[1].along) * 0.5 > UPPER).expect("a sleeve goes up to the shoulder") }
+
+/// How a hand and its arm are made of places. `hand`: for each place of the hand the first corner of the glove that lies there. `rim`: which of
+/// them the arm grows from. `order`: which place every corner of every face has, those of the hand first.
+pub(super) struct Net { pub hand: Vec<u32>, rim: Vec<u32>, pub order: Vec<u32> }
+pub(super) fn net(side: usize) -> &'static Net {
+    static NETS: [OnceLock<Net>; 2] = [const { OnceLock::new() }; 2];
+    NETS[side].get_or_init(|| {
+        let (first, form) = (glove::first_corners(side), form());
+        let (mut hand, mut of, mut order) = (vec![], vec![u32::MAX; first.len()], vec![]);
+        for (i, &k) in first.iter().enumerate() {
+            if k as usize == i { of[i] = hand.len() as u32; hand.push(k); }
+            order.push(of[k as usize]);
+        }
+        let ring: Vec<u32> = rim(side).iter().map(|&i| of[first[i] as usize]).collect();
+        let (skin, wide, columns) = (hand.len(), ring.len(), form.sleeve[0].at.len());
+        let cloth = skin + (form.skin.len() - 1) * wide;
+        let mut weave = |rows: usize, wide: usize, place: &dyn Fn(usize, usize, usize) -> usize| for row in 0..rows - 1 { for j in 0..wide {
+            let k = (j + 1) % wide;
+            order.extend(facing([place(row, row, j), place(row, row, k), place(row, row + 1, k), place(row, row + 1, j)], side == 1).map(|i| i as u32));
+        } };
+        weave(form.skin.len(), wide, &|_, row, j| if row == 0 { ring[j] as usize } else { skin + (row - 1) * wide + j });
+        let turns = turns();
+        weave(form.sleeve.len(), columns, &|face, row, j| cloth + (row + usize::from(face >= turns)) * columns + j);
+        Net { hand, rim: ring, order }
+    })
+}
+
+/// Grows an arm onto the hand whose places are in `places`. `eye` brings the pose's own space to the world.
+pub(super) fn lay(places: &mut Vec<Vertex>, side: usize, joints: [V; 2], turn: R, radius: f32, dyes: [[f32; 4]; 2], (eye, fit): (V, R)) -> Arm {
+    let rim: Vec<Vertex> = net(side).rim.iter().map(|&i| places[i as usize]).collect();
     // The view may be stretched, so the way back is no plain turn.
     let R(a, b, c) = fit;
     let whole = 1. / a.dot(b.cross(c));
@@ -391,11 +403,11 @@ pub(super) fn draw(out: &mut Vec<Vertex>, hand: usize, side: usize, joints: [V; 
     let at: Vec<V> = rim.iter().map(|v| back(vector(v.at) - eye)).collect();
     let arm = Arm::new(&at, turn, joints, side, radius);
     let put = super::grip::Put::new(eye, fit);
-    arm.draw(out, &rim, colors, |v| put.on(v, [1.; 4]));
+    arm.lay(places, &rim, dyes, |v| put.on(v, [1.; 4]));
     arm
 }
 
-/// Where every vertex that `draw` adds lies on the arm at rest, six to a piece. On the left it goes round the other way, as `Ring` does.
+/// Where every corner that `net` has after those of the hand lies on the arm at rest, six to a piece. On the left it goes round the other way, as `Ring` does.
 pub(super) fn spots(side: usize) -> &'static [Spot] {
     static SPOTS: [OnceLock<Vec<Spot>>; 2] = [const { OnceLock::new() }; 2];
     SPOTS[side].get_or_init(|| [&form().skin, &form().sleeve].into_iter().flat_map(|cuts| {
@@ -435,13 +447,13 @@ mod tests {
     /// The hand and the arm as a moment of a stroke draws them, without a camera, and how many vertices of that are the hand's.
     fn drawn(f: Figure, hold: Hold, side: usize, act: Act, t: f32) -> Option<(Vec<V>, usize)> {
         let (palm, cuff) = hands::limb_anchors(f)[side]?;
-        let (mut posed, mut parts, mut scratch, mut mesh) = (vec![], vec![], vec![], vec![]);
+        let (mut posed, mut parts, mut scratch, mut mesh) = (vec![], vec![], vec![], super::super::flesh::Flesh::default());
         pose(f, act, t, &mut posed);
         moves::arm_in_view(side, posed[palm], hold.wrist(side, away(f, side, posed[palm])), posed[cuff], &mut parts);
         let sleeve = Sleeve::of(&Body::whole(Figure::OwnLimbs), side).unwrap();
         assert!(sleeve.draw(&mut mesh, &mut scratch, hold, side, posed[palm], posed[cuff], &parts,
             &|v| v, V::default(), V::default(), None, (0., 1., (0., 0.))));
-        Some((mesh.iter().map(|v| vector(v.at)).collect(), glove::corners(side).count()))
+        Some((mesh.faces().iter().map(|v| vector(v.at)).collect(), glove::corners(side).count()))
     }
 
     /// An arm on a resting glove, whose elbow is bent by so much towards `to`.

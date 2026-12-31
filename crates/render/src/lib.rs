@@ -554,7 +554,7 @@ impl Renderer {
         if let Some(g) = &self.guest { for o in g.opens() { self.bytes.extend_from_slice(bytemuck::cast_slice(&o)); } }
         else if let Some(h) = &self.hole { for (o, high) in &h.open { self.bytes.extend_from_slice(bytemuck::cast_slice(&[o[0], o[1], o[2], o[3], *high])); } }
         self.gpu.send_instances(&self.bytes);
-        self.grains.cuts.send(&self.gpu, &self.grains.weapon_mesh);
+        self.grains.cuts.send(&self.gpu, &self.grains.flesh, &self.grains.weapon_mesh);
 
         if self.gpu.air().is_some() { self.aired = (self.aired + dt / air::COMES).min(1.); }
         self.bare = self.ahead(ui.screen, Some(floor), dt);
@@ -755,7 +755,7 @@ impl Renderer {
                 p.draw(0..6, 0..self.grains.posed);
                 draws += 1;
             }
-            draws += self.grains.cuts.draw(&mut p, g, self.grains.weapon_mesh.len() as u32);
+            draws += self.grains.cuts.draw(&mut p, g, &self.grains.flesh, self.grains.weapon_mesh.len() as u32);
             if !self.plane.active {
                 if g.blades.1 > 0 { p.set_pipeline(&g.pipes.grass); p.set_vertex_buffer(0, g.blades.0.slice(..)); p.draw(0..12, 0..g.blades.1); draws += 1; }
                 let [built, dug] = g.heaps.1;

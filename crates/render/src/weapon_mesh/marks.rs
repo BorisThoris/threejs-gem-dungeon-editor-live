@@ -1,7 +1,7 @@
 //! What the world has left on the first-person arm: blood, soot and rime, from the grains of the same limb. A limb that is
 //! something else by now looks it. Nothing here has a color of its own: the grains and `gem_matter::looks` say them all.
 
-use super::{Vertex, glove, own::{lying, told}, spot::{SHEETS, Spot}, vector};
+use super::{Vertex, flesh::Flesh, glove, own::{lying, told}, spot::{SHEETS, Spot}, vector};
 use gem_core::ether::Body;
 use gem_matter::looks::{Lies, State, shown};
 use gem_core::{battered::{How, Hurt}, tuning::seen::VIOLET};
@@ -44,9 +44,14 @@ struct Coat { shows: [f32; 3], adds: [f32; 3], gloss: (f32, f32), /// How it lie
 
 /// `cells`: which of the coats lies on each cell, counted from 1. `laid`: what each mesh so far looks like with that on it.
 #[derive(Default)]
-pub(super) struct Marks { cells: Vec<u16>, coats: Vec<Coat>, laid: RefCell<Vec<(usize, Laid)>>, spare: RefCell<Vec<Vertex>> }
+pub(super) struct Marks { cells: Vec<u16>, coats: Vec<Coat>, laid: RefCell<Vec<(usize, Laid)>>, spare: RefCell<Vec<Vertex>>, woven: RefCell<Option<Woven>> }
 /// For each face, how often it is cut along an edge, and where its coats begin in `coats`.
 struct Laid { faces: Vec<(u8, u32)>, coats: Vec<u16> }
+/// An arm before the eye with that on it. `whole`: the place of each corner that lies on one, and `cut`: for the others, between which three and
+/// how near to the second and the third. `coats` and `colors` are of all of them, `order` says which of them each face has, and `plain` and
+/// `wet` what they were painted from.
+#[derive(Default)]
+struct Woven { whole: Vec<u32>, cut: Vec<([u32; 3], [f32; 2])>, coats: Vec<u16>, order: Vec<u32>, colors: Vec<[f32; 4]>, plain: Vec<[f32; 4]>, wet: u8 }
 /// The same mesh whatever lies on it: how often each face would be cut along an edge, and the cells of its small triangles.
 struct Shape { faces: Vec<(u8, u32)>, cells: Vec<u16> }
 
@@ -92,6 +97,7 @@ impl Marks {
     pub(super) fn batter(&mut self, hurts: &[Hurt], zone: Zone) {
         if hurts.is_empty() { return; }
         self.laid.borrow_mut().clear();
+        *self.woven.borrow_mut() = None;
         if self.cells.is_empty() { self.cells = vec![0; SHEETS * CELLS.0 * CELLS.1]; }
         let covered: Vec<bool> = self.coats.iter().map(|c| c.lies.is_some() || c.gloss.1 > 0.).collect();
         let (right, limb, about) = (zone == Zone::ArmR, along::arm(Figure::OwnLimbs, zone), cells(zone));
@@ -173,16 +179,15 @@ impl Marks {
 
     /// Puts the marks on the triangles of `mesh` from `first` on. `at` says where each of their vertices lies on the arm at rest,
     /// counted from there. A triangle on the edge of a mark comes apart into small ones of one color each.
-    /// `which` is one number for each mesh and side that is ever laid, whose places at rest are always the same. With an `eye`,
-    /// what is turned away from it is left out.
-    pub(super) fn lay(&self, which: usize, mesh: &mut Vec<Vertex>, first: usize, eye: Option<V>, at: impl Fn(usize) -> Spot) {
+    /// `which` is one number for each mesh and side that is ever laid, whose places at rest are always the same.
+    pub(super) fn lay(&self, which: usize, mesh: &mut Vec<Vertex>, first: usize, at: impl Fn(usize) -> Spot) {
         if self.coats.is_empty() || mesh.len() == first { return; }
         let faces = (mesh.len() - first) / 3;
         let mut all = self.laid.borrow_mut();
         let k = all.iter().position(|l| l.0 == which).unwrap_or_else(|| { all.push((which, self.laid(&shape(which, faces, at)))); all.len() - 1 });
         let laid = &all[k].1;
         assert_eq!(laid.faces.len(), faces, "mesh {which} was another one before");
-        let coat = |v: Vertex, k: u16| if k == 0 { v } else { Vertex { color: self.coats[k as usize - 1].on(v.color), ..v } };
+        let coat = |v: Vertex, k: u16| Vertex { color: self.on(v.color, k), ..v };
         // Whole faces move up in their own list, and the small ones wait beside it and go behind them.
         let mut cut = self.spare.borrow_mut();
         cut.clear();
@@ -190,7 +195,6 @@ impl Marks {
         let mut grid = [mesh[first]; (MOST + 1) * (MOST + 2) / 2];
         for (i, &(n, from)) in laid.faces.iter().enumerate() {
             let face = [0, 1, 2].map(|k| mesh[first + i * 3 + k]);
-            if eye.is_some_and(|eye| turned_away(&face, eye)) { continue; }
             if n == 1 {
                 let k = laid.coats[from as usize];
                 mesh[to..to + 3].copy_from_slice(&face.map(|v| coat(v, k)));
@@ -206,6 +210,64 @@ impl Marks {
         }
         mesh.truncate(to);
         mesh.extend_from_slice(&cut);
+    }
+
+    fn on(&self, color: [f32; 4], coat: u16) -> [f32; 4] { if coat == 0 { color } else { self.coats[coat as usize - 1].on(color) } }
+
+    /// The same for an arm before the eye, of which each corner is laid once. `places`: where it is in this picture, and `net`: which of them the
+    /// corners of its faces have. Which corners there are is only found out again when something else lies on the arm.
+    pub(super) fn weave(&self, which: usize, out: &mut Flesh, places: &[Vertex], net: &[u32], wet: u8, at: impl Fn(usize) -> Spot) {
+        let mut woven = self.woven.borrow_mut();
+        let w = woven.get_or_insert_with(|| self.woven(which, places.len(), net, at));
+        if w.colors.is_empty() || w.wet != wet || !w.plain.iter().eq(places.iter().map(|v| &v.color)) {
+            w.wet = wet;
+            w.plain.clear();
+            w.plain.extend(places.iter().map(|v| v.color));
+            let Woven { whole, cut, coats, colors, plain, .. } = w;
+            let mixed = |&(of, [v, w]): &([u32; 3], [f32; 2])| { let [x, y, z] = of.map(|i| plain[i as usize]); std::array::from_fn(|k| x[k] * (1. - v - w) + y[k] * v + z[k] * w) };
+            colors.clear();
+            colors.extend(whole.iter().map(|&i| plain[i as usize]).chain(cut.iter().map(mixed)).zip(coats.iter()).map(|(c, &k)| super::worn::wetted(self.on(c, k), wet)));
+        }
+        let from = out.corners.len() as u32;
+        let (whole, cut) = w.colors.split_at(w.whole.len());
+        out.corners.extend(w.whole.iter().zip(whole).map(|(&i, &color)| Vertex { color, ..places[i as usize] }));
+        out.corners.extend(w.cut.iter().zip(cut).map(|(&(of, [v, w]), &color)| {
+            let [x, y, z] = of.map(|i| &places[i as usize]);
+            let mix = |x: [f32; 3], y: [f32; 3], z: [f32; 3]| std::array::from_fn(|k| x[k] * (1. - v - w) + y[k] * v + z[k] * w);
+            // The shader makes every normal as long as it should be.
+            Vertex { at: mix(x.at, y.at, z.at), normal: mix(x.normal, y.normal, z.normal), local: mix(x.local, y.local, z.local), color, depth: x.depth }
+        }));
+        out.order.extend(w.order.iter().map(|i| from + i));
+    }
+
+    fn woven(&self, which: usize, places: usize, net: &[u32], at: impl Fn(usize) -> Spot) -> Woven {
+        const NONE: u32 = u32::MAX;
+        let faces = net.len() / 3;
+        let laid = if self.coats.is_empty() { Laid { faces: vec![(1, 0); faces], coats: vec![0] } } else { self.laid(&shape(which, faces, at)) };
+        // A place has a corner of its own for each coat that a face about it has: `first` of a place, and after each the `next`.
+        let (mut whole, mut cut) = ((vec![], vec![], vec![]), (vec![], vec![], vec![]));
+        fn own<T>((all, coats, next): &mut (Vec<T>, Vec<u16>, Vec<u32>), first: &mut u32, coat: u16, new: impl FnOnce() -> T) -> u32 {
+            let mut i = *first;
+            while i != NONE { if coats[i as usize] == coat { return i; } i = next[i as usize]; }
+            all.push(new()); coats.push(coat); next.push(*first);
+            *first = all.len() as u32 - 1;
+            *first
+        }
+        let (mut first, mut order, mut small_ones) = (vec![NONE; places], Vec::with_capacity(net.len()), vec![]);
+        for (face, &(n, from)) in net.chunks_exact(3).zip(&laid.faces) {
+            if n == 1 {
+                let coat = laid.coats[from as usize];
+                order.extend([0, 1, 2].map(|k| own(&mut whole, &mut first[face[k] as usize], coat, || face[k])));
+                continue;
+            }
+            let (n, coats) = (n as usize, &laid.coats[from as usize..]);
+            let mut first = [NONE; (MOST + 1) * (MOST + 2) / 2];
+            small(n, |i, corners| small_ones.extend(corners.map(|(a, b)| own(&mut cut, &mut first[place(n, a, b)], coats[i], || ([face[0], face[1], face[2]], [a as f32 / n as f32, b as f32 / n as f32])))));
+        }
+        let ((whole, mut coats, _), (cut, more, _)) = (whole, cut);
+        coats.extend(more);
+        order.extend(small_ones.iter().map(|i| i + whole.len() as u32));
+        Woven { whole, cut, coats, order, ..Woven::default() }
     }
 
     /// Faces that are all under one coat stay whole.
@@ -260,14 +322,6 @@ impl Coat {
         [(r * k[0] + a[0]).max(0.), (g * k[1] + a[1]).max(0.), (b * k[2] + a[2]).max(0.),
             lying(self.lies.map_or(under, |l| l as u8 as f32), (gloss * self.gloss.0).max(self.gloss.1))]
     }
-}
-
-fn turned_away(face: &[Vertex; 3], eye: V) -> bool {
-    let [a, b, c] = [0, 1, 2].map(|i| vector(face[i].at));
-    let out = (b - a).cross(c - a);
-    // The two arms are wound the other way about, and their normals know which side is out.
-    let way = out.dot(vector(face[0].normal) + vector(face[1].normal) + vector(face[2].normal));
-    out.dot(eye - a) * way < 0.
 }
 
 /// Where a place on a cut face is among all of them: `a` of `n` steps to its second corner and `b` to its third.
@@ -499,10 +553,10 @@ mod tests {
             let (mut mesh, on) = sleeve();
             let whole = area(&mesh);
             let marks = arm(&[(a, 1.)], Zone::ArmL);
-            marks.lay(FLAT, &mut mesh, 0, None, |i| on[i]);
+            marks.lay(FLAT, &mut mesh, 0, |i| on[i]);
             let once: Vec<_> = mesh.iter().map(|v| (v.at, v.color)).collect();
             let (mut again, _) = sleeve();
-            marks.lay(FLAT, &mut again, 0, None, |_| panic!("it is known by now"));
+            marks.lay(FLAT, &mut again, 0, |_| panic!("it is known by now"));
             assert!(again.iter().map(|v| (v.at, v.color)).eq(once));
             assert!((area(&mesh) - whole).abs() < whole * 1e-4);
             assert!(mesh.chunks(3).all(|t| same(t[0].color, t[1].color) && same(t[1].color, t[2].color)), "{a:?}");
@@ -510,33 +564,41 @@ mod tests {
             assert!(mesh.len() < 15_000, "{a:?}: {} vertices", mesh.len());
         }
         let (mut mesh, on) = sleeve();
-        arm(&[], Zone::ArmL).lay(FLAT, &mut mesh, 0, None, |i| on[i]);
+        arm(&[], Zone::ArmL).lay(FLAT, &mut mesh, 0, |i| on[i]);
         assert_eq!(mesh.len(), on.len());
     }
 
+    /// An arm that is woven looks as one whose faces are laid one by one, wherever it is, and is only found out about again when something else
+    /// lies on it.
     #[test]
-    fn what_is_turned_away_from_the_eye_is_left_out_and_nothing_else() {
-        // The sleeve rolled up, with its faces wound one way about and then the other.
-        for other in [false, true] {
-            let (flat, on) = sleeve();
-            let mut rolled: Vec<Vertex> = flat.iter().zip(&on).map(|(v, s)| {
-                let (y, z) = (TAU * s.round).sin_cos();
-                Vertex { at: [s.along, y * 0.1, z * 0.1], normal: [0., y, z], ..*v }
-            }).collect();
-            if other { for t in rolled.chunks_mut(3) { t.swap(1, 2); } }
-            let on: Vec<Spot> = if other { on.chunks(3).flat_map(|t| [t[0], t[2], t[1]]).collect() } else { on };
-            let marks = arm(&[(Ail::Bleed, 1.), (Ail::Chill, 1.)], Zone::ArmL);
-            let eye = V(1.5, 0., 2.);
-            let (mut all, mut seen) = (rolled.clone(), rolled);
-            marks.lay(FLAT + 1 + usize::from(other), &mut all, 0, None, |i| on[i]);
-            marks.lay(FLAT + 1 + usize::from(other), &mut seen, 0, Some(eye), |i| on[i]);
-            let key = |t: &[Vertex]| t.iter().flat_map(|v| v.at).map(f32::to_bits).collect::<Vec<_>>();
-            let left: std::collections::BTreeSet<_> = seen.chunks(3).map(key).collect();
-            assert!(!left.is_empty() && seen.len() < all.len());
-            for t in all.chunks(3) {
-                let middle = (vector(t[0].at) + vector(t[1].at) + vector(t[2].at)) * (1. / 3.);
-                let up = V(0., middle.1, middle.2).norm().dot((eye - middle).norm());
-                if up.abs() > 0.1 { assert_eq!(left.contains(&key(t)), up > 0., "{middle:?}"); }
+    fn a_woven_arm_has_the_faces_of_one_that_is_laid_and_each_corner_once() {
+        let (mesh, on) = sleeve();
+        // Each place once, as a net has it.
+        let (mut places, mut net) = (vec![], vec![]);
+        for v in &mesh {
+            let i = places.iter().position(|p: &Vertex| p.at == v.at).unwrap_or_else(|| { places.push(*v); places.len() - 1 });
+            net.push(i as u32);
+        }
+        for (k, wounds) in [&[][..], &[(Ail::Bleed, 1.)], &[(Ail::Burn, 1.), (Ail::Chill, 1.)]].into_iter().enumerate() {
+            let marks = arm(wounds, Zone::ArmL);
+            for (high, wet) in [(0., 0), (0.3, 0), (0.3, 5)] {
+                let lift = |v: &Vertex| Vertex { at: [v.at[0], v.at[1], high * v.at[0]], ..*v };
+                let mut laid: Vec<Vertex> = mesh.iter().map(lift).collect();
+                marks.lay(FLAT, &mut laid, 0, |i| on[i]);
+                super::super::worn::soak(&mut laid, wet);
+                let now: Vec<Vertex> = places.iter().map(lift).collect();
+                let mut flesh = Flesh::default();
+                marks.weave(FLAT, &mut flesh, &now, &net, wet, |i| on[i]);
+                let faces = flesh.faces();
+                assert_eq!(faces.len(), laid.len());
+                for (a, b) in faces.iter().zip(&laid) {
+                    let off = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(a, b)| (a - b).abs()).fold(0., f32::max);
+                    assert!(off(&a.at, &b.at).max(off(&a.normal, &b.normal)).max(off(&a.color, &b.color)) < 1e-5, "{k}: {:?} {:?} is {:?} {:?}", b.at, b.color, a.at, a.color);
+                }
+                assert!(flesh.corners.len() * 3 < faces.len() * 2, "{k}: {} corners for {}", flesh.corners.len(), faces.len());
+                // From now on nobody asks where its places are.
+                marks.weave(FLAT, &mut flesh, &now, &net, wet, |_| panic!("it is known by now"));
+                assert!(flesh.faces()[faces.len()..].iter().zip(&faces).all(|(a, b)| a.at == b.at && a.color == b.color));
             }
         }
     }

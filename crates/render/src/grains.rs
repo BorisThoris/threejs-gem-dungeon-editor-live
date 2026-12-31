@@ -126,8 +126,10 @@ fn held_frame(fit: Fit, cam: &crate::camera::Camera, left: bool) -> (V, impl Fn(
 #[derive(Default)]
 pub struct Grains {
     lens: Lens, bears: Vec<Figure>, pub live: Vec<Dot>,
+    /// The player's own arms, and whatever else is drawn face by face.
+    pub(crate) flesh: crate::weapon_mesh::flesh::Flesh,
     pub(crate) weapon_mesh: Vec<crate::weapon_mesh::Vertex>,
-    /// The weapons in it that are cut on the card.
+    /// The weapons that are cut on the card.
     pub(crate) cuts: crate::weapon_mesh::cut::Cuts,
     /// How what is held next is fitted into the view, while a blow asks for another fit than its arm has at rest.
     pub(crate) fit: Option<Fit>,
@@ -267,6 +269,7 @@ impl Grains {
         if self.lens != lens { self.lens = lens; self.rows.clear(); }
         self.live.clear();
         self.weapon_mesh.clear();
+        self.flesh.clear();
         self.cuts.clear();
         self.items.clear();
         self.parts.clear();
@@ -276,7 +279,7 @@ impl Grains {
     }
     /// Every corner of what is held, of the arms and of what is cut on the card as well.
     #[cfg(test)]
-    pub(crate) fn held_corners(&self, cam: &crate::camera::Camera) -> Vec<crate::weapon_mesh::Vertex> { [self.weapon_mesh.clone(), self.cuts.corners(cam)].concat() }
+    pub(crate) fn held_corners(&self, cam: &crate::camera::Camera) -> Vec<crate::weapon_mesh::Vertex> { [self.flesh.faces(), self.weapon_mesh.clone(), self.cuts.corners(cam)].concat() }
     pub fn looks_at_load(&self) -> bool { self.lens == Lens::Load }
     /// Of what kind the things are that are asked what they bear: for the load lens. What hangs is not, and neither is anything that has no body.
     pub fn bear(&mut self, all: impl Iterator<Item = Figure>) {
@@ -426,7 +429,7 @@ impl Grains {
         if self.lens != Lens::Off { return false; }
         let Some(eyes) = self.eyes.as_mut().filter(|e| e.frame == self.frame) else { return false };
         let Some(sleeve) = &eyes.sleeves[at.side] else { return false };
-        sleeve.reach(&mut self.weapon_mesh, &mut eyes.mesh, at, joints, size, V(cam.eye[0], cam.eye[1], cam.eye[2]))
+        sleeve.reach(&mut self.flesh, &mut eyes.mesh, at, joints, size, V(cam.eye[0], cam.eye[1], cam.eye[2]))
     }
 
     /// Whether an own arm can be drawn where it was worked out to be. Where nobody has dressed the arms none are drawn, and that is no hindrance.
@@ -438,7 +441,7 @@ impl Grains {
         let (Some(fit), Some(eyes)) = (self.fit, self.eyes.as_mut().filter(|e| e.frame == self.frame)) else { return };
         let Some(sleeve) = &eyes.sleeves[at.side] else { return };
         let (eye, go) = held_frame(fit, cam, left);
-        sleeve.before_eye(&mut self.weapon_mesh, &mut eyes.mesh, at, joints, width, &go, eye);
+        sleeve.before_eye(&mut self.flesh, &mut eyes.mesh, at, joints, width, &go, eye);
     }
     /// Where the hand of a posed arm is and how it is turned, and its shoulder and elbow.
     pub(crate) fn posed_arm(&mut self, f: Figure, one: &[Part], side: usize) -> Option<(V, gem_matter::R, [V; 2])> {
@@ -510,7 +513,7 @@ impl Grains {
                     let wrist = fitted.or_else(|| grip::hold(f)).map_or(gem_matter::moves::Wrist::Set, |hold| hold.for_side(side).wrist(side, grip::away(f, side, *palm)));
                     gem_matter::moves::arm_in_view(side, *palm, wrist, *cuff, &mut eyes.parts);
                     let mesh = grip.zip(eyes.sleeves[side].as_ref()).is_some_and(|(hold, sleeve)| {
-                        sleeve.draw(&mut self.weapon_mesh, &mut eyes.mesh, hold.for_side(side), side,
+                        sleeve.draw(&mut self.flesh, &mut eyes.mesh, hold.for_side(side), side,
                             *palm, *cuff, &eyes.parts, &go, eye, shift, string, (open[side], width, if side == 0 { fingers } else { (0., 0.) }))
                     });
                     if !mesh {
@@ -984,7 +987,7 @@ mod tests {
             g.wear_arms(w);
             let grip = gem_matter::moves::Grip { at: V(1., 0., -0.4), turn: gem_matter::aim(V(0., 0., 1.), V(1., 0., 0.)) };
             assert!(g.reach(grip::HoldAt { hold, grip, side: 1, open: 0. }, [V(-0.5, 0.4, -0.7), V(0.1, 0.2, -0.6)], 1., &cam));
-            g.weapon_mesh.chunks(3).map(|f| ([0, 1, 2].map(|k| (f.iter().map(|v| v.local[k]).sum::<f32>() * 2000.).round() as i32), f[0].color[..3].iter().map(|c| (c * 255.) as i32).collect::<Vec<_>>())).collect::<BTreeMap<_, _>>()
+            g.flesh.faces().chunks(3).map(|f| ([0, 1, 2].map(|k| (f.iter().map(|v| v.local[k]).sum::<f32>() * 2000.).round() as i32), f[0].color[..3].iter().map(|c| (c * 255.) as i32).collect::<Vec<_>>())).collect::<BTreeMap<_, _>>()
         };
         let holds = [grip::Hold::Sword, grip::Hold::Axe, grip::Hold::Bow, grip::Hold::Staff, grip::Hold::Fist];
         let clean = holds.map(|h| faces(&w, h));
@@ -1025,7 +1028,7 @@ mod tests {
             g.wear_arms(w);
             let grip = gem_matter::moves::Grip { at: V(1., 0., -0.4), turn: gem_matter::aim(V(0., 0., 1.), V(1., 0., 0.)) };
             assert!(g.reach(grip::HoldAt { hold: grip::Hold::Fist, grip, side: 1, open: 0. }, [V(-0.5, 0.4, -0.7), V(0.1, 0.2, -0.6)], 1., &cam));
-            g.weapon_mesh.iter().map(|v| v.color).collect::<Vec<_>>()
+            g.flesh.faces().iter().map(|v| v.color).collect::<Vec<_>>()
         };
         let mut w = gem_core::World::lab(7);
         w.player.lives = 1;
@@ -1048,8 +1051,9 @@ mod tests {
             g.wear_arms(w);
             let grip = gem_matter::moves::Grip { at: V(1., 0., -0.4), turn: gem_matter::aim(V(0., 0., 1.), V(1., 0., 0.)) };
             assert!(g.reach(grip::HoldAt { hold: grip::Hold::Fist, grip, side: 1, open: 0. }, [V(-0.5, 0.4, -0.7), V(0.1, 0.2, -0.6)], 1., &cam));
-            let sum: f32 = g.weapon_mesh.iter().map(|v| v.color[..3].iter().sum::<f32>()).sum();
-            (sum / g.weapon_mesh.len() as f32, g.eyes.as_ref().unwrap().arms[1].rev)
+            let mesh = g.flesh.faces();
+            let sum: f32 = mesh.iter().map(|v| v.color[..3].iter().sum::<f32>()).sum();
+            (sum / mesh.len() as f32, g.eyes.as_ref().unwrap().arms[1].rev)
         };
         let dry = light(&w);
         w.lab_wet(1.);
