@@ -60,7 +60,7 @@ fn shaft_is_clear(eye: V, tail: V, length: V) -> bool {
 /// Whether a leaf that is so far open stands still there: shut, open, or folded back into the wall.
 fn rests(open: f32) -> bool { [0., 1., DOOR_FOLDS].contains(&open) }
 /// What the picture is taken of this frame.
-pub struct Shot<'a> { pub(crate) ready_shaft: Option<ReadyShaft>, pub(crate) placing: Option<u32>, pub pack: Option<usize>, pub(crate) pack_motion: &'a crate::pack_motion::PackMotion, pub floor: &'a Floor, pub world: Option<&'a World>, pub(crate) events: &'a [gem_core::Event], pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub glide: &'a Glide, pub day: Option<&'a Day>, pub time: f32, pub dt: f32, pub alpha: f32, /// No light flickers or flashes; and nothing that only stirs stirs.
+pub struct Shot<'a> { pub(crate) struck: &'a crate::shaken::Struck, pub(crate) ready_shaft: Option<ReadyShaft>, pub(crate) placing: Option<u32>, pub pack: Option<usize>, pub(crate) pack_motion: &'a crate::pack_motion::PackMotion, pub floor: &'a Floor, pub world: Option<&'a World>, pub(crate) events: &'a [gem_core::Event], pub level: &'a Level, pub cam: &'a Camera, pub pools: &'a Pools, pub glide: &'a Glide, pub day: Option<&'a Day>, pub time: f32, pub dt: f32, pub alpha: f32, /// No light flickers or flashes; and nothing that only stirs stirs.
     pub even: bool, pub still: bool, /// Where the lamp hangs when the hand is still in another place.
     pub lamp: Option<(V3, f32)>, pub(crate) socket_lit: bool, pub(crate) departing: bool }
 impl Shot<'_> {
@@ -80,6 +80,7 @@ impl Shot<'_> {
     }
 
     fn fit_mob(&self, world: &World, m: &Mob, drawn: DrawnMob, out: &mut Vec<Part>, spare: &mut [Vec<Part>; 2]) {
+        if let Some(parts) = self.struck.of(m.id, gem_matter::plan(m.figure()).parts) { out.clone_from(parts); return; }
         m.stand_drawn(world, drawn, &|i| self.door_pose(i), out, spare);
     }
 
@@ -388,7 +389,7 @@ impl Scene {
                 far < s.cam.reach() + reach && (far < 3. + reach || s.cam.sees([l.at.0, l.at.1, g], reach))
             });
             if !close && !seen && !shade { continue; }
-            w.lost_parts(l, s.alpha, &mut self.parts);
+            match s.struck.falls(w, l) { Some(parts) => self.parts.clone_from(parts), None => w.lost_parts(l, s.alpha, &mut self.parts) }
             if shade && let Some(p) = l.patch(&self.parts) { self.under_piece(s, &p, g); }
             if !close && !seen { continue; }
             crate::hands::slim_arrow(l.figure, &mut self.parts);

@@ -18,6 +18,7 @@
 //!     capture film  <out.mp4> --tape FILE [--from S] [--seconds S]      (a run that was recorded: see `gem_core::tape`)
 //!     capture film  <out.mp4> --party FILE [--seat N] [--from S] [--seconds S] [--sums FILE]      (a run of several: see `gem_link::world::Again`)
 //!
+//!     ... --arms              (the arms before the eye are worked out from their joints, for the weapons that can be held so, and whoever is struck answers as it happens; the second not with --no-struck)
 //!     ... --with N            (N others go down as well, each a bot that keeps to the party)
 //!
 //! The bot plays, so a seed and a time always give the same picture.
@@ -94,7 +95,8 @@ fn opened(a: &Args) -> Game {
     game
 }
 
-struct Studio { gfx: Renderer, game: Game, hud: bool, device: Device, /// Whether what the world was like goes beside every picture.
+struct Studio { gfx: Renderer, game: Game, hud: bool, device: Device, /// The longest picture so far, in milliseconds.
+    longest: f32, /// Whether what the world was like goes beside every picture.
     sums: bool, /// Who else goes down, from the second seat on.
     with: Vec<Mate> }
 impl Studio {
@@ -105,13 +107,15 @@ impl Studio {
         // Dozen, the only way to the card from inside WSL, does not claim to be all of Vulkan.
         if cfg!(target_os = "linux") { d.flags |= wgpu::InstanceFlags::ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER; }
         let (w, h, px) = Ui::sheet();
-        let gfx = pollster::block_on(Renderer::with_atlas(&wgpu::Instance::new(d.with_env()), None, size.0, size.1, (w, h, &px), gem_art::Atlas::load())).expect("a renderer");
+        let mut gfx = pollster::block_on(Renderer::with_atlas(&wgpu::Instance::new(d.with_env()), None, size.0, size.1, (w, h, &px), gem_art::Atlas::load())).expect("a renderer");
         // Never film on a software renderer.
         assert!(gfx.info().contains("NVIDIA") || a.has("--any-gpu"), "not the graphics card: {}", gfx.info());
+        gfx.simulate_arms(a.has("--arms"));
         let mut game = opened(a);
+        if a.has("--arms") && !a.has("--no-struck") { game.shock = Some(Default::default()); }
         let with: Vec<Mate> = (0..a.num("--with", 0.) as usize).map(|k| Mate::new(k % 2 == 0)).collect();
         if let Some(w) = &mut game.world { for k in 1..=with.len() { w.joins(Delver::ALL[k % Delver::ALL.len()]).expect("a seat that is free"); } }
-        Studio { gfx, game, hud: !a.has("--no-hud"), device: Device::Keyboard, sums: false, with }
+        Studio { gfx, game, hud: !a.has("--no-hud"), device: Device::Keyboard, longest: 0., sums: false, with }
     }
     /// Plays up to where the picture is wanted.
     fn wait(&mut self, a: &Args) {
@@ -162,6 +166,7 @@ impl Studio {
         (self.gfx.lens, self.gfx.shown) = (self.game.lens(), self.game.shown());
         self.game.draws(&mut self.gfx, dt).expect("a frame");
         let all = start.elapsed().as_secs_f32() * 1000.;
+        self.longest = self.longest.max(all);
         // The first picture of another place is the longest there is.
         if let Some(w) = self.game.world.as_ref().filter(|w| was.is_some_and(|p| p != w.floor.place)) { println!("floor {} in {all:.1} ms, {game:.1} of them the game's", w.depth); }
         (all, game)
@@ -330,7 +335,7 @@ fn ready_shield(world: &mut gem_core::World, left: bool) {
 ///     dark (every light there is goes out, the lantern too)
 ///     pair SEED (on a real first floor from here on, beside the two who talk) | line N (until somebody is in the middle of the Nth line from now, for 90 s at most)
 ///     goods gem|key|charges|NUMBER X Y H (a loose thing let go that high over the floor; a number is that item)
-///     belt ITEM... (put these items in the belt) | slot N (use the numbered belt slot through play) | hearts N
+///     belt ITEM... (put these items in the belt) | slot N (use the numbered belt slot through play) | hearts N | wet HOW (0 to 1, the player) | cut N LEFT (a suit of the Nth cut of the counter, so much of it left; 0 is plain iron)
 ///     breaks (open the real generated floor in a linked run) | bore X Y (excavate the next depth of a shaft) | bore-point X Y DEPTH (cut its exposed rock at this point)
 ///     fine-bore [COLUMNS] (stage a generated natural roof and clear this many columns across its mouth)
 ///     yard-bore [open] (show the exposed courtyard pit before or after cutting into the roof below)
@@ -392,6 +397,8 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             }
             "slot" => { input.slot = n(1) as u8; secs = 0.02; }
             "hearts" => { keep_hearts = false; world.player.lives = (n(1) as i32).clamp(1, world.player.max_lives); }
+            "wet" => world.lab_wet(n(1)),
+            "cut" => world.lab_cut(n(1) as u8, n(2)),
 
             // One click and nothing held: the next one goes on from it.
             "click" => (secs, input.attack) = (gem_core::tuning::DT, true),
@@ -876,6 +883,8 @@ fn lab(s: &mut Studio, dir: &str, text: &str) {
             "form" => { s.gfx.crooked(n(1)); secs = 0.02; }
             "trees" => s.gfx.wood = n(1) as u32,
             "ether" => { world.player.ether = 90.; world.player.charges = 0; }
+            // Of all since the last time it was asked for. What follows says what that was.
+            "longest" => { println!("longest: {:.2} ms {}", s.longest, w[1..].join(" ")); s.longest = 0.; }
             // The card's clock is read only now and then, so it goes on until it has been read that often.
             "cost" => {
                 let ms = |s: &Studio| s.gfx.info().split(", gpu ").nth(1).and_then(|t| t.split(' ').next()?.parse::<f32>().ok()).expect("a card that tells the time");

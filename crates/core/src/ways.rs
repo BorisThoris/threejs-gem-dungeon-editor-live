@@ -319,6 +319,52 @@ mod tests {
         }
     }
 
+    /// The same for everybody of a party: whoever left theirs goes down without it, whoever did not has it in hand, and the party that is read back
+    /// is the one that was written.
+    #[test]
+    fn a_weapon_a_guest_left_in_the_yard_is_in_none_of_their_hands_below() {
+        for off in [vec![0], vec![1], vec![0, 1]] {
+            let mut w = World::above(3, Delver::ALL[0]);
+            assert!(w.joins_courtyard(1, Delver::ALL[0]));
+            for &k in &off {
+                w.by(k, |w| assert_eq!(w.equip(Weapon::Sword), "", "{k} takes it in hand"));
+                for _ in 0..60 { w.step_party(&[crate::Input::default(); 2]); }
+                w.by(k, |w| assert_eq!(w.throw_held_arm(), "", "{k} throws it down"));
+            }
+            w.lab_under();
+            let fair = |w: &World, what: &str| for k in 0..2 {
+                let p = w.seat(k);
+                assert!(p.weapon_selection_sane() && p.wield_sane() && p.loadout_sane(), "{off:?}, {what}: {k} has {:?} in hand, of {:?}", p.weapon, p.weapons);
+                assert_eq!(p.weapons.contains(&Weapon::Sword), !off.contains(&k), "{off:?}, {what}: {k}");
+            };
+            fair(&w, "below");
+            assert_eq!(w.audit(), Ok(()));
+            fair(&World::party_unpack(&w.party_pack()).expect("the party for a guest"), "for a guest");
+            fair(&World::party_again(&w.party_whole()).expect("the party as it was left"), "a save");
+        }
+    }
+
+    /// A party whose seats hold what they do not own opens, whichever seat it is, and each of them has something of their own in hand.
+    #[test]
+    fn a_party_with_a_weapon_in_hand_that_is_not_its_own_opens() {
+        for off in [vec![0], vec![1], vec![0, 1]] {
+            let mut w = World::party(5, &[Delver::ALL[0]; 2]);
+            for &k in &off {
+                w.by(k, |w| {
+                    w.player.weapons.retain(|a| *a != Weapon::Sword);
+                    assert!(w.player.weapon == Weapon::Sword && !w.player.weapon_selection_sane());
+                });
+            }
+            let back = World::party_unpack(&w.party_pack()).expect("the party opens");
+            for k in 0..2 {
+                let (p, had) = (back.seat(k), w.seat(k));
+                assert_eq!((&p.weapons, p.weapon), (&had.weapons, if off.contains(&k) { had.weapons[0] } else { Weapon::Sword }), "{off:?}: {k}");
+                assert!(p.weapon_selection_sane() && p.wield_sane());
+            }
+            assert_eq!(back.audit(), Ok(()));
+        }
+    }
+
     /// Builds up to 2.1.10 wrote runs that hold what they no longer own.
     #[test]
     fn a_run_with_a_weapon_in_hand_that_is_not_its_own_opens() {

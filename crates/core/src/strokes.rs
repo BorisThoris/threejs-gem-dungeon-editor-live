@@ -315,6 +315,7 @@ impl World {
                     heard = heard.larger(self.blow_heard(met, if stopped { 1. } else { armour_back }));
                     if self.player.act == Act::Attack {
                         let back = if stopped { armour_back.larger(crate::tuning::contact::GUARD_REBUFF) } else { armour_back };
+                        self.tells_body(m, touch, met, stopped);
                         self.sticks(m, feels, back);
                     }
                     self.coat_lands(m, lit);

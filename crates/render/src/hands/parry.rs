@@ -2,7 +2,8 @@
 
 use crate::{camera::Camera, grains::Grains};
 use gem_core::{Weapon, make::Make};
-use gem_matter::{Act, Figure, Part, V};
+use gem_matter::{Act, Figure, Part, R, V};
+use super::Fit;
 
 pub(crate) const RECOVER: f32 = 0.23;
 
@@ -20,8 +21,8 @@ pub(crate) fn riposte(since_catch: f32, age: f32, wind: f32) -> Option<(f32, f32
     (guard > 0.).then(|| (guard, jolt, 1. - super::smooth(opening)))
 }
 
-/// Place the catch cue on the visible blade or haft, using the same fitted grip as the arm.
-pub(super) fn contact(f: Figure, w: Weapon, u: f32, shift: V, cam: &Camera, left: bool, side: f32, made: Option<Make>) -> Option<V> {
+/// Place the catch cue on the visible blade or haft, using the same fitted grip as the arm. `held`: that grip, if it is not the pose's own.
+pub(super) fn contact(f: Figure, w: Weapon, u: f32, held: Option<(V, R)>, shift: V, (cam, fit): (&Camera, Fit), left: bool, side: f32, made: Option<Make>) -> Option<V> {
     let reach = match w {
         Weapon::Found => return None,
         Weapon::Knife => 0.30,
@@ -30,10 +31,10 @@ pub(super) fn contact(f: Figure, w: Weapon, u: f32, shift: V, cam: &Camera, left
         Weapon::Flail | Weapon::Pick | Weapon::Axe => 0.41,
         _ => 0.48,
     };
-    let (at, turn) = gem_matter::hands::grip(f, Act::Carry, u);
+    let (at, turn) = held.unwrap_or_else(|| gem_matter::hands::grip(f, Act::Carry, u));
     let along = (reach - side * if left { -0.07 } else { 0.07 }) * gem_core::make::proportions(w, made).0;
     let point = Part { at: at + turn.2 * along, turn };
-    Some(Grains::held_part(f, point, shift, cam, left).at)
+    Some(Grains::fitted_part(fit, point, shift, cam, left).at)
 }
 
 #[cfg(test)]

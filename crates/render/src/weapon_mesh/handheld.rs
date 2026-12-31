@@ -1,18 +1,12 @@
 //! Close blades and hafts follow the same parts as the weapons on the floor.
 
 use super::{Vertex, array, face, round, vector};
+use super::finish::{FULLER, HIDE, TASSEL};
+pub(super) use super::finish::{BRASS, EDGE, IRON, OAK, STEEL};
 use gem_matter::{Figure, V, hands};
 use std::sync::OnceLock;
 
-type Finish = [f32; 4];
 type Ring = (V, f32, f32);
-pub(super) const STEEL: Finish = [0.61, 0.65, 0.67, 0.82];
-pub(super) const EDGE: Finish = [0.76, 0.79, 0.79, 0.91];
-const FULLER: Finish = [0.40, 0.46, 0.49, 0.72];
-pub(super) const IRON: Finish = [0.38, 0.42, 0.44, 0.73];
-pub(super) const BRASS: Finish = [0.56, 0.39, 0.18, 0.58];
-pub(super) const OAK: Finish = [0.37, 0.24, 0.14, 0.22];
-const HIDE: [Finish; 3] = [[0.24, 0.14, 0.09, 0.18], [0.33, 0.20, 0.11, 0.24], [0.28, 0.17, 0.10, 0.19]];
 
 pub(super) fn ring(z: f32, x: f32, y: f32) -> Ring { (V(0., 0., z), x, y) }
 
@@ -86,12 +80,12 @@ fn spear(out: &mut Vec<Vertex>) {
     blade(out, &[(1.096, 0.027, 0.013), (1.17, 0.060, 0.017), (1.27, 0.072, 0.016),
         (1.38, 0.060, 0.011), (1.48, 0.034, 0.007), (1.535, 0.001, 0.001)], 1.22);
 
-    let red = [0.52, 0.16, 0.10, 0.16];
+    let [red, dark, end] = TASSEL;
     round(out, &[ring(0.932, 0.043, 0.039), ring(0.947, 0.048, 0.039), ring(0.969, 0.039, 0.037)],
-        &[red, [0.41, 0.12, 0.08, 0.14]]);
+        &[red, dark]);
     face(out, [V(0.038, -0.012, 0.954), V(0.036, 0.020, 0.950), V(0.09, 0.024, 0.844), V(0.102, -0.015, 0.849)], red);
     face(out, [V(0.102, -0.015, 0.849), V(0.09, 0.024, 0.844), V(0.107, 0.033, 0.791), V(0.134, 0.01, 0.808)],
-        [0.43, 0.13, 0.08, 0.15]);
+        end);
 }
 
 fn axe(out: &mut Vec<Vertex>) {

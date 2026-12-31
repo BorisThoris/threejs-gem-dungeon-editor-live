@@ -65,6 +65,10 @@ strip = "debuginfo"
 [profile.web.package.gem_core]
 opt-level = 2
 
+# The hands and the weapon in them are bent, cut and coloured on that same thread, a vertex at a time, for every picture.
+[profile.web.package.gem_render]
+opt-level = 2
+
 # The synth runs on the page's own thread there: quick beats small.
 [profile.web.package.gem_audio]
 opt-level = 3

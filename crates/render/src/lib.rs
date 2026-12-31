@@ -15,6 +15,7 @@ mod caves;
 mod bore_roof;
 mod company;
 mod shield;
+mod shaken;
 mod crowns;
 mod ether;
 mod faces;
@@ -112,7 +113,7 @@ pub struct Renderer {
     pub shown: Vec<gem_core::ether::Grain>,
     /// How many grains the trees in sight may come to; 0 is what is right for this card.
     pub wood: u32,
-    level: Level, marks: marks::Marks, broke: broke::Broke, beds: beds::Beds, haze: haze::Haze, clouds: clouds::Sheet, heavens: heavens::Card, crowns: crowns::Crowns, scene: Scene, grains: Grains, fx: Fx, wakes: wakes::Wakes, pools: Pools, faces: faces::Faces, roofs: roofs::Roofs, ether: ether::Ether, hands: Hands, pack_motion: pack_motion::PackMotion, cam: Camera, bow_focus: bool, grade: Grade, time: f32, drift: (f32, f32),
+    level: Level, marks: marks::Marks, broke: broke::Broke, beds: beds::Beds, haze: haze::Haze, clouds: clouds::Sheet, heavens: heavens::Card, crowns: crowns::Crowns, scene: Scene, grains: Grains, fx: Fx, wakes: wakes::Wakes, pools: Pools, faces: faces::Faces, roofs: roofs::Roofs, ether: ether::Ether, hands: Hands, struck: shaken::Struck, pack_motion: pack_motion::PackMotion, cam: Camera, bow_focus: bool, grade: Grade, time: f32, drift: (f32, f32),
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// Milliseconds a picture stood waiting for the window to take it: of the last one, and as it goes along. No work of ours.
     stood: f32, stood_ms: f32, /// What the inspector has bodies and pools coloured by.
@@ -199,7 +200,7 @@ impl Renderer {
         let mut r = Renderer {
             faults: frame::Faults::watch(&gpu.device),
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, level: Level::default(), marks: Default::default(), broke: Default::default(), beds: Default::default(), haze: Default::default(), clouds: Default::default(), heavens: Default::default(), crowns: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), wakes: Default::default(), pools: Pools::default(), faces: Default::default(), roofs: Default::default(),
-            ether, hands: Hands::default(), pack_motion: Default::default(), cam: Camera::default(), bow_focus: false, grade: look::under([look::DIM; 3]), time: 0., drift: (0., 0.), title: None, on_title: false,
+            ether, hands: Hands::default(), struck: Default::default(), pack_motion: Default::default(), cam: Camera::default(), bow_focus: false, grade: look::under([look::DIM; 3]), time: 0., drift: (0., 0.), title: None, on_title: false,
             bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., stood: 0., stood_ms: 0., lens: Default::default(), loads: None, glide: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
             step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, card: None, pace: Pace::new(0), work: 0., gap: 0., screen: 0., cap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, beyond: None, hole: None, hole_at: 0, region: beyond::ALL, guest: None, breath: 0., air: Default::default(), motes: 1., aired: 0.,
             gaze: Default::default(), stares: false, plane: Default::default(), crown: vec![],
@@ -240,6 +241,10 @@ impl Renderer {
     pub fn recall(&mut self, found: (u32, usize, f32)) { self.kept = Some(found); }
     /// How many pixels the scene has.
     pub fn bow_focus(&mut self, held: bool) { self.bow_focus = held; }
+    /// Whether the arms before the eye are worked out from their bones and joints, for the weapons that can be held so. Otherwise all are posed.
+    pub fn simulate_arms(&mut self, on: bool) { self.hands.simulated = on; }
+    /// Before a picture: who was struck of late, and how far between two beats of their clock it is.
+    pub fn shakes(&mut self, of: Option<(&gem_matter::struck::Shaken, f32)>) { self.struck.takes(of); }
 
     /// Puts so much of something in the player's eyes, for pictures: see `Gaze::put`.
     pub fn in_eyes(&mut self, what: &str, much: f32) -> bool { self.gaze.put(what, much) }
@@ -498,7 +503,7 @@ impl Renderer {
             && world.is_some_and(|w| !self.fx.fitting_hands(w.seated()) && w.hand_out(w.seated()).is_none());
         let placing = self.hands.prepare_placement(world.filter(|_| clear_hands && !new), events, dt);
         let pack = ui.pack.map(|p| p.0).or_else(|| self.pack_motion.drawing_from());
-        self.scene.build(&Shot { ready_shaft, placing, events, pack, pack_motion: &self.pack_motion, floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, glide: &self.glide, day: up.is_some().then_some(&day), time, dt, alpha, even: !settings.flashes, still: settings.calm, lamp: self.guest.as_ref().and_then(|g| g.lamp), socket_lit: ui.socket_lit, departing: departure.is_some() && !settings.calm }, &self.gpu, &mut self.fx, &mut self.grains);
+        self.scene.build(&Shot { struck: &self.struck, ready_shaft, placing, events, pack, pack_motion: &self.pack_motion, floor, world, level: &self.level, cam: &self.cam, pools: &self.pools, glide: &self.glide, day: up.is_some().then_some(&day), time, dt, alpha, even: !settings.flashes, still: settings.calm, lamp: self.guest.as_ref().and_then(|g| g.lamp), socket_lit: ui.socket_lit, departing: departure.is_some() && !settings.calm }, &self.gpu, &mut self.fx, &mut self.grains);
         if let Some((at, r, c)) = world.and_then(|w| self.daylight(w)) { if let Some(cover) = self.cam.cover(at, r) { self.scene.glows.push(scene::Glow { at: [at[0], at[1], at[2], r], color: [c[0], c[1], c[2], 0.], cover, ends: r * 2., gain: 1. }); } }
         self.wakes.frame(&self.gpu, world, events, new, settings.calm);
         if let Some(w) = world {
@@ -545,12 +550,11 @@ impl Renderer {
         self.lay_out(ui);
         let grains_at = self.bytes.len() as u64;
         self.bytes.extend_from_slice(bytemuck::cast_slice(&self.grains.live));
-        let mesh_at = self.bytes.len() as u64;
-        self.bytes.extend_from_slice(bytemuck::cast_slice(&self.grains.weapon_mesh));
         self.hole_at = self.bytes.len() as u64;
         if let Some(g) = &self.guest { for o in g.opens() { self.bytes.extend_from_slice(bytemuck::cast_slice(&o)); } }
         else if let Some(h) = &self.hole { for (o, high) in &h.open { self.bytes.extend_from_slice(bytemuck::cast_slice(&[o[0], o[1], o[2], o[3], *high])); } }
         self.gpu.send_instances(&self.bytes);
+        self.grains.cuts.send(&self.gpu, &self.grains.weapon_mesh);
 
         if self.gpu.air().is_some() { self.aired = (self.aired + dt / air::COMES).min(1.); }
         self.bare = self.ahead(ui.screen, Some(floor), dt);
@@ -603,7 +607,7 @@ impl Renderer {
         self.title = title;
 
         let counts = [self.scene.glows.len(), self.scene.marks.len(), self.hands.grips.len(), ui.quads.len()].map(|n| n as u32);
-        let outcome = self.show([marks_at, grips_at, ui_at, grains_at, mesh_at], counts)?;
+        let outcome = self.show([marks_at, grips_at, ui_at, grains_at, self.hole_at], counts)?;
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.cpu_ms += (started.elapsed().as_secs_f32() * 1000. - self.stood - self.cpu_ms) * 0.05;
@@ -717,7 +721,7 @@ impl Renderer {
     }
 
     fn record(&mut self, window: &TextureView, at: [u64; 5], counts: [u32; 4]) {
-        let [marks_at, grips_at, ui_at, grains_at, mesh_at] = at;
+        let [marks_at, grips_at, ui_at, grains_at, grains_to] = at;
         let [mut glows, mut marks, grips, quads] = counts;
         if self.bare { (glows, marks) = (0, 0); }
         let high = !self.level.highs.is_empty();
@@ -744,19 +748,15 @@ impl Renderer {
             if let Some(o) = &self.guest { let n = o.sight.open.len(); p.set_pipeline(g.opening()); p.set_vertex_buffer(0, g.instances.slice(self.hole_at..self.hole_at + 20 * n as u64)); p.draw(0..6, 0..n as u32); draws += 1; }
             // Bodies first: what stands in front of the floor saves shading the floor behind it.
             let live = self.grains.live.len() as u32;
-            if live > 0 { p.set_pipeline(&g.pipes.grain); p.set_vertex_buffer(0, g.instances.slice(grains_at..mesh_at)); p.draw(0..6, 0..live); draws += 1; }
+            if live > 0 { p.set_pipeline(&g.pipes.grain); p.set_vertex_buffer(0, g.instances.slice(grains_at..grains_to)); p.draw(0..6, 0..live); draws += 1; }
             if let (Some(card), true) = (self.grains.card(), self.grains.posed > 0) {
                 p.set_pipeline(&g.pipes.body);
                 p.set_bind_group(2, card, &[]);
                 p.draw(0..6, 0..self.grains.posed);
                 draws += 1;
             }
-            if !self.grains.weapon_mesh.is_empty() {
-                p.set_pipeline(&g.pipes.weapon_mesh);
-                p.set_vertex_buffer(0, g.instances.slice(mesh_at..self.hole_at));
-                p.draw(0..self.grains.weapon_mesh.len() as u32, 0..1);
-                draws += 1;
-            }
+            p.set_pipeline(&g.pipes.weapon_mesh);
+            draws += self.grains.cuts.draw(&mut p, self.grains.weapon_mesh.len() as u32);
             if !self.plane.active {
                 if g.blades.1 > 0 { p.set_pipeline(&g.pipes.grass); p.set_vertex_buffer(0, g.blades.0.slice(..)); p.draw(0..12, 0..g.blades.1); draws += 1; }
                 let [built, dug] = g.heaps.1;

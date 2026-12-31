@@ -18,6 +18,7 @@ mod output;
 mod diagnostics;
 pub mod hands;
 mod keep;
+pub mod shock;
 pub mod keys;
 #[cfg(not(target_arch = "wasm32"))]
 mod measure;

@@ -183,6 +183,10 @@
     "paths": ["crates/core/src/contact.rs", "crates/core/src/strokes.rs", "crates/core/src/arsenal.rs", "crates/core/src/sim.rs", "crates/core/src/wield.rs", "crates/core/tests/contact.rs", "crates/matter/src/hands.rs", "crates/matter/src/hands/tools.rs"],
     "checks": ["contact/the_light_blade_stops_at_its_first_body", "contact/the_light_blade_only_chips_a_crate_it_reaches", "contact/a_forged_or_committed_edge_only_chips_a_crate_it_reaches", "contact/the_charged_edge_can_reach_a_farther_guard_first", "contact/the_linked_edge_can_go_over_a_crate", "contact/the_linked_return_and_finishing_points_still_meet_low_cover", "contact/the_full_turn_can_meet_a_crate_behind_the_player", "contact/the_edge_is_where_the_wound_is", "contact/a_crate_stops_a_blow_aimed_at_a_rat_behind_it", "cages/wood_gives_to_an_axe_and_sooner_than_to_a_sword", "same/a_kept_tape_comes_out_as_it_is_written"]
   },
+  "worked-out-arms": {
+    "paths": ["crates/matter/src/sinew.rs", "crates/matter/src/sinew/*.rs", "crates/matter/tests/arms/*.rs", "crates/render/src/hands/sinews.rs", "crates/render/src/hands/trunk.rs", "crates/matter/src/struck.rs", "crates/render/src/shaken.rs", "crates/game/src/shock.rs"],
+    "checks": ["contact/the_edge_is_where_the_wound_is"]
+  },
   "plate-impact": {
     "paths": ["crates/core/src/blows.rs", "crates/core/tests/blows.rs"],
     "checks": ["blows/a_sword_gone_blunt_is_a_poor_cutter_and_a_fair_hammer", "blows/a_point_goes_in_at_a_gap_and_skids_off_the_breastplate", "contact/iron_throws_a_blade_back_and_flesh_does_not", "shields/a_worn_blade_snaps_on_iron_and_not_on_bone"]

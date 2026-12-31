@@ -104,6 +104,22 @@ fn an_arm_goes_down_to_a_rat() {
     strikes(&mut w, 0., |w| { hit |= w.events.iter().any(|e| e.kind == Ev::Hit); hit });
     assert!(hit && w.player.swing.lean.1 < -0.2, "{hit} {:?}", w.player.swing);
 }
+/// Whoever draws the body and the arm has the place and the push from the blow itself, and not from a guess of their own.
+#[test]
+fn a_blow_says_whom_it_pushed_and_where_and_how_hard() {
+    let mut w = before(0.9, 0., guard(false));
+    let mut told = vec![];
+    strikes(&mut w, 0., |w| { told.extend_from_slice(w.felt()); !told.is_empty() });
+    let f = *told.first().expect("the blow lands");
+    let m = &w.mobs[0];
+    assert_eq!(f.who, m.id);
+    assert!((f.at.0 - m.x).hypot(f.at.1 - m.y) < 0.6 && f.at.2 > 0.1, "{f:?} at a body that stands at {}, {}", m.x, m.y);
+    let kilos = w.player.gear.like(w.player.weapon).carry_kg();
+    assert!(f.kilos() > kilos && f.newton_seconds() > 3. * kilos, "{} kg, {} Ns", f.kilos(), f.newton_seconds());
+    w.step(&Input::default());
+    assert!(w.felt().is_empty(), "a push is told of once");
+}
+
 #[test]
 fn iron_throws_a_blade_back_and_flesh_does_not() {
     let back = |clad: bool| { let mut w = before(1.3, 0., guard(clad)); strikes(&mut w, -0.15, |w| w.events.iter().any(|e| e.kind == Ev::Hit)); w.player.swing.back };

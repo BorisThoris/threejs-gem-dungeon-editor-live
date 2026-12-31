@@ -401,10 +401,8 @@ impl Player {
 
     /// The hand that leads lets go. The other one waits until that blow is over, however long its weapon takes.
     pub(crate) fn follows_lead(&mut self, time: f32) {
-        use crate::tuning::arms::{BUFFER, CHARGE_RETURN, CHARGE_SET, CHARGE_WIND};
-        let w = self.working_arm();
-        let lasts = w.windup * CHARGE_WIND + CHARGE_SET + w.recovery * CHARGE_RETURN * self.gear.recovery(self.weapon);
-        let until = time + lasts + BUFFER;
+        let (wind, back) = self.charged_times();
+        let until = time + wind + back + crate::tuning::arms::BUFFER;
         self.wield.waiting = self.wield.waiting.map(|(hand, since)| (hand, if since < 0. { -until } else { until }));
     }
 

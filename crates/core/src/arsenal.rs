@@ -102,12 +102,37 @@ impl Player {
     pub fn swing_times(&self) -> (f32, f32) {
         if let Some(blow) = self.arms.hand_blow() { return blow.times(); }
         let w = self.working_arm();
-        let (start, end) = if self.arms.charged() { (w.windup * CHARGE_WIND + CHARGE_SET, w.recovery * CHARGE_RETURN) }
-        else if self.arms.special() { let (a, b, ..) = stroke(self.weapon); (a * self.handling().windup, b * self.handling().recovery) }
+        let (start, end) = if self.arms.charged() { return self.charged_times(); }
+        else if self.arms.special() { return self.special_times(); }
         else if self.arms.quick { (w.windup * 0.5, w.recovery) }
         else { (w.windup, w.recovery) };
-        (start, end * self.gear.recovery(self.weapon))
+        (start, (end + self.draws(self.arms.beat)) * self.gear.recovery(self.weapon) - self.drawn())
     }
+    /// How much of the windup of the blow this arm is at only draws the weapon back, in seconds.
+    fn drawn(&self) -> f32 {
+        if self.arms.special() || self.arms.hand_blow().is_some() { return 0.; }
+        self.draws(self.arms.beat) * if self.arms.charged() { CHARGE_WIND } else if self.arms.quick { 0.5 } else { 1. }
+    }
+    /// How long it is from this blow to the next, in seconds, for an arm so many times as slow as a whole one.
+    pub fn blow_takes(&self, slow: f32) -> f32 {
+        if self.arms.heavy() || self.arms.quick || self.arms.hand_blow().is_some() { let (a, b) = self.swing_times(); return between(a, b, self.drawn(), slow); }
+        self.gear.bound.takes(self.weapon, &self.working_arm(), self.drawn(), slow * self.gear.recovery(self.weapon))
+    }
+    /// How long the head of this stroke is on its way, in seconds: the windup without what only draws the weapon back. Links and specials have
+    /// times of their own, and nothing is taken off those.
+    pub(crate) fn comes_in(&self) -> f32 {
+        self.swing_times().0 - self.drawn()
+    }
+    /// The same for a blow with full weight, a special and a plain one, whatever this arm is doing now.
+    pub fn charged_times(&self) -> (f32, f32) {
+        let (w, drawn) = (self.working_arm(), self.draws(self.arms.beat));
+        (w.windup * CHARGE_WIND + CHARGE_SET, (w.recovery + drawn) * CHARGE_RETURN * self.gear.recovery(self.weapon) - drawn * CHARGE_WIND)
+    }
+    pub fn special_times(&self) -> (f32, f32) {
+        let ((wind, back, ..), h) = (stroke(self.weapon), self.handling());
+        (wind * h.windup, back * h.recovery * self.gear.recovery(self.weapon))
+    }
+    pub fn plain_times(&self) -> (f32, f32) { self.times_in(self.arms.beat) }
     pub fn crossbow_loaded(&self) -> bool {
         self.weapon == Crossbow && self.arms.draw >= 1. && self.arms.arrows > 0
     }
@@ -390,5 +415,34 @@ impl Shaft {
         self.head <= shafts::BOLT && (1..=4).contains(&self.damage)
             && (0. ..=Crossbow.info().reach * 2.).contains(&self.left)
             && self.at.len().is_finite() && self.v.len() <= BOLT_SPEED * 2. && self.rune.is_none_or(|r| r.face.is_finite())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A weapon is drawn back as long as its weight takes, and the game is no harder for it: from one blow to the next, plain, quick or with full weight,
+    /// it is as long as it was when nothing was drawn back, with a stone edge on it and with hurt arms as well.
+    #[test]
+    fn what_a_weapon_takes_to_be_drawn_back_is_gone_from_its_recovery() {
+        // Windup and recovery of 2.1.10.
+        for (a, wind, back) in [(Sword, 0.14, 0.5), (Greatsword, 0.2, 0.55), (Maul, 0.24, 0.58), (Axe, 0.32, 0.95)] {
+            let mut w = World::lab(7);
+            if !w.player.weapons.contains(&a) { w.player.weapons.push(a); }
+            w.player.weapon = a;
+            for slow in [1., 1.4] { for heft in [1., 1.2, 0.9] {
+                let i = a.info();
+                let (is, was) = (between(i.windup, i.recovery, drawn_back(a), slow * heft), wind + back * slow * heft);
+                assert!((is - was).abs() < 1e-4, "{a:?}, {slow} times as slow with an edge of {heft}: {is}, and it was {was}");
+            } }
+            for slow in [1., 1.4] { for (how, quick, was) in [(Effort::Light, false, wind + back * slow), (Effort::Light, true, wind * 0.5 + back * slow),
+                (Effort::Charged, false, wind * CHARGE_WIND + CHARGE_SET + back * CHARGE_RETURN * slow)] {
+                (w.player.arms.heavy, w.player.arms.quick) = (how, quick);
+                let is = w.player.blow_takes(slow);
+                assert!((is - was).abs() < 1e-3, "{a:?}, quick {quick}, {how:?}, {slow} times as slow: {is}, and it was {was}");
+                assert!(w.player.swing_times().1 > 0.2, "{a:?} is hardly recovered from");
+            } }
+        }
     }
 }

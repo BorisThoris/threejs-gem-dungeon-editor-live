@@ -233,6 +233,7 @@ impl World {
                 hit.cells |= Met::HEARD_AS_KICK;
             }
             if body_harm == 0 { m.hurt_until = self.time; }
+            self.feels(crate::felt::Felt::thrown(id, push_at, V(a.cosine(), a.sine(), 0.), (crate::tuning::felt::BOOT, crate::tuning::felt::EDGE, crate::tuning::felt::DRAGS), of, met.by));
             if shield.is_none() {
                 self.cold_touch(m);
                 if harm > 0 { self.stamp_wets(m); }

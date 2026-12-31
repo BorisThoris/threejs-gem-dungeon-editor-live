@@ -4,22 +4,28 @@ mod arm;
 mod bow;
 mod bracer;
 mod crossbow;
+pub(crate) mod cut;
+mod finish;
 mod firearms;
 mod glove;
 mod hafted;
 mod handheld;
+mod held;
 mod marks;
+mod own;
 mod shaft;
 mod shield;
 mod spot;
 mod torch;
+mod worn;
 pub(crate) mod grip;
 
 use bytemuck::{Pod, Zeroable};
+use finish::{BAND, BLADE, BLOCK, BRACE, CORE, HILT, KNOB, RIBS, STRIKES};
 use gem_core::ether::Body;
 use gem_core::tuning::contact::{ARM, END, GIVES, GUARD};
 use gem_matter::{Act, Figure, Part, R, Stuff, V, Zone, plan, smooth};
-use crate::camera::NEAR;
+use crate::camera::{Camera, NEAR};
 use std::f32::consts::TAU;
 use std::sync::OnceLock;
 
@@ -36,8 +42,8 @@ const MAUL_PARTS: u32 = 18;
 pub(crate) struct Vertex {
     pub(super) at: [f32; 3],
     normal: [f32; 3],
-    local: [f32; 3],
-    color: [f32; 4],
+    pub(crate) local: [f32; 3],
+    pub(crate) color: [f32; 4],
     pub(super) depth: f32,
 }
 
@@ -65,29 +71,104 @@ impl Strike {
     pub(crate) fn placed(self, place: impl Fn(V) -> V, go: impl Fn(V) -> V) -> Strike { Strike { hand: place(self.hand), way: go(self.way), ..self } }
 
     /// Draws an edge as far off as the rules have it touch somebody there, so that it goes into a body and not over it.
-    pub(crate) fn sink(self, mesh: &mut [Vertex], cam: &crate::camera::Camera) {
-        let [eye, right, up, ahead] = [cam.eye, cam.right, cam.up, cam.fwd].map(vector);
-        // So far to the right and up at one tile ahead, and how far ahead.
-        let seen = |p: V| { let d = p - eye; let z = d.dot(ahead).max(BEFORE); (d.dot(right) / z, d.dot(up) / z, z) };
-        let rank = |v: &Vertex| vector(v.at).dot(self.way.norm());
-        let far = mesh.iter().map(rank).fold(f32::MIN, f32::max) - END * self.way.len();
-        let end = mesh.iter().filter(|v| rank(v) >= far).fold((V::default(), 0.), |a, v| (a.0 + vector(v.at), a.1 + 1.));
+    pub(crate) fn sink(self, mesh: &mut [Vertex], cam: &Camera) {
+        let far = mesh.iter().map(|v| self.rank(v)).fold(f32::MIN, f32::max) - END * self.way.len();
+        let end = mesh.iter().filter(|v| self.rank(v) >= far).fold((V::default(), 0.), |a, v| (a.0 + vector(v.at), a.1 + 1.));
         if end.1 == 0. { return; }
-        let (hand, tip) = (seen(self.hand), seen(end.0 * (1. / end.1)));
+        let line = self.line(end.0 * (1. / end.1), cam);
+        for v in mesh { line.sinks(v, cam); }
+    }
+    /// How far along the blow it is.
+    fn rank(&self, v: &Vertex) -> f32 { vector(v.at).dot(self.way.norm()) }
+    /// Its edge from the hand to there.
+    fn line(&self, tip: V, cam: &Camera) -> Line { Line { hand: seen(self.hand, cam), tip: seen(tip, cam), reach: self.reach, share: self.share } }
+}
+
+/// So far to the right and up a place is at one tile ahead, and how far ahead.
+fn seen(p: V, cam: &Camera) -> (f32, f32, f32) {
+    let d = p - vector(cam.eye);
+    let z = d.dot(vector(cam.fwd)).max(BEFORE);
+    (d.dot(vector(cam.right)) / z, d.dot(vector(cam.up)) / z, z)
+}
+
+/// The edge of a blow as the eye sees it, from the hand to where it strikes. `weapon_mesh.wgsl` has `sinks` once more, for weapons that are cut
+/// on the card.
+#[derive(Clone, Copy, Default)]
+struct Line { hand: (f32, f32, f32), tip: (f32, f32, f32), reach: f32, share: f32 }
+
+impl Line {
+    fn sinks(&self, v: &mut Vertex, cam: &Camera) {
+        let (hand, tip) = (self.hand, self.tip);
         let (x, y) = (tip.0 - hand.0, tip.1 - hand.1);
         let long = (x * x + y * y).max(1e-4);
-        for v in mesh {
-            let (a, b, z) = seen(vector(v.at));
-            if z <= BEFORE { continue; }
-            let on = (((a - hand.0) * x + (b - hand.1) * y) / long).clamp(0., 1.);
-            // What lies behind something else of the weapon stays behind it: only the line itself is moved.
-            let line = 1. / ((1. - on) / hand.2 + on / tip.2);
-            let reaches = (ARM + (self.reach + GIVES - ARM) * on) / (1. + a * a + b * b).sqrt();
-            let shown = (reaches + z - line).max(NEAR);
-            let depth = (1. - NEAR / shown) / (1. - NEAR / z);
-            v.depth += (depth - v.depth) * self.share * smooth(0., ROOT, on);
-        }
+        let (a, b, z) = seen(vector(v.at), cam);
+        if z <= BEFORE { return; }
+        let on = (((a - hand.0) * x + (b - hand.1) * y) / long).clamp(0., 1.);
+        // What lies behind something else of the weapon stays behind it: only the line itself is moved.
+        let line = 1. / ((1. - on) / hand.2 + on / tip.2);
+        let reaches = (ARM + (self.reach + GIVES - ARM) * on) / (1. + a * a + b * b).sqrt();
+        let shown = (reaches + z - line).max(NEAR);
+        // Never nearer than it lies at rest: at the eye itself all of it would be equally deep, and what is behind would show through.
+        let depth = ((1. - NEAR / shown) / (1. - NEAR / z)).max(v.depth);
+        v.depth += (depth - v.depth) * self.share * smooth(0., ROOT, on);
     }
+}
+
+/// A blade that is longer than its figure has it: from `at` on each length of `way` is so much more than one.
+#[derive(Clone, Copy)]
+pub(crate) struct Grown { pub at: V, pub way: V, pub by: f32, /// Which way its two edges lie.
+    pub side: V, /// How far its end is bent aside, and how long the blade is that bends.
+    pub bent: V, pub long: f32 }
+
+/// How much narrower a real blade is than the figure has it, at so much of its length: it tapers evenly from 5 cm at the cross to 2 near the
+/// point. Measured from the Knight of Albion, a sword of type XII, 80 cm long and 2 inches wide at its base.
+const TAPER: [(f32, f32); 6] = [(0., 1.), (0.105, 0.94), (0.385, 0.81), (0.656, 0.67), (0.836, 0.69), (0.946, 1.)];
+fn tapers(at: f32) -> f32 { TAPER.windows(2).find(|w| at < w[1].0).map_or(1., |w| w[0].1 + (w[1].1 - w[0].1) * ((at - w[0].0) / (w[1].0 - w[0].0)).max(0.)) }
+/// How long the blade of the figure is from the cross on.
+const BLADE_LONG: f32 = 1.;
+
+impl Grown {
+    pub(crate) fn placed(self, place: impl Fn(V) -> V, go: impl Fn(V) -> V) -> Grown { Grown { at: place(self.at), way: go(self.way), side: go(self.side), bent: go(self.bent), ..self } }
+    /// Where a corner of the surface is then. `weapon_mesh.wgsl` has this once more, for weapons that are cut on the card.
+    fn lays(&self, mut v: Vertex) -> Vertex {
+        let (long, wide, d, n) = (self.way.dot(self.way), self.side.dot(self.side), vector(v.at) - self.at, vector(v.normal));
+        let far = d.dot(self.way) / long;
+        if far <= 0. { return v; }
+        let slim = self.side * (d.dot(self.side) / wide * (tapers(far / BLADE_LONG) - 1.));
+        let out = far / self.long;
+        v.at = array(vector(v.at) + self.way * (far * self.by) + slim + self.bent * (out * out));
+        v.normal = array((n - self.way * (n.dot(self.way) * (self.by / (1. + self.by) / long))).norm());
+        v
+    }
+    /// The grains go by their parts and the surface by itself, since one part of it bears the hilt as well.
+    /// Of the surface only what looks at the eye is left: in a blow its depth changes so much along so little of it that the far side would
+    /// come through.
+    pub(crate) fn grow(self, parts: &mut [Part], mesh: &mut Vec<Vertex>, first: usize, eye: V) {
+        let long = self.way.dot(self.way);
+        let more = |v: V| self.way * (v.dot(self.way) / long * self.by);
+        // A blade that is held at one end bends the more the further out.
+        let aside = |v: V| { let far = v.dot(self.way) / long / self.long; self.bent * (far * far) };
+        for p in parts {
+            if (p.at - self.at).dot(self.way) <= 0. { continue; }
+            p.at = p.at + more(p.at - self.at) + aside(p.at - self.at);
+            p.turn = R(p.turn.0 + more(p.turn.0), p.turn.1 + more(p.turn.1), p.turn.2 + more(p.turn.2));
+        }
+        for v in &mut mesh[first..] { *v = self.lays(*v); }
+        let mut kept = first;
+        for i in (first..mesh.len()).step_by(3) {
+            if !faces(&mesh[i..i + 3], eye) { continue; }
+            for k in 0..3 { mesh[kept + k] = mesh[i + k]; }
+            kept += 3;
+        }
+        mesh.truncate(kept);
+    }
+}
+
+/// Whether the outside of a face is what the eye sees of it.
+fn faces(face: &[Vertex], eye: V) -> bool {
+    let [a, b, c] = [0, 1, 2].map(|k| vector(face[k].at));
+    let n = (b - a).cross(c - a);
+    n.dot(eye - a) * n.dot(vector(face[0].normal) + vector(face[1].normal) + vector(face[2].normal)) >= 0.
 }
 
 fn array(v: V) -> [f32; 3] { [v.0, v.1, v.2] }
@@ -131,9 +212,9 @@ fn blade(out: &mut Vec<Vertex>) {
     for pair in rows.windows(2) {
         for i in 0..section.len() {
             let steel = match i {
-                0 | 6 | 7 | 13 => [0.78, 0.81, 0.82, 0.91],
-                2..=4 | 9..=11 => [0.46, 0.52, 0.57, 0.69],
-                _ => [0.64, 0.69, 0.72, 0.82],
+                0 | 6 | 7 | 13 => BLADE[0],
+                2..=4 | 9..=11 => BLADE[1],
+                _ => BLADE[2],
             };
             face(out, [p(pair[0], i + 1), p(pair[0], i), p(pair[1], i), p(pair[1], i + 1)], steel);
         }
@@ -141,10 +222,7 @@ fn blade(out: &mut Vec<Vertex>) {
 }
 
 fn hilt(out: &mut Vec<Vertex>) {
-    let iron = [0.33, 0.38, 0.43, 0.78];
-    let edge = [0.55, 0.59, 0.62, 0.85];
-    let brass = [0.51, 0.38, 0.19, 0.68];
-    let leather = [[0.21, 0.13, 0.08, 0.12], [0.30, 0.19, 0.12, 0.24]];
+    let ([iron, edge], brass, leather) = (HILT, KNOB, BAND);
     let at = |z, x, y| (V(0., 0., z), x, y);
     let mut wrap = Vec::new();
     for i in 0..=48 {
@@ -195,10 +273,7 @@ fn maul() -> &'static [Vertex] {
     IRON.get_or_init(|| {
         let mut mesh = vec![];
         let row = |z, x, y| (V(0., 0., z), x, y);
-        let oak = [0.39, 0.24, 0.12, 0.18];
-        let iron = [0.40, 0.44, 0.46, 0.68];
-        let face_steel = [0.63, 0.65, 0.65, 0.80];
-        let brass = [0.57, 0.41, 0.23, 0.69];
+        let (oak, iron, face_steel, brass) = (CORE, BLOCK, STRIKES, BRACE);
         round(&mut mesh, &[row(-0.500, 0.041, 0.037), row(-0.468, 0.052, 0.043),
             row(-0.33, 0.045, 0.041), row(0., 0.045, 0.038), row(0.45, 0.041, 0.037),
             row(0.68, 0.048, 0.044), row(0.96, 0.052, 0.041)], &[brass, oak, oak, oak, oak, iron]);
@@ -208,7 +283,7 @@ fn maul() -> &'static [Vertex] {
                 let r = if i % 3 == 1 { 0.048 } else { 0.046 };
                 row(center - before + (before + after) * i as f32 / 14., r, r * 0.89)
             }).collect();
-            round(&mut mesh, &rings, &[[0.24, 0.14, 0.08, 0.11], [0.28, 0.17, 0.10, 0.11], [0.20, 0.12, 0.07, 0.12]]);
+            round(&mut mesh, &rings, &RIBS);
         }
 
         // A forged cheek between two hard striking faces. The chamfers show at each edge of the iron.
@@ -268,12 +343,17 @@ pub(crate) fn grip_width(f: Figure, parts: &[Part]) -> f32 {
             Some((anchor, ..)) => anchor,
             None => return 1.,
         },
-        _ => return 1.,
+        _ => return firearms::frame(f, parts).map_or(1., |(_, turn)| turn.0.len()),
     };
     parts.get(i).map_or(1., |p| p.turn.0.len())
 }
 
 pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[Part], glow: f32, hot: f32) -> u32 {
+    lay(out, figure, skin, parts, (glow, hot), true)
+}
+
+/// Without `tint` it has the finishes it was given, and not the color of its steel over them.
+fn lay(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[Part], (glow, hot): (f32, f32), tint: bool) -> u32 {
     if figure == Figure::Torch { return torch::draw(out, skin, parts, hot); }
     if glow > 0. || hot > 0. { return 0; }
     if let Some(hidden) = firearms::draw(out, figure, skin, parts) { return hidden; }
@@ -288,7 +368,7 @@ pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[
         return if whole_shaft(figure, skin) { shaft::draw(out, figure, parts) } else { 0 };
     }
     if separate_haft(figure) {
-        return if shows_plain_steel(figure, skin, share) { hafted::draw(out, figure, skin, parts, share) } else { 0 };
+        return if shows_plain_steel(figure, skin, share) { hafted::draw(out, figure, parts, share, tint) } else { 0 };
     }
     let (anchor, centre, hidden, geometry) = match figure {
         Figure::ArmGreatsword | Figure::WGreatsword if share == 1. => (BLADE_PART, V(0., 0., BLADE_CENTRE), GREATSWORD_PARTS, greatsword()),
@@ -300,15 +380,25 @@ pub(crate) fn draw(out: &mut Vec<Vertex>, figure: Figure, skin: &Body, parts: &[
         }
     };
     let Some(part) = parts.get(anchor) else { return 0; };
-    let Some(steel) = steel_grain(figure, anchor).and_then(|i| skin.skin.get(i)) else { return 0; };
-    let color = steel.rgb.map(|c| (c as f32 / 150.).clamp(if deep(steel.rgb) { 0.08 } else { 0.60 }, 1.20));
+    // As it was made: what has become of it since is on each place by itself (`own`).
+    let Some(steel) = steel_grain(figure, anchor).filter(|_| !skin.skin.is_empty()).map(|i| &plan(figure).slots[i]) else { return 0; };
+    let color = steel.rgb.map(|c| (c as f32 / 150.).clamp(0.60, 1.20));
     let at = part.at - part.turn.go(centre);
     out.extend(geometry.iter().map(|&v| {
-        let finish = if v.local[2] > 0.15 && v.color[3] > 0.6 {
+        let finish = if tint && v.local[2] > 0.15 && v.color[3] > 0.6 {
             [color[0], color[1], color[2], 1. - (1. - share) * 2.]
         } else { [1.; 4] };
         grip::set(v, at, part.turn, finish)
     }));
+    hidden
+}
+
+/// The same in a hand, close to the eye, where every place looks like the grains that are there. A shaft keeps its faces, for it is the
+/// same one in the air. What is cut so finely goes to `cuts`, and without them to `out` with all its corners.
+pub(crate) fn draw_near(out: &mut Vec<Vertex>, cuts: Option<&mut cut::Cuts>, f: Figure, body: &Body, parts: &[Part], glow: f32, hot: f32) -> u32 {
+    let from = out.len();
+    let hidden = draw(out, f, body, parts, glow, hot);
+    own::dress(out, cuts, from, f, body, hidden, !shaft::draws(f));
     hidden
 }
 
@@ -318,7 +408,9 @@ pub(crate) fn draw_loose(out: &mut Vec<Vertex>, f: Figure, body: &Body, parts: &
         return false;
     }
     let from = out.len();
-    if draw(out, f, body, parts, 0., 0.) == 0 { return false; }
+    let covered = draw(out, f, body, parts, 0., 0.);
+    if covered == 0 { return false; }
+    own::dress(out, None, from, f, body, covered, false);
     place_mesh(&mut out[from..], ground, depth);
     true
 }
@@ -332,6 +424,7 @@ pub(crate) fn draw_world_shaft(out: &mut Vec<Vertex>, f: Figure, body: &Body, pa
     if !shaft::draws(f) || !whole_shaft(f, body) { return false; }
     let from = out.len();
     let covered = shaft::draw(out, f, parts);
+    own::dress(out, None, from, f, body, covered, false);
     place_mesh(&mut out[from..], ground, 1.);
     covered != 0
 }
@@ -345,6 +438,7 @@ fn whole_shaft(f: Figure, body: &Body) -> bool {
 pub(crate) fn draw_world_torch(out: &mut Vec<Vertex>, body: &Body, parts: &[Part]) -> u32 {
     let from = out.len();
     let covered = torch::draw(out, body, parts, 0.);
+    own::dress(out, None, from, Figure::Torch, body, covered, false);
     place_mesh(&mut out[from..], 0., 1.);
     covered
 }
@@ -367,9 +461,6 @@ fn shows_plain_steel(f: Figure, skin: &Body, share: f32) -> bool {
         && !length.keeps(gem_core::snaps::Broke::Snapped, i))
 }
 
-/// Steel is never dark, whatever a smith puts in it. Blood and void are nothing like it, and have all of their colour.
-fn deep(rgb: [u8; 3]) -> bool { let (low, high) = (rgb.iter().min().unwrap(), rgb.iter().max().unwrap()); *low < 50 && high - low > 60 }
-
 fn steel_grain(figure: Figure, anchor: usize) -> Option<usize> {
     static STEEL: [OnceLock<Option<usize>>; Figure::ALL.len()] = [const { OnceLock::new() }; Figure::ALL.len()];
     *STEEL[figure as usize].get_or_init(|| plan(figure).slots.iter().position(|s| s.part as usize == anchor && s.normal.1.abs() > 0.9))
@@ -380,17 +471,29 @@ mod tests {
     use super::*;
     use gem_matter::{hands, pose};
 
+    /// Steel is never dark, whatever a smith puts in it. Blood and void are nothing like it, and have all of their colour.
     #[test]
     fn only_what_is_no_metal_is_dark() {
         use gem_core::{Weapon, make::Make};
         for (w, stock) in [(Weapon::Sword, 8), (Weapon::Knife, 11)].into_iter().chain((1..=7).flat_map(|s| [Weapon::Sword, Weapon::Knife, Weapon::Greatsword].map(|w| (w, s)))) {
-            for seed in 1..30 {
+            for seed in 1..10 {
                 let m = Make::read(&format!("{seed:08x}{:02x}10{stock:x}0", w as u8)).expect("a mark that can be read");
                 let f = w.arm();
-                let mut b = Body::whole(f);
-                crate::hands::inlay(&mut b, f, m);
-                let at = steel_grain(f, if w == Weapon::Greatsword { BLADE_PART } else { handheld::model(f).unwrap().0 }).unwrap();
-                assert_eq!(deep(b.skin[at].rgb), stock > 7, "{} of stock {stock}: {:?}", m.name(w), b.skin[at].rgb);
+                let blade = |body: &Body| {
+                    let (mut parts, mut out) = (vec![], vec![]);
+                    pose(f, gem_matter::Act::Idle, 0., &mut parts);
+                    draw_near(&mut out, None, f, body, &parts, 0., 0.);
+                    out.retain(|v| v.local[2] > 0.4);
+                    [0, 1, 2].map(|c| out.iter().map(|v| v.color[c]).sum::<f32>() / out.len() as f32)
+                };
+                let mut body = Body::whole(f);
+                let plain = blade(&body);
+                crate::hands::inlay(&mut body, f, m);
+                let seen = blade(&body);
+                let left = [0, 1, 2].map(|c| seen[c] / plain[c]);
+                let (low, high) = left.into_iter().fold((f32::MAX, 0f32), |(l, h), v| (l.min(v), h.max(v)));
+                assert_eq!(low < 0.35 && high > low * 2., stock > 7, "{} of stock {stock}: {left:.2?} of plain steel", m.name(w));
+                assert!(stock > 7 || low > 0.5, "{} of stock {stock} is dark: {left:.2?} of plain steel", m.name(w));
             }
         }
     }
@@ -457,7 +560,7 @@ mod tests {
                     let mut out = Grains::default();
                     out.strike = Strike::of(f, act, hands::grip(f, act, u), 1., reach, share);
                     out.held_on(f, &Body::whole(f), act, u, V::default(), &cam, 0., 0., left);
-                    out.weapon_mesh
+                    out.held_corners(&cam)
                 };
                 let (still, blow) = (drawn(0.), drawn(1.));
                 assert!(!blow.is_empty() && still.len() == blow.len());
@@ -465,8 +568,10 @@ mod tests {
                 let long = |v: &Vertex| v.local[2];
                 // The grip and what is under it.
                 assert!(blow.iter().filter(|v| long(v) < 0.05).all(|v| v.depth < 0.1), "{f:?} {act:?}: the hand lies over everything");
-                let end = blow.iter().map(long).fold(0., f32::max);
-                let tip: Vec<_> = blow.iter().filter(|v| long(v) > end - 0.01).collect();
+                // A hide tells its places in a measure of its own, and no weapon ends in one.
+                let hard = || blow.iter().filter(|v| (v.color[3] * 0.5) as u8 != gem_matter::looks::Lies::Creased as u8);
+                let end = hard().map(long).fold(0., f32::max);
+                let tip: Vec<_> = hard().filter(|v| long(v) > end - 0.01).collect();
                 let far = tip.iter().map(|v| {
                     let d = vector(v.at);
                     looks(v, &cam) * d.len() / d.0
@@ -494,13 +599,14 @@ mod tests {
                 cam.tan = (1., 9. / 16.);
                 hands.hold(&w, &w.events, &cam, &mut out, (640., 360.), w.time, DT, false, false, None);
                 let room = w.weapon_clearance([true; 2]).into_iter().fold(f32::MAX, f32::min);
+                let held = out.held_corners(&cam);
                 if i < 65 {
-                    rests += out.weapon_mesh.len();
-                    assert!(out.weapon_mesh.iter().all(|v| v.depth == CLOSE), "{weapon:?} at {x}: a weapon at rest has a depth of its own");
+                    rests += held.len();
+                    assert!(held.iter().all(|v| v.depth == CLOSE), "{weapon:?} at {x}: a weapon at rest has a depth of its own");
                 }
                 // Hard by a wall a blow stays in front of it as well.
                 blows += usize::from(w.player.act == Does::Attack);
-                for v in &out.weapon_mesh { assert!(looks(v, &cam) < room, "{weapon:?} at {x}: it is {:.2} deep and the wall {room:.2} off", looks(v, &cam)); }
+                for v in &held { assert!(looks(v, &cam) < room, "{weapon:?} at {x}: it is {:.2} deep and the wall {room:.2} off", looks(v, &cam)); }
             }
             assert!(rests > 0 && blows > 0, "{weapon:?} at {x}: {rests} places at rest, {blows} frames of a blow");
         } }

@@ -496,20 +496,20 @@ pub fn riposte(f: Figure, act: Act, t: f32, guard: (f32, f32), out: &mut Vec<cra
     pose_held(f, act, t, weapon_hold(f, act, t, Some(guard)), out);
 }
 
-/// The grip part of the way from one stroke's draw to another's, for a hand that changes its mind while it holds a blow back.
-pub fn redrawn(f: Figure, from: Act, to: Act, t: f32, share: f32) -> (V, R) {
-    let h = weapon_hold(f, from, t, None).blend(weapon_hold(f, to, t, None), share);
-    (place(f) + h.at, aim(h.dir, h.edge))
+/// Pose the hand around the moved weapon while the sleeve still comes from its own elbow.
+pub fn regripped(f: Figure, act: Act, t: f32, grip: (V, R), out: &mut Vec<crate::Part>) {
+    pose_held(f, act, t, gripped(f, weapon_hold(f, act, t, None), grip), out);
 }
 
-/// Pose the hand around the moved weapon while the sleeve still comes from its own elbow.
-pub fn regripped(f: Figure, act: Act, t: f32, (at, turn): (V, R), out: &mut Vec<crate::Part>) {
-    let mut held = weapon_hold(f, act, t, None);
-    held.at = at - place(f);
-    held.dir = turn.2;
-    held.edge = turn.0;
-    pose_held(f, act, t, held, out);
+/// The same for a weapon that is on its way to `act`: its elbow and the turn of the wrist go along. `from`: the stroke it leaves and
+/// that one's moment, how much of the way is behind it, and what it had not quite left when it set out.
+pub fn recrossed(f: Figure, (from, share, before): ((Act, f32), f32, Option<(Act, f32)>), act: Act, t: f32, grip: (V, R), out: &mut Vec<crate::Part>) {
+    let left = weapon_hold(f, from.0, from.1, None);
+    let left = if let Some((act, share)) = before { weapon_hold(f, act, from.1, None).blend(left, share) } else { left };
+    pose_held(f, act, t, gripped(f, left.blend(weapon_hold(f, act, t, None), share), grip), out);
 }
+
+fn gripped(f: Figure, held: Hold, (at, turn): (V, R)) -> Hold { Hold { at: at - place(f), dir: turn.2, edge: turn.0, ..held } }
 
 fn pose_held(f: Figure, act: Act, t: f32, held: Hold, out: &mut Vec<crate::Part>) {
     crate::grain::pose_by(crate::made(f), crate::scale(f), |m| {

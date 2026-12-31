@@ -181,7 +181,7 @@ pub fn bind_glyph(pen: &mut Pen, ctx: &Ctx, s: &Settings, b: Bind, x: f32, y: f3
 pub fn recovering(w: &World, kick: bool) -> f32 {
     let p = &w.player;
     let (left, full) = if kick { (p.kick_at - w.time, tuning::kick::WINDUP + tuning::kick::RECOVERY * p.wounds.soreness()) } else {
-        let delay = if p.arms.heavy() || p.arms.quick || p.arms.hand_blow().is_some() { let (a, b) = p.swing_times(); a + b * p.wounds.slowness() } else { p.gear.bound.takes(p.weapon, &p.working_arm(), p.wounds.slowness()) };
+        let delay = p.blow_takes(p.wounds.slowness());
         (p.ready_at - w.time, delay)
     };
     (left / full).clamp(0., 1.)

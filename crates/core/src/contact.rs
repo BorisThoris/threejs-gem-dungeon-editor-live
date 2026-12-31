@@ -7,7 +7,7 @@ use gem_matter::same::Alike;
 use crate::{Weapon, ether::Cut, wield::Hand};
 use crate::state::{Mob, World};
 use crate::tuning::contact::*;
-use gem_matter::{Act, Figure, Part, R, Slot, V, Zone, plan, pose};
+use gem_matter::{Act, Figure, Part, R, Slot, Stuff, V, Zone, plan, pose};
 use std::{f32::consts::TAU, sync::OnceLock};
 
 /// What a blow of the player's own is doing, from the moment they begin it. `lean`: how far the arm goes out of its way to the right and up, to
@@ -41,6 +41,17 @@ impl Swing {
 pub struct Touch { pub at: V, pub way: V, pub far: f32, pub stopped: f32, /// How far through the swing that was.
     pub when: f32 }
 
+/// What the blow under way has met, for whoever draws it. No rule reads it, and it is in no save.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Struck {
+    /// Where, in the world, if one place of it is known, and how far along the edge that is, 0 to 1.
+    pub at: Option<V>, pub along: f32,
+    /// The stuff that was met, and that of the edge.
+    pub on: Stuff, pub by: Stuff,
+    /// Whether it is somebody, who gives way, and not a part of the place.
+    pub gives: bool,
+}
+
 /// What stopped the ordinary cut, before anything is wounded or broken.
 pub(crate) enum EdgeStrike { Legacy, Clear, Body(u32, Touch), Prop(usize, Touch) }
 
@@ -63,11 +74,18 @@ fn tip((at, turn): (V, R), end: V, length: f32, width: f32) -> V {
     at + turn.go(V(end.0 * width, end.1 * width, end.2 * length))
 }
 
-fn line(grip @ (at, turn): (V, R), end: V, length: f32, width: f32) -> Line {
-    Line {
-        hand: seen(at + turn.go(V(0., 0., GUARD * length * end.2.signum()))),
-        tip: seen(tip(grip, end, length, width)),
-    }
+/// The foot of an edge, a little before the hand, and its end.
+fn ends(grip @ (at, turn): (V, R), end: V, length: f32, width: f32) -> [V; 2] {
+    [at + turn.go(V(0., 0., GUARD * length * end.2.signum())), tip(grip, end, length, width)]
+}
+fn line(grip: (V, R), end: V, length: f32, width: f32) -> Line {
+    let [hand, tip] = ends(grip, end, length, width).map(seen);
+    Line { hand, tip }
+}
+/// Both ends of the edge at a moment of a stroke, before the eye as the figure has them. The line of the rules goes through them, and whoever
+/// draws an arm of their own puts the weapon on it. The view widens what is held by `SEEN`, which is not in this.
+pub fn edge(f: Figure, act: Act, u: f32, length: f32, width: f32) -> [V; 2] {
+    ends(gem_matter::hands::grip(f, act, u), path(f, act).end, length, width)
 }
 fn path(f: Figure, act: Act) -> &'static Path {
     static ALL: [[OnceLock<Path>; 7]; Figure::ALL.len()] = [const { [const { OnceLock::new() }; 7] }; Figure::ALL.len()];
@@ -278,6 +296,8 @@ impl World {
         let Some((angle, far)) = caught else { return false; };
         let (x, y) = (x + (far + 0.01) * angle.cosine(), y + (far + 0.01) * angle.sine());
         self.checks_hand(SURFACE_HOLD.1, GUARD_REBUFF);
+        let by = crate::blow::weighed(self.player.weapon).1;
+        self.tells(Struck { at: None, along: MOSTLY_MEETS, on: gem_matter::Stuff::Stone, by, gives: false });
         self.player.arms.rings();
         self.emit(crate::Ev::Clang, x, y, GUARD_REBUFF);
         self.noise(x, y, crate::tuning::noise::HIT, true);
@@ -690,6 +710,8 @@ impl World {
     pub(crate) fn meets_surface(&mut self, of: gem_matter::Stuff) {
         use gem_matter::Stuff::{Flesh, Iron};
         if self.player.act != crate::Act::Attack || self.player.swing.met > 0. { return; }
+        let by = crate::blow::weighed(self.player.weapon).1;
+        self.tells(Struck { at: None, along: MOSTLY_MEETS, on: of, by, gives: false });
         let force = ((of.row().edge - Flesh.row().edge) / (Iron.row().edge - Flesh.row().edge)).clamp(0., 1.);
         self.checks_hand(SURFACE_HOLD.0 + (SURFACE_HOLD.1 - SURFACE_HOLD.0) * force, SURFACE_BACK.0 + (SURFACE_BACK.1 - SURFACE_BACK.0) * force);
     }
@@ -697,6 +719,32 @@ impl World {
     fn checks_hand(&mut self, hold: f32, stopped: f32) {
         let s = &mut self.player.swing;
         (s.hold, s.back, s.met) = (s.hold.larger(hold), s.back.larger(stopped), self.player.act_t.larger(1e-3));
+    }
+
+    /// What the blow under way has met so far, the first of them first. For the picture alone.
+    pub fn blow_met(&self) -> &[Struck] { &self.sim.struck_by_blow }
+    /// Keeps what a blow met in somebody: the grain that is nearest to the place, or the boards of a shield.
+    pub(crate) fn tells_body(&mut self, m: &Mob, touch: Option<Touch>, met: crate::blow::Met, shielded: bool) {
+        let on = if shielded { crate::groan::mostly(Figure::Shield) } else {
+            touch.and_then(|t| {
+                m.stand_with(&self.floor, &self.props, &self.building.leaves, self.time, 1., &mut self.sim.pose, &mut self.sim.spare);
+                let pose = &self.sim.pose;
+                m.outline(true).map(|(i, s)| (m.body.skin.get(i).map_or(s.stuff, |g| g.stuff), (pose[s.part as usize].put(s.at) - t.at).len())).min_by(|a, b| a.1.against(&b.1)).map(|g| g.0)
+            }).unwrap_or(met.on)
+        };
+        let up = if self.floor.tall { m.z } else { 0. };
+        let along = touch.map_or(MOSTLY_MEETS, |t| self.along_edge(t.at + V(0., 0., up)));
+        self.tells(Struck { at: touch.map(|t| t.at + V(0., 0., up)), along, on, by: met.by, gives: true });
+        if let Some(t) = touch {
+            let kilos = self.player.gear.like(self.player.weapon).carry_kg() + crate::tuning::felt::ARM;
+            self.feels(crate::felt::Felt::thrown(m.id, t.at + V(0., 0., up), t.way, (kilos, crate::tuning::felt::EDGE, crate::tuning::felt::DRAGS), on, met.by));
+        }
+    }
+    fn tells(&mut self, s: Struck) { if self.sim.struck_by_blow.len() < KEEPS_STRUCK { self.sim.struck_by_blow.push(s); } }
+    /// How far along its edge a weapon has to reach to touch that place.
+    fn along_edge(&self, at: V) -> f32 {
+        let far = (at - self.eye_on(0., (0., 0.)).at).len();
+        ((far - ARM) / (self.player.stroke_span().0 + GIVES - ARM).larger(0.1)).clamp(0., 1.)
     }
 
     /// The hand feels what it met: the weapon stands still in it for a moment, and so does whoever was struck. The world goes on.

@@ -46,7 +46,7 @@ fn a_leaf_at_half_a_step_fits_the_arm_and_the_shield_at_the_drawn_angle() {
     let mut level = Level::default();
     level.build(&w.floor);
     let shot = Shot {
-        ready_shaft: None, placing: None, lamp: None, pack: None, pack_motion: &Default::default(), floor: &w.floor, world: Some(&w), events: &[],
+        struck: &Default::default(), ready_shaft: None, placing: None, lamp: None, pack: None, pack_motion: &Default::default(), floor: &w.floor, world: Some(&w), events: &[],
         level: &level, cam: &Camera::default(), pools: &Pools::default(), glide: &glide, day: None,
         time: w.time, dt: DT * 0.5, alpha: ahead, even: true, still: false, socket_lit: false, departing: false,
     };

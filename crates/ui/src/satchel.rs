@@ -741,7 +741,7 @@ fn bound(w: &World, a: Weapon) -> String {
 /// A weapon in words and numbers, one to a line: as it is with what is bound to it.
 fn stats(w: &World, a: Weapon) -> String {
     let (k, g) = (w.player.gear.info(a), &w.player.gear);
-    let (dull, takes, harm) = (g.dull[a as usize], g.bound.takes(a, k, 1.), k.damage + g.bound.hone(a).map_or(0, |h| h.cuts));
+    let (dull, takes, harm) = (g.dull[a as usize], g.bound.takes(a, k, gem_core::tuning::arms::drawn_back(a), 1.), k.damage + g.bound.hone(a).map_or(0, |h| h.cuts));
     let pace = match takes { t if t < 0.7 => "quick", t if t < 1. => "steady", _ => "slow" };
     let heard = format!("Heard {:.0} paces away", k.noise);
     if a == Weapon::Crossbow {

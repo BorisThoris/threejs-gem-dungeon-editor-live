@@ -5,6 +5,7 @@
 //! Nothing here depends on anything, needs a thread, or gives two answers to one question.
 
 pub mod aloft;
+pub mod along;
 pub mod anatomy;
 pub mod arms;
 pub mod bank;
@@ -73,6 +74,8 @@ pub mod goes;
 pub mod pendulum;
 pub mod kin;
 pub mod laws;
+pub mod sinew;
+pub mod struck;
 
 pub use anatomy::{Can, able, anatomy, chills, has, wields};
 pub use anatomy::{bulky, gland};

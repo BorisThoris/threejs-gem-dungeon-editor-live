@@ -23,7 +23,7 @@ pub(super) struct LeftCourtyard {
     tape: Option<Recorder>, ears: Option<gem_talk::Ears>, voice: crate::yard_voice::YardVoice,
 }
 
-pub struct Together { pub session: Session<Table>, line: Box<dyn Line>, table: Option<Table>, now: f64, owed: f32, /// How often the world has been another all of a sudden.
+pub struct Together { pub session: Session<Table>, line: Box<dyn Line>, table: Option<Table>, now: f64, pub(super) owed: f32, /// How often the world has been another all of a sudden.
     mends: u32, /// The others know how much of a wound this player wants to feel.
     bites: bool, courtyard_owner: bool, crossed_at: [u32; SEATS], host_label: Option<String>, /// Who plays here when nobody does: one that waits for the others.
     bot: Option<Fellow> }
@@ -202,6 +202,7 @@ impl Game {
             #[cfg(feature = "diagnostics")] { self.evidence.steps += went.steps; }
             self.world = p.table.as_mut().filter(|t| t.has_seat(p.session.seat())).and_then(|t| t.lend(p.session.seat()));
             // What was pressed is with the session now.
+            if went.steps > 0 && let (Some(s), Some(w)) = (&mut self.shock, &self.world) { s.beat(w, false); }
             self.pending = still_down(&self.pending, &hands.press, playing && self.bot.is_none());
             given = true;
             p.mends += went.anew as u32;

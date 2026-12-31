@@ -69,7 +69,7 @@ struct Row { id: u32, at: u32, len: u32, rev: u32, used: u64, /// What was on it
 /// On where a skin is: it holds only what is left of a small piece, and from bit `PLACE` of the second number up stands which slot each is.
 const PIECE: u32 = 1 << 30;
 const PLACE: u32 = 13;
-const WIDE: u32 = 2048;
+pub(crate) const WIDE: u32 = 2048;
 /// The bones fit in one card. The first part shares its high byte with the parts drawn as a mesh.
 fn part_start(first: u32, covered: u32) -> u32 {
     debug_assert!(first < (1 << 24) && covered < (1 << 8));
@@ -127,10 +127,14 @@ fn held_frame(fit: Fit, cam: &crate::camera::Camera, left: bool) -> (V, impl Fn(
 pub struct Grains {
     lens: Lens, bears: Vec<Figure>, pub live: Vec<Dot>,
     pub(crate) weapon_mesh: Vec<crate::weapon_mesh::Vertex>,
+    /// The weapons in it that are cut on the card.
+    pub(crate) cuts: crate::weapon_mesh::cut::Cuts,
     /// How what is held next is fitted into the view, while a blow asks for another fit than its arm has at rest.
     pub(crate) fit: Option<Fit>,
     /// The blow that what is held next is in the middle of: its edge is drawn as deep as it reaches.
     pub(crate) strike: Option<crate::weapon_mesh::Strike>,
+    /// How much longer than its figure what is held next is, and from where on.
+    pub(crate) grown: Option<crate::weapon_mesh::Grown>,
     eyes: Option<Eyes>,
     one: Vec<Part>, rest: Rest, pub spare: [Vec<Part>; 2], blows: Vec<(V, f32)>,
     figs: Vec<Option<Fig>>, slots: Vec<[u32; 4]>, sent: usize,
@@ -263,12 +267,16 @@ impl Grains {
         if self.lens != lens { self.lens = lens; self.rows.clear(); }
         self.live.clear();
         self.weapon_mesh.clear();
+        self.cuts.clear();
         self.items.clear();
         self.parts.clear();
         self.frame += 1;
         for b in &mut self.blows { b.1 += dt; }
         self.blows.retain(|b| b.1 < RIPPLE);
     }
+    /// Every corner of what is held, of the arms and of what is cut on the card as well.
+    #[cfg(test)]
+    pub(crate) fn held_corners(&self, cam: &crate::camera::Camera) -> Vec<crate::weapon_mesh::Vertex> { [self.weapon_mesh.clone(), self.cuts.corners(cam)].concat() }
     pub fn looks_at_load(&self) -> bool { self.lens == Lens::Load }
     /// Of what kind the things are that are asked what they bear: for the load lens. What hangs is not, and neither is anything that has no body.
     pub fn bear(&mut self, all: impl Iterator<Item = Figure>) {
@@ -340,7 +348,7 @@ impl Grains {
         if let Some(item) = self.items.last_mut() {
             let from = item.parts.0 as usize;
             let hidden = if self.lens == Lens::Off {
-                crate::weapon_mesh::draw(&mut self.weapon_mesh, figure, &body, &self.parts[from..], 0., 0.)
+                crate::weapon_mesh::draw_near(&mut self.weapon_mesh, Some(&mut self.cuts), figure, &body, &self.parts[from..], 0., 0.)
             } else { 0 };
             item.flags |= HAND;
             item.covered = hidden;
@@ -380,6 +388,13 @@ impl Grains {
         fire
     }
     pub(crate) fn wear_arms(&mut self, w: &gem_core::World) {
+        self.dress_arms(w);
+        // They dry without being made again.
+        let wet = gem_core::soaked::on_arms(w.wet_on(w.seated()));
+        if let Some(eyes) = &mut self.eyes { for sleeve in eyes.sleeves.iter_mut().flatten() { sleeve.soaks(wet); } }
+    }
+
+    fn dress_arms(&mut self, w: &gem_core::World) {
         let who = w.delver;
         let shows = gem_core::seen::Shows::of(who, &w.player);
         if let Some(eyes) = &mut self.eyes && eyes.shows == shows {
@@ -388,18 +403,51 @@ impl Grains {
         }
         // A nick in the blade or a dent in a plate leaves the arms as they were.
         if let Some(eyes) = &mut self.eyes && eyes.shows.limb() == shows.limb() {
+            let mut other = false;
             if eyes.shows.worn() != shows.worn() {
-                for (side, sleeve) in eyes.sleeves.iter_mut().enumerate() { if let Some(sleeve) = sleeve { sleeve.wear(&w.player.gear, side); } }
+                for (side, sleeve) in eyes.sleeves.iter_mut().enumerate() { if let Some(sleeve) = sleeve { other |= sleeve.wear(&w.player.gear, side); } }
             }
-            (eyes.shows, eyes.frame) = (shows, self.frame);
-            return;
+            if !other || shows.whole() {
+                (eyes.shows, eyes.frame) = (shows, self.frame);
+                return;
+            }
         }
         let revs = self.eyes.as_ref().map_or([0; 2], |e| e.arms.each_ref().map(|b| b.rev));
         let arms = [gem_matter::Zone::ArmL, gem_matter::Zone::ArmR].map(|z| {
             gem_core::seen::limb_of(who, &w.player, revs[usize::from(z == gem_matter::Zone::ArmR)], z)
         });
-        let sleeves = std::array::from_fn(|side| grip::Sleeve::of(&arms[side], side).map(|mut sleeve| { sleeve.wear(&w.player.gear, side); sleeve }));
+        let sleeves = std::array::from_fn(|side| grip::Sleeve::of(&arms[side], side).map(|mut sleeve| { sleeve.batter(&w.player, side); sleeve.wear(&w.player.gear, side); sleeve }));
         self.eyes = Some(Eyes { shows, arms, sleeves, parts: Vec::new(), mesh: Vec::new(), frame: self.frame });
+    }
+
+    /// One of the player's own arms in the world, where its hand takes hold of something: the same as before the eye, and so many times its
+    /// size. `joints`: its shoulder and its elbow. False if it is not drawn that way.
+    pub(crate) fn reach(&mut self, at: grip::HoldAt, joints: [V; 2], size: f32, cam: &crate::camera::Camera) -> bool {
+        if self.lens != Lens::Off { return false; }
+        let Some(eyes) = self.eyes.as_mut().filter(|e| e.frame == self.frame) else { return false };
+        let Some(sleeve) = &eyes.sleeves[at.side] else { return false };
+        sleeve.reach(&mut self.weapon_mesh, &mut eyes.mesh, at, joints, size, V(cam.eye[0], cam.eye[1], cam.eye[2]))
+    }
+
+    /// Whether an own arm can be drawn where it was worked out to be. Where nobody has dressed the arms none are drawn, and that is no hindrance.
+    pub(crate) fn sleeved(&self, side: usize) -> bool {
+        self.lens == Lens::Off && self.eyes.as_ref().is_none_or(|e| e.frame != self.frame || e.sleeves[side].is_some())
+    }
+    /// One of the player's own arms before the eye with its joints where they were worked out to be, in the space `fit` is of.
+    pub(crate) fn holds(&mut self, at: grip::HoldAt, joints: [V; 2], width: f32, cam: &crate::camera::Camera, left: bool) {
+        let (Some(fit), Some(eyes)) = (self.fit, self.eyes.as_mut().filter(|e| e.frame == self.frame)) else { return };
+        let Some(sleeve) = &eyes.sleeves[at.side] else { return };
+        let (eye, go) = held_frame(fit, cam, left);
+        sleeve.before_eye(&mut self.weapon_mesh, &mut eyes.mesh, at, joints, width, &go, eye);
+    }
+    /// Where the hand of a posed arm is and how it is turned, and its shoulder and elbow.
+    pub(crate) fn posed_arm(&mut self, f: Figure, one: &[Part], side: usize) -> Option<(V, gem_matter::R, [V; 2])> {
+        let eyes = self.eyes.as_mut().filter(|e| e.frame == self.frame)?;
+        let (palm, cuff) = gem_matter::hands::limb_anchors(f)[side]?;
+        let (palm, cuff, hold) = (*one.get(palm)?, *one.get(cuff)?, grip::hold(f)?.for_side(side));
+        gem_matter::moves::arm_in_view(side, palm, hold.wrist(side, grip::away(f, side, palm)), cuff, &mut eyes.parts);
+        let [shoulder, elbow, _] = eyes.sleeves[side].as_ref()?.places(&eyes.parts);
+        Some((grip::root(hold, side, palm), palm.turn, [shoulder, elbow]))
     }
 
     pub fn held_as_on(&mut self, arm: Figure, f: Figure, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32, left: bool) -> Option<(f32, f32)> {
@@ -452,6 +500,8 @@ impl Grains {
             if eyes.frame == self.frame {
                 let grip = if self.lens == Lens::Off { fitted.or_else(|| grip::hold(f)) } else { None };
                 let width = crate::weapon_mesh::grip_width(f, one);
+                // The hand under a gun leaves it to load it.
+                let fingers = if fingers == (0., 0.) && fitted.is_none() { grip::loading(f, one) } else { fingers };
                 let string = bow_contact.or_else(|| (f == Figure::ArmBow).then(|| crate::weapon_mesh::bow_nock(one)).flatten());
                 let (eye, go) = held_frame(self.fitted(f, cam), cam, left);
                 for (side, points) in gem_matter::hands::limb_anchors(f).into_iter().enumerate() {
@@ -477,20 +527,27 @@ impl Grains {
         self.held_mesh(arm, f, body, one, shift, cam, 0., 0., left, ((1 + limb) << 23) | (gem_matter::moves::own_class() as u32) << 10);
     }
 
-    fn held_mesh(&mut self, arm: Figure, f: Figure, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32, left: bool, skin_key: u32) -> Option<(f32, f32)> {
+    pub(crate) fn held_mesh(&mut self, arm: Figure, f: Figure, body: &Body, one: &[Part], shift: V, cam: &crate::camera::Camera, glow: f32, hot: f32, left: bool, skin_key: u32) -> Option<(f32, f32)> {
         let fit = self.fitted(arm, cam);
         let side = if left { -1. } else { 1. };
         let (e, go) = held_frame(fit, cam, left);
         let from = self.parts.len() as u32;
         self.parts.extend(one.iter().map(|p| Part { at: e + go(p.at + shift), turn: gem_matter::R(go(p.turn.0), go(p.turn.1), go(p.turn.2)) }));
         let fire = plan(f).flame.and_then(|(k, v)| one.get(k as usize).map(|p| p.put(v) + shift)).filter(|v| v.0 > 0.05).map(|v| { let at = fit.seen(v); (at.0 * side, at.1) });
-        let solid = self.weapon_mesh.len();
+        let (solid, cut) = (self.weapon_mesh.len(), self.cuts.len());
         let hidden = if self.lens == Lens::Off {
-            crate::weapon_mesh::draw(&mut self.weapon_mesh, f, body, &self.parts[from as usize..], glow, hot)
+            crate::weapon_mesh::draw_near(&mut self.weapon_mesh, Some(&mut self.cuts), f, body, &self.parts[from as usize..], glow, hot)
         } else { 0 };
+        if let Some(grown) = self.grown.filter(|_| arm == f) {
+            let grown = grown.placed(|v| e + go(v + shift), &go);
+            grown.grow(&mut self.parts[from as usize..], &mut self.weapon_mesh, solid, e);
+            self.cuts.grow(cut, grown);
+        }
         // The weapon alone: hands and sleeves have been drawn before it, and what is fitted to it is no edge.
         if let Some(strike) = self.strike.filter(|_| arm == f) {
-            strike.placed(|v| e + go(v + shift), &go).sink(&mut self.weapon_mesh[solid..], cam);
+            let strike = strike.placed(|v| e + go(v + shift), &go);
+            strike.sink(&mut self.weapon_mesh[solid..], cam);
+            self.cuts.sink(cut, strike, cam);
         }
         let snuffed = f == Figure::Torch && glow == 0.;
         let flags = HAND | if snuffed { DEAD } else { 0 };
@@ -862,7 +919,7 @@ impl Grains {
 /// Finds what of the first `used` bytes of `now`, which is whole rows, is not what `had` says the texture holds; says it to
 /// `send` box by box (corner, size, and the bytes of it), and remembers it. Rows that changed beside each other go as one: it is the
 /// asking that is dear. One that changed by itself, as in nearly every frame, goes from its first new texel to its last.
-fn changed(now: &[u8], used: usize, had: &mut Vec<u8>, mut send: impl FnMut((u32, u32), (u32, u32), &[u8])) {
+pub(crate) fn changed(now: &[u8], used: usize, had: &mut Vec<u8>, mut send: impl FnMut((u32, u32), (u32, u32), &[u8])) {
     const TEXEL: usize = 16;
     const ROW: usize = WIDE as usize * TEXEL;
     let row = |k: usize| k * ROW..((k + 1) * ROW).min(used);
@@ -885,7 +942,7 @@ fn changed(now: &[u8], used: usize, had: &mut Vec<u8>, mut send: impl FnMut((u32
 }
 /// Sends whole rows of a texture `WIDE` texels across, starting at row `from`.
 fn put_rows(q: &wgpu::Queue, t: &Texture, from: u32, bytes: &[u8], texel: u32) { put_box(q, t, (0, from), (WIDE, bytes.len() as u32 / (WIDE * texel)), bytes, texel); }
-fn put_box(q: &wgpu::Queue, t: &Texture, (x, y): (u32, u32), (w, h): (u32, u32), bytes: &[u8], texel: u32) {
+pub(crate) fn put_box(q: &wgpu::Queue, t: &Texture, (x, y): (u32, u32), (w, h): (u32, u32), bytes: &[u8], texel: u32) {
     if w == 0 || h == 0 { return; }
     q.write_texture(wgpu::TexelCopyTextureInfo { texture: t, mip_level: 0, origin: wgpu::Origin3d { x, y, z: 0 }, aspect: wgpu::TextureAspect::All }, bytes, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * texel), rows_per_image: None }, wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 });
 }
@@ -913,6 +970,93 @@ mod tests {
         w.lab_wound(Ail::Bleed, 0.);
         g.wear_arms(&w);
         assert!(now(&g).0 != hurt.0, "and it goes again");
+    }
+
+    #[test]
+    fn a_mark_is_on_the_same_place_of_the_hand_whatever_that_holds() {
+        use std::collections::BTreeMap;
+        let mut w = gem_core::World::lab(7);
+        let mut g = Grains::default();
+        let cam = crate::camera::Camera::default();
+        // Each face by where it lies on the arm at rest, and its color.
+        let mut faces = |w: &gem_core::World, hold| {
+            g.begin(1. / 60., Lens::Off);
+            g.wear_arms(w);
+            let grip = gem_matter::moves::Grip { at: V(1., 0., -0.4), turn: gem_matter::aim(V(0., 0., 1.), V(1., 0., 0.)) };
+            assert!(g.reach(grip::HoldAt { hold, grip, side: 1, open: 0. }, [V(-0.5, 0.4, -0.7), V(0.1, 0.2, -0.6)], 1., &cam));
+            g.weapon_mesh.chunks(3).map(|f| ([0, 1, 2].map(|k| (f.iter().map(|v| v.local[k]).sum::<f32>() * 2000.).round() as i32), f[0].color[..3].iter().map(|c| (c * 255.) as i32).collect::<Vec<_>>())).collect::<BTreeMap<_, _>>()
+        };
+        let holds = [grip::Hold::Sword, grip::Hold::Axe, grip::Hold::Bow, grip::Hold::Staff, grip::Hold::Fist];
+        let clean = holds.map(|h| faces(&w, h));
+        w.player.lives = 1;
+        let hurt = holds.map(|h| faces(&w, h));
+        let marked = |n: usize| hurt[n].iter().filter_map(|(at, c)| clean[n].get(at).map(|was| (*at, was != c))).collect::<BTreeMap<_, _>>();
+        let first = marked(0);
+        for n in 1..holds.len() {
+            let both: Vec<(bool, bool)> = marked(n).iter().filter_map(|(at, is)| first.get(at).map(|was| (*was, *is))).collect();
+            let (on, off) = (both.iter().filter(|b| b.0 && b.1).count(), both.iter().filter(|b| b.0 != b.1).count());
+            println!("{:?}: {} faces in both, {on} marked, {off} in one alone", holds[n], both.len());
+            assert!(on > 20 && off * 20 <= on, "{:?}: {on} marked in both and {off} in one alone", holds[n]);
+        }
+    }
+
+    #[test]
+    fn nothing_lies_on_a_whole_arm_and_one_that_is_hot_or_half_gone_keeps_its_shape() {
+        use gem_core::limbs::Place;
+        let sleeves = |w: &gem_core::World| { let mut g = Grains::default(); g.begin(1. / 60., Lens::Off); g.wear_arms(w); let e = g.eyes.unwrap(); e.sleeves.map(|s| s.map(|s| s.clean())) };
+        let mut w = gem_core::World::lab(7);
+        assert_eq!(sleeves(&w), [Some(true); 2]);
+        w.player.lives -= 1;
+        assert_eq!(sleeves(&w), [Some(false); 2]);
+        w.player.lives += 1;
+        assert_eq!(sleeves(&w), [Some(true); 2]);
+        w.lab_limb(Place::Hands, gem_matter::Stuff::Iron, 0.7);
+        w.lab_limb_is(Place::Hands, 200., 0.);
+        // The stuff goes to one arm first, and there may be none of it on the other.
+        let hot = sleeves(&w);
+        assert!(hot.iter().all(Option::is_some) && hot.contains(&Some(false)), "a hot arm of iron: {hot:?}");
+    }
+
+    #[test]
+    fn a_suit_put_on_or_taken_off_shows_the_cuts_as_it_would_from_the_start() {
+        let cam = crate::camera::Camera::default();
+        let seen = |g: &mut Grains, w: &gem_core::World| {
+            g.begin(1. / 60., Lens::Off);
+            g.wear_arms(w);
+            let grip = gem_matter::moves::Grip { at: V(1., 0., -0.4), turn: gem_matter::aim(V(0., 0., 1.), V(1., 0., 0.)) };
+            assert!(g.reach(grip::HoldAt { hold: grip::Hold::Fist, grip, side: 1, open: 0. }, [V(-0.5, 0.4, -0.7), V(0.1, 0.2, -0.6)], 1., &cam));
+            g.weapon_mesh.iter().map(|v| v.color).collect::<Vec<_>>()
+        };
+        let mut w = gem_core::World::lab(7);
+        w.player.lives = 1;
+        let mut kept = Grains::default();
+        let bare = seen(&mut kept, &w);
+        w.lab_cut(2, 1.);
+        let suited = seen(&mut kept, &w);
+        assert!(suited != bare && suited == seen(&mut Grains::default(), &w));
+        w.player.gear.plates = None;
+        assert!(seen(&mut kept, &w) == bare);
+    }
+
+    #[test]
+    fn a_wet_arm_is_darker_and_is_not_made_again_as_it_dries() {
+        let mut w = gem_core::World::lab(7);
+        let mut g = Grains::default();
+        let cam = crate::camera::Camera::default();
+        let mut light = |w: &gem_core::World| {
+            g.begin(1. / 60., Lens::Off);
+            g.wear_arms(w);
+            let grip = gem_matter::moves::Grip { at: V(1., 0., -0.4), turn: gem_matter::aim(V(0., 0., 1.), V(1., 0., 0.)) };
+            assert!(g.reach(grip::HoldAt { hold: grip::Hold::Fist, grip, side: 1, open: 0. }, [V(-0.5, 0.4, -0.7), V(0.1, 0.2, -0.6)], 1., &cam));
+            let sum: f32 = g.weapon_mesh.iter().map(|v| v.color[..3].iter().sum::<f32>()).sum();
+            (sum / g.weapon_mesh.len() as f32, g.eyes.as_ref().unwrap().arms[1].rev)
+        };
+        let dry = light(&w);
+        w.lab_wet(1.);
+        let wet = light(&w);
+        assert!(wet.0 < dry.0 * 0.75 && wet.1 == dry.1, "{wet:?} {dry:?}");
+        w.lab_wet(0.);
+        assert_eq!(light(&w), dry);
     }
 
     #[test]

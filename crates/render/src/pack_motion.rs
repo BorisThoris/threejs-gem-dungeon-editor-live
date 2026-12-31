@@ -155,7 +155,7 @@ impl PackMotion {
     /// The glove over that satchel, when it is looked into.
     pub fn draw_hand(&self, bag: usize, cam: &Camera, level: &Level, w: &World, hands: &mut Hands, out: &mut Grains) {
         let t = &w.floor.things[bag];
-        self.hand.draw(w, bag, V(cam.right[0], cam.right[1], cam.right[2]), level.ground_at(t.x, t.y), |what| pocket_turn(t.face, what, LEANS), hands, out);
+        self.hand.draw(w, bag, cam, level.ground_at(t.x, t.y), |what| pocket_turn(t.face, what, LEANS), hands, out);
     }
 
     pub fn draw(&self, cam: &Camera, level: &Level, w: &World, hands: &mut Hands, out: &mut Grains) {
@@ -185,7 +185,7 @@ impl PackMotion {
         for (side, what) in [(-1., Figure::ArmSatchelLeft), (1., Figure::ArmSatchelRight)] {
             let grip = mid + tip.go(V(0.37, -side * 0.52, 0.21) - centre);
             let hand = grip + (-forward * 0.68 + right * (side * 0.25) + V(0., 0., -0.12)) * (1. - reach);
-            pack_hand::glove(what, hand, forward - right * (side * 0.24), w, hands, out);
+            pack_hand::glove(what, hand, forward - right * (side * 0.24), 1. - reach, w, cam, hands, out);
         }
     }
 }

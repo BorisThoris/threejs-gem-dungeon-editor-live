@@ -83,8 +83,10 @@ fn list(all: impl Iterator<Item = String>) -> String { let v: Vec<String> = all.
 
 impl Bound {
     pub(crate) fn brought(k: &crate::data::Kit) -> Bound { let mut b = Bound::default(); b.edges[Weapon::Sword as usize] = k.edge.map(|stuff| Edge { stuff, left: EDGE_TAKES }); b }
-    /// Seconds from one swing of it to the next, for an arm so many times as slow as a whole one.
-    pub fn takes(&self, w: Weapon, i: &crate::data::WeaponInfo, slow: f32) -> f32 { i.windup + i.recovery * self.hone(w).map_or(1., |h| h.heft) * slow }
+    /// Seconds from one swing of it to the next, for an arm so many times as slow as a whole one, where `drawn` of the windup only draws it back.
+    pub fn takes(&self, w: Weapon, i: &crate::data::WeaponInfo, drawn: f32, slow: f32) -> f32 {
+        crate::tuning::arms::between(i.windup, i.recovery, drawn, self.hone(w).map_or(1., |h| h.heft) * slow)
+    }
     pub fn hone(&self, w: Weapon) -> Option<&'static Hone> { self.edges[w as usize].and_then(|e| e.stuff.hone()) }
     /// Changes whenever what a blade looks like does, and fits in 18 bits.
     pub(crate) fn look(&self, w: Weapon) -> u32 {
