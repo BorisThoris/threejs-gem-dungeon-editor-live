@@ -52,7 +52,7 @@ impl Ui {
         self.scrim(ctx, pen, 0.66);
         let mut room = self.window(ctx, pen, 460., 256., "Tally Board");
         let m = self.market.clone();
-        let bh = self.thumb(ctx, 19.);
+        let bh = 19.;
         let footer = room.foot(bh);
         let (refresh, check, back) = if m.retrying {
             let wide = ((footer.w - 8.) / 3.).floor();

@@ -12,7 +12,7 @@ use gem_audio::Sound;
 use gem_core::bot::Bot;
 use gem_core::Delver;
 use gem_render::Renderer;
-use gem_ui::{Device, Ui};
+use gem_ui::Ui;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -35,7 +35,7 @@ struct App {
     #[cfg(feature = "diagnostics")] recorder: crate::diagnostics::Recorder,
     window: Option<Arc<Window>>, gfx: Slot, game: Game, sound: Sound, hands: Hands, last: Instant, /// The same by the clock on the wall, which goes on while a machine sleeps.
     #[cfg(not(target_arch = "wasm32"))] wall: SystemTime, hidden: bool, full: bool, focused: bool, /// The mouse is the player's head: held in the window and out of sight.
-    grabbed: bool, tried: Option<Instant>, #[cfg(target_arch = "wasm32")] locked: bool, #[cfg(target_arch = "wasm32")] held: bool, #[cfg(target_arch = "wasm32")] clock: Option<crate::card::Clock>,
+    grabbed: bool, tried: Option<Instant>, #[cfg(target_arch = "wasm32")] locked: bool, #[cfg(target_arch = "wasm32")] clock: Option<crate::card::Clock>,
     /// Not in a browser: there is no shop there, and nothing of it is in what the page loads.
     #[cfg(not(target_arch = "wasm32"))] desk: Desk, #[cfg(not(target_arch = "wasm32"))] friends: crate::friends::Friends,
     /// When the next picture is due and how many there may be, since the program began; how fast the screen is, and when that was last asked.
@@ -161,8 +161,6 @@ impl App {
             let beat = |rate: f32| if rate > 0. { 1. / rate } else { 0. };
             (gfx.screen, gfx.cap) = (beat(self.screen.0), beat(most));
         }
-        #[cfg(target_arch = "wasm32")]
-        { gfx.held = self.held; }
         let Some(window) = &self.window else { return };
         #[cfg(not(target_arch = "wasm32"))]
         let size = drawn_at(window);
@@ -170,16 +168,11 @@ impl App {
         let size = window.inner_size();
         if size.width == 0 || size.height == 0 { let _ = self.output.note(gem_render::Frame::ZeroExtent); return; }
 
-        // The large interface is already twice the size.
-        gfx.hand(if self.hands.device == Device::Touch && self.game.settings.ui_scale < 2 { window.scale_factor() as f32 } else { 0. });
         let ui = gfx.ui_size(self.game.settings.ui_scale);
         let k = (ui.0 / size.width as f32, ui.1 / size.height as f32);
         #[cfg(target_arch = "wasm32")]
         { let (x, y) = crate::mouse::moved(); if self.grabbed && (x, y) != (0., 0.) { self.hands.turn(x, y); } }
-        self.game.ui.finger = 40. * window.scale_factor() as f32 * k.1;
         self.game.ui.drawn = gfx.drawn();
-        self.hands.read_fingers(&mut self.game.ui, k);
-        for t in self.hands.tools.drain(..) { self.game.tool(t); }
         self.hands.playing = self.game.playing();
         if !self.hands.playing { self.hands.puts_back(); }
         self.hands.bow = self.game.playing() && self.game.world.as_ref().is_some_and(|w| w.player.weapon == gem_core::Weapon::Bow);
@@ -209,7 +202,7 @@ impl App {
         gfx.bow_focus(self.game.playing() && self.hands.bow_focus());
 
         // The mouse belongs to the game only while there is something to look at with it.
-        let want = self.focused && self.by_hand() && self.game.playing() && !self.game.ui.packing() && self.hands.device != Device::Touch;
+        let want = self.focused && self.by_hand() && self.game.playing() && !self.game.ui.packing();
         #[cfg(target_arch = "wasm32")]
         if self.grabbed && want && web_sys::window().and_then(|w| w.document()).is_some_and(|d| d.pointer_lock_element().is_none()) && self.tried.is_none_or(|t| t.elapsed().as_secs_f32() > 1.) {
             // The browser took it back, which is what Escape does there.
@@ -264,7 +257,7 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         { gfx.idle = self.still > STILL; }
         #[cfg(target_arch = "wasm32")]
-        if !self.held { gfx.card = self.clock.get_or_insert_with(crate::card::Clock::new).begin(); }
+        { gfx.card = self.clock.get_or_insert_with(crate::card::Clock::new).begin(); }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(t) = &mut g.trace { t.render(); }
         #[cfg(feature = "diagnostics")]
@@ -302,7 +295,7 @@ impl App {
             self.stood += dt.min(0.1);
             // The land's longest programs are made while somebody only looks at the title, for each keeps the page a while: never while
             // something is chosen, and none for who goes on below.
-            if more || gfx.unseen || !g.yard_next() || !self.hands.fingers.is_empty() { self.still = 0.; } else { self.still += dt.min(0.05); }
+            if more || gfx.unseen || !g.yard_next() { self.still = 0.; } else { self.still += dt.min(0.05); }
             // What the page makes itself is a little of every frame and lasts a minute on a slow machine: that is no excuse.
             gfx.loading = more || help::coming() && !gem_matter::all_made();
             if (self.shown < 2 || !more) && !help::coming() {
@@ -340,14 +333,6 @@ impl App {
         }
     }
 
-}
-
-/// Whether the page is on a phone or a tablet: its screen is dense and its card is small, whether or not a finger has touched it yet.
-#[cfg(target_arch = "wasm32")]
-fn held() -> bool {
-    let Some(w) = web_sys::window() else { return false };
-    let named = w.navigator().user_agent().is_ok_and(|a| ["Android", "iPhone", "iPad"].iter().any(|k| a.contains(k)));
-    named || w.match_media("(pointer: coarse)").ok().flatten().is_some_and(|m| m.matches())
 }
 
 impl ApplicationHandler for App {
@@ -423,7 +408,7 @@ impl ApplicationHandler for App {
 
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
         #[cfg(target_arch = "wasm32")]
-        if matches!(e, WindowEvent::KeyboardInput { .. } | WindowEvent::CursorMoved { .. } | WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } | WindowEvent::Touch(_)) { self.still = 0.; }
+        if matches!(e, WindowEvent::KeyboardInput { .. } | WindowEvent::CursorMoved { .. } | WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. }) { self.still = 0.; }
         match e {
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::Resized(s) if flag("size").is_none() => if let Some(Ok(g)) = &mut *self.gfx.borrow_mut() { if s.width > 0 && s.height > 0 { g.resize(s.width, s.height); } },
@@ -456,7 +441,6 @@ impl ApplicationHandler for App {
                 match button { MouseButton::Left => self.hands.click_here(0, down, play), MouseButton::Right => self.hands.click_here(1, down, play), _ => {} }
             }
             WindowEvent::MouseWheel { delta, .. } => self.hands.scroll(match delta { MouseScrollDelta::LineDelta(_, y) => y, MouseScrollDelta::PixelDelta(p) => p.y as f32 / 60. }),
-            WindowEvent::Touch(t) => { self.sound.start(); self.hands.finger(t.id, t.location.x as f32, t.location.y as f32, t.phase); }
             WindowEvent::RedrawRequested => self.frame(el),
             _ => {}
         }
@@ -677,20 +661,18 @@ pub fn run() {
     let mut app = App {
         output: Default::default(),
         #[cfg(feature = "diagnostics")] recorder: crate::diagnostics::Recorder::new(flag("diagnostic-fault")),
-        window: None, gfx: Slot::default(), game, sound: Sound::new(), hands: Hands::new(), last: Instant::now(), #[cfg(not(target_arch = "wasm32"))] wall: SystemTime::now(), hidden: false, full, focused: true, grabbed: false, tried: None, #[cfg(target_arch = "wasm32")] locked: false, #[cfg(target_arch = "wasm32")] held: held(), #[cfg(target_arch = "wasm32")] clock: None, auto, #[cfg(not(target_arch = "wasm32"))] ran_on: String::new(), atlas: Some(atlas), shown: 0, #[cfg(target_arch = "wasm32")] still: 0., #[cfg(target_arch = "wasm32")] stood: 0., #[cfg(target_arch = "wasm32")] room: false,
+        window: None, gfx: Slot::default(), game, sound: Sound::new(), hands: Hands::new(), last: Instant::now(), #[cfg(not(target_arch = "wasm32"))] wall: SystemTime::now(), hidden: false, full, focused: true, grabbed: false, tried: None, #[cfg(target_arch = "wasm32")] locked: false, #[cfg(target_arch = "wasm32")] clock: None, auto, #[cfg(not(target_arch = "wasm32"))] ran_on: String::new(), atlas: Some(atlas), shown: 0, #[cfg(target_arch = "wasm32")] still: 0., #[cfg(target_arch = "wasm32")] stood: 0., #[cfg(target_arch = "wasm32")] room: false,
         #[cfg(not(target_arch = "wasm32"))] desk, #[cfg(not(target_arch = "wasm32"))] friends: crate::friends::Friends::new(&arguments()),
         #[cfg(not(target_arch = "wasm32"))] beat: Default::default(), #[cfg(not(target_arch = "wasm32"))] most: 0., #[cfg(not(target_arch = "wasm32"))] began: Instant::now(), #[cfg(not(target_arch = "wasm32"))] screen: (0., None),
     };
     #[cfg(target_arch = "wasm32")]
     {
         use winit::platform::web::EventLoopExtWebSys;
-        if web_sys::window().is_some_and(|w| w.navigator().max_touch_points() > 0) && app.game.settings.touch_controls { app.hands.device = Device::Touch; }
         crate::mouse::listen();
         el.spawn_app(app);
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        if app.game.settings.touch_controls { app.hands.device = Device::Touch; }
         if let Err(e) = el.run_app(&mut app) { fail(&e.to_string()); }
     }
 }

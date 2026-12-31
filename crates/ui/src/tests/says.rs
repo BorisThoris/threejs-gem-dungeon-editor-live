@@ -129,11 +129,11 @@ fn it_follows_the_head_smoothly_and_comes_to_rest_over_it() {
     assert!((s.plates()[0].1.mid().0 - s.head(id).0).abs() <= STRAYS);
 }
 
-/// From every side and as near as one can stand, at every shape of window, with a finger and without.
+/// From every side and as near as one can stand, at every shape of window, with keys and with a pad.
 #[test]
 fn it_never_leaves_the_screen_nor_covers_anything() {
     let mut seen = [0; 2];
-    for size in SIZES { for device in [Device::Keyboard, Device::Touch] { for (kind, loud) in [(MobKind::Rat, Loud::Said), (MobKind::Bonehand, Loud::Shouted), (MobKind::Golem, Loud::Whispered)] {
+    for size in SIZES { for device in [Device::Keyboard, Device::Pad] { for (kind, loud) in [(MobKind::Rat, Loud::Said), (MobKind::Bonehand, Loud::Shouted), (MobKind::Golem, Loud::Whispered)] {
         let mut w = room();
         let id = stands(&mut w, kind, 9.5, 6.5);
         let mut s = Show::new(w, size);
@@ -312,7 +312,7 @@ fn mood_is_in_how_it_moves_and_calm_stills_it() {
 
 #[test]
 fn over_a_menu_only_what_goes_on_there_is_written_at_its_foot() {
-    for size in SIZES { for device in [Device::Keyboard, Device::Pad, Device::Touch] { for goes_on in [false, true] {
+    for size in SIZES { for device in [Device::Keyboard, Device::Pad] { for goes_on in [false, true] {
         let mut sc = scene("satchel");
         sc.device = device;
         let mob = beside(sc.world.as_mut().unwrap());

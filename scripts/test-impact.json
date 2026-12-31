@@ -188,7 +188,7 @@
     "checks": ["blows/a_sword_gone_blunt_is_a_poor_cutter_and_a_fair_hammer", "blows/a_point_goes_in_at_a_gap_and_skids_off_the_breastplate", "contact/iron_throws_a_blade_back_and_flesh_does_not", "shields/a_worn_blade_snaps_on_iron_and_not_on_bone"]
   },
   "bare-hands": {
-    "paths": ["crates/core/src/fists.rs", "crates/core/src/guard.rs", "crates/core/src/kick.rs", "crates/render/src/hands.rs", "crates/ui/src/touch.rs"],
+    "paths": ["crates/core/src/fists.rs", "crates/core/src/guard.rs", "crates/core/src/kick.rs", "crates/render/src/hands.rs"],
     "checks": ["kick/a_tap_punches_and_holding_then_releasing_powers_up_the_hit", "kick/a_shove_moves_the_target_without_punching_and_a_held_guard_only_shoves_once", "kick/kicking_cancels_the_draw_without_releasing_the_punch"]
   },
   "weapon-carry": {
@@ -204,7 +204,7 @@
     "checks": ["wield/a_torch_pass_moves_one_lit_body_and_names_its_new_hand", "wield/a_passed_shield_must_rise_again_in_its_new_hand", "wield/two_torches_can_be_lit_and_tended_separately", "shields/each_hand_can_take_and_lose_its_own_shield"]
   },
   "guard": {
-    "paths": ["crates/core/src/guard.rs", "crates/game/src/hands.rs", "crates/game/src/keys.rs", "crates/ui/src/touch.rs"],
+    "paths": ["crates/core/src/guard.rs", "crates/game/src/hands.rs", "crates/game/src/keys.rs"],
     "checks": ["contact/the_guard_deflects_only_a_timed_attack_in_front", "contact/holding_the_other_button_commits_once_unless_a_shield_is_ready", "contact/the_button_releases_a_light_or_charged_blow", "wield/the_offhand_can_tap_or_draw_without_spending_the_right_hands_recovery"]
   },
   "traversal": {

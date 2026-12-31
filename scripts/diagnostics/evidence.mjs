@@ -2,13 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export function scenario(s) {
-  const {name='title-to-play',backend='webgl',device='desktop',seed=7,fault='none',fixture='known-save'}=s;
+  const {name='title-to-play',backend='webgl',seed=7,fault='none',fixture='known-save'}=s;
   if (!['title-to-play','resume','satchel-resize'].includes(name) ||
-      !['auto','webgl','webgpu'].includes(backend) || !['desktop','phone'].includes(device) ||
+      !['auto','webgl','webgpu'].includes(backend) ||
       !Number.isSafeInteger(seed) || seed<1 || seed>999999999 || fixture!=='known-save' ||
       !['none','wasm-404','bad-wasm','html-wasm','module','no-js','helper','stall','overlay','timeout','lost','lost-loop','device','context','freeze','crash'].includes(fault))
     throw Error('unsupported scenario');
-  return {name,backend,device,seed,fault,fixture};
+  return {name,backend,seed,fault,fixture};
 }
 
 export function compare(a,b) {

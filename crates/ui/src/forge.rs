@@ -14,7 +14,7 @@ use gem_core::tuning::craft::{EDGE_BURNS, EDGE_TAKES};
 use gem_core::tuning::gear::MENDS_AT;
 use gem_matter::{Stuff, bank::Hone};
 
-/// Which row is looked at: the last that was lit, so that a finger may go from it to the button.
+/// Which row is looked at: the last that was lit, so that the pointer may go from it to the button.
 #[derive(Default)]
 pub struct Forge { look: usize }
 const DO: Id = 40;
@@ -60,26 +60,22 @@ impl Ui {
         let Some(w) = ctx.world else { return };
         let Some(Bench { coals, jobs }) = w.bench() else { return self.leave(acts) };
         self.scrim(ctx, pen, 0.62);
-        let tall = ctx.w < 460.;
-        let touch = ctx.device == Device::Touch;
-        let bh = self.thumb(ctx, 18.);
-        let mut room = self.window(ctx, pen, 520., match (tall, touch) { (true, false) => 460., (false, false) => 290., _ => ctx.h }, if coals { "At the brazier" } else { "At the anvil" });
+        let bh = 18.;
+        let mut room = self.window(ctx, pen, 520., 290., if coals { "At the brazier" } else { "At the anvil" });
         let top = room.top(13.);
         pen.line(top, Al::Mid, &on_now(w), TEXT, On::Shade);
         room.top(2.);
-        // Under a finger as tall as there is room for: a row is only looked at, and it is the button that has to be hit.
-        let most = if touch { self.thumb(ctx, 0.) + 2. } else if tall { 24. } else { 26. };
-        let step = ((room.h - if tall { 150. + bh } else { 4. }) / jobs.len() as f32).min(most).max(20.).floor();
-        let (list, mut side) = if tall { let l = room.top(step * jobs.len() as f32 + 4.); (l, room) } else { let l = room.left((room.w * 0.47).round()); room.left(8.); (l, room) };
+        let step = ((room.h - 4.) / jobs.len() as f32).clamp(20., 26.).floor();
+        let (list, mut side) = { let l = room.left((room.w * 0.47).round()); room.left(8.); (l, room) };
 
-        // Where a phone lies down there may be more of them than there is room for.
+        // On a low screen there may be more of them than there is room for.
         let full = step * jobs.len() as f32;
         let off = self.scrolled(ctx, list, full);
         let clip = (full > list.h).then_some(list);
         pen.clip = clip.map(|l| l.moved(0., pen.dy));
         let mut chosen = None;
         for (i, j) in jobs.iter().enumerate() {
-            // Where there are many, no gap between them: a row is never too low for a finger.
+            // Where there are many, no gap between them: a row is never too low to hit.
             let at = r(list.x, list.y + i as f32 * step - off, list.w, if step < 22. { step } else { step - 2. });
             let hit = self.nav.item(i as Id, at, clip);
             // All of it is there already: no fault, and nothing to do.
@@ -106,9 +102,7 @@ impl Ui {
                 pen.rect(r(at.x + 22., at.bottom() - 5., (long * (n / of.max(1.)).min(1.)).round(), 1.), [rgb[0], rgb[1], rgb[2], 255]);
             }
             if hit.on { self.forge.look = i; }
-            // A finger looks first, and presses the button after.
-            if hit.go && ctx.device != Device::Touch { chosen = Some(i); }
-            if hit.go && ctx.device == Device::Touch { self.nav.sounds.push(0); }
+            if hit.go { chosen = Some(i); }
         }
 
         pen.clip = None;

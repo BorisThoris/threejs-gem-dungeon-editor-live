@@ -17,7 +17,7 @@ impl Ui {
     pub(crate) fn guests_page(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
         pen.rect(r(0., 0., ctx.w, ctx.h), NIGHT);
         let all = self.guests.clone();
-        let bh = self.thumb(ctx, 17.);
+        let bh = 17.;
         let mut room = self.window(ctx, pen, 440., 330., "Made by others");
         pen.para(room.top(24.), Al::Mid, "They are let into the lab and nowhere else. Nothing that happens there is counted or kept.", TEXT, On::Shade);
         for (n, g) in all.iter().enumerate() {

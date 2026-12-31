@@ -45,7 +45,7 @@ impl Renderer {
         self.grains.end(&self.gpu, &self.cam, |_, _| 0.);
         self.bare = false;
         let now = ether::Now { world: Some(w), cam: &self.cam, level: &self.level, flame: None, muzzle: None, ui,
-            ui_scale: self.fine().1, fine: self.fine().0, calm: settings.calm, weak: settings.touch_controls, struck: &[], broke: &[], dt, alpha };
+            ui_scale: self.fine().1, fine: self.fine().0, calm: settings.calm, struck: &[], broke: &[], dt, alpha };
         self.ether.frame(&self.gpu, &self.targets, &now, &[]);
 
         self.heavens.frame(&self.gpu, Some(&w.sky), settings.calm);

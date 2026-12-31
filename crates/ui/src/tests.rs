@@ -8,7 +8,7 @@ use crate::draw::{Log, r};
 use crate::*;
 use gem_core::*;
 
-pub(crate) const SIZES: [(f32, f32); 4] = [(480., 270.), (640., 360.), (854., 360.), (360., 640.)];
+pub(crate) const SIZES: [(f32, f32); 3] = [(480., 270.), (640., 360.), (854., 360.)];
 
 fn faults(name: &str, w: f32, h: f32, log: &Log, out: &UiFrame) -> Vec<String> {
     let mut bad: Vec<String> = log.faults.iter().map(|f| format!("{name} {w}x{h}: {f}")).collect();
@@ -26,15 +26,12 @@ fn faults(name: &str, w: f32, h: f32, log: &Log, out: &UiFrame) -> Vec<String> {
 fn every_screen_fits() {
     let (atlas, _) = stage::atlas();
     let mut bad = vec![];
-    for (w, h) in SIZES { for mut sc in stage::scenes() { for pass in 0..3 {
-        // As set up, then in high contrast on a pad, then under fingers.
-        match pass { 0 => {} 1 => { sc.settings.high_contrast = true; sc.settings.captions = true; sc.device = Device::Pad; } _ => {} }
+    for (w, h) in SIZES { for mut sc in stage::scenes() { for pass in 0..2 {
+        // As set up, then in high contrast on a pad.
+        if pass == 1 { sc.settings.high_contrast = true; sc.settings.captions = true; sc.device = Device::Pad; }
         let mut ui = Ui::new(&atlas);
-        ui.finger = finger(h);
         let mut out = UiFrame::default();
         stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
-        // The script knows the menus as keys find them; a finger comes to the screen it ends on.
-        if pass == 2 { sc.device = Device::Touch; ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out); }
         // Only the last frame counts.
         ui.log = Log::default();
         let ctx_free = Settings { ..sc.settings.clone() };
@@ -91,37 +88,26 @@ fn the_east_posts_fit_the_chart_legend() {
     }
 }
 
-/// Forty of the page's own pixels, on the screens that come out at this height.
-fn finger(h: f32) -> f32 { if h < 300. { 30. } else { 40. } }
-
-/// On a phone the menus stood 15 high. What only shows something, and the racks beside the satchel, may be lower.
 #[test]
-fn every_button_is_tall_enough_for_a_finger() {
+fn no_button_lies_on_another() {
     let (atlas, _) = stage::atlas();
-    for (w, h) in SIZES.into_iter().chain([(844., 393.), (540., 1170.)]) { for name in ["title", "worlds", "choose", "seed", "options", "records", "pause", "abandon", "satchel", "naming", "crossroads", "won", "lost", "forge", "forge_coals", "forge_arm"] {
+    for (w, h) in SIZES { for name in ["title", "worlds", "choose", "seed", "options", "records", "pause", "abandon", "satchel", "naming", "crossroads", "won", "lost", "forge", "forge_coals", "forge_arm"] {
         let mut sc = scene(name);
         let mut ui = Ui::new(&atlas);
-        ui.finger = finger(h);
         let mut out = UiFrame::default();
         stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
-        sc.device = Device::Touch;
         ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
         if name == "naming" { assert_eq!(ui.top(), crate::ui::Screen::Naming); }
         let all = ui.nav.all();
         assert!(!all.is_empty(), "{name}");
-        for (i, (id, at, seen)) in all.iter().enumerate() {
-            // The rows of the table at the anvil are only looked at; what does it is the button.
-            let row = name.starts_with("forge") && *id < 40;
-            assert!(!row || at.h >= 20., "{name} {w}x{h}: {id} is {} high", at.h);
-            let rack = name == "satchel" && (30..60).contains(id) || row;
-            assert!(rack || at.h >= finger(h).min((h / 8.).floor()), "{name} {w}x{h}: {id} is {} high", at.h);
+        for (i, (id, _, seen)) in all.iter().enumerate() {
             for (other, _, b) in &all[..i] { let o = seen.and(*b); assert!(o.w <= 0. || o.h <= 0., "{name} {w}x{h}: {id} lies on {other}"); }
         }
     } }
 }
 fn middle(_: f32, _: f32, _: f32) -> (f32, f32) { (180., 150.) }
 pub(crate) fn ctx(sc: &stage::Scene, w: f32, h: f32) -> Ctx<'_> {
-    Ctx { speech: None, w, h, time: 3., dt: 0.001, press: Press::default(), device: sc.device, world: sc.world.as_ref(), paused: sc.paused, view: View::default(), records: &sc.records, can_resume: true, version: "2.0.0", key_name: &stage::key_name, to_screen: &middle, can_exit: true, panel: sc.panel.as_ref(), tools: sc.panel.is_some() }
+    Ctx { speech: None, w, h, time: 3., dt: 0.001, press: Press::default(), device: sc.device, world: sc.world.as_ref(), paused: sc.paused, view: View::default(), records: &sc.records, can_resume: true, version: "2.0.0", key_name: &stage::key_name, to_screen: &middle, can_exit: true, panel: sc.panel.as_ref() }
 }
 
 #[test]
@@ -301,6 +287,35 @@ fn a_world_is_gone_on_with_or_begun_or_deleted_once_it_is_sure() {
     // Sure of one is not sure of the next.
     assert!(page([vec![right(), ok(), down()], wait, vec![ok()]].concat()).1.is_empty());
 }
+/// Whoever presses on and on forgets nothing, it is said what goes, and the village goes only if it was chosen.
+#[test]
+fn the_records_are_forgotten_only_by_choice_and_the_village_stays() {
+    use stage::*;
+    let left = || Press { left: true, ..Press::default() };
+    let page = |more: Vec<Press>| drive("records", [vec![up(), up(), up(), ok()], more].concat());
+    let gone = |a: &[Action]| a.iter().find_map(|a| if let Action::ClearRecords { village } = a { Some(*village) } else { None });
+    for n in 1..5 { assert_eq!(gone(&page(vec![ok(); n]).1), None, "{n} times"); }
+    for n in 1..4 { assert_eq!(gone(&page([vec![right()], vec![ok(); n]].concat()).1), None, "asked, and {n} times"); }
+    let (ui, acts) = page(vec![right(), ok()]);
+    let says = |ui: &Ui, s: &str| ui.log.lines.iter().any(|l| l.2.contains(s));
+    assert!(gone(&acts).is_none() && says(&ui, "Gone for good") && says(&ui, "The village stays"), "{:?}", ui.log.lines);
+    assert_eq!(gone(&page(vec![right(), ok(), left(), ok()]).1), Some(false));
+    let (ui, _) = page(vec![right(), ok(), up(), ok()]);
+    assert!(says(&ui, "The village goes too") && says(&ui, "locker"), "{:?}", ui.log.lines);
+    assert_eq!(gone(&page(vec![right(), ok(), up(), ok(), down(), left(), ok()]).1), Some(true));
+}
+/// No hat stands in the words over whoever has made it out.
+#[test]
+fn nobody_who_has_made_it_out_stands_in_the_words() {
+    let (atlas, _) = stage::atlas();
+    for (w, h) in SIZES {
+        let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
+        let mut sc = scene("records");
+        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
+        let words = ui.log.lines.iter().find(|l| l.2.contains("made it out")).expect("it is written").0;
+        for d in &ui.art.front { let who = out.quads.iter().find(|q| q.src == [d[0].x as f32, d[0].y as f32, d[0].w as f32, d[0].h as f32]).expect("they stand there"); assert!(who.y >= words.bottom() - 1., "{w}x{h}: {} over {}", who.y, words.bottom()); }
+    }
+}
 #[test]
 fn a_run_can_be_left_without_ending_it() {
     use stage::*;
@@ -332,22 +347,21 @@ fn a_bound_key_trades_places() {
     assert_eq!((s.keys[row], s.keys[9]), (other, mine));
     assert!(!ui.listening() && acts.contains(&Action::SettingsChanged));
 }
-/// Keys and pads push it one way and the other, and stop at the ends; a finger, which only presses, comes round to all of them.
+/// Keys and pads push it one way and the other, and stop at the ends; a mouse, which only presses, comes round to all of them.
 #[test]
 fn how_fine_the_picture_is_can_be_chosen_with_anything() {
     use stage::*;
     let (atlas, _) = stage::atlas();
-    for (device, row, of) in [Device::Keyboard, Device::Pad, Device::Touch].into_iter().flat_map(|d| [(d, "Picture", (|s| &mut s.quality) as fn(&mut Settings) -> &mut u32), (d, "Sharpness", |s| &mut s.sharp), (d, "Prefer", |s| &mut s.prefer), (d, "Frame rate", |s| &mut s.rate)]) {
+    for ((device, mouse), row, of) in [(Device::Keyboard, false), (Device::Pad, false), (Device::Keyboard, true)].into_iter().flat_map(|d| [(d, "Picture", (|s| &mut s.quality) as fn(&mut Settings) -> &mut u32), (d, "Sharpness", |s| &mut s.sharp), (d, "Prefer", |s| &mut s.prefer), (d, "Frame rate", |s| &mut s.rate)]) {
         let last = match row { "Picture" => QUALITY.len(), "Prefer" => PREFER.len(), "Frame rate" => RATE.len(), _ => SHARP.len() } as u32 - 1;
         let mut sc = scene("options");
         let (mut ui, mut out, mut s) = (Ui::new(&atlas), UiFrame::default(), sc.settings.clone());
-        // The way to this page is written for keys; for fingers the title stands two and two.
         stage::play(&mut ui, &mut sc, 640., 360., &mut out, |_, _| {});
         sc.device = device;
         let mut press = |ui: &mut Ui, s: &mut Settings, press: Press| { ui.log = Log::default(); ui.frame(&Ctx { press, dt: 0.1, ..ctx(&sc, 640., 360.) }, s, &mut out) };
         for _ in 0..40 { if *of(&mut s) == 0 { press(&mut ui, &mut s, down()); let was = s.clone(); press(&mut ui, &mut s, right()); if *of(&mut s) == 0 { s = was; } } }
         assert_eq!(*of(&mut s), 1, "{device:?}");
-        if device == Device::Touch {
+        if mouse {
             for _ in 0..20 { press(&mut ui, &mut s, Press::default()); }
             let at = ui.log.lines.iter().find(|l| l.2 == row).expect("the row is in view").0;
             let p = Press { pointer: Some((at.x + 20., at.y + at.h / 2.)), ..Press::default() };
@@ -382,7 +396,7 @@ fn each_picture_says_what_it_is_and_what_was_chosen() {
     for (w, h) in SIZES {
         stage::play(&mut ui, &mut scene("hud"), w, h, &mut out, |_, _| {});
         let a = out.anchors;
-        for p in [a.lives, a.gems, a.ether, a.charges, a.weapon, a.lamp].into_iter().chain(a.belt) { assert!(p.1 > h - strip(w) && p.1 < h && p.0 > 0. && p.0 < w, "{p:?} at {w}x{h}"); }
+        for p in [a.lives, a.gems, a.ether, a.charges, a.weapon, a.lamp].into_iter().chain(a.belt) { assert!(p.1 > h - STRIP && p.1 < h && p.0 > 0. && p.0 < w, "{p:?} at {w}x{h}"); }
     }
 }
 /// Someone with fewer lives than the last delver had has not just lost one.
@@ -486,43 +500,6 @@ fn the_map_only_changes_when_it_should() {
     assert_eq!(out.map.version, v + 1);
 }
 #[test]
-fn fingers_find_their_buttons_and_only_in_play() {
-    let (atlas, _) = stage::atlas();
-    for (w, h) in SIZES { for left in [false, true] {
-        let mut ui = Ui::new(&atlas);
-        let mut out = UiFrame::default();
-        let mut sc = scene("hud_touch");
-        sc.settings.left_touch = left;
-        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
-        let all = ui.touch_regions().to_vec();
-        for t in &all {
-            assert!(t.x >= -4. && t.y >= 0. && t.x + t.w <= w + 4. && t.y + t.h <= h + 4., "{t:?} at {w}x{h}");
-            if !matches!(t.what, Touch::Stick | Touch::Look) { assert_eq!(ui.touch_at(t.x + t.w / 2., t.y + t.h / 2.), Some(t.what), "{w}x{h}"); }
-        }
-        let expected = [Touch::Look, Touch::Stick, Touch::Attack, Touch::Use, Touch::Offhand, Touch::Kick, Touch::Run,
-            Touch::Lamp, Touch::Bar, Touch::Heavy, Touch::Next, Touch::Quick, Touch::Power, Touch::Jump, Touch::Low, Touch::ThrowArm,
-            Touch::Map, Touch::Pause, Touch::Bag, Touch::Mark, Touch::DropKey, Touch::Slot(0), Touch::Slot(1), Touch::Slot(2), Touch::Slot(3)];
-        assert_eq!(all.len(), expected.len(), "{w}x{h}: {all:?}");
-        for what in expected { assert_eq!(all.iter().filter(|t| t.what == what).count(), 1, "{what:?} at {w}x{h}"); }
-        let stick = all.iter().find(|t| t.what == Touch::Stick).unwrap();
-        assert_eq!(stick.x > w / 2., left);
-        // No two that are pressed lie over each other, and all of them are on the glass.
-        let zone = |t: &TouchRegion| matches!(t.what, Touch::Stick | Touch::Look);
-        for (i, a) in all.iter().enumerate().filter(|a| !zone(a.1)) {
-            assert!(a.w.min(a.h) >= 26., "{a:?} is too small for a thumb");
-            for b in all[..i].iter().filter(|b| !zone(b)) {
-                let (ax, ay, bx, by) = (a.x + a.w / 2., a.y + a.h / 2., b.x + b.w / 2., b.y + b.h / 2.);
-                // A circle against a circle, a circle against the nearest of a box, and a box against a box.
-                let near = |cx: f32, cy: f32, q: &TouchRegion| (cx - cx.clamp(q.x, q.x + q.w)).hypot(cy - cy.clamp(q.y, q.y + q.h));
-                let clear = match (a.round, b.round) { (true, true) => (ax - bx).hypot(ay - by) >= (a.w + b.w) / 2. - 0.01, (true, false) => near(ax, ay, b) >= a.w / 2. - 0.01, (false, true) => near(bx, by, a) >= b.w / 2. - 0.01, _ => a.x >= b.x + b.w || b.x >= a.x + a.w || a.y >= b.y + b.h || b.y >= a.y + a.h };
-                assert!(clear, "{:?} lies over {:?} at {w}x{h}", a.what, b.what);
-            }
-        }
-        stage::play(&mut ui, &mut scene("pause"), w, h, &mut out, |_, _| {});
-        assert!(ui.touch_regions().is_empty());
-    } }
-}
-#[test]
 fn a_frame_is_cheap() {
     if !gem_asked::clock() { return; }
     let (atlas, _) = stage::atlas();
@@ -553,7 +530,7 @@ fn the_inspector_fits_and_keeps_to_its_side() {
     lab.equip(Weapon::Pistol);
     for i in 0..60 { lab.step(&Input { attack: i > 30, aim: Some(lab.player.face), ..Default::default() }); }
     let grain = *lab.grains.first().expect("a shot guard lets go of something");
-    for (w, h) in SIZES { for name in ["inspect_lab", "inspect_run"] { for (device, contrast) in [(Device::Keyboard, false), (Device::Pad, true), (Device::Touch, false)] {
+    for (w, h) in SIZES { for name in ["inspect_lab", "inspect_run"] { for (device, contrast) in [(Device::Keyboard, false), (Device::Pad, true)] {
         let mut sc = scene(name);
         (sc.device, sc.settings.high_contrast) = (device, contrast);
         let open = sc.panel.take().unwrap();
@@ -585,11 +562,10 @@ fn the_inspector_fits_and_keeps_to_its_side() {
         } } }
         // Clear of the crosshair and all it does, and of the hands. The lowest it can be pushed is under three draughts.
         let p = sc.panel.as_ref().unwrap();
-        let touch = device == Device::Touch;
-        let b = crate::inspect::place(&ctx(&sc, w, h), p, 59., touch);
+        let b = crate::inspect::place(&ctx(&sc, w, h), p, 59.);
         let (cx, cy) = (w / 2., h / 2.);
         for (what, keep) in [("the crosshair", r(cx - 22., cy - 22., 44., 44.)), ("the hands", r(cx - 28., cy, 56., cy))] { let o = b.and(keep); if o.w > 0. && o.h > 0. { bad.push(format!("{name} {w}x{h}: {b:?} covers {what}")); } }
-        if b.y < 0. || b.bottom() > h - strip(w) { bad.push(format!("{name} {w}x{h}: {b:?} is on the strip")); }
+        if b.y < 0. || b.bottom() > h - STRIP { bad.push(format!("{name} {w}x{h}: {b:?} is on the strip")); }
     } } }
     bad.sort();
     bad.dedup();
@@ -604,7 +580,7 @@ fn every_tool_has_a_key_of_its_own() {
         assert!(Tool::ALL[..i].iter().all(|b| b.key() != a.key()), "{a:?}");
     }
 }
-/// Every page of the workbench with every row turned to everything it can be, at every size, by key and by finger.
+/// Every page of the workbench with every row turned to everything it can be, at every size, by key and by pad.
 #[test]
 fn every_page_of_the_bench_fits() {
     use gem_core::bench::{Bench, Page};
@@ -616,7 +592,7 @@ fn every_page_of_the_bench_fits() {
     // Every row of the bank that can come about, as the log says it.
     let mut told: Vec<String> = gem_matter::bank::Pair::all().map(gem_matter::bank::fact).collect();
     told.push("Bonehand right arm 12%: cannot hold a thing".into());
-    for (w, h) in SIZES { for device in [Device::Keyboard, Device::Touch] {
+    for (w, h) in SIZES { for device in [Device::Keyboard, Device::Pad] {
         sc.device = device;
         let mut ui = Ui::new(&atlas);
         let mut out = UiFrame::default();
@@ -652,33 +628,6 @@ fn every_page_of_the_bench_fits() {
     bad.dedup();
     assert!(bad.is_empty(), "{} faults:\n{}", bad.len(), bad.join("\n"));
 }
-/// Everything the tools can do is under some finger, big enough to hit, and shut there is a way back in.
-#[test]
-fn fingers_have_every_tool() {
-    let (atlas, _) = stage::atlas();
-    for (w, h) in SIZES { for (bench, want) in [(true, &Tool::ALL[..]), (false, &Tool::ALL[..2])] { for draughts in [false, true] {
-        let mut sc = scene("inspect_touch");
-        if !bench { sc.panel.as_mut().unwrap().bench = None; }
-        if draughts { let world = sc.world.as_mut().unwrap(); let p = &mut world.player; (p.swift_until, p.mire_until, p.gloom_until) = (99., 99., 99.); }
-        let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
-        ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
-        assert!(faults("inspect_touch", w, h, &ui.log, &out).is_empty(), "{:?}", faults("inspect_touch", w, h, &ui.log, &out));
-        let tools = |ui: &Ui| ui.touch_regions().iter().copied().filter(|t| matches!(t.what, Touch::Tool(_))).collect::<Vec<_>>();
-        let got = tools(&ui);
-        for t in want {
-            let b = got.iter().find(|g| g.what == Touch::Tool(*t)).unwrap_or_else(|| panic!("no {t:?} at {w}x{h}"));
-            assert!(b.w >= 32. && b.h >= 18. && b.y >= 0. && b.y + b.h <= h - strip(w), "{b:?} at {w}x{h}");
-            for (x, y) in [(b.x + 1., b.y + 1.), (b.x + b.w - 1., b.y + b.h - 1.)] { assert_eq!(ui.touch_at(x, y), Some(b.what), "{w}x{h}"); }
-        }
-        assert_eq!(got.len(), want.len());
-        // Shut: one button, and it opens. Where there is nothing to open, none.
-        ui.frame(&Ctx { panel: None, ..ctx(&sc, w, h) }, &mut sc.settings.clone(), &mut out);
-        let [way] = tools(&ui)[..] else { panic!("no way in") };
-        assert_eq!(ui.touch_at(way.x + way.w / 2., way.y + way.h / 2.), Some(Touch::Tool(Tool::Panel)));
-        ui.frame(&Ctx { panel: None, tools: false, ..ctx(&sc, w, h) }, &mut sc.settings.clone(), &mut out);
-        assert!(tools(&ui).is_empty());
-    } } }
-}
 /// Armour, flesh and a limb are three shapes, whatever the colours; and the first two can be told to be one again.
 #[test]
 fn a_blow_reads_by_its_shape() {
@@ -702,7 +651,7 @@ fn a_blow_reads_by_its_shape() {
     for (i, a) in all.iter().enumerate() { for b in &all[..i] { assert_ne!(a, b, "{i}"); } }
     for (name, kind) in [("mark_armour", Some(Ev::Clang)), ("mark_gone", None)] { assert_eq!(shape(name, kind, false), all[0], "switched off, {name} says nothing"); }
 }
-/// The handbook goes from one part to the other by keys, by pad and by finger, and what has been looked at is reported once.
+/// The handbook goes from one part to the other by keys, by pad and by mouse, and what has been looked at is reported once.
 #[test]
 fn the_handbook_is_leafed_through() {
     use stage::*;
@@ -721,18 +670,18 @@ fn the_handbook_is_leafed_through() {
     // The first of the stuffs has been read before.
     let (_, acts) = with(vec![]);
     assert_eq!(told(&acts), Vec::<String>::new());
-    // A finger on the second part and then on the third name in it.
+    // A click on the second part and then on the third name in it.
     let (atlas, _) = atlas();
-    let mut sc = scene("handbook_touch");
+    let mut sc = scene("handbook_full");
     let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
-    play(&mut ui, &mut sc, 360., 640., &mut out, |_, _| {});
+    play(&mut ui, &mut sc, 640., 360., &mut out, |_, _| {});
     for id in [901, 2] {
         let at = ui.nav.at(id).expect("it is there").mid();
-        for (down_now, up_now) in [(true, false), (false, true)] { ui.frame(&Ctx { press: Press { pointer: Some(at), down_now, up_now, held: down_now, ..Default::default() }, ..ctx(&sc, 360., 640.) }, &mut sc.settings.clone(), &mut out); }
-        ui.frame(&ctx(&sc, 360., 640.), &mut sc.settings.clone(), &mut out);
+        for (down_now, up_now) in [(true, false), (false, true)] { ui.frame(&Ctx { press: Press { pointer: Some(at), down_now, up_now, held: down_now, ..Default::default() }, ..ctx(&sc, 640., 360.) }, &mut sc.settings.clone(), &mut out); }
+        ui.frame(&ctx(&sc, 640., 360.), &mut sc.settings.clone(), &mut out);
     }
     ui.log = Log::default();
-    ui.frame(&ctx(&sc, 360., 640.), &mut sc.settings.clone(), &mut out);
+    ui.frame(&ctx(&sc, 640., 360.), &mut sc.settings.clone(), &mut out);
     assert!(ui.log.lines.iter().any(|l| l.2.starts_with("Made of")), "{:?}", ui.log.lines);
 }
 /// How much there still is to find is nobody's business: no screen counts it, and what has not been met has no row that could
@@ -819,7 +768,7 @@ fn a_line_is_told_once_and_reported() {
     assert!(ui.log.lines.iter().any(|l| l.2.contains("charge")));
 }
 
-/// Keys choose and do in one; a finger looks first and presses the button after; and what cannot be done is not asked for.
+/// Keys choose and do in one, and what cannot be done is not asked for.
 #[test]
 fn the_table_at_the_anvil_asks_for_what_was_chosen() {
     use gem_core::craft::Work;
@@ -846,25 +795,6 @@ fn the_table_at_the_anvil_asks_for_what_was_chosen() {
     let edges = Stuff::ALL.into_iter().filter(|s| s.hone().is_some()).count();
     assert_eq!(arm(edges), vec![Action::Work(Work::Mould(Stuff::Iron)), Action::Pause(false)]);
     assert_eq!(arm(edges + 1), vec![Action::Work(Work::Heat), Action::Pause(false)]);
-
-    let (atlas, _) = stage::atlas();
-    for (w, h) in SIZES {
-        let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
-        let mut sc = scene("forge_touch");
-        sc.script = vec![];
-        stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
-        let mut tap = |ui: &mut Ui, id: u32| {
-            let at = ui.nav.at(id).unwrap().mid();
-            let mut acts = vec![];
-            for (down, up) in [(true, false), (false, false), (false, true), (false, false)] {
-                let press = Press { pointer: Some(at), down_now: down, up_now: up, held: !up, ..Press::default() };
-                acts.extend(ui.frame(&Ctx { press, ..ctx(&sc, w, h) }, &mut sc.settings.clone(), &mut out));
-            }
-            acts.into_iter().filter(|a| !matches!(a, Action::Sound(_))).collect::<Vec<_>>()
-        };
-        assert_eq!(tap(&mut ui, 4), vec![], "{w}x{h}");
-        assert!(matches!(tap(&mut ui, 40)[..], [Action::Work(Work::Bind(_)), Action::Pause(false)]), "{w}x{h}");
-    }
 }
 
 /// Without a board and without strangers the page is as it was, and with both everything on it has room.
@@ -892,12 +822,11 @@ fn the_page_for_friends_fits_however_long_their_names_are() {
     let mate = |name: &str, is, leads, me| Mate { name: name.into(), is, leads, me, ..Mate::default() };
     let four = [mate("Ann", Is::Here, false, true), mate("Somebody whose name goes on and on and on", Is::Here, true, false), mate("Cy", Is::Coming, false, false), mate("Di", Is::Away, false, false)];
     let title = stage::scenes().into_iter().find(|s| s.name == "title").unwrap();
-    for (w, h) in SIZES { for touch in [false, true] { for many in [0, 1, 4] { for note in ["", "Your game and theirs are not the same version. Bring both up to date."] {
+    for (w, h) in SIZES { for device in [Device::Keyboard, Device::Pad] { for many in [0, 1, 4] { for note in ["", "Your game and theirs are not the same version. Bring both up to date."] {
         let mut sc = title.clone();
         let mut ui = Ui::new(&atlas);
-        ui.finger = finger(h);
         let mut out = UiFrame::default();
-        if touch { sc.device = Device::Touch; }
+        sc.device = device;
         stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
         ui.friends = Friends { can: true, asks: true, mates: four[..many].to_vec(), note: note.into(), ..Friends::default() };
         // The title with one line more, and then the page.
@@ -905,7 +834,7 @@ fn the_page_for_friends_fits_however_long_their_names_are() {
             if page { ui.show_friends(); }
             for _ in 0..40 { ui.log = Log::default(); ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out); }
             let bad = faults(if page { "friends" } else { "title" }, w, h, &ui.log, &out);
-            assert!(bad.is_empty(), "{many} there, fingers {touch}: {bad:?}");
+            assert!(bad.is_empty(), "{many} there, {device:?}: {bad:?}");
             if !page { assert!(ui.log.lines.iter().any(|l| l.2 == "Play with a friend")); }
         }
     } } } }
@@ -978,7 +907,7 @@ fn the_prompt_says_when_there_is_a_choice() {
         w.step(&Input { aim: Some(-std::f32::consts::FRAC_PI_2), ..Default::default() });
         assert!(w.prompt.is_some());
         sc.world = Some(w.clone());
-        for (sw, sh) in SIZES { for device in [Device::Keyboard, Device::Pad, Device::Touch] {
+        for (sw, sh) in SIZES { for device in [Device::Keyboard, Device::Pad] {
             sc.device = device;
             let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
             ui.frame(&ctx(&sc, sw, sh), &mut sc.settings.clone(), &mut out);
@@ -1007,7 +936,7 @@ fn fewer_buttons_offer_the_door_ahead() {
     for _ in 0..4 { w.step(&Input { aim: Some(std::f32::consts::PI), ..Default::default() }); }
     assert!(w.prompt.is_none());
     sc.world = Some(w);
-    for (sw, sh) in SIZES { for device in [Device::Keyboard, Device::Pad, Device::Touch] { for simple in [false, true] {
+    for (sw, sh) in SIZES { for device in [Device::Keyboard, Device::Pad] { for simple in [false, true] {
         sc.device = device;
         let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
         ui.frame(&ctx(&sc, sw, sh), &mut Settings { simple, ..sc.settings.clone() }, &mut out);
@@ -1029,7 +958,7 @@ fn an_open_satchel_is_not_covered_by_the_prompt() {
     let (first, more) = said.text.split_once('\n').expect("and what for");
     assert!(first.starts_with("Take the scroll ") && more.starts_with("for the ") && w.satchel_asks(), "{}", said.text);
     sc.world = Some(w);
-    for (sw, sh) in SIZES { for device in [Device::Keyboard, Device::Pad, Device::Touch] {
+    for (sw, sh) in SIZES { for device in [Device::Keyboard, Device::Pad] {
         sc.device = device;
         let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
         ui.frame(&ctx(&sc, sw, sh), &mut sc.settings.clone(), &mut out);
@@ -1096,10 +1025,9 @@ fn picking_up_an_oversized_weapon_puts_the_readied_supply_away() {
 fn armory_fits_and_only_apply_spends_a_step() {
     let (atlas, _) = stage::atlas();
     let mut bad = vec![];
-    for (w, h) in SIZES { for device in [Device::Keyboard, Device::Pad, Device::Touch] {
+    for (w, h) in SIZES { for device in [Device::Keyboard, Device::Pad] {
         let mut sc = scene("satchel");
         let mut ui = Ui::new(&atlas);
-        ui.finger = finger(h);
         let mut out = UiFrame::default();
         stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
         sc.device = device;
@@ -1168,7 +1096,7 @@ fn the_whole_rack_fits_the_strip() {
     let mut bad = vec![];
     for (w, h) in SIZES {
         let mut ui = Ui::new(&atlas);
-        let mut sc = scene("hud_touch");
+        let mut sc = scene("hud_arena");
         let mut out = UiFrame::default();
         let mut s = sc.settings.clone();
         let rack: Vec<_> = Weapon::ALL.iter().copied().filter(|a| *a != Weapon::Found).collect();
@@ -1216,7 +1144,7 @@ fn the_handbook_only_lists_patterns_that_were_learned() {
 #[test]
 fn a_quick_drag_between_belt_and_pack_needs_no_frame_in_between() {
     let (atlas, _) = stage::atlas();
-    for device in [Device::Keyboard, Device::Touch] {
+    for device in [Device::Keyboard, Device::Pad] {
         let mut ui = Ui::new(&atlas);
         let mut sc = scene("satchel");
         let mut out = UiFrame::default();
@@ -1257,24 +1185,6 @@ fn shift_click_uses_a_gap_and_never_displaces_a_full_belt() {
     }
 }
 
-#[test]
-fn a_finger_brings_an_item_from_play_into_the_pack() {
-    let (atlas, _) = stage::atlas();
-    let mut ui = Ui::new(&atlas);
-    let mut sc = scene("hud");
-    sc.device = Device::Touch;
-    sc.world.as_mut().unwrap().player.items = vec![Item::Snare];
-    let mut out = UiFrame::default();
-    let mut s = sc.settings.clone();
-    let mut frame = |ui: &mut Ui, paused, press| ui.frame(&Ctx { press, paused, ..ctx(&sc, 640., 360.) }, &mut s, &mut out)
-        .into_iter().filter(|a| !matches!(a, Action::Sound(_))).collect::<Vec<_>>();
-    frame(&mut ui, false, Press::default());
-    let p = Press { held: true, pointer: Some((300., 200.)), ..Press::default() };
-    assert_eq!(frame(&mut ui, false, Press { belt_drag: Some(0), ..p }), vec![Action::Pause(true)]);
-    assert!(frame(&mut ui, true, p).is_empty());
-    let pointer = Some(ui.nav.at(8).unwrap().mid());
-    assert_eq!(frame(&mut ui, true, Press { pointer, up_now: true, ..Press::default() }), vec![Action::Swap(0, 8)]);
-}
 
 fn looking_into_a_satchel(back: Option<Weapon>) -> World {
     let mut w = World::lab(5);
@@ -1300,12 +1210,11 @@ fn the_satchel_rack_draws_a_grounded_weapon_to_the_chosen_hand() {
     use gem_core::wield::Hand;
     let (atlas, _) = stage::atlas();
     let arm = Weapon::Bow;
-    for (device, w, h) in [(Device::Keyboard, 640., 360.), (Device::Touch, 854., 360.)] {
+    for (w, h) in [(640., 360.), (854., 360.)] {
         for (hand, id, alt) in [(Hand::Right, 106, false), (Hand::Left, 90, false),
-            (if device == Device::Keyboard { Hand::Left } else { Hand::Right }, 30, false),
+            (Hand::Left, 30, false),
             (Hand::Right, 30, true)]
         {
-            if alt && device == Device::Touch { continue; }
             let mut sc = scene("satchel");
             sc.world = Some(looking_into_a_satchel(Some(arm)));
             let world = sc.world.as_ref().unwrap();
@@ -1313,8 +1222,6 @@ fn the_satchel_rack_draws_a_grounded_weapon_to_the_chosen_hand() {
             assert_eq!(world.satchel_arm(pack), Some(arm));
             let (mut ui, mut out) = (Ui::new(&atlas), UiFrame::default());
             stage::play(&mut ui, &mut sc, w, h, &mut out, |_, _| {});
-            sc.device = device;
-            ui.finger = finger(h);
             ui.frame(&ctx(&sc, w, h), &mut sc.settings.clone(), &mut out);
             let pointer = Some(ui.nav.at(id).expect("the weapon is in the rack").mid());
             let mut acts = vec![];
@@ -1324,7 +1231,7 @@ fn the_satchel_rack_draws_a_grounded_weapon_to_the_chosen_hand() {
                 acts.extend(ui.frame(&Ctx { press, ..ctx(&sc, w, h) }, &mut sc.settings.clone(), &mut out));
             }
             acts.retain(|a| !matches!(a, Action::Sound(_)));
-            assert_eq!(acts, [Action::AssignLoadout(hand, arm)], "{device:?}, {hand:?}");
+            assert_eq!(acts, [Action::AssignLoadout(hand, arm)], "{w}x{h}, {hand:?}");
             let world = sc.world.as_mut().unwrap();
             assert!(world.assign_loadout(hand, arm).is_empty());
             assert_eq!(world.satchel_arm(pack), None);
@@ -1565,13 +1472,12 @@ fn village_work_fits_and_opens_from_pause_with_each_input() {
     scene.world = Some(World::above_as(7, Delver::ALL[0], 7, Home { road: true, ..Default::default() }, Default::default()));
     let mut settings = scene.settings.clone();
 
-    for (w, h) in SIZES.into_iter().chain([(360., 270.)]) {
-        for device in [Device::Keyboard, Device::Pad, Device::Touch] {
+    for (w, h) in SIZES {
+        for (device, mouse) in [(Device::Keyboard, false), (Device::Pad, false), (Device::Keyboard, true)] {
             scene.device = device;
-            settings.high_contrast = device != Device::Keyboard;
+            settings.high_contrast = mouse || device == Device::Pad;
             scene.world.as_mut().unwrap().home.road = false;
             let mut ui = Ui::new(&atlas);
-            ui.finger = finger(h);
             let mut out = UiFrame::default();
             let frame = |ui: &mut Ui, settings: &mut Settings, out: &mut UiFrame, scene: &stage::Scene, press| {
                 ui.frame(&Ctx { press, ..ctx(scene, w, h) }, settings, out);
@@ -1581,10 +1487,9 @@ fn village_work_fits_and_opens_from_pause_with_each_input() {
             scene.world.as_mut().unwrap().home.road = true;
             frame(&mut ui, &mut settings, &mut out, &scene, Press::default());
             assert!(ui.nav.at(5).is_some());
-            if device == Device::Touch {
+            if mouse {
                 let b = ui.nav.at(6).expect("the village work button");
-                assert!(b.h >= ui.finger.min((h / 8.).floor()));
-                tap_village_button(&mut ui, &mut settings, &mut out, &scene, b.mid(), frame);
+                click_village_button(&mut ui, &mut settings, &mut out, &scene, b.mid(), frame);
             } else {
                 for _ in 0..6 { frame(&mut ui, &mut settings, &mut out, &scene, Press { down: true, ..Default::default() }); }
                 assert_eq!(ui.nav.focus, 6);
@@ -1608,10 +1513,9 @@ fn village_work_fits_and_opens_from_pause_with_each_input() {
                 assert!(words.contains("Timber saw at the lean-to for 82 wood and 13 iron."), "{device:?} {w}x{h}: {words}");
                 assert!(words.contains(&status) && words.contains("survive death"), "{device:?} {w}x{h}: {words}");
             }
-            if device == Device::Touch {
+            if mouse {
                 let b = ui.nav.at(0).expect("the back button");
-                assert!(b.h >= ui.finger.min((h / 8.).floor()));
-                tap_village_button(&mut ui, &mut settings, &mut out, &scene, b.mid(), frame);
+                click_village_button(&mut ui, &mut settings, &mut out, &scene, b.mid(), frame);
             } else {
                 frame(&mut ui, &mut settings, &mut out, &scene, Press { back: true, ..Default::default() });
             }
@@ -1620,7 +1524,7 @@ fn village_work_fits_and_opens_from_pause_with_each_input() {
     }
 }
 
-fn tap_village_button(ui: &mut Ui, settings: &mut Settings, out: &mut UiFrame, scene: &stage::Scene, at: (f32, f32),
+fn click_village_button(ui: &mut Ui, settings: &mut Settings, out: &mut UiFrame, scene: &stage::Scene, at: (f32, f32),
     frame: impl Fn(&mut Ui, &mut Settings, &mut UiFrame, &stage::Scene, Press)) {
     let at = Some(at);
     frame(ui, settings, out, scene, Press { pointer: at, down_now: true, held: true, ..Default::default() });
@@ -1638,13 +1542,11 @@ fn road_orders_fit_and_offer_ice_practice_after_the_break() {
     scene.records = Records::from_text("rec1 returns=2 lake_practice=1");
     let mut settings = scene.settings.clone();
 
-    for (w, h, commission) in SIZES.into_iter().chain([(360., 270.)]).flat_map(|(w, h)| [(w, h, false), (w, h, true)]) {
+    for (w, h, commission) in SIZES.into_iter().flat_map(|(w, h)| [(w, h, false), (w, h, true)]) {
         if let Some(world) = &mut scene.world {
             world.home = home::Home::from_text(if commission { "above1 road=1 hoist=2:wood" } else { "above1 road=1" });
         }
-        scene.device = Device::Touch;
         let mut ui = Ui::new(&atlas);
-        ui.finger = finger(h);
         let mut out = UiFrame::default();
         for _ in 0..3 { ui.frame(&ctx(&scene, w, h), &mut settings, &mut out); }
         ui.open(Page::Village);
@@ -1653,7 +1555,7 @@ fn road_orders_fit_and_offer_ice_practice_after_the_break() {
         let frame = |ui: &mut Ui, settings: &mut Settings, out: &mut UiFrame, scene: &stage::Scene, press| {
             ui.frame(&Ctx { press, ..ctx(scene, w, h) }, settings, out);
         };
-        tap_village_button(&mut ui, &mut settings, &mut out, &scene, at, frame);
+        click_village_button(&mut ui, &mut settings, &mut out, &scene, at, frame);
         assert_eq!(ui.top(), Page::RoadOrders);
         ui.log = Log::default();
         ui.frame(&ctx(&scene, w, h), &mut settings, &mut out);
@@ -1690,10 +1592,8 @@ fn projects_fit_and_mark_one_site_in_the_current_yard() {
     let world = scene.world.as_ref().unwrap();
     let known: Vec<_> = world.floor.rooms.iter().map(|r| (r.visited, r.charted)).collect();
 
-    for (w, h) in SIZES.into_iter().chain([(360., 270.)]) {
-        scene.device = Device::Touch;
+    for (w, h) in SIZES {
         let mut ui = Ui::new(&atlas);
-        ui.finger = finger(h);
         let mut out = UiFrame::default();
         let frame = |ui: &mut Ui, settings: &mut Settings, out: &mut UiFrame, scene: &stage::Scene, press| {
             ui.frame(&Ctx { press, ..ctx(scene, w, h) }, settings, out);
@@ -1702,14 +1602,14 @@ fn projects_fit_and_mark_one_site_in_the_current_yard() {
         ui.open(Page::RoadOrders);
         frame(&mut ui, &mut settings, &mut out, &scene, Press::default());
         let at = ui.nav.at(2).expect("Projects in Road orders").mid();
-        tap_village_button(&mut ui, &mut settings, &mut out, &scene, at, frame);
+        click_village_button(&mut ui, &mut settings, &mut out, &scene, at, frame);
         assert_eq!(ui.top(), Page::Projects);
         assert!(signs(&ui, scene.world.as_ref().unwrap()).is_empty());
 
         for (i, project) in Project::ALL.into_iter().enumerate() {
             frame(&mut ui, &mut settings, &mut out, &scene, Press::default());
             let at = ui.nav.at(i as u32 + 1).unwrap().mid();
-            tap_village_button(&mut ui, &mut settings, &mut out, &scene, at, frame);
+            click_village_button(&mut ui, &mut settings, &mut out, &scene, at, frame);
             ui.log = Log::default();
             frame(&mut ui, &mut settings, &mut out, &scene, Press::default());
             let bad = faults("projects", w, h, &ui.log, &out);
@@ -1718,11 +1618,11 @@ fn projects_fit_and_mark_one_site_in_the_current_yard() {
             if project == Project::Lightstone {
                 assert!(scene.world.as_ref().unwrap().project_brief(project).unwrap().at.is_none());
                 assert!(ui.log.lines.iter().any(|b| b.2.contains("Ask Ilse")));
-                tap_village_button(&mut ui, &mut settings, &mut out, &scene, mark, frame);
+                click_village_button(&mut ui, &mut settings, &mut out, &scene, mark, frame);
                 assert_eq!(ui.project_mark.unwrap().project, Project::Brushwood);
                 continue;
             }
-            tap_village_button(&mut ui, &mut settings, &mut out, &scene, mark, frame);
+            click_village_button(&mut ui, &mut settings, &mut out, &scene, mark, frame);
             let world = scene.world.as_ref().unwrap();
             assert_eq!(ui.project_mark.unwrap().project, project);
             let point = world.project_brief(project).unwrap().at.unwrap();
@@ -1739,10 +1639,10 @@ fn projects_fit_and_mark_one_site_in_the_current_yard() {
         let pinned = Project::ALL.iter().position(|&p| p == ui.project_mark.unwrap().project).unwrap();
         frame(&mut ui, &mut settings, &mut out, &scene, Press::default());
         let row = ui.nav.at(pinned as u32 + 1).expect("Marked project").mid();
-        tap_village_button(&mut ui, &mut settings, &mut out, &scene, row, frame);
+        click_village_button(&mut ui, &mut settings, &mut out, &scene, row, frame);
         frame(&mut ui, &mut settings, &mut out, &scene, Press::default());
         let at = ui.nav.at(Project::ALL.len() as u32 + 1).expect("Clear mark").mid();
-        tap_village_button(&mut ui, &mut settings, &mut out, &scene, at, frame);
+        click_village_button(&mut ui, &mut settings, &mut out, &scene, at, frame);
         assert!(signs(&ui, scene.world.as_ref().unwrap()).is_empty());
     }
 }
@@ -1797,14 +1697,11 @@ fn the_ether_plane_takes_pointer_only_for_panels_and_crossing() {
     ui.channel.plane = Some(PlaneHud { picture: picture.clone(), focus: "Return to your courtyard".into(), ready: true, panel: None });
     ui.show_channel();
     assert!(!ui.wants_pointer());
-    ui.frame(&Ctx { device: Device::Touch, ..c }, &mut settings, &mut out);
+    ui.frame(&c, &mut settings, &mut out);
     assert_eq!(ui.base, underneath);
     assert_eq!(out.plane.as_ref(), Some(&picture));
     assert_eq!(out.screen, Screen::Channel);
     assert!(out.pack.is_none() && out.casting.is_none());
-    for input in [Touch::Stick, Touch::Look, Touch::Use, Touch::Pause, Touch::Map] {
-        assert!(ui.touch_regions().iter().any(|r| r.what == input));
-    }
     for panel in [PlanePanel::Directory, PlanePanel::Keeper, PlanePanel::Market] {
         ui.plane_panel(Some(panel));
         assert!(ui.wants_pointer());
