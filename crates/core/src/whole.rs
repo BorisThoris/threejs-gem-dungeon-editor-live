@@ -325,6 +325,7 @@ impl World {
             }
             if placed { crate::scrawl::reads_places(&mut w.floor); }
             w.floor.count_things();
+            w.player.holds_only_own();
             if let Some(clocks) = crate::save::get(w.checkpoint(), "courtyard").map(str::to_owned) { w.home.read_courtyard(&clocks, None); }
             if let Some(text) = crate::save::get(w.checkpoint(), "locker") { w.home.lockers = crate::locker::Lockers::read(text)?; }
             Some(w)
