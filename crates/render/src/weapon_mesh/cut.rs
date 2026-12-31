@@ -3,7 +3,7 @@
 
 use super::{Grown, Line, Strike, Vertex, vector};
 use crate::camera::Camera;
-use crate::gpu::{Gpu, vertices};
+use crate::gpu::{Gpu, Late, vertices};
 use crate::grains::{WIDE, changed, put_box};
 use gem_core::tuning::contact::END;
 use gem_matter::V;
@@ -180,12 +180,15 @@ impl Cuts {
     }
 
     /// Draws what was sent, and says in how many calls. `arms`: how many corners those have.
-    pub(crate) fn draw(&self, p: &mut RenderPass<'_>, arms: u32) -> u32 {
+    pub(crate) fn draw(&self, p: &mut RenderPass<'_>, gpu: &Gpu, arms: u32) -> u32 {
         let Some(t) = self.table.as_ref().filter(|_| arms > 0 || !self.all.is_empty()) else { return 0; };
+        p.set_pipeline(&gpu.pipes.weapon_mesh);
         p.set_bind_group(2, &t.group, &[]);
         if arms > 0 { p.set_vertex_buffer(0, t.arms.slice(..)); p.set_vertex_buffer(1, t.bases.slice(..)); p.set_index_buffer(t.order.slice(..), IndexFormat::Uint32); p.draw_indexed(0..arms, 0, 0..1); }
         for (k, c) in self.all.iter().enumerate() {
             let Some((_, corners, order, n)) = t.kept.iter().find(|k| k.0 == c.fine.id) else { continue; };
+            // Only what strikes says for each pixel how far off it is, which costs more than leaving that to the card.
+            p.set_pipeline(if c.line.is_some_and(|l| l.share > 0.) { gpu.late(Late::Struck) } else { &gpu.pipes.weapon_mesh });
             p.set_vertex_buffer(0, corners.slice(..));
             p.set_vertex_buffer(1, t.bases.slice((k as u64 + 1) * 4..));
             p.set_index_buffer(order.slice(..), IndexFormat::Uint32);

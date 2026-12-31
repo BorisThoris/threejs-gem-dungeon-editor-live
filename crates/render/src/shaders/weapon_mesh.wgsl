@@ -18,6 +18,21 @@ struct Mid {
     @location(5) @interpolate(flat, either) lies: f32,
 }
 struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
+/// The same of a weapon that strikes, with the line of its blow.
+struct Struck {
+    @builtin(position) clip: vec4f,
+    @location(0) normal: vec3f,
+    @location(1) z: f32,
+    @location(2) local: vec3f,
+    @location(3) color: vec4f,
+    @location(4) view: vec3f,
+    @location(5) @interpolate(flat, either) lies: f32,
+    @location(6) @interpolate(flat, either) hand: vec4f,
+    // And how much of all this counts.
+    @location(7) @interpolate(flat, either) tip: vec4f,
+    @location(8) @interpolate(flat, either) own: f32,
+}
+struct Sunk { @location(0) color: vec4f, @location(1) shape: vec4f, @builtin(frag_depth) depth: f32 }
 
 /// Where the corners are of the faces that a weapon was made with, two texels to each: place and depth, normal. Before them stands how its
 /// blade is longer and what it strikes, as `cut.rs` has it. A corner whose depth is less than nothing lies between three of them.
@@ -44,17 +59,14 @@ fn lays(base: u32, at: vec3f, normal: vec3f) -> Laid {
     return Laid(at + way.xyz * (far * start.w) + slim + bent * (out * out), normalize(normal - way.xyz * (dot(normal, way.xyz) * (start.w / (1.0 + start.w) / long))));
 }
 
-/// `Line::sinks` in `weapon_mesh.rs`: an edge is drawn as far off as the rules have it touch somebody there.
+/// `Line::sinks` in `weapon_mesh.rs`: an edge is drawn as far off as the rules have it touch somebody there. That is no even slope, and so it is
+/// reckoned for each pixel: laid evenly between the corners of a face, what lies close behind another part would cut through it.
 const ARM: f32 = 0.4;
 const GIVES: f32 = 0.35;
 const BEFORE: f32 = 0.1;
 const ROOT: f32 = 0.2;
-fn sinks(base: u32, at: vec3f, own: f32) -> f32 {
-    let share = told_at(base + 3u).w;
-    let d = at - g.eye.xyz;
-    let z = dot(d, g.fwd.xyz);
-    if (share <= 0.0 || z <= BEFORE) { return own; }
-    let hand = told_at(base + 4u); let tip = told_at(base + 5u).xyz;
+fn sinks(hand: vec4f, tip: vec3f, share: f32, d: vec3f, z: f32, own: f32) -> f32 {
+    if (z <= BEFORE) { return own; }
     let a = vec2f(dot(d, g.right.xyz), dot(d, g.up.xyz)) / z;
     let to = tip.xy - hand.xy;
     let on = clamp(dot(a - hand.xy, to) / max(dot(to, to), 1e-4), 0.0, 1.0);
@@ -66,7 +78,9 @@ fn sinks(base: u32, at: vec3f, own: f32) -> f32 {
     return own + (depth - own) * share * smoothstep(0.0, ROOT, on);
 }
 
-@vertex fn vs(one: In) -> Mid {
+fn scale() -> f32 { return g.fwd.w / (g.fwd.w - g.size.z); }
+
+fn put(one: In) -> Mid {
     var v = one;
     if (v.depth < 0.0) {
         let i = v.base + HEAD + u32(v.at.x) * 2u;
@@ -83,14 +97,12 @@ fn sinks(base: u32, at: vec3f, own: f32) -> f32 {
             let laid = lays(v.base, v.at, v.normal);
             v.at = laid.at; v.normal = laid.normal;
         }
-        v.depth = sinks(v.base, v.at, a.w);
+        v.depth = a.w;
     }
     let d = v.at - g.eye.xyz;
     let z = dot(d, g.fwd.xyz);
     var o: Mid;
-    let scale = g.fwd.w / (g.fwd.w - g.size.z);
-    let depth = (z - g.size.z) * scale * v.depth;
-    o.clip = vec4f(dot(d, g.right.xyz) / g.right.w, dot(d, g.up.xyz) / g.up.w, depth, z);
+    o.clip = vec4f(dot(d, g.right.xyz) / g.right.w, dot(d, g.up.xyz) / g.up.w, (z - g.size.z) * scale() * v.depth, z);
     o.normal = v.normal;
     o.z = z;
     o.local = v.local;
@@ -98,6 +110,13 @@ fn sinks(base: u32, at: vec3f, own: f32) -> f32 {
     o.color = vec4f(v.color.rgb, v.color.a - o.lies * 2.0);
     o.view = -d;
     return o;
+}
+@vertex fn vs(one: In) -> Mid { return put(one); }
+@vertex fn vs_struck(one: In) -> Struck {
+    let m = put(one);
+    let hand = told_at(one.base + 4u);
+    let tip = vec4f(told_at(one.base + 5u).xyz, told_at(one.base + 3u).w);
+    return Struck(m.clip, m.normal, m.z, m.local, m.color, m.view, m.lies, hand, tip, told_at(one.base + HEAD + u32(one.at.x) * 2u).w);
 }
 
 /// `Lies` in `gem_matter::looks`: how a stuff is made within a grain. The bank says which, and `own.rs` puts it before the gloss.
@@ -137,7 +156,13 @@ fn hide(p: vec3f, wide: f32) -> f32 {
     return 1.0 - FOLDS.x * (1.0 - told(smoothstep(0.0, 1.2, back), 0.45, wide * HIDE.x)) - FOLDS.y * told(pore, 0.1, wide * HIDE.y);
 }
 
-@fragment fn fs(m: Mid) -> Surface {
+@fragment fn fs(m: Mid) -> Surface { return made(m); }
+@fragment fn fs_struck(s: Struck) -> Sunk {
+    let m = made(Mid(s.clip, s.normal, s.z, s.local, s.color, s.view, s.lies));
+    let own = sinks(s.hand, s.tip.xyz, s.tip.w, -s.view, s.z, s.own);
+    return Sunk(m.color, m.shape, clamp((1.0 - g.size.z / s.z) * scale() * own, 0.0, 1.0));
+}
+fn made(m: Mid) -> Surface {
     let lies = m.lies;
     let shine = m.color.a;
     // The two ways along the face it is on.

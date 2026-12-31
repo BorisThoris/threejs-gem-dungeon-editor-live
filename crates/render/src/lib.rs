@@ -755,8 +755,7 @@ impl Renderer {
                 p.draw(0..6, 0..self.grains.posed);
                 draws += 1;
             }
-            p.set_pipeline(&g.pipes.weapon_mesh);
-            draws += self.grains.cuts.draw(&mut p, self.grains.weapon_mesh.len() as u32);
+            draws += self.grains.cuts.draw(&mut p, g, self.grains.weapon_mesh.len() as u32);
             if !self.plane.active {
                 if g.blades.1 > 0 { p.set_pipeline(&g.pipes.grass); p.set_vertex_buffer(0, g.blades.0.slice(..)); p.draw(0..12, 0..g.blades.1); draws += 1; }
                 let [built, dug] = g.heaps.1;
@@ -884,7 +883,7 @@ enum Spare { One(Late), Air }
 /// `world`: in one, whether its air shows anything. `lacks`: whether a program is still to be made. At the title what the yard shows goes
 /// first (`Renderer::ahead`); in the yard nothing is made that only somebody below will see.
 fn spare(world: Option<bool>, yard: bool, lacks: impl Fn(Late) -> bool) -> Option<Spare> {
-    if lacks(Late::Hand) { return Some(Spare::One(Late::Hand)); }
+    if let Some(k) = [Late::Hand, Late::Struck].into_iter().find(|k| lacks(*k)) { return Some(Spare::One(k)); }
     // The yard's stream, short enough for any menu.
     if yard && world.is_none() && let Some(k) = [Late::Stream, Late::Fall, Late::Soak, Late::Pour, Late::Heave].into_iter().find(|k| lacks(*k)) { return Some(Spare::One(k)); }
     match world {
@@ -982,11 +981,11 @@ mod tests {
     /// What is made late is found by its place at the end of the list.
     #[test]
     fn what_is_made_late_is_last_in_the_list() {
-        assert_eq!(Late::ALL.map(|k| gpu::SHADERS[k.place()].0), ["compose above", "light low", "fx low", "air low", "level", "hand", "level", "stream", "stream", "stream", "stream", "stream", "compose", "level", "level", "ether plane", "loads"]);
-        assert_eq!(Late::ALL.map(|k| k as usize), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
-        assert_eq!(Late::ALL.map(|k| k.wanted(true, true, false, false, false)), [true, false, false, false, true, true, false, false, false, false, false, false, false, false, false, false, false]);
-        assert_eq!(Late::ALL.map(Late::on_title), [true, false, false, false, true, false, false, false, false, false, false, false, false, false, false, false, false]);
-        assert_eq!(Late::ALL.map(Late::low), Late::ALL.map(|k| k.wanted(false, false, false, false, false) && !matches!(k, Late::Hand | Late::Compose)));
+        assert_eq!(Late::ALL.map(|k| gpu::SHADERS[k.place()].0), ["compose above", "light low", "fx low", "air low", "level", "hand", "level", "stream", "stream", "stream", "stream", "stream", "compose", "level", "level", "ether plane", "loads", "weapon_mesh"]);
+        assert_eq!(Late::ALL.map(|k| k as usize), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
+        assert_eq!(Late::ALL.map(|k| k.wanted(true, true, false, false, false)), [true, false, false, false, true, true, false, false, false, false, false, false, false, false, false, false, false, true]);
+        assert_eq!(Late::ALL.map(Late::on_title), [true, false, false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false]);
+        assert_eq!(Late::ALL.map(Late::low), Late::ALL.map(|k| k.wanted(false, false, false, false, false) && !matches!(k, Late::Hand | Late::Struck | Late::Compose)));
     }
     /// What the title leaves out is there before a floor needs it, and nobody waits in the yard for what only a floor below shows.
     #[test]
@@ -994,13 +993,14 @@ mod tests {
         let all = |_| true;
         let but = |made: &'static [Late]| move |k: Late| !made.contains(&k);
         for (world, yard) in [(None, true), (None, false), (Some(false), true)] { assert_eq!(spare(world, yard, all), Some(Spare::One(Late::Hand))); }
+        assert_eq!(spare(None, true, but(&[Late::Hand])), Some(Spare::One(Late::Struck)));
         // The yard comes next: first what it shows, then the rest. In the yard by day, nothing.
-        let (short, long) = (&[Late::Hand, Late::Stream, Late::Fall, Late::Soak, Late::Pour, Late::Heave], &[Late::Hand, Late::Stream, Late::Fall, Late::Soak, Late::Pour, Late::Heave, Late::ComposeAbove, Late::Land]);
-        assert_eq!(spare(None, true, but(&[Late::Hand])), Some(Spare::One(Late::Stream)));
+        let (short, long) = (&[Late::Hand, Late::Struck, Late::Stream, Late::Fall, Late::Soak, Late::Pour, Late::Heave], &[Late::Hand, Late::Struck, Late::Stream, Late::Fall, Late::Soak, Late::Pour, Late::Heave, Late::ComposeAbove, Late::Land]);
+        assert_eq!(spare(None, true, but(&[Late::Hand, Late::Struck])), Some(Spare::One(Late::Stream)));
         assert_eq!((spare(None, true, but(short)), spare(None, true, but(long)), spare(None, true, |_| false)), (None, Some(Spare::One(Late::Compose)), Some(Spare::Air)));
-        assert_eq!((spare(Some(false), true, but(&[Late::Hand])), spare(Some(true), true, but(&[Late::Hand]))), (None, Some(Spare::Air)));
+        assert_eq!((spare(Some(false), true, but(&[Late::Hand, Late::Struck])), spare(Some(true), true, but(&[Late::Hand, Late::Struck]))), (None, Some(Spare::Air)));
         // A floor below comes next, from a run that was kept, `?dungeon` or the lab: all it shows, at once. And the card of a descent waits for it.
-        assert_eq!([&[Late::Hand] as &[_], &[Late::Hand, Late::Compose], &[Late::Hand, Late::Compose, Late::Box]].map(|m| spare(None, false, but(m))), [Some(Spare::One(Late::Compose)), Some(Spare::One(Late::Box)), Some(Spare::Air)]);
+        assert_eq!([&[Late::Hand, Late::Struck] as &[_], &[Late::Hand, Late::Struck, Late::Compose], &[Late::Hand, Late::Struck, Late::Compose, Late::Box]].map(|m| spare(None, false, but(m))), [Some(Spare::One(Late::Compose)), Some(Spare::One(Late::Box)), Some(Spare::Air)]);
         assert!(Late::Compose.wanted(false, false, false, false, false) && !Late::Compose.low() && !Late::Compose.wanted(true, false, false, false, false));
     }
 

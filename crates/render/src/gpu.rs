@@ -66,17 +66,18 @@ pub enum Late { ComposeAbove, LightLow, FxLow, AirLow, Land, Hand, Cave, /// Run
     Dug, /// Ribs and bosses of stone.
     Box, /// What is between two shores.
     Plane, /// The load lens.
-    Loads }
+    Loads, /// A weapon in a blow.
+    Struck }
 impl Late {
-    pub const ALL: [Late; 17] = [Late::ComposeAbove, Late::LightLow, Late::FxLow, Late::AirLow, Late::Land, Late::Hand, Late::Cave, Late::Stream, Late::Fall, Late::Soak, Late::Pour, Late::Heave, Late::Compose, Late::Dug, Late::Box, Late::Plane, Late::Loads];
+    pub const ALL: [Late; 18] = [Late::ComposeAbove, Late::LightLow, Late::FxLow, Late::AirLow, Late::Land, Late::Hand, Late::Cave, Late::Stream, Late::Fall, Late::Soak, Late::Pour, Late::Heave, Late::Compose, Late::Dug, Late::Box, Late::Plane, Late::Loads, Late::Struck];
     /// `Dug` is asked for by whoever knows that there is ground over a room, and `Plane` by a crossing, and `Loads` by its lens. Whether a floor with a sky over it, with great heights, with a cave, with a stream, or with ribs of stone, is drawn with this one once it is there.
-    pub fn wanted(self, sky: bool, high: bool, dug: bool, runs: bool, ribs: bool) -> bool { match self { Late::Box => ribs, Late::Hand => true, Late::Stream | Late::Fall | Late::Soak | Late::Pour | Late::Heave => runs, Late::ComposeAbove | Late::Land => sky, Late::Cave => dug, Late::Dug | Late::Plane | Late::Loads => false, Late::Compose => !sky, _ => !high } }
+    pub fn wanted(self, sky: bool, high: bool, dug: bool, runs: bool, ribs: bool) -> bool { match self { Late::Box => ribs, Late::Hand | Late::Struck => true, Late::Stream | Late::Fall | Late::Soak | Late::Pour | Late::Heave => runs, Late::ComposeAbove | Late::Land => sky, Late::Cave => dug, Late::Dug | Late::Plane | Late::Loads => false, Late::Compose => !sky, _ => !high } }
     /// Whether it is made while the title stands, if the yard comes next: what is long enough to be worth standing still for there.
     pub fn on_title(self) -> bool { matches!(self, Late::ComposeAbove | Late::Land) }
     /// What walks to a lamp on floors without great heights only. Nobody waits for it: see `Gpu::low`.
     pub fn low(self) -> bool { matches!(self, Late::LightLow | Late::FxLow | Late::AirLow) }
     /// The place of its text in `SHADERS`.
-    pub fn place(self) -> usize { match self { Late::Land | Late::Cave | Late::Dug | Late::Box => 0, Late::Hand => HAND, Late::Compose => 2, Late::Stream | Late::Fall | Late::Soak | Late::Pour | Late::Heave => SHADERS.len() - 3, Late::Plane => SHADERS.len() - 2, Late::Loads => SHADERS.len() - 1, _ => ABOVE + self as usize } }
+    pub fn place(self) -> usize { match self { Late::Land | Late::Cave | Late::Dug | Late::Box => 0, Late::Hand => HAND, Late::Struck => WEAPON_MESH, Late::Compose => 2, Late::Stream | Late::Fall | Late::Soak | Late::Pour | Late::Heave => SHADERS.len() - 3, Late::Plane => SHADERS.len() - 2, Late::Loads => SHADERS.len() - 1, _ => ABOVE + self as usize } }
 }
 
 /// Likewise one of those that pour ether, which look after themselves.
@@ -119,7 +120,7 @@ pub struct Targets {
 pub struct Gpu {
     late: Rc<[std::cell::OnceCell<RenderPipeline>; Late::ALL.len()]>, /// What lays another place over a hole in this one: only whoever looks through one waits for it.
     hole: Rc<std::cell::OnceCell<RenderPipeline>>, opening: Rc<std::cell::OnceCell<RenderPipeline>>, /// Each text is read once: what draws the land comes later than what draws walls, and out of the same.
-    texts: Rc<Texts>, layout: PipelineLayout, /// Light in the air: see `air`.
+    texts: Rc<Texts>, layout: PipelineLayout, cornered: PipelineLayout, /// Light in the air: see `air`.
     air: Rc<crate::air::Pipes>,
     pub device: Device, pub queue: Queue, pub info: AdapterInfo,
     pub pipes: Pipes, group: BindGroupLayout, /// What bodies are posed from: see `grains`.
@@ -298,6 +299,21 @@ fn holding(d: &Device, layout: &PipelineLayout, m: &ShaderModule, hdr: TextureFo
         multisample: MultisampleState::default(), multiview_mask: None, cache: None,
     })
 }
+/// What draws arms and what they hold.
+fn close_by(d: &Device, layout: &PipelineLayout, m: &ShaderModule, [vs, fs]: [&str; 2]) -> RenderPipeline {
+    let plain = |format| Some(ColorTargetState { format, blend: None, write_mask: ColorWrites::ALL });
+    d.create_render_pipeline(&RenderPipelineDescriptor {
+        label: Some("close weapon mesh"), layout: Some(layout),
+        vertex: VertexState { module: m, entry_point: Some(vs), compilation_options: Default::default(), buffers: &[Some(VertexBufferLayout {
+            array_stride: size_of::<crate::weapon_mesh::Vertex>() as u64, step_mode: VertexStepMode::Vertex,
+            attributes: &vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32x4, 4 => Float32],
+        }), Some(VertexBufferLayout { array_stride: 4, step_mode: VertexStepMode::Instance, attributes: &vertex_attr_array![5 => Uint32] })] },
+        fragment: Some(FragmentState { module: m, entry_point: Some(fs), compilation_options: Default::default(), targets: &[plain(TextureFormat::Rgba8UnormSrgb), plain(TextureFormat::Rgba8Unorm)] }),
+        primitive: PrimitiveState::default(),
+        depth_stencil: Some(DepthStencilState { format: DEPTH, depth_write_enabled: Some(true), depth_compare: Some(CompareFunction::Less), stencil: StencilState::default(), bias: DepthBiasState::default() }),
+        multisample: MultisampleState::default(), multiview_mask: None, cache: None,
+    })
+}
 /// What draws the slabs: `fs` what is built, `fs_land` open country, `fs_cave` rock nobody cut, `fs_box` ribs and bosses.
 fn laying(d: &Device, layout: &PipelineLayout, m: &ShaderModule, entry: &str) -> RenderPipeline {
     let plain = |format| Some(ColorTargetState { format, blend: None, write_mask: ColorWrites::ALL });
@@ -367,6 +383,7 @@ impl Gpu {
                 Late::Pour => pouring(d, layout, m),
                 Late::Heave => running(d, layout, m, "heaves"),
                 Late::Soak => running(d, layout, m, "soak"),
+                Late::Struck => close_by(d, &self.cornered, m, ["vs_struck", "fs_struck"]),
             }
         })
     }
@@ -387,7 +404,7 @@ impl Gpu {
         let common = common(d, &self.shared, &globals, &self.atlas, &ground, &self.sheet, &map.0, &self.samplers, &self.surfaces);
         let stones = (paper(d, 1), 1);
         let to_draw = reads(d, &self.group, &stones.0, &self.blank);
-        Gpu { texts: self.texts.clone(), late: self.late.clone(), hole: self.hole.clone(), opening: self.opening.clone(), air: self.air.clone(), layout: self.layout.clone(), info: self.info.clone(), pipes: self.pipes.clone(), group: self.group.clone(), bodies: self.bodies.clone(), corners: self.corners.clone(),
+        Gpu { texts: self.texts.clone(), late: self.late.clone(), hole: self.hole.clone(), opening: self.opening.clone(), air: self.air.clone(), layout: self.layout.clone(), cornered: self.cornered.clone(), info: self.info.clone(), pipes: self.pipes.clone(), group: self.group.clone(), bodies: self.bodies.clone(), corners: self.corners.clone(),
             shared: self.shared.clone(), samplers: self.samplers.clone(), blank: self.blank.clone(), surfaces: self.surfaces.clone(), pages: stones, to_draw, globals, common, atlas: self.atlas.clone(), sheet: self.sheet.clone(), map, map_tex, ground,
             blades: (vertices(d, 64), 0), heaps: (vertices(d, 64), [0; 2]), slabs: (vertices(d, 64), Default::default()), instances: vertices(d, 1 << 19), hdr: self.hdr, range: self.range, clock: None, sim: self.sim, pane: self.pane.clone(), to_eyes: self.to_eyes.clone(), device: d.clone(), queue: q.clone() }
     }
@@ -463,15 +480,7 @@ impl Gpu {
             }),
             window: pipe("window", m(8), "fs", &[], &[plain(out)], None),
             ui: pipe("ui", m(6), "fs", &[inst(size_of::<UiQuad>(), &vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Unorm8x4, 3 => Uint8x4])], &[blend(PICTURE, BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha)], None),
-            weapon_mesh: d.create_render_pipeline(&RenderPipelineDescriptor {
-                label: Some("close weapon mesh"), layout: Some(&cornered),
-                vertex: VertexState { module: m(WEAPON_MESH), entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[Some(VertexBufferLayout {
-                    array_stride: size_of::<crate::weapon_mesh::Vertex>() as u64, step_mode: VertexStepMode::Vertex,
-                    attributes: &vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32x4, 4 => Float32],
-                }), inst(4, &vertex_attr_array![5 => Uint32])] },
-                fragment: Some(FragmentState { module: m(WEAPON_MESH), entry_point: Some("fs"), compilation_options: Default::default(), targets: &gbuffer }),
-                primitive: PrimitiveState::default(), depth_stencil: depth(true, CompareFunction::Less), multisample: MultisampleState::default(), multiview_mask: None, cache: None,
-            }),
+            weapon_mesh: close_by(d, &cornered, m(WEAPON_MESH), ["vs", "fs"]),
         };
 
         // Up close every texel is a hard square; far off, smaller pictures stand in and nothing sparkles.
@@ -506,7 +515,7 @@ impl Gpu {
             read: d.create_buffer(&BufferDescriptor { label: None, size: 16, usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST, mapped_at_creation: false }),
             state: Default::default(), wait: 0, ms: 0., new: None, period: queue.get_timestamp_period(),
         });
-        Gpu { texts, late: Default::default(), hole: Default::default(), opening: Default::default(), air: Default::default(), layout, info: adapter.get_info(), pipes, group, bodies, corners, shared, samplers, blank, surfaces, pages: stones, to_draw, globals, common, atlas: pages, sheet, map, map_tex, ground, blades, heaps, slabs, instances, hdr, range, clock, sim, pane, to_eyes, device, queue }
+        Gpu { texts, late: Default::default(), hole: Default::default(), opening: Default::default(), air: Default::default(), layout, cornered, info: adapter.get_info(), pipes, group, bodies, corners, shared, samplers, blank, surfaces, pages: stones, to_draw, globals, common, atlas: pages, sheet, map, map_tex, ground, blades, heaps, slabs, instances, hdr, range, clock, sim, pane, to_eyes, device, queue }
     }
 
     /// `picture`: one of that size to go on drawing into, for a pour may be about to begin from what is in it.
@@ -583,7 +592,7 @@ impl Gpu {
     /// Forgets the last scene: whatever is sent only when it changes would else stay for the next one. All fields are named here,
     /// so that a new one has to be thought of.
     pub fn wipe(&mut self) {
-        let Gpu { ground, blades, heaps, slabs, info: _, pipes: _, late: _, hole: _, opening: _, texts: _, air: _, layout: _, group: _, bodies: _, corners: _, shared: _, samplers: _, blank: _, surfaces: _, pages: _, to_draw: _, globals: _, common: _, atlas: _, sheet: _, map: _, map_tex: _, instances: _, hdr: _, range: _, clock: _, sim: _, pane: _, to_eyes: _, device: _, queue: _ } = self;
+        let Gpu { ground, blades, heaps, slabs, info: _, pipes: _, late: _, hole: _, opening: _, texts: _, air: _, layout: _, cornered: _, group: _, bodies: _, corners: _, shared: _, samplers: _, blank: _, surfaces: _, pages: _, to_draw: _, globals: _, common: _, atlas: _, sheet: _, map: _, map_tex: _, instances: _, hdr: _, range: _, clock: _, sim: _, pane: _, to_eyes: _, device: _, queue: _ } = self;
         (blades.1, heaps.1, slabs.1) = (0, [0; 2], Default::default());
         let (w, h) = (ground.width() as usize, ground.height() as usize);
         self.send_ground(0, 0, &vec![0; w * h * 4], w, (w, h));
