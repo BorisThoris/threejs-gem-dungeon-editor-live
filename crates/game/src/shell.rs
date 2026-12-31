@@ -214,7 +214,8 @@ impl App {
             self.tried = Some(Instant::now());
             self.grabbed = if want {
                 #[cfg(target_arch = "wasm32")]
-                { crate::mouse::lock(); true }
+                // The browser gives it a little later. That it held it for the run before says nothing of this one.
+                { self.locked = false; crate::mouse::lock(); true }
                 #[cfg(not(target_arch = "wasm32"))]
                 { window.set_cursor_grab(CursorGrabMode::Locked).or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined)).is_ok() }
             } else { let _ = window.set_cursor_grab(CursorGrabMode::None); false };
