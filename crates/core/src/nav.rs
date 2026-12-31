@@ -449,7 +449,9 @@ pub(crate) fn slide_at_with(f: &Floor, at: Point, dx: f32, dy: f32, r: f32, head
     let r = [r, r * 0.3].into_iter().find(|r| !bumps_at(f, at, *r, head, blocked)).unwrap_or(0.);
     let mut hit = false;
     let no = |x: f32, y: f32, z: f32| bumps_at(f, (x, y, z), r, head, blocked) || careful && f.tall && f.bears(x, y, z) < z - CLIMB - 1e-3;
-    for _ in 0..steps as i32 {
+    // Nobody gets further than from one side of the place to the other, whatever a save says of how fast they go.
+    let turns = steps.smaller((f.w.larger(f.h) as f32 / 0.2).ceil());
+    for _ in 0..turns as i32 {
         for (sx, sy) in [(sx, 0.), (0., sy)] {
             let from = (x, y, z);
             let to = (x + sx, y + sy, z);
@@ -488,6 +490,30 @@ mod tests {
         assert_eq!(ways(&f), [(2, Some((3.5, 4.5))), (8, Some((4.5, 3.5)))]);
         for x in [6., 7.] { let i = f.idx(x, 4.); f.flags[i] |= SOLID; }
         assert_eq!(ways(&f), [(2, Some((3.5, 4.5))); 2], "nothing else leads on");
+    }
+
+    /// A speed can come out of a forged save. The steps are counted, not timed.
+    #[test]
+    fn a_push_takes_no_more_steps_than_the_place_is_wide() {
+        let mut f = blank(0, 0, 40, 9, vec![]);
+        for y in 1..8 { for x in 1..39 { let i = y * 40 + x; (f.tiles[i], f.flags[i], f.room_at[i]) = (Tile::Floor, 0, 0); } }
+        let walk: Vec<bool> = f.tiles.iter().map(|t| !t.open()).collect();
+        let most = 2 * (40. / 0.2_f32).ceil() as u32;
+        let at = (1.5, 4.5, 0.);
+        for by in [1e9, 1e30, 1e37] {
+            let mut asked = 0;
+            let held = slide_at_with(&f, at, by, by, 0.3, HEAD, &walk, false, |from, _| {
+                asked += 1;
+                assert!(asked <= most, "a push of {by} tiles asks for more than {most} steps in a place 40 wide");
+                from
+            });
+            assert_eq!(held, (1.5, 4.5, true), "what holds it at every step keeps it where it is");
+        }
+        // As far as there is room, and no less for being pushed harder.
+        let far = slide_at(&f, at, 60., 0., 0.3, HEAD, &walk, false);
+        assert!(far.2 && far.0 > 38.4, "it gets to the far wall: {far:?}");
+        let harder = slide_at(&f, at, 1e9, 0., 0.3, HEAD, &walk, false);
+        assert!(harder.2 && (harder.0 - far.0).abs() < 0.01 && harder.1 == far.1, "{harder:?} instead of {far:?}");
     }
 
     #[test]

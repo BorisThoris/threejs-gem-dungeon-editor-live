@@ -1047,6 +1047,32 @@ fn a_damaged_save_is_no_save() {
 }
 
 /// Whoever writes his own save, with the right sum under it, gets a world that can be played or none.
+/// No kick and no bomb throws anybody like that, and a step of the world would hardly end over it.
+#[test]
+fn a_save_with_a_speed_beyond_the_game_is_refused() {
+    let mut w = World::lab(7);
+    w.lab_guard(9.5, 5.5, true);
+    let opens = |flung: (f32, f32), slips: (f32, f32)| { let mut w = w.clone(); (w.mobs[0].flung, w.mobs[0].slips) = (flung, slips); World::save_unpack(&w.save_pack()).0.map(|w| (w.mobs[0].flung, w.mobs[0].slips)) };
+    for v in [1e9, -1e9, f32::MAX] {
+        for v in [(v, 0.), (0., v)] {
+            assert!(opens(v, (0., 0.)).is_none(), "thrown at {v:?} tiles a second");
+            assert!(opens((0., 0.), v).is_none(), "driven {v:?} tiles off");
+        }
+    }
+    // Far harder than anything in the game throws, and it comes back as it was.
+    for v in [(0., 0.), (12., -7.5), (-900., 900.)] { assert_eq!(opens(v, v), Some((v, v))); }
+}
+
+/// The drawing goes over every row of a wall between the lowest and the highest edge of its chips.
+#[test]
+fn a_save_with_a_chip_taller_than_any_wall_is_refused() {
+    use gem_core::building::{Chip, Marked};
+    let w = World::lab(7);
+    let opens = |h: f32, r: f32| { let mut w = w.clone(); w.building.marked = vec![Marked { x: 3, y: 3, chips: vec![Chip { side: 0, along: 0.5, h, r }] }]; World::save_unpack(&w.save_pack()).0.is_some() };
+    for (h, r) in [(1e9, 0.1), (-1e9, 0.1), (1., 1e9), (1., -1e9)] { assert!(!opens(h, r), "{r} wide and {h} up"); }
+    for (h, r) in [(1., 0.1), (-20., gem_core::tuning::building::CHIP_MOST), (40., 0.)] { assert!(opens(h, r), "{r} wide and {h} up"); }
+}
+
 #[test]
 fn a_forged_save_does_no_harm() {
     // Places that nothing was taken from, or further on than there are any.
