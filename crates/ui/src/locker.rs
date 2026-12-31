@@ -9,7 +9,7 @@ impl Ui {
         let mut room = self.window(ctx, pen, 448., 306., "Keeper’s locker");
         let line = room.top(16.);
         pen.line(line, Al::Mid, "Sealed for you by the courtyard keeper", GOLD, On::Shade);
-        let height = self.thumb(ctx, 22.);
+        let height = 22.;
         let tabs = room.top(height + 4.);
         let left = r(tabs.x, tabs.y, tabs.w * 0.5 - 2., height);
         let right = left.moved(left.w + 4., 0.);

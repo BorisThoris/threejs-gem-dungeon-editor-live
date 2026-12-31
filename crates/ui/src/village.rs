@@ -64,26 +64,19 @@ impl Ui {
         };
         let width = (ctx.w - 8.).min(568.);
         let inner = width - 24.;
-        let across = ctx.w >= 440. || ctx.h < 360. && ctx.w >= 340.;
-        let card = if across { ((inner - 8.) / 2.).floor() } else { inner };
+        let card = ((inner - 8.) / 2.).floor();
         let (coat_h, hoist_h) = (coat.height(pen, card - 18.), hoist.height(pen, card - 18.));
-        let cards = if across { coat_h.max(hoist_h) } else { coat_h + hoist_h + 8. };
-        let button_h = self.thumb(ctx, 19.);
+        let cards = coat_h.max(hoist_h);
+        let button_h = 19.;
         let height = 45. + 14. + pen.height(&where_iron, inner) + 7. + cards + 8. + button_h;
         self.scrim(ctx, pen, 0.62);
         let mut room = self.window(ctx, pen, width, height, "Village work");
         pen.line(room.top(14.), Al::Left, &stock, GOLD, On::Shade);
         para(pen, &mut room, &where_iron, TEXT);
         room.top(7.);
-        if across {
-            let at = room.top(cards).left(card);
-            coat.draw(pen, at);
-            hoist.draw(pen, at.moved(card + 8., 0.));
-        } else {
-            coat.draw(pen, room.top(coat_h));
-            room.top(8.);
-            hoist.draw(pen, room.top(hoist_h));
-        }
+        let at = room.top(cards).left(card);
+        coat.draw(pen, at);
+        hoist.draw(pen, at.moved(card + 8., 0.));
         room.top(8.);
         let mut buttons = room.top(button_h);
         let specialists = w.village_jobs_here();

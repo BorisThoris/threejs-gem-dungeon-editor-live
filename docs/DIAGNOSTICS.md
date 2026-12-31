@@ -16,13 +16,13 @@ diagnose_ether() {
 diagnose_ether --case title-to-play --backend webgl --seed 7
 diagnose_ether --case title-to-play --backend webgl --seed 7 --startup
 diagnose_ether --case resume --fixture known-save --trace
-diagnose_ether --case satchel-resize --device phone
+diagnose_ether --case satchel-resize
 diagnose_ether --replay /path/to/incident/manifest.json
 ```
 
 The diagnostic build goes to target/diagnostics. The regular build writes dist and omits the inspector and fault switches. For an interactive developer session serve the former with `node scripts/build-web.mjs --diagnostics --no-build --serve 4116`. F8 pins a snapshot. Left and right step through its history. Orange rectangles show the previous hit list, cyan the next controls and green the pointer winner. Read the capture, accepted ID, focus, action list and tick together. Add `?break-miss` to pin an unaccepted release. The game continues while the inspector is pinned.
 
-The default journey clicks Descend, types the seed, chooses Go down, waits out the floor transition, moves, pauses and returns. Resume creates a save in the temporary profile, reloads and selects Continue. Phone uses touch for menus and keyboard for movement. It checks rotation in Chrome. Qualify actual devices separately. Use `--backend webgpu` for a forced trial or `--backend auto` to check the desktop selection. Missing hardware identity blocks the run before the game loads.
+The default journey clicks Descend, types the seed, chooses Go down, waits out the floor transition, moves, pauses and returns. Resume creates a save in the temporary profile, reloads and selects Continue. The satchel case also makes the window small and full again. Use `--backend webgpu` for a forced trial or `--backend auto` to check the desktop selection. Missing hardware identity blocks the run before the game loads.
 
 The fresh title-to-play run with `--startup` fixes picture quality at Full and delays screenshots until movement is confirmed. Its `startup.json` puts loader, first window, clear HUD and movement marks on the page clock, alongside renderer opening, figure creation and unpacking, lazy pipeline creation and terrain page work. Terrain page work includes CPU page filling, incremental uploads and full uploads when the atlas grows. Texture creation and rebinding are included in each full upload. The summary ends at the clear HUD, with movement timing kept separately. Nested work can appear in both its own row and the containing frame. Renderer opening includes asynchronous waiting. These are elapsed browser timings from a diagnostics build.
 

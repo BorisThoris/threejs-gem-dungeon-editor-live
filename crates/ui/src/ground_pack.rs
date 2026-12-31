@@ -16,7 +16,7 @@ use arms::Choice;
 pub(crate) struct GroundPack {
     pub(crate) bag: Option<usize>, pub(crate) guest: bool, pub(crate) age: f32, held: Option<(usize, Item)>, from: (f32, f32),
     pressed: Option<usize>, moved: bool, selected: bool,
-    arm_pressed: Option<Choice>, other_pressed: Option<Choice>, arm_page: usize, show_arms: bool,
+    arm_pressed: Option<Choice>, other_pressed: Option<Choice>, arm_page: usize,
     /// Which place a pad has lit, once one is in hand. The number of a place here is its number on the belt and in the satchel.
     pub(crate) lights: Option<Nav>,
     /// The pocket the hand is over. What is held stays over the last one while the pointer is between two.
@@ -52,8 +52,7 @@ impl Ui {
             self.ground.other_pressed = None;
             return;
         }
-        let touch = ctx.device == Device::Touch;
-        self.status(ctx, w, s, pen, touch);
+        self.status(ctx, w, s, pen);
         self.share_hint(ctx, w, s, pen);
         let hand = &mut self.ground;
         let p = ctx.press;
@@ -77,10 +76,10 @@ impl Ui {
             let (x, y) = point(j);
             slots[BELT + j] = r(x - side * 0.5, y - side * 0.5, side, side);
         }
-        let bh = if touch { 32. } else { 21. };
+        let bh = 21.;
         let wear = if hand.guest { R::default() } else { r(ctx.w - 116., 7., 109., bh) };
         let leave = r(ctx.w - 116., if hand.guest { 7. } else { bh + 11. }, 109., bh);
-        let width = if ctx.w < 460. { 96. } else { 116. };
+        let width = 116.;
         let label = r(7., 7., width, 23.);
         pen.nine(Nine::Tag, label, WHITE);
         pen.icon_mid(Icon::Bag, r(label.x + 4., label.y, 13., label.h), WHITE);
@@ -164,7 +163,7 @@ impl Ui {
             pen.nine(if over == Some(n) { Nine::ButtonOn } else { Nine::Button }, button, WHITE);
             pen.line(button, Al::Mid, word, PALE, On::Shade);
         }
-        if !hand.guest && !touch && bind_glyph(pen, ctx, s, Bind::Inventory, 0., 0., false) <= 17. {
+        if !hand.guest && bind_glyph(pen, ctx, s, Bind::Inventory, 0., 0., false) <= 17. {
             bind_glyph(pen, ctx, s, Bind::Inventory, wear.x + 4., wear.y + 4., true);
         }
         if pad {
@@ -217,7 +216,7 @@ impl Ui {
             // Over the leather the glove has it. The belt is not in the room, so there it is a picture.
             let hangs = if pad { at.map(|j| slots[j].mid()) } else { pointer }.filter(|_| hand.near.is_none());
             if let Some((x, y)) = hangs {
-                let ghost = r(x - 12., y - if touch || pad { 40. } else { 19. }, 24., 24.);
+                let ghost = r(x - 12., y - if pad { 40. } else { 19. }, 24., 24.);
                 pen.cut_to(pen.sheet.glow, ghost.inset(-9.), fade(GOLD, 0.7));
                 pen.sprite_mid(self.art.item(item, &w.lore), ghost.moved(1., 2.), INK);
                 pen.sprite_mid(self.art.item(item, &w.lore), ghost, WHITE);
@@ -226,9 +225,9 @@ impl Ui {
             message = at.filter(|&j| j >= BELT).and_then(|j| items[j]).map_or_else(|| "Choose a find to request".into(), |item| format!("Request {}", w.short_name(item)));
         } else if message.is_empty() {
             message = at.and_then(|j| items[j]).map(|item| crate::satchel::heading(&w.name_of(item)))
-                .unwrap_or_else(|| if touch { "Drag between satchel and belt" } else if pad { "Pick a thing to move or swap" } else { "Drag to move or swap    Shift + click: to or from belt" }.into());
+                .unwrap_or_else(|| if pad { "Pick a thing to move or swap" } else { "Drag to move or swap    Shift + click: to or from belt" }.into());
         }
-        let y = ctx.h - crate::strip(ctx.w) - if touch { 21. } else { 32. };
+        let y = ctx.h - crate::STRIP - 32.;
         let width = (pen.width(&message) + 18.).min(ctx.w - 16.);
         let tag = r((ctx.w - width) / 2., y, width, 18.);
         pen.nine(Nine::Tag, tag, WHITE);

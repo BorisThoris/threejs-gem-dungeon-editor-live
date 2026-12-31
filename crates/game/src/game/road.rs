@@ -36,9 +36,17 @@ impl Game {
         }
     }
 
-    /// The title can clear records while a run waits on disk. Strip its receipt too, or the next
+    /// What was done is forgotten, and with `village` what was built above too, with its people and its locker. The run that waits stays.
+    pub(super) fn clear_records(&mut self, village: bool) {
+        if village && !self.clear_village() { return; }
+        // How much of the waiting run is in the count already is no record, and stays known.
+        let left = Records { counted: self.records.counted, ..Records::default() };
+        if !self.store.put("records", &if left.counted == 0 { String::new() } else { left.to_text() }) { self.ui.say("Could not clear all the records."); return; }
+        self.records = left;
+    }
+    /// The title can clear the village while a run waits on disk. Strip its receipt too, or the next
     /// start would take it for an interrupted sale. Keep the rest of that run, including the debit.
-    pub(super) fn clear_records(&mut self) {
+    fn clear_village(&mut self) -> bool {
         if self.home.road || self.home.hoist.ready() {
             if let Some(mut w) = World::resume(&self.saved).filter(|w| w.home.road || w.home.hoist.ready()) {
                 w.set_road(false);
@@ -46,19 +54,16 @@ impl Game {
                 let cleared = w.save_exact();
                 if cleared.is_empty() || !self.store.put(&self.worlds.run(), &cleared) {
                     self.ui.say("Could not clear the village work from the saved run. Records kept.");
-                    return;
+                    return false;
                 }
                 self.saved = cleared;
             }
             self.writes = None;
         }
-        if !self.store.put(&self.worlds.above(), "") || !self.store.put("records", "") {
-            self.ui.say("Could not clear all the records.");
-            return;
-        }
-        self.records = Records::default();
+        if !self.store.put(&self.worlds.above(), "") { self.ui.say("Could not clear the village. Records kept."); return false; }
         self.home = Default::default();
         if let Some(w) = &mut self.world { w.set_road(false); w.forget_hoist(); w.home = Default::default(); }
+        true
     }
 }
 

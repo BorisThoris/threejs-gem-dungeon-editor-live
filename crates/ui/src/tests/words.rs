@@ -42,7 +42,7 @@ fn every_notice_fits_and_keeps_clear_of_the_crosshair() {
     let said = notices();
     assert!(said.len() > 90, "only {} found", said.len());
     let (mut bad, mut sc) = (vec![], scene("hud"));
-    for (w, h) in SIZES { for device in [Device::Keyboard, Device::Touch] { for line in &said {
+    for (w, h) in SIZES { for device in [Device::Keyboard, Device::Pad] { for line in &said {
         sc.device = device;
         let world = sc.world.as_mut().unwrap();
         (world.notice, world.notice_at) = (line.clone(), world.time - 1.);
@@ -64,7 +64,7 @@ fn every_lesson_fits_with_its_button() {
     sc.world.as_mut().unwrap().notice.clear();
     let mut yard = World::above(7, Delver::ALL[0]);
     yard.lab_store(gem_matter::Stuff::Wood, 1);
-    for (w, h) in SIZES { for device in [Device::Keyboard, Device::Pad, Device::Touch] { for l in Lesson::all() {
+    for (w, h) in SIZES { for device in [Device::Keyboard, Device::Pad] { for l in Lesson::all() {
         sc.device = device;
         sc.records.learnt = Default::default();
         // The aim would go before anything else.
@@ -138,7 +138,7 @@ fn contrast(at: crate::draw::R, out: &UiFrame, behind: [f32; 3]) -> f32 {
 fn every_line_over_the_room_reads_over_the_sky() {
     let (atlas, _) = stage::atlas();
     let mut bad = vec![];
-    for (w, h) in SIZES { for name in ["hud", "hud_chased", "hud_gloom_pad", "hud_touch"] { for high in [false, true] { for sky in [WHITE_WALL, [63., 141., 240.]] { for loud in [crate::Loud::Whispered, crate::Loud::Said, crate::Loud::Shouted] {
+    for (w, h) in SIZES { for name in ["hud", "hud_chased", "hud_gloom_pad", "hud_arena"] { for high in [false, true] { for sky in [WHITE_WALL, [63., 141., 240.]] { for loud in [crate::Loud::Whispered, crate::Loud::Said, crate::Loud::Shouted] {
         if loud != crate::Loud::Said && sky != WHITE_WALL { continue; }
         let mut sc = scene(name);
         sc.settings.high_contrast = high;
@@ -158,7 +158,7 @@ fn every_line_over_the_room_reads_over_the_sky() {
         for l in ui.log.lines.iter().filter(|l| !own(l)) { assert!(l.0.x >= at.x + at.w || at.x >= l.0.x + l.0.w || l.0.y >= at.bottom() || at.y >= l.0.bottom(), "what is said is on top of \"{}\" in {name} at {w}x{h}", l.2); }
         let keys: Vec<String> = sc.settings.keys.iter().map(|k| stage::key_name(*k)).collect();
         let map = crate::hud::corner(&ctx(&sc, w, h));
-        for (at, _, s) in ui.log.lines.iter().filter(|l| l.0.bottom() < h - crate::strip(w) - 12. && !map.has(l.0.mid()) && !keys.contains(&l.2)) {
+        for (at, _, s) in ui.log.lines.iter().filter(|l| l.0.bottom() < h - crate::STRIP - 12. && !map.has(l.0.mid()) && !keys.contains(&l.2)) {
             let k = contrast(*at, &out, sky);
             if !(4.5..99.).contains(&k) { bad.push(format!("{name} {w}x{h}, high contrast {high}, over {sky:?}: \"{s}\" {k:.2} to 1")); }
         }

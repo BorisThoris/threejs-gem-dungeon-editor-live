@@ -1,4 +1,4 @@
-//! Focus: which control is lit, how it moves, and what was pressed. One set of rules for keys, pad, mouse and touch.
+//! Focus: which control is lit, how it moves, and what was pressed. One set of rules for keys, pad and mouse.
 //!
 //! Every control declares itself each frame with `Nav::item`. Moves are decided from where the controls stood last frame,
 //! by geometry, so a grid, a column and a slider row all work without being told what they are.
@@ -51,7 +51,7 @@ impl Nav {
         if self.last.is_empty() { self.pointer = p.pointer; return; }
         if !self.last.iter().any(|n| n.id == self.focus) { self.focus = self.last[0].id; }
         let old = self.focus;
-        // One that has only just come back, after play or a finger lifted, has not moved: it lights nothing yet.
+        // One that has only just come back, after play, has not moved: it lights nothing yet.
         let moved = self.pointer.is_some() && self.pointer != p.pointer;
         // Pointer: moving over a control lights it; letting go on the one it went down on presses it.
         if let Some(at) = p.pointer {

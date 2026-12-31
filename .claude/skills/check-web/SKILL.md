@@ -33,7 +33,7 @@ It ends with the sizes; the one with brotli is what players wait for. Say so if 
 unset DISPLAY WAYLAND_DISPLAY PULSE_SERVER
 gpuq node scripts/check-web.mjs --flags "$(gpu-chromium-flags)" --gpu "RTX 3090" --webgl --shot <your folder>/web.png
 ```
-Half a minute. The bot plays seed 7 for 12 seconds. Add `--phone` to the same line, and it plays on a phone's screen, sees that it is sharp and starts a run by touch; `--mouse` starts one by hand. When it is right:
+Half a minute. The bot plays seed 7 for 12 seconds. `--mouse` on the same line also starts a run by hand. When it is right:
 ```
 [web 6s] WebGL 2 asked for. This browser's WebGL 2: ANGLE (Microsoft Corporation, D3D12 (NVIDIA GeForce RTX 3090), ..
 [web 11s] loaded, 9.6 s after the page was asked for: game-59aaa29228.wasm
@@ -41,7 +41,7 @@ Half a minute. The bot plays seed 7 for 12 seconds. Add `--phone` to the same li
 [web 22s] passed
 ```
 A `worst gap` of a quarter of a second is usual here. Speed is not judged by this: the machine is shared, and `cost` (in `judge-balance`) measures it.
-Pictures of further steps have `-mouse` or `-touch-webgl` in the name.
+Pictures of further steps have `-mouse` in the name.
 
 ## 4. WebGPU
 ```bash

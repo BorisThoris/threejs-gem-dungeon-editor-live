@@ -34,25 +34,24 @@ WebAssembly for the browser (WebGPU, or WebGL 2 where there is none).
 | Mark a room | J | Hold R3 |
 | Drop a key, or gear in use | X | Hold L3 and press LT |
 
-Tap **I** to set the satchel down and open it. Left-click a weapon’s name to draw it into your left hand, or right-click for your right hand. Use the **L** and **R** buttons on touch or controller. The button marked **B** beside a weapon’s name, for back, secures an oversized one diagonally across your back. Choose **Close and wear** to take the bag with you or **Leave here** to set out without it. The satchel shows the weight you still carry and how it affects your run.
+Tap **I** to set the satchel down and open it. Left-click a weapon’s name to draw it into your left hand, or right-click for your right hand. Use the **L** and **R** buttons with a controller. The button marked **B** beside a weapon’s name, for back, secures an oversized one diagonally across your back. Choose **Close and wear** to take the bag with you or **Leave here** to set out without it. The satchel shows the weight you still carry and how it affects your run.
 
 Press **1**, **2**, or **3** to draw or stow that slot’s weapon. **H** puts your weapons away so you can fight with your fists. A weapon still weighs the same when you sheath it. To lighten your load, leave weapons in courtyard storage or intentionally set them down. Hold **Interact** to pick up or swap an oversized weapon.
 
 Select a belt slot, or choose **Equip** on a supply under **Satchel** in the pause menu, to ready it. Use the right-hand action to use it. Selecting the same belt slot again puts it away.
 
-While unarmed, tap a free hand’s action to punch or hold and release for a power punch. Use **Left click** or **R** for the right fist and **Q** for the left fist. On a controller, use **RT** and **LT**. **Right click** or **RB** raises a ready shield or shoves with a free hand. On touch, use **Punch**, **L punch**, and **Guard** or **Shove**.
+While unarmed, tap a free hand’s action to punch or hold and release for a power punch. Use **Left click** or **R** for the right fist and **Q** for the left fist. On a controller, use **RT** and **LT**. **Right click** or **RB** raises a ready shield or shoves with a free hand.
 
-Touch has dedicated **Throw**, **Jump** and **Low** buttons. The attack button reads **Use item** when you have an item ready. Options includes left-handed touch controls, controller stick dead zone, keyboard remapping and hold or toggle for sprinting.
+Options includes the controller’s stick dead zone, keyboard remapping and hold or toggle for sprinting.
 You can carry two shields or two torches, or move your lantern to either hand. A lit torch can relight the one in your other hand.
 
 Press Tab to switch from the corner map to a see-through map, then hide it, then bring it back. Play continues.
 The turquoise arrow points where you look. The white dot is your aim. For the full map and its key, choose Map in the pause menu.
 
 Tap Guard to parry, hold it for a weapon special. With a shield ready, Guard raises it.
-On touch, Guard shares a position with Heavy, which is available when you equip a bow or firearm.
 Every key can be changed in Options. The two mouse buttons and the controller’s buttons cannot.
 **Fewer buttons** in Options is off at first. With it on, **Interact** also bars the door you face when there is nothing else to use, and **Next weapon** puts your weapons away after the last one. The usual keys still work.
-Touch controls appear when a finger does. F11 is fullscreen. F1 opens the developer tools in a run of your own: a big bomb, a dig,
+F11 is fullscreen. F1 opens the developer tools in a run of your own: a big bomb, a dig,
 god mode and more. The run is kept as it was before the first of them, and what follows is not counted.
 
 What there is to know, and the game never says outright:
@@ -108,10 +107,10 @@ it for free. Each use still needs ether. A rune you armed yourself goes first. T
 save your reserve for deliberate casts.
 
 The same button reads **Arms and runes** once you leave. Up and down browse the list. Left and right jump between
-sections. On glass, slide the list and tap a row to read it. Applying a change lets the world take one
-step. Pick **Set Quick** to put a marked action on Z, a long press of Back or the Quick button on glass. For example,
-put **Use** on Quick and change the tool it uses in the row above. Options lets you turn off help with aim on a pad
-or touchscreen, or make Heavy a switch while drawing a bow.
+sections. Applying a change lets the world take one
+step. Pick **Set Quick** to put a marked action on Z and on a long press of Back. For example,
+put **Use** on Quick and change the tool it uses in the row above. Options lets you turn off help with aim on a pad,
+or make Heavy a switch while drawing a bow.
 
 **Try a spell.** Take the Ferryman to a spill. Look down at the patch where you want the liquid to gather, then attack
 with the crook. Draw costs 8 ether, Set costs 14 and joining them costs 4. For 26 ether the liquid comes together and

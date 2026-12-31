@@ -5,8 +5,8 @@ unset DISPLAY WAYLAND_DISPLAY PULSE_SERVER
 export GALLIUM_DRIVER=d3d12
 case "${1-}" in
   --pixels) pixels=1; shift;;
-  --probe|--phone|--yard|'') ;;
-  *) echo 'Use --probe, --phone or --yard' >&2; exit 2;;
+  --probe|--yard|'') ;;
+  *) echo 'Use --probe or --yard' >&2; exit 2;;
 esac
 [[ ${pixels-} ]] || (( $# <= 1 )) || exit 2
 status=/mnt/d/agent-work/gpu-guard/status

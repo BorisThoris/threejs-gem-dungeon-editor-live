@@ -201,10 +201,9 @@ impl Ui {
         let in_hud = self.base == Screen::Hud;
         if !in_hud && !ctx.paused { return; }
         let moves = s.shake && !s.calm;
-        let touch = ctx.device == Device::Touch || s.touch_controls;
         // What washes over all of the picture is no thing in it.
         let screen = r(0., 0., ctx.w, ctx.h);
-        let foot = r(0., ctx.h - strip(ctx.w), ctx.w, strip(ctx.w));
+        let foot = r(0., ctx.h - STRIP, ctx.w, STRIP);
         let (cx, cy) = ((ctx.w / 2.).round(), (ctx.h / 2.).round());
         let aim = r(cx - 20., ((cy - 16.) / CELL).floor() * CELL, 40., 32.);
         let mut taken: Vec<R> = vec![];
@@ -223,7 +222,7 @@ impl Ui {
             if !in_hud && !e.over_menu { continue; }
             let (f, line) = face(e.loud);
             let name = pen.long(&pen.sheet.small, &e.who);
-            let (rows, widest) = if in_hud { (ROWS, (if touch { 210f32 } else { 250. }).min(ctx.w - 24.) - 2. * EDGE) } else { (1, end - 16. - name) };
+            let (rows, widest) = if in_hud { (ROWS, 250f32.min(ctx.w - 24.) - 2. * EDGE) } else { (1, end - 16. - name) };
             let long = |a: usize, b: usize| { let mut x = 0.; for i in a..b { x += f.advance(e.text[i], e.text[a..b].get(i + 1 - a).copied()); } x };
             let all = pages(&e.text, rows, &|a, b| long(a, b) <= widest);
             if all.is_empty() { continue; }

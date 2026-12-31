@@ -14,12 +14,7 @@ impl Ui {
         }
         out.push_str("],");
         self.nav.describe(&mut out);
-        out.push_str(",\"touch\":[");
-        for (i, t) in self.touch_regions().iter().enumerate() {
-            if i != 0 { out.push(','); }
-            let _ = write!(out, r#"{{"name":"{:?}","rect":[{},{},{},{}],"round":{}}}"#, t.what, t.x, t.y, t.w, t.h, t.round);
-        }
-        let _ = write!(out, r#"],"faults":{},"lines":{},"layers":{},"fade":{}"#, self.log.faults.len(), self.log.lines.len(), self.log.layer, self.black);
+        let _ = write!(out, r#","faults":{},"lines":{},"layers":{},"fade":{}"#, self.log.faults.len(), self.log.lines.len(), self.log.layer, self.black);
         out
     }
 

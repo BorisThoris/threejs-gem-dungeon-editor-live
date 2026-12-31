@@ -23,7 +23,7 @@ impl Ui {
     pub(crate) fn today_page(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
         pen.rect(r(0., 0., ctx.w, ctx.h), NIGHT);
         let t = self.today.clone();
-        let bh = self.thumb(ctx, 19.);
+        let bh = 19.;
         let mut room = self.window(ctx, pen, 380., 310., "Today");
         pen.line(room.top(12.), Al::Mid, &format!("{}: the {} goes down.", t.date, t.delver.info().name), GOLD, On::Shade);
         let say = if t.played { "You have been down today. You may go again, but it is not written on the board." } else { "The same dungeon for everybody. One try counts, and only in one sitting." };

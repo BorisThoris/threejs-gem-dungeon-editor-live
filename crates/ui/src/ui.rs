@@ -12,7 +12,6 @@ use crate::menus::Choose;
 use crate::nav::{Hit, Id, Nav};
 use crate::satchel::Satchel;
 use crate::sheet::{Nine, Sheet};
-use crate::touch::Overlay;
 use crate::*;
 use gem_core::Phase;
 
@@ -40,7 +39,7 @@ pub struct Ui {
     pub raised: Option<usize>, pub throw_force: u8, pub ready: Option<(usize, Item)>,
     pub(crate) says: crate::says::Says, pub(crate) hud: Hud, pub(crate) matter: Matter, pub(crate) hints: Hints, pub(crate) marks: Marks,
     pub(crate) knowhow: crate::knowhow::Knowhow, pub(crate) codex: crate::handbook::Codex,
-    pub(crate) chart: Chart, pub(crate) choose: Choose, pub(crate) satchel: Satchel, pub(crate) touch: Overlay,
+    pub(crate) chart: Chart, pub(crate) choose: Choose, pub(crate) satchel: Satchel,
     pub(crate) practice: bool,
     pub(crate) selected: u32, pub(crate) choices: crate::armory::Choices,
     pub(crate) project_mark: Option<crate::road_orders::ProjectMark>,
@@ -65,13 +64,11 @@ pub struct Ui {
     pub friends: crate::Friends, pub channel: crate::Channel, /// What kind of pad the prompts are drawn for.
     pub pad: crate::PadKind,
     /// The first press of a button that asks twice.
-    pub(crate) sure: bool,
-    /// Pointer height last frame, for dragging a list with a finger.
-    drag: Option<f32>,
+    pub(crate) sure: bool, /// Whether the village goes with the records.
+    pub(crate) village: bool,
     /// The point last chosen; None after the game itself changed the picture.
     chosen: Option<(f32, f32)>, pub(crate) calm: bool,
-    /// What a finger needs, in interface pixels: 40 of the page's own. The shell knows how large one is.
-    pub finger: f32, /// How many pixels the scene is drawn in, which the options tell.
+    /// How many pixels the scene is drawn in, which the options tell.
     pub drawn: (u32, u32),
     #[cfg(any(test, feature = "diagnostics"))] pub(crate) log: crate::draw::Log,
 }
@@ -80,16 +77,16 @@ impl Ui {
     /// Copies what it needs from the atlas; the atlas need not outlive this call.
     pub fn new(atlas: &gem_art::Atlas) -> Ui { Self::from_art(Art::new(atlas)) }
     /// Practice keeps the same art but none of the run's pending gestures or lessons.
-    pub fn for_practice(&self) -> Ui { Ui { practice: true, finger: self.finger, drawn: self.drawn, ..Self::from_art(self.art.clone()) } }
+    pub fn for_practice(&self) -> Ui { Ui { practice: true, drawn: self.drawn, ..Self::from_art(self.art.clone()) } }
     fn from_art(art: Art) -> Ui {
         Ui {
             ground: Default::default(), pack_exit: 0., locker_taking: false, barter: Default::default(), book: Default::default(), market: Default::default(), art, practice: false, nav: Nav::default(), base: Screen::Title, stack: vec![], direct: None, t: 0., scroll: 0., scroll_to: 0., toasts: vec![], black: 0.,
             says: Default::default(), hud: Hud::default(), matter: Matter::default(), hints: Hints::default(), marks: Marks::default(),
             knowhow: Default::default(), codex: Default::default(),
-            chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), touch: Overlay::default(), raised: None, throw_force: 0, ready: None,
+            chart: Chart::default(), choose: Choose::default(), satchel: Satchel::default(), raised: None, throw_force: 0, ready: None,
             selected: 0, choices: Default::default(), forge: Default::default(), power: Default::default(),
             project_mark: None,
-            listen: None, swapped: String::new(), kept: String::new(), worlds: vec![], keeps: false, doomed: 0, taken: false, before: Records::default(), two: None, later: false, today: Default::default(), boards: false, guests: vec![], friends: Default::default(), channel: Default::default(), pad: Default::default(), sure: false, drag: None, chosen: None, calm: false, finger: 40., drawn: (0, 0), #[cfg(any(test, feature = "diagnostics"))] log: Default::default(),
+            village: false, listen: None, swapped: String::new(), kept: String::new(), worlds: vec![], keeps: false, doomed: 0, taken: false, before: Records::default(), two: None, later: false, today: Default::default(), boards: false, guests: vec![], friends: Default::default(), channel: Default::default(), pad: Default::default(), sure: false, chosen: None, calm: false, drawn: (0, 0), #[cfg(any(test, feature = "diagnostics"))] log: Default::default(),
         }
     }
     /// The interface's texture: width, height, RGBA. Texel (0,0) is solid white. Sample with nearest; alpha is straight.
@@ -160,7 +157,6 @@ impl Ui {
         if let Some(plane) = &self.channel.plane { out.plane.get_or_insert_with(Default::default).clone_from(&plane.picture); }
         else { out.plane = None; }
         let in_plane = self.channel.shown && out.plane.is_some();
-        self.touch.clear();
         let base = if in_plane { self.base } else {
             match ctx.world {
                 None => Screen::Title,
@@ -322,9 +318,6 @@ impl Ui {
     }
     pub(crate) fn end_window(&mut self, pen: &mut Pen) { pen.dy = 0.; pen.alpha = 1.; }
 
-    /// How tall a control stands: as drawn for a pointer, and no less than a finger needs under fingers.
-    pub(crate) fn thumb(&self, ctx: &Ctx, h: f32) -> f32 { if ctx.device == Device::Touch { h.max(self.finger.min(ctx.h / 8.).floor()) } else { h } }
-
     pub(crate) fn button(&mut self, pen: &mut Pen, id: Id, at: R, label: &str, live: bool) -> bool {
         let hit = self.nav.item(id, at, pen.clip);
         self.button_face(pen, at, hit, live);
@@ -353,12 +346,9 @@ impl Ui {
         if hit.go { self.nav.sounds.push(if live { 1 } else { 3 }); }
         hit.go && live
     }
-    /// Keeps the lit control in view inside a scrolling box, and answers the wheel and a dragging finger.
+    /// Keeps the lit control in view inside a scrolling box, and answers the wheel.
     pub(crate) fn scrolled(&mut self, ctx: &Ctx, view: R, full: f32) -> f32 {
         let most = (full - view.h).max(0.);
-        let finger = ctx.press.pointer.filter(|p| ctx.press.held && ctx.device == Device::Touch && view.has(*p)).map(|p| p.1);
-        if let (Some(a), Some(b)) = (self.drag, finger) { self.scroll_to += a - b; self.scroll = self.scroll_to; }
-        self.drag = finger;
         if ctx.press.scroll != 0. { self.scroll_to -= ctx.press.scroll * 24.; self.nav.pointing = true; }
         else if !self.nav.pointing && let Some(at) = self.nav.at(self.nav.focus) {
             let (top, foot) = (at.y + self.scroll.round() - view.y, at.bottom() + self.scroll.round() - view.y);
@@ -377,8 +367,8 @@ impl Ui {
         let h = (view.h * view.h / full).max(12.).round();
         pen.rect(r(x, view.y + ((view.h - h) * self.scroll / (full - view.h)).round(), 2., h), GOLD);
     }
-    /// The line at the foot of every menu: what the buttons do on this device. The way back is tappable too, so a finger
-    /// is never stuck. True when the player wants out.
+    /// The line at the foot of every menu: what the buttons do on this device. The way back can be clicked
+    /// too. True when the player wants out.
     pub(crate) fn footer(&mut self, ctx: &Ctx, pen: &mut Pen, accept: &str, back: &str) -> bool {
         let y = ctx.h - FOOT + 2.;
         let mut x = ctx.w - 8.;
@@ -389,15 +379,14 @@ impl Ui {
             pen.text(x, y + 3., back, DIM, On::Shade);
             x -= 4. + hint_width(pen, ctx, false);
             hint(pen, ctx, false, x, y);
-            let (zx, zh) = ((x - 6.).min(ctx.w - self.thumb(ctx, 0.)), self.thumb(ctx, FOOT + 4.));
-            let zone = r(zx, ctx.h - zh, ctx.w - zx, zh);
+            let zone = r(x - 6., ctx.h - FOOT - 4., ctx.w - x + 6., FOOT + 4.);
             if let Some(p) = ctx.press.pointer {
                 if ctx.press.down_now { self.nav.from = p; }
                 gone = ctx.press.up_now && zone.has(p) && zone.has(self.nav.from) && !self.nav.went();
             }
             x -= 12.;
         }
-        if !accept.is_empty() && ctx.device != Device::Touch {
+        if !accept.is_empty() {
             x -= pen.width(accept);
             pen.text(x, y + 3., accept, DIM, On::Shade);
             x -= 4. + hint_width(pen, ctx, true);
@@ -410,12 +399,11 @@ impl Ui {
 /// Seconds that something said stays: long enough for a line, and longer for more than that, as one reads.
 fn stays(text: &str) -> f32 { 4.2 + 0.05 * text.chars().count().saturating_sub(100) as f32 }
 fn hint_width(pen: &Pen, ctx: &Ctx, accept: bool) -> f32 {
-    match ctx.device { Device::Pad => 11., Device::Touch => 5., _ => pen.width(if accept { "Enter" } else { "Esc" }) + 8. }
+    match ctx.device { Device::Pad => 11., _ => pen.width(if accept { "Enter" } else { "Esc" }) + 8. }
 }
 fn hint(pen: &mut Pen, ctx: &Ctx, accept: bool, x: f32, y: f32) {
     match ctx.device {
         Device::Pad => { crate::hud::pad_glyph(pen, x, y + 1., if accept { crate::PadButton::A } else { crate::PadButton::B }); },
-        Device::Touch => pen.icon(Icon::ArrowL, x, y + 3.),
         Device::Keyboard => { crate::hud::keycap(pen, x, y, if accept { "Enter" } else { "Esc" }); }
     }
 }

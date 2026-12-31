@@ -47,7 +47,6 @@ mod sights;
 mod strip;
 #[cfg(test)]
 mod tests;
-mod touch;
 mod glyphs;
 mod ui;
 mod friends;
@@ -69,8 +68,7 @@ pub use today::{Proof, Row, Today};
 pub use which::run_line;
 pub use icons::Icon;
 pub use inspect::{Bench, Panel, Tool};
-pub use touch::{STICK_REACH, Touch, TouchRegion};
-pub use strip::strip;
+pub use strip::STRIP;
 pub use ui::Ui;
 
 /// Which texture a quad samples.
@@ -114,15 +112,15 @@ pub struct UiFrame { pub plane: Option<channel::PlanePicture>, pub socket_lit: b
     pub focus: (f32, f32), pub anchors: Anchors, /// Only while the player sorts their own satchel.
     pub reach: Option<Reach> }
 
-/// What the player pressed this frame, already translated from keyboard, mouse, pad or touch.
+/// What the player pressed this frame, already translated from keyboard, mouse or pad.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Press { pub up: bool, pub down: bool, pub left: bool, pub right: bool, pub accept: bool, pub back: bool,
     pub inventory: bool, pub pause: bool, pub map: bool,
-    /// Mouse or finger in interface pixels, and whether it went down or came up this frame.
+    /// The mouse in interface pixels, and whether it went down or came up this frame.
     pub pointer: Option<(f32, f32)>, pub down_now: bool, pub up_now: bool, pub held: bool, pub scroll: f32,
     pub secondary_down: bool, pub secondary_up: bool, pub secondary_held: bool,
-    /// Shift with a click moves an item to the other row. A finger can bring one up from the strip.
-    pub quick_move: bool, pub belt_drag: Option<usize>,
+    /// Shift with a click moves an item to the other row.
+    pub quick_move: bool,
     pub belt_key: Option<usize>,
     pub belt_select: Option<usize>,
     /// A digit typed (for the seed, or an address), 10 for backspace, 11 for a point and 12 for a colon.
@@ -133,7 +131,7 @@ pub struct Press { pub up: bool, pub down: bool, pub left: bool, pub right: bool
     pub blow: bool, pub offhand: bool, pub heavy: bool, pub power: bool, pub combat: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Device { #[default] Keyboard, Pad, Touch }
+pub enum Device { #[default] Keyboard, Pad }
 
 /// Actions that can be bound to a key, in the order the options list them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -150,14 +148,14 @@ pub struct Settings {
     pub volume: f32, pub music: f32, pub shake: bool, pub flashes: bool, pub toggle_sprint: bool, pub captions: bool, pub subtitles: bool, /// What is said stands over the head of whoever says it, and not at the foot of the picture.
     pub over_heads: bool, pub high_contrast: bool,
     /// 1 or 2: whole-pixel scales only.
-    pub ui_scale: u32, pub fullscreen: bool, pub touch_controls: bool,
+    pub ui_scale: u32, pub fullscreen: bool,
     /// One key code per `Bind`, as the shell numbers them.
     pub keys: [u16; Bind::ALL.len()],
     /// A chosen fitting or device. A confirmed gem can only be spent from the satchel.
     pub quick: u8, pub toggle_heavy: bool, pub assist: bool,
-    pub pad_deadzone: f32, pub left_touch: bool, /// Fewer buttons: Use also bars a door, and the weapons go round through empty hands.
+    pub pad_deadzone: f32, /// Fewer buttons: Use also bars a door, and the weapons go round through empty hands.
     pub simple: bool,
-    /// Horizontal field of view at 16:9, in degrees, 70 to 110; how fast the view turns, 0.2 to 3, on mouse, stick and finger alike.
+    /// Horizontal field of view at 16:9, in degrees, 70 to 110; how fast the view turns, 0.2 to 3, on mouse and stick alike.
     pub fov: f32, pub sensitivity: f32, pub invert_y: bool, /// The view rocks with each step.
     pub bob: bool, /// What is worn over the face, what lands on it, and the blinks that clear it.
     pub eyes: bool,
@@ -179,7 +177,7 @@ pub const PREFER: [&str; 3] = ["Both", "Smooth", "Sharp"];
 /// Pictures a second in a window of our own: as the screen shows them, at most so many, or as many as will go.
 pub const RATE: [&str; 6] = ["Screen", "60", "120", "144", "240", "Unlimited"];
 impl Default for Settings {
-    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, subtitles: true, over_heads: true, high_contrast: false, ui_scale: 1, fullscreen: false, touch_controls: false, keys: [0; Bind::ALL.len()], quick: 5, toggle_heavy: false, assist: true, pad_deadzone: 0.22, left_touch: false, simple: false, fov: 90., sensitivity: 1., invert_y: false, bob: true, eyes: true, calm: false, marks: true, wounds: Default::default(), quality: 0, sharp: 0, prefer: 0, rate: 0 } }
+    fn default() -> Self { Settings { volume: 0.8, music: 0.6, shake: true, flashes: true, toggle_sprint: false, captions: false, subtitles: true, over_heads: true, high_contrast: false, ui_scale: 1, fullscreen: false, keys: [0; Bind::ALL.len()], quick: 5, toggle_heavy: false, assist: true, pad_deadzone: 0.22, simple: false, fov: 90., sensitivity: 1., invert_y: false, bob: true, eyes: true, calm: false, marks: true, wounds: Default::default(), quality: 0, sharp: 0, prefer: 0, rate: 0 } }
 }
 
 /// How loud somebody says it.
@@ -211,8 +209,7 @@ pub struct Ctx<'a> {
     /// Whether this build can close itself (the desktop one can).
     pub can_exit: bool,
     /// The inspector, while it is open.
-    pub panel: Option<&'a Panel>, /// Whether there is an inspector to open here.
-    pub tools: bool,
+    pub panel: Option<&'a Panel>,
 }
 
 /// By their places in the list: go to one, found another, or take one away for good.
@@ -233,7 +230,8 @@ pub enum Action {
     FaceCrown, ContinueCycle,
     /// At the crossroads: leave now with the haul, which is a win.
     ClimbOut,
-    ClearRecords, SettingsChanged, /// A line has been said, and need never be said again.
+    /// The records are forgotten, and the village of the world one is in with them if that was chosen.
+    ClearRecords { village: bool }, SettingsChanged, /// A line has been said, and need never be said again.
     Told(String),
     /// Play a small interface sound: 0 move, 1 accept, 2 back, 3 refused.
     Sound(u8), /// Of two runs on two machines, the one of this machine goes on, or the other.

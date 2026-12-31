@@ -21,7 +21,7 @@ function read(file,max) {
 }
 const replay=arg('replay') && JSON.parse(read(arg('replay'),1048576));
 if (replay && (replay.schema!==1 || !replay.scenario)) throw Error('unknown replay format');
-const s=scenario(replay?.scenario??{name:arg('case'),backend:arg('backend'),device:arg('device'),seed:Number(arg('seed',7)),fault:arg('fault'),fixture:arg('fixture')});
+const s=scenario(replay?.scenario??{name:arg('case'),backend:arg('backend'),seed:Number(arg('seed',7)),fault:arg('fault'),fixture:arg('fixture')});
 const revision=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
 if (arg('native') && replay) throw Error('native evidence cannot run a browser replay');
 const startup=args.includes('--startup') || replay?.startupTiming===true;
@@ -29,7 +29,7 @@ if (startup && (arg('native') || s.name!=='title-to-play' || s.fault!=='none')) 
 const dir=path.resolve(arg('out','target/incident-'+Date.now()));
 const {event,fail,finish,file,manifest}=incident(dir,{revision,scenario:s,mode:arg('native')?'native evidence':'browser',...(startup?{startupTiming:true}:{})});
 let server,browser,context,page,crashed=false,closing=false,tracing=false,expected='fresh diagnostics build',owner='build',latest;
-if (!arg('native')) manifest.reproduce='npm run diagnose -- --case '+s.name+' --backend '+s.backend+' --device '+s.device+' --seed '+s.seed+' --fault '+s.fault+(startup?' --startup':'');
+if (!arg('native')) manifest.reproduce='npm run diagnose -- --case '+s.name+' --backend '+s.backend+' --seed '+s.seed+' --fault '+s.fault+(startup?' --startup':'');
 const deadline=setTimeout(()=>{fail('external deadline',expected,owner); browser?.close().catch(()=>{}); server?.kill();},120000);
 const check=(ok,message)=>{if (!ok) throw Error(message);};
 function native() {
@@ -66,10 +66,9 @@ async function run() {
   await new Promise((ok,no)=>{server.stdout.once('data',ok); server.once('exit',()=>no(Error('server stopped')));});
   check((await (await fetch(origin+'/build.json')).json()).wasmName===build.wasmName,'wrong server');
   owner='adapter'; expected='verified hardware before navigation';
-  const phone=s.device==='phone';
-  browser=await chromium.launch({channel:'chrome',headless:true,args:[...arg('flags','--enable-gpu').split(/\s+/).filter(Boolean),'--mute-audio',...(phone?['--force-device-scale-factor=2','--window-size=844,477']:[])]});
+  browser=await chromium.launch({channel:'chrome',headless:true,args:[...arg('flags','--enable-gpu').split(/\s+/).filter(Boolean),'--mute-audio']});
   browser.on('disconnected',()=>{if(!closing)fail('browser disconnected',expected,owner);});
-  context=await browser.newContext({viewport:phone?{width:844,height:390}:{width:1280,height:720},hasTouch:phone,deviceScaleFactor:phone?2:1,javaScriptEnabled:s.fault!=='no-js'});
+  context=await browser.newContext({viewport:{width:1280,height:720},javaScriptEnabled:s.fault!=='no-js'});
   const gpu=await preflight(context,origin,s.backend,arg('gpu','RTX 3090'));
   manifest.gpu=gpu;
   event('verified',{stage:'adapter',...gpu});
@@ -147,13 +146,9 @@ async function run() {
     const rect=[x/a,y/b,w/a,h/b];
     if (!startup) await picture(f.screen+'/'+id,rect);
     const box=await page.locator('#game').boundingBox();
-    if (phone) {
-      const px=await page.locator('#game').evaluate(c=>[c.width,c.height]);
-      check(Math.abs(px[0]-box.width*2)<=2 && Math.abs(px[1]-box.height*2)<=2,'canvas does not match phone DPI');
-    }
     owner='input';expected='accept '+f.screen+'/'+id;
     const px=box.x+(x+w/2)*box.width/a,py=box.y+(y+h/2)*box.height/b;
-    if(phone) await page.touchscreen.tap(px,py); else await page.mouse.click(px,py);
+    await page.mouse.click(px,py);
     await page.waitForFunction(([at,id])=>window.etherInspect.history.some(n=>n.attempt>at && n.accepted===id),[f.attempt,id],{timeout:4000});
     const accepted=await page.evaluate(([at,id])=>window.etherInspect.history.filter(n=>n.attempt>at && n.accepted===id),[f.attempt,id]);
     const action=id===21?'Start':id===0?'Resume':null;
@@ -197,14 +192,18 @@ async function run() {
   if (s.name==='satchel-resize') {
     await page.keyboard.down('i');
     try { await wait('Satchel'); } finally { await page.keyboard.up('i'); }
-    await page.setViewportSize({width:390,height:844});
-    await page.waitForFunction(()=>window.etherInspect.current.ui[1]>window.etherInspect.current.ui[0]);
-    await wait('Satchel'); await picture('portrait satchel');
+    const across=()=>page.evaluate(()=>window.etherInspect.current.ui.join());
+    const resized=was=>page.waitForFunction(was=>window.etherInspect.current.ui.join()!==was,was);
+    let was=await across();
+    await page.setViewportSize({width:800,height:600});
+    await resized(was);
+    await wait('Satchel'); await picture('satchel in a small window');
     await page.keyboard.press('Escape'); await wait('Hud');
-    await page.setViewportSize(phone?{width:844,height:390}:{width:1280,height:720});
-    await page.waitForFunction(()=>window.etherInspect.current.ui[0]>window.etherInspect.current.ui[1]);
+    was=await across();
+    await page.setViewportSize({width:1280,height:720});
+    await resized(was);
     play=await wait('Hud');
-    before=await picture('landscape floor',area);
+    before=await picture('floor in a full window',area);
   }
   play=await wait('Hud');
   owner='simulation';expected='movement after W';

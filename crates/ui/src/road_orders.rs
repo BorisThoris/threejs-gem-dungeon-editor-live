@@ -44,7 +44,7 @@ impl Ui {
         let width = (ctx.w - 8.).min(422.);
         let text_w = width - 24.;
         let rows = [("Builder", build.as_str()), ("Explorer", survey.as_deref().unwrap_or(way_home)), ("Heist", commission.as_deref().unwrap_or(&heist))];
-        let button_h = self.thumb(ctx, 19.);
+        let button_h = 19.;
         let practice = ctx.records.lake_practice.then_some(if ctx.records.can_practise_ice(w) {
             "The ice gave way under you. Try freezing water in the practice yard."
         } else { "Find dry ground to visit the practice yard." });
@@ -89,7 +89,7 @@ impl Ui {
         let active = self.project_mark.is_some_and(|p| p.project == project && p.yard == w.floor.seed);
         let width = (ctx.w - 8.).min(422.);
         let text_w = width - 24.;
-        let bh = self.thumb(ctx, 19.);
+        let bh = 19.;
         let note_h = pen.height(&brief.notice, text_w);
         self.scrim(ctx, pen, 0.62);
         let cols = if text_w >= 320. { 3 } else { 2 };
