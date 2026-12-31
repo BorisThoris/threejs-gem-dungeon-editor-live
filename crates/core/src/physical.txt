@@ -1,0 +1,196 @@
+# What is not physical yet, of all that the generator makes: which of the four questions each answers with no. `physical.rs` asks them.
+# Whoever makes a kind physical takes it off here. Nothing is ever put on without a reason.
+
+# What was built. Nobody knows what a wall or a floor weighs or bears until it is bitten, and nothing rests on a floor or on the frame
+# of a door. Thin ground knows what lies on it and not what it weighs itself.
+door Arch: weight carries
+door Crack: weight carries
+door Door: weight carries
+door Vault: weight carries moves breaks
+floor Bone: weight carries
+floor Cistern: weight carries
+floor Ember: weight carries
+floor Moss: weight carries
+floor Stone: weight carries
+floor Timber: weight carries
+thing Slab: weight
+wall Bone: weight carries
+wall Cistern: weight carries
+wall Ember: weight carries
+wall Moss: weight carries
+wall Stone: weight carries
+wall Timber: weight carries
+
+# The land. It is dug and thrown about, and bears whatever is put on it for ever.
+ground Bed: weight carries
+ground Built: weight carries
+ground Built at the side: weight carries
+ground Marsh: weight carries
+ground Meadow: weight carries
+ground Path: weight carries
+ground Rock: weight carries
+ground Rock at the side: weight carries
+ground Shore: weight carries
+ground Wood: weight carries
+
+# In the yard no bomb works and nothing may be harmed: that is a rule of the game, and the owner has not said that it goes.
+ground of the yard: weight carries moves breaks
+
+# Creatures. What one carries is not told to its legs. A bomb asks some of them by name and leaves them as they are.
+creature Bats: carries moves breaks
+creature Bonehand: carries
+creature Briar: carries
+creature Chiton: carries
+creature Cinder: carries moves
+creature Clockwork: carries
+creature Crown: carries moves
+creature Cutpurse: carries moves breaks
+creature Draft: carries
+creature Gob: carries
+creature Golem: carries
+creature Harrier: carries moves breaks
+creature Husk: carries moves
+creature Keeper: carries moves breaks
+creature Lamplighter: carries
+creature Louse: carries
+creature Mimic: carries
+creature Moth: carries moves breaks
+creature Olm: carries
+creature Outfitter: carries
+creature Prism: carries moves
+creature Rat: carries
+creature Reaper: carries moves breaks
+creature Sentry: carries moves breaks
+creature Slime: carries
+creature Smith: carries
+creature Stoat: carries
+creature Toad: carries
+creature Warden: carries breaks
+creature Watcher: carries
+creature Wick: carries
+creature Wisp: carries moves breaks
+
+# What runs. It weighs on what it lies on; what floats on it or presses against it is told to nobody.
+runs Balm: carries
+runs Bile: carries
+runs Blood: carries
+runs Clay: carries
+runs Clinker: carries moves breaks
+runs Coal: carries
+runs Earth: carries
+runs Gravel: carries
+runs Ice: carries
+runs Limestone: carries
+runs Oil: carries
+runs Quicklime: carries
+runs Quicksilver: carries
+runs Sand: carries
+runs Sap: carries
+runs Slag: carries
+runs Tallow: carries
+runs Venom: carries
+runs Void: carries moves breaks
+runs Water: carries
+
+# Furniture with a body. It bears itself and the roof, and knows nothing of what is put on it.
+thing Barrel: carries
+thing Bed: carries
+thing Brazier: carries
+thing Bulge: carries
+thing Cart: carries
+thing Cask: carries
+thing Crate: carries
+thing Gland: carries
+thing Hatch: carries
+thing Icefast: carries
+thing Jar: carries
+thing Lamppost: carries
+thing Lever: carries
+thing Lodestone: carries
+thing Log: carries
+thing Rope: carries
+thing Sac: carries
+thing Sporecap: carries
+thing Statue: carries
+thing Table: carries
+thing Tub: carries
+thing Urn: carries
+thing Wonder: carries
+
+# What has a body and is held by a wall, the ground or a chain. It breaks, and nothing pushes it out of its place.
+thing Bars: carries moves
+thing Beans: carries moves
+thing Bench: carries moves breaks
+thing Birch: carries moves
+thing Boards: carries moves
+thing Bush: carries moves
+thing Cabbage: carries moves
+thing Cage: carries moves
+thing Chime: carries moves
+thing Cleat: carries moves
+thing Coffer: carries moves
+thing Dart: carries moves
+thing Elder: carries moves
+thing Glim: carries moves
+thing Herbs: carries moves
+thing Hook: carries moves breaks
+thing Ledge: carries moves
+thing Line: carries moves
+thing Lode: carries moves
+thing Oak: carries moves
+thing Ore: carries moves
+thing Pine: carries moves
+thing Pipe: carries moves
+thing Rind: carries moves
+thing Shelf: carries moves
+thing Sinker: carries moves
+thing Sluice: carries moves breaks
+thing Spikes: carries moves
+thing Stump: carries moves
+thing Sunflower: carries moves
+thing Torch: carries moves
+thing Trellis: carries moves
+thing Wallbow: carries moves
+thing Well: carries moves
+thing Wicket: carries moves
+
+# What has no body to be asked: a picture, and most of it takes no harm from a bomb either.
+thing Anvil: weight carries moves breaks
+thing Banner: weight carries moves breaks
+thing Bomb: weight carries moves breaks
+thing Bones: weight carries moves breaks
+thing Cauldron: weight carries moves breaks
+thing Charges: weight carries moves breaks
+thing Chest: weight carries moves breaks
+thing Drop: weight carries moves breaks
+thing Flag: weight carries moves
+thing Font: weight carries moves breaks
+thing Forge: weight carries moves breaks
+thing Gem: weight carries moves breaks
+thing Grate: weight carries moves
+thing Keepsake: weight carries moves breaks
+thing Key: weight carries moves breaks
+thing Lamp: weight carries moves breaks
+thing Lectern: weight carries moves breaks
+thing Mushroom: weight carries moves breaks
+thing Nest: weight carries moves breaks
+thing Pendulum: weight carries moves breaks
+thing Plate: weight carries moves breaks
+thing Plinth: weight carries moves breaks
+thing Rattle: weight carries moves breaks
+thing Rubble: weight carries moves breaks
+thing Satchel: weight carries moves breaks
+thing Scale: weight carries moves breaks
+thing Scuttle: weight carries moves breaks
+thing Shard: weight carries moves breaks
+thing Shopkeeper: weight carries moves breaks
+thing Slip: weight carries moves breaks
+thing Snare: weight carries moves breaks
+thing Stairs: weight carries moves breaks
+thing Stand: weight carries moves breaks
+thing Sunk: weight carries moves breaks
+thing Vein: weight carries moves breaks
+thing Vent: weight carries moves breaks
+thing Ward: weight carries moves breaks
+thing Web: weight carries moves breaks
+thing Writing: weight carries moves breaks
