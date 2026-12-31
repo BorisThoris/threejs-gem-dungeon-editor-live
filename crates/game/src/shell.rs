@@ -653,6 +653,8 @@ pub fn run() {
     }
     // `--sharp N`, `--quality N`, `--prefer N`, `--rate N`: as if the player had chosen it, for what plays by itself has no settings of its own.
     for (name, to) in [("sharp", &mut game.settings.sharp), ("quality", &mut game.settings.quality), ("prefer", &mut game.settings.prefer), ("rate", &mut game.settings.rate)] { if let Some(n) = flag(name).and_then(|s| s.parse().ok()) { *to = n; } }
+    // `--seed N` in a run that somebody plays: it stands on the page where one is chosen to go down.
+    else if let Some(s) = flag("seed") { game.ui.asks_seed(&s); }
     #[cfg(not(target_arch = "wasm32"))]
     if auto.as_ref().is_some_and(|a| a.stage.is_some_and(Stage::staged)) { let seed = flag("seed").and_then(|s| s.parse().ok()).unwrap_or(5); game.lab(seed); }
     let full = false;

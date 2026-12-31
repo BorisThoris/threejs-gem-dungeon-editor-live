@@ -377,6 +377,19 @@ fn how_fine_the_picture_is_can_be_chosen_with_anything() {
         }
     }
 }
+/// What the address or the command asks for is on the page before anybody has typed, and only if it could have been typed.
+#[test]
+fn a_seed_that_was_asked_for_is_the_seed_of_the_run() {
+    let (atlas, _) = stage::atlas();
+    for (asked, want) in [("829854", Some(829854)), ("", None), ("7x", None), ("1234567890", None)] {
+        let mut sc = scene("choose");
+        let (mut ui, mut out, mut acts) = (Ui::new(&atlas), UiFrame::default(), vec![]);
+        ui.asks_seed(asked);
+        stage::play(&mut ui, &mut sc, 640., 360., &mut out, |_, _| {});
+        for press in [Press::default(), Press { accept: true, ..Press::default() }] { acts.extend(ui.frame(&Ctx { press, ..ctx(&sc, 640., 360.) }, &mut sc.settings.clone(), &mut out)); }
+        assert!(acts.iter().any(|a| matches!(a, Action::Start { seed, .. } if *seed == want)), "{asked}: {acts:?}");
+    }
+}
 /// Whoever pours one picture into the next needs to know which two, and where from.
 #[test]
 fn each_picture_says_what_it_is_and_what_was_chosen() {

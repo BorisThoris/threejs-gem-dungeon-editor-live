@@ -14,6 +14,8 @@ pub struct Choose { pub who: usize, pub seed: String, pub pad: bool, looked: boo
 
 const SEED: Id = 20;
 const GO: Id = 21;
+/// Digits a seed may have.
+const SEED_LONG: usize = 9;
 const TODAY: Id = 22;
 const GUESTS: Id = 23;
 /// What the button says once it has been pressed.
@@ -222,12 +224,16 @@ impl Ui {
             acts.push(Action::Start { delver: Delver::ALL[self.choose.who], seed: self.choose.seed.parse().ok() });
         }
         if self.footer(ctx, pen, "Choose", "Back") && !erased { self.close(); }
-        pen.line(say, Al::Mid, Delver::ALL[self.choose.who].info().blurb, TEXT, On::Shade);
+        if say.w > 0. { pen.line(say, Al::Mid, Delver::ALL[self.choose.who].info().blurb, TEXT, On::Shade); }
+    }
+    /// The dungeon whoever started the game asked for, as if it had been typed.
+    pub fn asks_seed(&mut self, seed: &str) {
+        if seed.bytes().all(|b| b.is_ascii_digit()) && seed.len() <= SEED_LONG { self.choose.seed = seed.into(); }
     }
     fn type_seed(&mut self, d: u8) {
         if d > 10 { return; }
         if d == 10 { self.choose.seed.pop(); }
-        else if self.choose.seed.len() < 9 { self.choose.seed.push((b'0' + d.min(9)) as char); self.nav.sounds.push(0); }
+        else if self.choose.seed.len() < SEED_LONG { self.choose.seed.push((b'0' + d.min(9)) as char); self.nav.sounds.push(0); }
         else { self.nav.sounds.push(3); }
     }
     fn keypad(&mut self, ctx: &Ctx, pen: &mut Pen) {
