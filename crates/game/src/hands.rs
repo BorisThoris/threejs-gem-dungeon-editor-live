@@ -33,6 +33,8 @@ pub struct Hands {
     pub playing: bool,
     /// With fewer buttons: whether Use would bar the door ahead, and whether the next weapon, or the one before, is empty hands.
     pub bars: bool, pub empties: [bool; 2],
+    /// Whether the player stands in the doorway they could bar; and for how much longer they are taken to want it barred once they are out.
+    pub in_doorway: bool, bar_waits: f32,
     /// A short press changes weapon or opens the bag. A long press does neither.
     /// The left stick pressed in and let go does nothing by itself; held, it takes the satchel off or on.
     pad_l3: Option<f32>, pad_use: bool, pad_attack: bool, pad_offhand: bool, pad_guard: bool, offhand_cancelled: bool, pad_y: Option<f32>, pad_back: Option<f32>, quick: bool, heavy_down: bool, prepared: bool,
@@ -43,7 +45,7 @@ impl Hands {
     pub fn new() -> Hands {
         Hands {
             held: vec![], press: Press::default(), shot: Input::default(), look: (0., 0.), wheel: 0., mouse: None, mouse_held: [false; 2], device: Device::Keyboard, pad_kind: PadKind::Xbox, pad_lost: false, running: false, bow: false, bow_left: false, bow_focus: false,
-            pad: Gilrs::new().ok(), pad_stick: (0., 0.), pad_aim: (0., 0.), pad_run: false, pad_running: false, pad_power: false, pad_repeat: 0., pad_r3: None, belt: None, pack: None, throwing: None, belt_choice: 1, playing: false, bars: false, empties: [false; 2], pad_l3: None, pad_use: false, pad_attack: false, pad_offhand: false, pad_guard: false, offhand_cancelled: false, pad_y: None, pad_back: None, quick: false, heavy_down: false, prepared: false,
+            pad: Gilrs::new().ok(), pad_stick: (0., 0.), pad_aim: (0., 0.), pad_run: false, pad_running: false, pad_power: false, pad_repeat: 0., pad_r3: None, belt: None, pack: None, throwing: None, belt_choice: 1, playing: false, bars: false, empties: [false; 2], in_doorway: false, bar_waits: 0., pad_l3: None, pad_use: false, pad_attack: false, pad_offhand: false, pad_guard: false, offhand_cancelled: false, pad_y: None, pad_back: None, quick: false, heavy_down: false, prepared: false,
         }
     }
 
@@ -272,6 +274,14 @@ impl Hands {
         if i.next && self.empties[0] || i.prev && self.empties[1] { (i.next, i.prev, i.loadout) = (false, false, Bind::LOADOUT.len() as u8); }
     }
 
+    /// Whoever asks for planks while they run through a doorway gets them as soon as they are out of it.
+    fn bars_behind(&mut self, i: &mut Input, dt: f32) {
+        if i.bar { self.bar_waits = if self.in_doorway { gem_core::tuning::BARS_WAITS } else { 0. }; return; }
+        if self.bar_waits <= 0. { return; }
+        self.bar_waits = if self.playing { self.bar_waits - dt } else { 0. };
+        if self.bar_waits > 0. && !self.in_doorway { (i.bar, self.bar_waits) = (true, 0.); }
+    }
+
     /// Everything the hands did since the last frame. Movement is relative to the view: x to the right, y backwards. The
     /// third part is how far the view turns, right and up.
     pub fn take(&mut self, dt: f32, s: &Settings) -> (Input, Press, (f32, f32)) {
@@ -339,6 +349,7 @@ impl Hands {
         if alternate { i.attack = false; }
         i.combat = alternate || i.attack;
         if s.simple { self.fewer(&mut i); }
+        self.bars_behind(&mut i, dt);
         let p = Press { offhand, quick_move: self.holds(KeyCode::ShiftLeft) || self.holds(KeyCode::ShiftRight),
             blow: holds.0 && !alternate, combat: defend || holds.0 && !alternate, heavy: holds.1, power: holds.2, ..self.press };
         self.press = Press { held: p.held, secondary_held: p.secondary_held, ..Press::default() };
@@ -523,6 +534,23 @@ mod tests {
             assert_eq!(came(true, false, tap), one(off), "{name}, on, with nothing to spare");
             assert_eq!(came(true, true, tap), one(on), "{name}, on");
         }
+    }
+
+    #[test]
+    fn planks_asked_for_in_a_doorway_go_up_behind_whoever_runs_on() {
+        let s = settings();
+        let press = |h: &mut Hands| h.key(keys::key(s.keys[Bind::Bar as usize]).unwrap(), true, false, &s, false);
+        let mut h = hands();
+        (h.playing, h.in_doorway) = (true, true);
+        press(&mut h);
+        assert!(h.take(0.1, &s).0.bar && !h.take(0.1, &s).0.bar, "it is asked once, and is told to step out");
+        h.in_doorway = false;
+        assert!(h.take(0.1, &s).0.bar && !h.take(0.1, &s).0.bar, "and once more outside");
+        h.in_doorway = true;
+        press(&mut h);
+        for _ in 0..20 { h.take(0.1, &s); }
+        h.in_doorway = false;
+        assert!(!h.take(0.1, &s).0.bar, "whoever stays there has thought better of it");
     }
 
     #[test]

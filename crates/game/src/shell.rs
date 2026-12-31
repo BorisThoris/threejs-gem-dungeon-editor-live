@@ -179,6 +179,7 @@ impl App {
         self.hands.bow_left = self.hands.bow && self.game.world.as_ref().is_some_and(|w| w.player.weapon_hand() == gem_core::wield::Hand::Left);
         (self.hands.bars, self.hands.empties) = self.game.fewer();
         self.game.ui.raised = self.hands.raised();
+        self.hands.in_doorway = self.game.in_doorway();
         self.game.ui.throw_force = self.hands.throw_force();
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(a) = &mut self.auto {
