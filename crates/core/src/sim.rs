@@ -1883,7 +1883,9 @@ impl World {
             let aside = angle_gap(dy.arctangent2(dx), self.player.face);
             // From further off as far as this side of the wall it is in.
             let far = || { let k = 1. - UNDER_LINTEL / dist; aside < BARS_ASIDE && dist < BARS_FAR && clear(&self.floor, x, y, x + dx * k, y + dy * k, false) };
-            (dist < BARS_NEAR || far()).then_some((i, dist, dist + aside * BARS_TURN))
+            // Whoever has just stepped out of one means that one, whichever way they face.
+            let turn = if dist < BARS_LEFT { 0. } else { aside * BARS_TURN };
+            (dist < BARS_NEAR || far()).then_some((i, dist, dist + turn))
         }).min_by(|a, b| a.2.against(&b.2)).map(|(i, dist, _)| (i, dist))
     }
     /// What Use may do as well for whoever plays with fewer buttons: bar the doorway that is looked at, where there is nothing else to use.
