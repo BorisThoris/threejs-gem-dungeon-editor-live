@@ -327,11 +327,6 @@ fn carved(from_: vec2f, deep: f32, look: vec3f, under: f32, scale: f32) -> vec3f
         n = wet.n; color = wet.color; gloss = wet.gloss; glow = wet.glow;
     }
     var marked = false;
-    // The lens has it: each bay by what is asked of it, with the joints between them dark.
-    if (kind == 1u && m.meta_.w > 0u && m.meta_.w <= 96u) {
-        let k = f32(m.meta_.w) / 96.0;
-        color = to_linear(asked(k)) * select(0.35, 1.0, min(min(e.x, e.y), min(e.z, e.w)) > 0.04); marked = true; glow = 1.0;
-    }
     return covered(here, wall, w, ao, Seen(color, n, gloss, glow, marked, high));
 }
 
@@ -398,12 +393,6 @@ fn covered(m: Mid, wall: bool, w: Way, ao: f32, s: Seen) -> Surface {
     return o;
 }
 
-/// `ramp` in lens.rs: 0 blue, through green and yellow, 1 red.
-fn asked(k: f32) -> vec3f {
-    var s = array<vec3f, 5>(vec3f(0.14, 0.27, 0.75), vec3f(0.12, 0.67, 0.75), vec3f(0.27, 0.82, 0.31), vec3f(1.0, 0.82, 0.16), vec3f(1.0, 0.16, 0.12));
-    let u = clamp(k, 0.0, 1.0) * 4.0; let i = min(i32(u), 3);
-    return mix(s[i], s[i + 1], u - f32(i));
-}
 const RIME: vec3f = vec3f(0.2, 0.28, 0.34);
 /// What has been left on the floor in a cell: char, frost, damp. `left_here` in pools.rs puts it together.
 fn left(a: f32) -> vec3f { let k = u32(a * 255.0 + 0.5); return vec3f(f32(k & 7u) / 7.0, f32((k >> 3u) & 3u) / 3.0, f32((k >> 5u) & 3u) / 3.0); }

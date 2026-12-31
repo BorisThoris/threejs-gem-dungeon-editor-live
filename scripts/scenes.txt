@@ -35,12 +35,6 @@ wait 3; clear; page Paint; wait 0.5; shot bench-paint; page Bank; wait 0.3; shot
 == play-second shot --seed 9 --depth 2 --at 8 --size 1280x720 --steady
 == play-third shot --seed 11 --depth 3 --at 8 --size 1280x720 --steady
 == crown shot --seed 5 --depth 4 --at 8 --size 1280x720 --steady
-== phone-title shot --screen title --at 3 --size 390x844 --steady
-== phone-pause shot --screen pause --at 3 --size 844x390 --steady
-== phone lab --size 844x390 --steady
-wait 3; set touch; clear; at 9.5 8.6; to 9.5 5; guard 9.5 5; hold; wait 0.5; shot phone
-== phone-upright lab --size 390x844 --steady
-wait 3; set touch; clear; at 9.5 8.6; to 9.5 5; guard 9.5 5; hold; wait 0.5; shot phone-upright
 == wide lab --size 2560x1080 --steady
 wait 3; clear; at 9.5 8.6; to 9.5 5; guard 9.5 5; hold; wait 0.5; shot wide
 == calm lab --size 1280x720 --steady

@@ -401,6 +401,13 @@ impl Walls {
         let at = |b: &Block| { let (a, z) = (b.from.map(|v| v as i32), b.to.map(|v| v as i32)); (0..2).all(|k| a[k] <= to[k] && z[k] >= from[k]) && (0..2).any(|k| a[k] < to[k] && z[k] > from[k]) };
         self.of.iter().enumerate().filter(|(_, w)| (w.x - x).abs() < 4 && (w.y - y).abs() < 4 && w.stand().any(|b| at(b.1))).map(|w| w.0).collect()
     }
+    /// The block that is at a place in the world, if one is there and no grain of it is missing there: of which wall, and its number in that.
+    pub(crate) fn block_at(&self, p: gem_matter::V) -> Option<(usize, usize)> {
+        let g = [p.0, p.1, p.2].map(|v| (v / GRAIN).floor() as i32);
+        let parts = &self.at(g[0].div_euclid(TILE), g[1].div_euclid(TILE))?.into;
+        let b = parts.iter().find(|b| (0..3).all(|i| (b.from[i] as i32..b.to[i] as i32).contains(&g[i])))?;
+        self.whose(b).filter(|(n, k)| self.of[*n].blocks[*k].there && !self.grain_out(g))
+    }
     /// Whose and which one a block is that reaches into a tile. None if nobody has touched where it belongs: then it is whole.
     fn whose(&self, b: &Into) -> Option<(usize, usize)> { let n = self.nth(b.x as i32, b.y as i32)?; self.of[n].blocks.binary_search_by_key(&b.key, |b| b.key).ok().map(|k| (n, k)) }
     pub fn stands(&self, b: &Into) -> bool { self.whose(b).is_none_or(|(n, k)| self.of[n].blocks[k].there) }
@@ -1377,6 +1384,13 @@ impl World {
         let (presses, slides) = if down { (goes + self.wall_bore(n, b, t), 0.) } else { (0., goes.abs()) };
         let a = one(&self.floor.walls.of[n], b, presses, slides);
         if let Next::Block(m, j) = next { let w = &self.floor.walls.of[m]; a.larger(one(w, &w.blocks[j], presses, slides)) } else { a }
+    }
+    /// The most that is asked of any joint of each block of a wall that is kept; 0 for one that is out. Of what lies on it a block is told by
+    /// the block over it, so that joint is not asked twice.
+    pub(crate) fn wall_shares(&self, n: usize) -> Vec<f32> {
+        let walls = &self.floor.walls;
+        if !walls.found { return vec![]; }
+        walls.of[n].blocks.iter().enumerate().map(|(k, b)| if b.there { b.ties.iter().filter(|t| t.side as usize != UP).map(|t| self.wall_asked(n, k, t)).fold(0., Alike::larger) } else { 0. }).collect()
     }
     /// Lets the weight find its way for so many rounds: every block gives a little towards where what lies on it and its
     /// neighbours would have it. Counted from how it was laid, so that what nobody touched is at rest. `rests`: what

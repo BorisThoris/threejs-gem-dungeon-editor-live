@@ -31,6 +31,50 @@ impl Pool {
 struct Cast { named: Vec<(u32, Pool)>, /// For each figure whose pool is its own or the nearest there is.
     figures: Vec<usize> }
 
+/// Whoever has no voice of their own has that of whoever is most like them: of the same stuff, and as big. It is written down here, for
+/// it takes everybody's body to work it out, and no page may stand still for that at the first key somebody presses.
+/// `whoever_has_no_voice_has_that_of_the_one_most_like_them` works it out, and says what belongs here when somebody new has come.
+const NEAR: &[(Figure, &[Figure])] = {
+    use Figure::*;
+    &[
+        (Warden, &[DoorEmber]),
+        (Bonehand, &[Sluice, Skull, WGreatsword, WBill]),
+        (Cutpurse, &[Sac]),
+        (Harrier, &[Stand, ArmMaul]),
+        (Keeper, &[DoorStone, Grate]),
+        (Reaper, &[DoorCistern, DoorBone]),
+        (Crown, &[DoorVault, Frame, Bell, Oak, Pine, Birch, ElderBroad, Oak1, Oak2, Pine1, Birch1]),
+        (Husk, &[Forge, CageIron, Well, Boulder, StairArch]),
+        (Rat, &[Web, ArmLantern, ArmPistol, ArmBlunderbuss, LegKick, Cabbage, Vine, Rope, RopeUp, RopeShort, ArmKnife, ArmPick, ArmStaff,
+            ArmFlail, ArmBow, ArmBailiff, ArmSurveyor, ArmCaster, ArmCrossbow]),
+        (Moth, &[Nest, Chest, Bones0, Bones1, Bones2, Bones3, Rubble0, Rubble1, Rubble2, Rubble3, Mushroom0, Mushroom1, Mushroom3, Potion0,
+            Potion1, Potion2, Potion3, DartPlate, Plate, Snare, Key, Charges, Scroll, RChit, RHook, RFlint, RCant, DartBolt, Torch, TorchStub,
+            Boards, Slab, Pan, Coffer, Stump, Log, JarVenom, JarBalm, JarVoid, JarQuicksilver, Fallen, RootGreat, Root, Rootlet, Hook, HookLamp,
+            Line, LineBend, LineTee, CleatBare, WKnife, WStaff, Clapper, IronShoe, Shears, Rail, HollowShoe, BellFoot, CoalCup, RuleBrace,
+            EmptyCup, ThrowingStar, WCrossbow, Hatch, PlateFace, RepairBoards, TimberSaw, ShelterPost, Brushwood, Creel]),
+        (Bat, &[Mushroom2, Rattle, RGlove, RCut, ArmSword, ArmSpear, ArmAxe, Sporecap, Bed, Herbs, Sunflower, SunflowerLow, Satchel, ArmBill,
+            WornSatchel]),
+        (Wisp, &[Bomb, Ward, Gem, Oil, OreCrystal, Stars, Mooring, Lever, CrystalSight, PuzzlePlate, Wrought]),
+        (Sentry, &[Pillar, Urn, Statue, Plinth, Spikes, WSword, WSpear, WAxe, WPistol, WBlunderbuss, ArenaArm, Vein, Anvil, Shield, OreIron,
+            OreGold, Glim, Chain, Strongbox, Tomb, Lodestone, Bench, Block, OreLight, WPick, Wallbow, Sinker, Basket, Chime, Pendulum, Pipe,
+            Roundstone, WMaul, WSurveyor, WRam, Lode, RoofTile]),
+        (Shopkeeper, &[Banner, Tub, Cleat, OilTub, ArmGreatsword, WBow]),
+        (Ironhand, &[Barrel, Crate, Table, Lectern, Brazier, Font, Cask, Cauldron, Lamp, Rib, Bush, Lamppost, Ledge, Beans, Trellis, Wicket,
+            Scuttle, WFlail, WBailiff, WCaster, Cart, CartWorn, CartBraced, ShelterScreen]),
+        (Robber, &[Rind]),
+        (Pilgrim, &[DoorMoss, DoorFlesh]),
+        (Louse, &[ArmShield, ArmRam, Arrow, Bodkin, Blunt, WaterArrow, TowArrow, RattleArrow, LineArrow, BileArrow, BalmArrow, ArmSatchelLeft,
+            ArmSatchelRight, CrossbowBolt, Vent, Shard, Sunk]),
+        (Golem, &[Bulge]),
+        (Gob, &[Snowball]),
+        (Smith, &[Gland]),
+        (Cinder, &[CageIce, Icefast]),
+        (Briar, &[Post, DoorTimber, Bars, CageWood]),
+        (Mimic, &[Shelf]),
+        (Outfitter, &[OwnLimbs]),
+    ]
+};
+
 /// Each sample is told by how far it is from the last, in steps that grow while it moves much and shrink while it does not.
 fn unpack(b: &[u8], long: usize) -> Vec<i16> {
     let steps: [i32; 89] = std::array::from_fn(|i| (7. * 1.1f64.powi(i as i32)) as i32);
@@ -68,13 +112,8 @@ fn read() -> Cast {
         p.pitch = tones.get(tones.len() / 2).copied().unwrap_or(0.);
     }
     let own = |f: Figure| { let h = hash(&format!("{f:?}")); named.iter().position(|p| p.0 == h) };
-    let bodies: Vec<(usize, Throat)> = Figure::ALL.iter().filter_map(|&f| own(f).map(|i| (i, Throat::of(f, None, 0)))).collect();
-    let figures = Figure::ALL.iter().map(|&f| own(f).or_else(|| own(gem_matter::sheet::like(f))).unwrap_or_else(|| {
-        // Whoever has none has that of whoever is most like them: of the same stuff, and as big.
-        let t = Throat::of(f, None, 0);
-        let far = |b: &Throat| (b.size / t.size).ln().abs() + (b.knock - t.knock).abs() * 2. + (b.wet - t.wet).abs() * 2. + (b.ether - t.ether).abs();
-        bodies.iter().min_by(|a, b| far(&a.1).total_cmp(&far(&b.1))).map_or(0, |b| b.0)
-    })).collect();
+    let near = |f: Figure| NEAR.iter().find(|n| n.1.contains(&f)).map(|n| n.0);
+    let figures = Figure::ALL.iter().map(|&f| own(f).or_else(|| own(gem_matter::sheet::like(f))).or_else(|| near(f).and_then(own)).unwrap_or(0)).collect();
     if named.is_empty() { named.push((0, Pool::default())); }
     Cast { named, figures }
 }
@@ -86,4 +125,28 @@ pub fn pool(t: &Throat) -> &'static Pool {
     let c = CAST.get_or_init(read);
     let i = c.named.iter().position(|p| p.0 == t.seed).or_else(|| Figure::ALL.iter().position(|f| *f == t.who).and_then(|i| c.figures.get(i).copied())).unwrap_or(0);
     &c.named[i].1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whoever_has_no_voice_has_that_of_the_one_most_like_them() {
+        let c = CAST.get_or_init(read);
+        let own = |f: Figure| { let h = hash(&format!("{f:?}")); c.named.iter().position(|p| p.0 == h) };
+        let bodies: Vec<(Figure, Throat)> = Figure::ALL.iter().filter(|f| own(**f).is_some()).map(|&f| (f, Throat::of(f, None, 0))).collect();
+        assert!(!bodies.is_empty());
+        let (mut rows, mut same) = (vec![], true);
+        for (i, &f) in Figure::ALL.iter().enumerate() {
+            if let Some(k) = own(f).or_else(|| own(gem_matter::sheet::like(f))) { assert_eq!(c.figures[i], k, "{f:?}"); continue; }
+            let t = Throat::of(f, None, 0);
+            let far = |b: &Throat| (b.size / t.size).ln().abs() + (b.knock - t.knock).abs() * 2. + (b.wet - t.wet).abs() * 2. + (b.ether - t.ether).abs();
+            let to = bodies.iter().min_by(|a, b| far(&a.1).total_cmp(&far(&b.1))).unwrap().0;
+            same &= Some(c.figures[i]) == own(to) && NEAR.iter().filter(|n| n.1.contains(&f)).count() == 1;
+            match rows.iter_mut().find(|r: &&mut (Figure, Vec<Figure>)| r.0 == to) { Some(r) => r.1.push(f), None => rows.push((to, vec![f])) }
+        }
+        rows.sort_by_key(|r| r.0 as u16);
+        assert!(same, "NEAR ought to say\n{}", rows.iter().map(|(to, all)| format!("        ({to:?}, &{all:?}),")).collect::<Vec<_>>().join("\n"));
+    }
 }

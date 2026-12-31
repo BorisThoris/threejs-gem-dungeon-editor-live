@@ -1,6 +1,6 @@
 //! Filmstrips of the ether: every way one picture pours into the next, and every kind of mote, without a window.
 //!
-//!   cargo run --release -p gem_render --example ether -- <out-dir> [name...] [--size 640x360] [--weak] [--prove] [--bench] [--motes]
+//!   cargo run --release -p gem_render --example ether -- <out-dir> [name...] [--size 640x360] [--prove] [--bench] [--motes]
 //!
 //! `--prove` checks that a pour begins as exactly the old picture and ends as exactly the new one. Refuses to draw on
 //! anything but the RTX 3090.
@@ -62,7 +62,7 @@ impl Stage {
         let (w, h) = self.r.ui_size(self.set.ui_scale);
         let r = &self.r;
         let records = Records::default();
-        let ctx = Ctx { speech: None, w, h, time: self.time, dt, press, device: Device::Keyboard, world: self.world.as_ref(), paused: self.paused, view, records: &records, can_resume: false, panel: None, tools: false, version: "", key_name: &|_| "K".into(), to_screen: &|x, y, h| r.to_ui(x, y, h), can_exit: true };
+        let ctx = Ctx { speech: None, w, h, time: self.time, dt, press, device: Device::Keyboard, world: self.world.as_ref(), paused: self.paused, view, records: &records, can_resume: false, panel: None, version: "", key_name: &|_| "K".into(), to_screen: &|x, y, h| r.to_ui(x, y, h), can_exit: true };
         self.ui.frame(&ctx, &mut self.set, &mut self.out);
         self.r.frame(self.world.as_ref(), view, 1., dt, events, &self.out, &self.set).unwrap();
     }
@@ -182,7 +182,6 @@ fn main() {
     let asked: Vec<&str> = args[1..].iter().take_while(|a| !a.starts_with("--")).map(|s| s.as_str()).collect();
     let names: Vec<&str> = POURS.into_iter().chain(MOTES).filter(|n| asked.is_empty() || asked.contains(n)).filter(|n| POURS.contains(n) || !flag("--prove") && !flag("--bench")).collect();
     let mut s = Stage::new(w, h);
-    s.set.touch_controls = flag("--weak");
     if flag("--motes") { return motes(&mut s); }
     if flag("--swarm") { return swarm(&mut s); }
     for name in names {

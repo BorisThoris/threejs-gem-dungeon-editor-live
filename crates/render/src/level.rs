@@ -21,7 +21,7 @@ use gem_core::places::Which;
 /// * `meta[0]`: the kind in `& 15`; 16 its foot stands in water; 32 its layer chars, by the bank; 64 so does its second layer; 128 it is on the page of `pages`, and `pos[3]` says where.
 /// * `meta[1]`, wild slabs apart: the layer in `& 15`: the looks, and `CEILINGS` more for ceilings. In `>> 4` the layer it runs into at a border, to be looked at only where `ends` is not nought.
 /// * `meta[2]`: which neighbours stand higher.
-/// * `meta[3]`: 0 for most. Of ceilings, 1..=96 how much is asked of the roof, for the lens, and 120 where it is broken. 126 a raw face, where a block is out of a wall (`masonry`), its former faces in the high bits of `meta[1]`, 127 loose earth underfoot. Over 127 it is drawn by `fs_land` (`program`). 253 rock of
+/// * `meta[3]`: 0 for most. Of ceilings, 120 where it is broken. 126 a raw face, where a block is out of a wall (`masonry`), its former faces in the high bits of `meta[1]`, 127 loose earth underfoot. Over 127 it is drawn by `fs_land` (`program`). 253 rock of
 ///   a cave, drawn by `fs_cave`. 123 on a ceiling, a wall or a heap is ground of a room (`GROUND`), drawn by `fs_dug`, and its `ends` are no border. 128..=238 is wild ground, and `meta[1]` and the rest of
 ///   this byte say which soils meet there: there are 7, so it gets no higher. 239..=252 are free.
 /// * With water, `pos[3]` is the bed's height and `meta[1]` of a built basin is one more than its bed's stuff.
@@ -313,7 +313,7 @@ pub struct Level {
     lids: Vec<f32>, /// The original coping of walls the player has yet to damage.
     coping: std::collections::BTreeMap<(i32, i32), gem_core::earth::Coping>, /// How much less crooked it is drawn than it is, 0 to 1. For looking at.
     pub less: f32, drawn: f32,
-    /// What is to be seen of the roof, by tile: `BROKEN` where it has come down, or how much the Load lens says is asked of it.
+    /// What is to be seen of the roof, by tile: `BROKEN` where it has come down.
     pub over: Vec<u8>,
     /// What is heaped on the floor. Send its slabs when it says so.
     pub heaps: crate::heaps::Heaps,
@@ -339,15 +339,14 @@ fn back(form: &Form, f: &Floor, x: i32, y: i32) -> u8 {
 
 pub fn solid(f: &Floor, x: i32, y: i32) -> bool { f.shut(x, y) }
 
-/// All under 128, which on the card is soil. In `over`: the roof over a tile is down. And the most that a lens may say of one that is not.
+/// All under 128, which on the card is soil. In `over`: the roof over a tile is down.
 pub const BROKEN: u8 = 120;
-pub const MOST: u8 = 96;
 /// An outdoor heap of loose earth.
 pub(crate) const LOOSE_EARTH: u8 = 127;
 /// Ground that nobody has moved, and what fell out of it: `ends` has its colour, and in the last which it is and how far it is cracked. See `beds`.
 pub(crate) const GROUND: u8 = 123;
 /// From 128 on that byte says what soil it is, on the card as well.
-const _: () = assert!(MOST < BROKEN && BROKEN < 128);
+const _: () = assert!(BROKEN < 128);
 
 impl Level {
     /// Whether there is anything on a floor that nobody built, and so a slab for `fs_cave`.
@@ -379,16 +378,11 @@ impl Level {
         }
     }
 
-    /// Roofs occupy their laid bounds until release. The lens can show the live load on them.
-    pub(crate) fn roof_state(&mut self, world: Option<&gem_core::World>, load: bool) {
+    /// Roofs occupy their laid bounds until release.
+    pub(crate) fn roof_state(&mut self, world: Option<&gem_core::World>) {
         self.over.clear();
-        let Some(w) = world.filter(|w| load || !w.building.fallen.is_empty()) else { return };
+        let Some(w) = world.filter(|w| !w.building.fallen.is_empty()) else { return };
         self.over.resize(w.floor.tiles.len(), 0);
-        if load {
-            for (i, k) in w.roof_shares(w.player.x, w.player.y) {
-                self.over[i] = 1 + (k.clamp(0., 1.) * (MOST - 1) as f32) as u8 / 4 * 4;
-            }
-        }
         for &i in &w.building.fallen { self.over[i] = BROKEN; }
     }
 
@@ -1322,22 +1316,22 @@ mod tests {
         let roof = snap(w.floor.ceil[tile]);
         let ceiling = |s: &Slab| s.meta[0] & 15 == CEILING && s.pos[..3] == [x as f32, y as f32, roof];
         let mut level = Level::default();
-        level.roof_state(Some(&w), false);
+        level.roof_state(Some(&w));
         assert!(level.build(&w.floor).1 && level.slabs.iter().any(ceiling));
 
         w.building.falls.push(Fall { thing: usize::MAX, x: x as f32 + 0.5, y: y as f32 + 0.5,
             at: w.time + 1., load: Load::Bay(tile), loose: false });
-        level.roof_state(Some(&w), false);
+        level.roof_state(Some(&w));
         assert!(!level.build(&w.floor).1, "a warning cannot move attached material or repack its roof page");
         assert!(level.slabs.iter().any(ceiling));
         w.building.falls.clear();
         w.building.held.push(tile);
-        level.roof_state(Some(&w), false);
+        level.roof_state(Some(&w));
         assert!(!level.build(&w.floor).1, "a bay that held still occupies its original bounds");
 
         w.lab_unroof(x, y, x + 1, y + 1);
         assert!(w.building.fallen.contains(&tile));
-        level.roof_state(Some(&w), false);
+        level.roof_state(Some(&w));
         assert!(level.build(&w.floor).1 && !level.slabs.iter().any(ceiling));
     }
 

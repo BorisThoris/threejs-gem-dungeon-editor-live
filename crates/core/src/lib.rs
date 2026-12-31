@@ -18,6 +18,9 @@ pub mod answers;
 pub mod appetite;
 pub mod bench;
 pub mod beams;
+pub mod borne;
+#[cfg(test)]
+mod physical;
 pub mod beings;
 pub mod blind;
 pub mod blame;
@@ -26,6 +29,7 @@ pub mod blaze;
 pub mod blows;
 pub mod bot;
 pub mod bowled;
+pub mod brow;
 pub mod building;
 pub mod bulk;
 pub mod burning;

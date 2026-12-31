@@ -16,8 +16,8 @@ use gem_core::tuning::ether::ETHER_SHOT;
 use gem_core::tuning::gear::{BLOW_CHIPS, MENDS_AT};
 use gem_core::tuning::{BANDS, OIL_MAX};
 
-/// How tall the status strip is on an interface this wide. Hands and weapons should rise from its upper edge.
-pub fn strip(w: f32) -> f32 { if w < 460. { 76. } else { 36. } }
+/// How tall the status strip is in interface pixels. Hands and weapons should rise from its upper edge.
+pub const STRIP: f32 = 36.;
 
 /// The eye by the lantern, its word and its colour: by the light there is on the player, unless `seen`, for a guard asks after no light.
 fn watched_look(exposure: f32, seen: bool) -> (Icon, &'static str, Color) {
@@ -30,13 +30,12 @@ fn watched_look(exposure: f32, seen: bool) -> (Icon, &'static str, Color) {
 /// Where each block sits: corners, except the face, which is its niche.
 struct Lay { y: f32, face: R, zoom: f32, life: (f32, f32), ether: R, bag: (f32, f32), arms: (f32, f32), belt: (f32, f32), lamp: (f32, f32) }
 fn lay(ctx: &Ctx) -> Lay {
-    let y = ctx.h - strip(ctx.w);
+    let y = ctx.h - STRIP;
     let mid = (ctx.w / 2.).round();
     // The face stands proud of the strip, twice life size wherever there is height to spare.
     let zoom = if ctx.h >= 330. { 2. } else { 1. };
     let f = 24. * zoom + 6.;
     let face = r(mid - f / 2., y + 34. - f, f, f);
-    if ctx.w < 460. { return Lay { y, face, zoom, life: (8., y), ether: r(8., y + 44., 50., 28.), bag: (92., y), arms: (mid - 109., y + 40.), belt: (mid + 7., y + 40.), lamp: (ctx.w - 96., y) }; }
     let edge = if ctx.w < 600. { 5. } else { 8f32.max(mid - 312.) };
     let bag = edge + 79.;
     // The vessel takes what room there is between the arms and the face.
@@ -56,8 +55,6 @@ pub fn anchors(ctx: &Ctx, w: &World) -> Anchors {
         ether: (l.ether.mid().0.round(), l.ether.y + 3.), charges: arms(60., 12.), weapon: arms(20., 19.), lamp: (l.lamp.0 + 5., l.lamp.1 + 25.), face: l.face.mid(), belt: belt(ctx).map(R::mid),
     }
 }
-/// Where the keys are counted, as wide as a finger.
-pub(crate) fn keys(ctx: &Ctx) -> R { let l = lay(ctx); r(l.bag.0 - 6., l.bag.1 - 4., 40., 26.) }
 /// The four belt slots.
 pub fn belt(ctx: &Ctx) -> [R; 4] { let (x, y) = lay(ctx).belt; std::array::from_fn(|i| r(x + i as f32 * 26., y + 8., 24., 24.)) }
 
@@ -79,7 +76,7 @@ impl Ui {
         let name = self.hud.ail.map(|(a, _)| (a, format!("{} {}s", a.name(), o.left(a).ceil() as i32)));
         let long = Ail::ALL.into_iter().filter(|a| o.shows(*a)).count() as f32 * 11. + name.as_ref().map_or(0., |(_, n)| pen.width(n) + 1.);
         // What would run into the tab stands above it.
-        let at = if ctx.device != Device::Touch && at.0 + long > tab { (at.0, at.1 - 15.) } else { at };
+        let at = if at.0 + long > tab { (at.0, at.1 - 15.) } else { at };
         let mut x = at.0;
         for a in Ail::ALL.into_iter().filter(|a| o.shows(*a)) {
             let (icon, c) = ail_look(a);
@@ -94,7 +91,7 @@ impl Ui {
     }
     /// Which side of the screen the Warden pulls from, -1 to 1.
     pub(crate) fn pulled_to(&self, ctx: &Ctx, w: &World) -> f32 { let a = bearing(ctx, w, self.matter.puller.0, self.matter.puller.1); a.sin() }
-    pub(crate) fn status(&mut self, ctx: &Ctx, w: &World, s: &Settings, pen: &mut Pen, touch: bool) {
+    pub(crate) fn status(&mut self, ctx: &Ctx, w: &World, s: &Settings, pen: &mut Pen) {
         let (p, l) = (&w.player, lay(ctx));
         let high = ctx.h - l.y;
         let jar = l.ether.inset(2.);
@@ -274,11 +271,9 @@ impl Ui {
 
         }
         // Buttons sit on the strip's edge like tabs.
-        if !touch {
-            let mut tab = |b: Bind, at: R| { let gw = bind_glyph(pen, ctx, s, b, 0., 0., false); if gw <= 40. { bind_glyph(pen, ctx, s, b, (at.x + (at.w - gw) / 2.).round(), at.y - 11., true); } };
-            for (b, at) in [Bind::Slot1, Bind::Slot2, Bind::Slot3, Bind::Slot4].into_iter().zip(belt(ctx)) { tab(b, at); }
-            if p.weapons.len() > 1 || !p.weapons.is_empty() && p.weapon_in(p.weapon_hand()).is_none() { tab(Bind::NextWeapon, r(x, y + 8., 40., 24.)); }
-        }
+        let mut tab = |b: Bind, at: R| { let gw = bind_glyph(pen, ctx, s, b, 0., 0., false); if gw <= 40. { bind_glyph(pen, ctx, s, b, (at.x + (at.w - gw) / 2.).round(), at.y - 11., true); } };
+        for (b, at) in [Bind::Slot1, Bind::Slot2, Bind::Slot3, Bind::Slot4].into_iter().zip(belt(ctx)) { tab(b, at); }
+        if p.weapons.len() > 1 || !p.weapons.is_empty() && p.weapon_in(p.weapon_hand()).is_none() { tab(Bind::NextWeapon, r(x, y + 8., 40., 24.)); }
 
         // The vessel, with the shape of what a full one makes behind the glass.
         pen.rect(l.ether, INK);
@@ -292,7 +287,7 @@ impl Ui {
         pen.rect(r(l.ether.x + 2., l.ether.y + 3., 1., l.ether.h - 8.), [255, 255, 255, 60]);
 
         // What it can be spent on, on a tab of its own.
-        if !touch && !self.packing() { self.power_tab(ctx, w, s, pen, l.ether.right(), l.y - 14.); }
+        if !self.packing() { self.power_tab(ctx, w, s, pen, l.ether.right(), l.y - 14.); }
 
         self.lantern(w, pen, l.lamp.0, l.lamp.1 + 33.);
         self.face(ctx, w, s, pen, l.face, l.zoom);

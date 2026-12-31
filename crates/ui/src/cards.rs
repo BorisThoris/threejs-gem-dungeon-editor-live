@@ -45,7 +45,7 @@ impl Ui {
         for (i, s) in &parts { let (iw, ih) = pen.icon_size(*i); pen.icon(*i, x, y + ((8. - ih) / 2.).round()); x += iw + 4.; x += pen.text(x, y, s, TEXT, On::Bare) + 14.; }
         if w.toll > 0 { pen.line(r(0., y + 16., ctx.w, 9.), Al::Mid, &if p.owed > 0 { format!("The door here asks {}, and {} of that is owed from above.", w.toll, p.owed) } else { format!("The door here asks {} gems.", w.toll) }, ORANGE, On::Bare); }
         pen.alpha = if w.phase_t > 0.8 { ease((w.phase_t - 0.8) / 0.3) * 0.9 } else { 0. };
-        let hint = if ctx.device == Device::Touch { "Tap to go on" } else { "Go on" };
+        let hint = "Go on";
         let g = bind_glyph(pen, ctx, s, Bind::Use, 0., 0., false);
         let hx = (cx - (g + 5. + pen.width(hint)) / 2.).round();
         bind_glyph(pen, ctx, s, Bind::Use, hx, ctx.h - 24., true);
@@ -56,7 +56,6 @@ impl Ui {
     pub(crate) fn crossroads(&mut self, ctx: &Ctx, pen: &mut Pen, acts: &mut Vec<Action>) {
         let Some(w) = ctx.world else { return };
         pen.night(ctx.w, ctx.h);
-        let tall = ctx.w < 460.;
         let mut room = r(8., 8., ctx.w - 16., ctx.h - FOOT - 12.);
         pen.title(room.top(18.), Al::Mid, "The last stair", GOLD);
         pen.rule((ctx.w / 2. - 110.).round(), room.y + 1., 220.);
@@ -71,26 +70,25 @@ impl Ui {
             ("Go round again", "Three fresh floors. You keep your lives, gems, weapons, relics and satchel.".into(), format!("Everything down there doubles in strength and health, to {}× what it was at first.", 1u64 << again.min(20)), Action::ContinueCycle),
         ];
         let gap = 6.;
-        let (cw, ch) = if tall { (room.w, ((room.h - gap * 2.) / 3.).floor().min(132.)) } else { (((room.w - gap * 2.) / 3.).floor().min(190.), (room.h - 4.).min(236.)) };
-        let x0 = room.x + if tall { 0. } else { ((room.w - cw * 3. - gap * 2.) / 2.).floor() };
-        let y0 = room.y + ((room.h - if tall { ch * 3. + gap * 2. } else { ch }) / 2.).floor().max(0.);
+        let (cw, ch) = (((room.w - gap * 2.) / 3.).floor().min(190.), (room.h - 4.).min(236.));
+        let x0 = room.x + (((room.w - cw * 3. - gap * 2.) / 2.).floor());
+        let y0 = room.y + ((room.h - ch) / 2.).floor().max(0.);
         // All three pictures stand on one line, so the names do too.
-        let col = cw - 18. - if tall { 104. } else { 0. };
+        let col = cw - 18.;
         let body = cards.iter().map(|c| pen.height(&c.1, col) + pen.height(&c.2, col)).fold(0., f32::max) + 30.;
         for (i, (name, does, cost, act)) in cards.into_iter().enumerate() {
-            let at = if tall { r(x0, y0 + i as f32 * (ch + gap), cw, ch) } else { r(x0 + i as f32 * (cw + gap), y0, cw, ch) };
+            let at = r(x0 + i as f32 * (cw + gap), y0, cw, ch);
             let hit = self.nav.item(i as Id, at, None);
             let k = self.come(i * 2);
             pen.alpha = k;
             pen.dy = ((1. - k) * 8.).round();
             pen.nine(Nine::Slot, at, WHITE);
             let mut b = at.pad(9., 8.);
-            let stage = if tall { b.left(96.) } else { b.top((b.h - body).clamp(44., 110.)) };
-            if tall { b.left(8.); }
-            let (fx, fy) = (stage.mid().0.round(), if tall { stage.bottom() - 14. } else { stage.bottom() - 8. });
+            let stage = b.top((b.h - body).clamp(44., 110.));
+            let (fx, fy) = (stage.mid().0.round(), stage.bottom() - 8.);
             let tint = if hit.on { WHITE } else { [130, 122, 138, 255] };
             let glow = pen.sheet.glow;
-            pen.clip = Some(if tall { at.inset(2.) } else { stage }.moved(0., pen.dy));
+            pen.clip = Some(stage.moved(0., pen.dy));
             pen.cut_to(glow, r(fx - 60., fy - 70., 120., 96.), fade([[255, 220, 160, 255], [230, 50, 30, 255], [255, 140, 50, 255]][i], if hit.on { 0.4 } else { 0.16 }));
             let t = if hit.on { ctx.time } else { 0. };
             match i {
@@ -99,11 +97,10 @@ impl Ui {
                 _ => { pen.sprite(self.art.stairs, fx, fy - 2., tint); pen.sprite(tick(&self.art.back[w.delver as usize], t, 5.), fx, fy + 5., tint); }
             }
             pen.clip = None;
-            pen.title(b.top(24.), if tall { Al::Left } else { Al::Mid }, name, if hit.on { [255, 214, 120, 255] } else { [176, 160, 140, 255] });
-            let al = if tall { Al::Left } else { Al::Mid };
+            pen.title(b.top(24.), Al::Mid, name, if hit.on { [255, 214, 120, 255] } else { [176, 160, 140, 255] });
             let h = pen.height(&does, b.w);
-            pen.para(b.top(h + 4.), al, &does, TEXT, On::Shade);
-            pen.para(b, al, &cost, if hit.on { ORANGE } else { DIM }, On::Shade);
+            pen.para(b.top(h + 4.), Al::Mid, &does, TEXT, On::Shade);
+            pen.para(b, Al::Mid, &cost, if hit.on { ORANGE } else { DIM }, On::Shade);
             pen.dy = 0.;
             pen.alpha = 1.;
             if self.accept(hit, true) { acts.push(act); }
@@ -119,7 +116,6 @@ impl Ui {
         let won = w.phase == Phase::Won;
         let p = &w.player;
         pen.rect(r(0., 0., ctx.w, ctx.h), fade(NIGHT, self.fade_in(self.t / 0.5)));
-        let tall = ctx.w < 460.;
         let mut room = r(8., 8., ctx.w - 16., ctx.h - FOOT - 12.);
         let head = if !won && w.is_above() { "You go no further" } else if !won { "You stay down there" } else if w.depth > FLOORS { "Uncrowned" } else { "Out" };
         let beat = |i: usize| self.fade_in((self.t - i as f32 * 0.09) / 0.28);
@@ -151,26 +147,24 @@ impl Ui {
         labels.push(("Same seed", Action::Start { delver: w.delver, seed: Some(w.seed) }));
         labels.push(("Title", Action::Quit));
         let n = labels.len();
-        let bh = self.thumb(ctx, 19.);
-        let foot = room.foot(if tall { n as f32 * (bh + 4.) } else { bh + 5. });
+        let bh = 19.;
+        let foot = room.foot(bh + 5.);
         let note = room.foot(if won { 14. } else { 2. });
 
-        let body = room.center(if tall { room.w } else { room.w.min(470.) }, room.h);
-        let (mut pic, mut list) = if tall { let mut b = body; let t = b.top(74.); (t, b) } else { let mut b = body; let l = b.left(130.); b.left(12.); (l, b) };
+        let body = room.center(room.w.min(470.), room.h);
+        let (mut pic, mut list) = { let mut b = body; let l = b.left(130.); b.left(12.); (l, b) };
         pen.alpha = beat(1);
         pic.h -= 6.;
-        let (fx, fy) = (pic.mid().0.round(), (pic.y + pic.h * if tall { 0.86 } else { 0.4 }).round());
+        let (fx, fy) = (pic.mid().0.round(), (pic.y + pic.h * 0.4).round());
         let glow = pen.sheet.glow;
         pen.cut_to(glow, r(fx - 64., fy - 62., 128., 88.), if won { [255, 214, 140, 96] } else { [170, 30, 26, 70] });
         pen.cut_to(glow, r(fx - 20., fy - 6., 40., 12.), if won { [255, 214, 140, 110] } else { [90, 10, 14, 200] });
         let d = w.delver as usize;
         let (who, tint) = if won { (tick(&self.art.front[d], ctx.time, 5.), WHITE) } else { (self.art.fallen[d], [200, 176, 180, 255]) };
-        if tall { pen.sprite(who, fx, fy, tint); } else { pen.sprite2(who, fx, fy, tint); }
-        if !tall {
-            pen.line(r(pic.x, fy + 14., pic.w, 9.), Al::Mid, w.delver.info().name, DIM, On::Shade);
-            pen.icon(Icon::Gem, fx - 14., fy + 29.);
-            pen.title(r(fx, fy + 26., 50., 14.), Al::Left, &p.gems.to_string(), PALE);
-        }
+        pen.sprite2(who, fx, fy, tint);
+        pen.line(r(pic.x, fy + 14., pic.w, 9.), Al::Mid, w.delver.info().name, DIM, On::Shade);
+        pen.icon(Icon::Gem, fx - 14., fy + 29.);
+        pen.title(r(fx, fy + 26., 50., 14.), Al::Left, &p.gems.to_string(), PALE);
         pen.alpha = 1.;
 
         let b = &self.before;
@@ -223,10 +217,10 @@ impl Ui {
         }
         pen.alpha = beat(3);
         if won { pen.line(note, Al::Mid, "Going round again keeps all you carry, and doubles what is down there.", DIM, On::Shade); }
-        let bw = if tall { foot.w.min(200.) } else { ((foot.w - 6. * (n - 1) as f32) / n as f32).floor().min(116.) };
-        let x0 = (foot.x + (foot.w - if tall { bw } else { bw * n as f32 + 6. * (n - 1) as f32 }) / 2.).round();
+        let bw = ((foot.w - 6. * (n - 1) as f32) / n as f32).floor().min(116.);
+        let x0 = (foot.x + (foot.w - (bw * n as f32 + 6. * (n - 1) as f32)) / 2.).round();
         for (i, (label, act)) in labels.into_iter().enumerate() {
-            let at = if tall { r(x0, foot.y + 2. + i as f32 * (bh + 4.), bw, bh) } else { r(x0 + i as f32 * (bw + 6.), foot.y + 3., bw, bh) };
+            let at = r(x0 + i as f32 * (bw + 6.), foot.y + 3., bw, bh);
             if self.button(pen, i as Id, at, label, true) { acts.push(act); }
         }
         pen.alpha = 1.;

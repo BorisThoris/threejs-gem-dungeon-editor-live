@@ -228,7 +228,7 @@ impl Game {
         if !self.in_channel() { return false; }
         let ctx = Ctx { w: hands.ui.0, h: hands.ui.1, time: self.time, dt, device: hands.device, press, world: None, paused: false,
             view, records: &self.records, can_resume: false, version: env!("GEM_VERSION"), key_name: hands.key_name,
-            to_screen: hands.to_ui, can_exit: false, panel: None, tools: false, speech: None };
+            to_screen: hands.to_ui, can_exit: false, panel: None, speech: None };
         for a in self.ui.frame(&ctx, &mut self.settings, &mut self.out) {
             if let gem_ui::Action::Party(p) = a { self.channel_action(p); }
             else { self.act(a); }

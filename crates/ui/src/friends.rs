@@ -44,7 +44,7 @@ impl Ui {
         let down = ctx.world.is_some();
         if down { self.scrim(ctx, pen, 0.62); } else { pen.rect(r(0., 0., ctx.w, ctx.h), NIGHT); }
         let f = self.friends.clone();
-        let bh = self.thumb(ctx, 19.);
+        let bh = 19.;
         let mut room = self.window(ctx, pen, 330., 150. + 2. * (bh + 4.), "Play with a friend");
         let last = room.foot(bh);
         room.foot(4.);
@@ -96,7 +96,7 @@ impl Ui {
         // Whoever types it has no use for the lit sign: Enter goes there.
         if let Some(d) = ctx.press.digit { self.types(d); self.nav.focus = GO; }
         pen.rect(r(0., 0., ctx.w, ctx.h), NIGHT);
-        let ch = self.thumb(ctx, 20.);
+        let ch = 20.;
         let mut room = self.window(ctx, pen, 250., 126. + 4. * ch, "A friend's address");
         pen.para(room.top(24.), Al::Mid, "The other PC says it when a game is opened there.", DIM, On::Shade);
         room.top(4.);

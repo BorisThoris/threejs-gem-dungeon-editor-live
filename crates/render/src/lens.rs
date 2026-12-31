@@ -2,7 +2,7 @@
 //! here when a skin is written, so it costs nothing while no lens is up.
 
 use gem_core::ether::{Grain, Mind, Skin};
-use gem_core::inspect::Lens;
+use gem_core::inspect::{Lens, RAMP};
 use gem_matter::{NONE, Plan, Stuff, Zone, bank::{carries, sears}};
 
 /// One for each `Stuff`, in its order.
@@ -33,6 +33,8 @@ const WORN: [u8; 3] = [90, 150, 255];
 const BARE: [u8; 3] = [255, 130, 80];
 /// What the lens is not about.
 pub const PLAIN: [u8; 3] = [74, 74, 84];
+/// No answer from here: `loads.wgsl` looks up what is known of the place it is at.
+pub const UNTOLD: [u8; 3] = [0; 3];
 const CHARGED: [u8; 3] = [255, 236, 60];
 /// Whose: its own, taken in since it was made, the player's, on its way to somebody, the Warden's, the lantern's.
 const OWN: [u8; 3] = [90, 200, 110];
@@ -44,10 +46,9 @@ const PINNED: [u8; 3] = [255, 255, 180];
 
 /// 0 blue and cold, through green and yellow, 1 red.
 pub fn ramp(k: f32) -> [u8; 3] {
-    const STOPS: [[f32; 3]; 5] = [[36., 70., 190.], [30., 170., 190.], [70., 210., 80.], [255., 210., 40.], [255., 40., 30.]];
     let u = k.clamp(0., 1.) * 4.;
     let i = (u as usize).min(3);
-    std::array::from_fn(|c| (STOPS[i][c] + (STOPS[i + 1][c] - STOPS[i][c]) * (u - i as f32)) as u8)
+    std::array::from_fn(|c| { let (a, b) = (RAMP[i][c] as f32, RAMP[i + 1][c] as f32); (a + (b - a) * (u - i as f32)) as u8 })
 }
 
 /// Grain `i` of a figure; `skin` is empty for one that has never been touched.
@@ -66,7 +67,7 @@ pub fn grain(lens: Lens, p: &Plan, skin: &[Skin], i: usize) -> [u8; 3] {
         Lens::Worn => if s.worn { WORN } else { BARE },
         Lens::Hangs => hangs(p, skin)[i],
         Lens::Carries | Lens::Wet => loose(lens, skin.get(i).map_or(s.stuff, |k| k.stuff), 0.).unwrap_or(PLAIN),
-        // Only all of it together can say: see `Grains::paint`.
+        // Only all of it together can say, and of some nobody can: see `Grains::paint`.
         Lens::Load => PLAIN,
         Lens::Owner => if skin.get(i).is_some_and(|k| (k.stuff, k.rgb) != (s.stuff, s.rgb)) { TAKEN } else { OWN },
     }

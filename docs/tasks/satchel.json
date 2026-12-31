@@ -142,7 +142,7 @@
   ],
   "proof": [
    "crates/render/src/pack_motion.rs: the_hand_holds_the_find_and_its_pocket_is_empty; scripts/ether-build exec cargo test -p gem_render the_hand_holds_the_find_and_its_pocket_is_empty",
-   "Pictures by the look-at-game skill, before and after: a flask lifted, a scroll over a full pocket, both on a phone's shape."
+   "Pictures by the look-at-game skill, before and after: a flask lifted, a scroll over a full pocket, both in a small window."
   ],
   "risk": "Picture only: no rules, saves or tapes. The glove can hide the pocket it points at, so check small screens. lib.rs in ui is also changed by ctrl-04.",
   "value": 4,

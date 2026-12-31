@@ -551,7 +551,7 @@ impl Scene {
         if let Some(w) = s.world { for p in &w.props { mix(&mut self.keys[f.things[p.thing].room], 91 + p.thing as u64); } }
         // The lens draws some of them by themselves.
         let load = out.looks_at_load();
-        if load { for k in &mut self.keys { mix(k, 113); } }
+        if load { for k in &mut self.keys { mix(k, 113); } out.bear(f.things.iter().filter_map(stance).map(|s| s.0)); }
         self.look_about(s);
         let (ex, ey) = (s.cam.eye[0], s.cam.eye[1]);
         let unseen = &self.unseen;
