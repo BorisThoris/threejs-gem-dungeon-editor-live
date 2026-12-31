@@ -162,6 +162,8 @@ impl World {
         p.weapons = ids(s, "weapons", Weapon::from_index);
         if let Some(t) = get(s, "loot") { p.loot = crate::loot::Loot::read(t, &p.weapons)?; }
         if let Some(hands) = get(s, "wield") { p.read_wield_checkpoint(hands)?; }
+        // A run that left its sword in the yard went down with it in hand all the same, and is written so.
+        p.holds_only_own();
         if !p.weapon_selection_sane() { return None; }
         p.gear = crate::gear::Gear::from_text(get(s, "dull"), get(s, "plates"), get(s, "cracked"));
         // Saves from before had nothing but oil in it.

@@ -87,6 +87,7 @@ impl World {
             || !i.left.is_empty() || i.other { return None; }
         if placed { for f in rest.iter_mut().map(|l| &mut l.floor).chain([&mut w.floor]) { crate::scrawl::reads_places(f); } }
         w.floor.count_things();
+        w.player.holds_only_own();
         if let Some(text) = crate::save::get(w.checkpoint(), "locker") { w.home.lockers = crate::locker::Lockers::read(text)?; }
         w.save_sane()?;
         w.save_again()?;
@@ -110,6 +111,7 @@ impl World {
             let has = w.player.lives;
             if !(0..100).contains(&has) { return None; }
             w.player.lives = has.max(1);
+            w.player.holds_only_own();
             w.save_sane()?;
             w.player.lives = has;
             let s = &mut w.sim;
