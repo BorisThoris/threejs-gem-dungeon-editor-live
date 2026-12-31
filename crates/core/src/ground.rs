@@ -153,12 +153,20 @@ impl World {
                     if self.floor.things[i].t >= 1. + WARNS { self.ground_gives(i); if !self.breaks() && self.ground_takes(i) { return; } }
                 }
                 _ => if turn % EVERY == 0 {
-                    let (tx, ty) = (t.x.floor() as i32, t.y.floor() as i32);
-                    let k = self.weight_on(tx, ty) / bears(thick(t), self.fires.iter().any(|f| (f.x, f.y) == (tx, ty)));
+                    let k = self.slab_asked(t);
                     if k > 1. { self.ground_worn(i, EVERY as f32 * DT / LASTS * k.smaller(MOST)); }
                 }
             }
         }
+    }
+    /// What lies on a slab, over what that carries for as long as one likes.
+    fn slab_asked(&self, t: &Thing) -> f32 {
+        let (tx, ty) = (t.x.floor() as i32, t.y.floor() as i32);
+        self.weight_on(tx, ty) / bears(thick(t), self.fires.iter().any(|f| (f.x, f.y) == (tx, ty)))
+    }
+    /// The same for whoever looks at it: None where there is no such slab, and over 1 for one that is on its way down.
+    pub(crate) fn thin_share(&self, t: &Thing) -> Option<f32> {
+        (t.kind == ThingKind::Slab && !t.gone && t.state != HOLE).then(|| { let k = self.slab_asked(t); if t.state == GOING { k.larger(1.01) } else { k } })
     }
     /// So much of what a thin slab can take is used up: of a thick one that is less.
     fn ground_worn(&mut self, i: usize, by: f32) { let k = THICK / thick(&self.floor.things[i]); self.ground_dug(i, by * k * k); }

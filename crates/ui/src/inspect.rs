@@ -6,7 +6,7 @@ use crate::hud::bar;
 use crate::sheet::Nine;
 use crate::*;
 use gem_core::bench::{Sheet, ZONES};
-use gem_core::inspect::{AIR, Lens, Look, What};
+use gem_core::inspect::{AIR, Lens, Look, RAMP, What};
 
 /// Everything the tools can be told to do. Which key does it is said here and nowhere else; none of them can be bound.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -48,6 +48,11 @@ const WIDE: f32 = 144.;
 const LENSES: [&str; 11] = ["off", "stuff", "part", "heat", "bonds", "worn", "hangs", "charge", "wet", "whose",
     "load"];
 
+/// What the colours of each say.
+const SAYS: [&str; 11] = ["", "what it is made of", "which part it is of", "blue cold, red burning", "red: about to come off", "blue worn, orange bare", "red: far from its heart", "yellow: carries a charge", "what is wet or ice",
+    "whose it is", ""];
+fn says(p: &Panel) -> f32 { match p.lens { Lens::Off => 0., Lens::Load => 2. * ROW, _ => ROW } }
+
 /// A button for a finger.
 const BUTTON: (f32, f32) = (33., 18.);
 /// How many of them stand side by side: on a low screen as many as keep the panel off the stick, on a narrow one as few as
@@ -64,7 +69,7 @@ fn tools(p: &Panel) -> &'static [Tool] { if p.bench.is_some() { &Tool::ALL } els
 /// Where it goes: down the left side under `y`, or, on a tall screen, in the corner over the strip.
 pub(crate) fn place(ctx: &Ctx, p: &Panel, y: f32, touch: bool) -> R {
     let foot = if touch { tools(p).len().div_ceil(across(ctx, p)) as f32 * BUTTON.1 } else if p.bench.is_some() { 7. * ROW } else { ROW };
-    let h = 7. * ROW + 15. + foot + if short(ctx, touch) { 0. } else { 2. * ROW + 5. };
+    let h = 7. * ROW + 15. + foot + says(p) + if short(ctx, touch) { 0. } else { 2. * ROW + 5. };
     let y = if ctx.w < 460. { ctx.h - strip(ctx.w) - h - if touch { 88. } else { 4. } } else { y };
     r(6., y, wide(ctx, p, touch), h)
 }
@@ -103,6 +108,7 @@ pub(crate) fn draw(ctx: &Ctx, w: &World, pen: &mut Pen, p: &Panel, y: f32, touch
         pair(pen, room.top(ROW), &format!("fires {}, lost {}", w.fires.len(), w.lost.len()), &format!("{:.2} ms", p.work.min(999.)), DIM);
     };
     if !short(ctx, touch) { counts(pen, &mut room); } else if p.look.is_none() && page.is_none() { counts(pen, &mut look); }
+    legend(pen, &mut room.top(says(p)), p.lens);
     let slow = |k: &Bench| if k.slow > 1 { format!("speed 1/{}", k.slow) } else { "full speed".into() };
     if touch {
         for (t, at) in buttons(ctx, p, y) {
@@ -129,6 +135,32 @@ pub(crate) fn draw(ctx: &Ctx, w: &World, pen: &mut Pen, p: &Panel, y: f32, touch
     keys(Tool::Page, "page", Tool::PageBack, "last one");
     keys(Tool::Do, if k.sheet.does.is_empty() { "nothing" } else { k.sheet.does }, Tool::Row, "next row");
     keys(Tool::More, "more", Tool::Less, "less");
+}
+
+/// What the lens that is up shows by its colours.
+fn legend(pen: &mut Pen, at: &mut R, lens: Lens) {
+    match lens {
+        Lens::Off => {}
+        Lens::Load => {
+            let mut row = at.top(ROW);
+            pen.line(row.left(10.), Al::Left, "0", TEXT, On::Shade);
+            pen.line(row.foot_right(pen.width("breaks") + 4.), Al::Right, "breaks", TEXT, On::Shade);
+            // In as many steps as there are pixels to it, as good as.
+            const STEPS: usize = 24;
+            for k in 0..STEPS {
+                let (i, on) = (k * 4 / STEPS, (k * 4 % STEPS) as f32 / STEPS as f32);
+                let c: [u8; 3] = std::array::from_fn(|c| (RAMP[i][c] as f32 + (RAMP[i + 1][c] as f32 - RAMP[i][c] as f32) * on) as u8);
+                let x = |k: usize| (row.x + row.w * k as f32 / STEPS as f32).round();
+                pen.rect(r(x(k), row.y + 2., x(k + 1) - x(k), 6.), [c[0], c[1], c[2], 255]);
+            }
+            let mut row = at.top(ROW);
+            let b = row.left(24.);
+            pen.rect(r(b.x, b.y + 2., 20., 6.), [34, 34, 40, 255]);
+            for k in 0..20 { if k % 5 < 2 { for v in 0..3 { pen.rect(r(b.x + ((k + v) % 20) as f32, b.y + 2. + 2. * v as f32, 1., 2.), [120, 120, 132, 255]); } } }
+            pen.line(row, Al::Left, "not simulated", TEXT, On::Shade);
+        }
+        _ => { pen.line(at.top(ROW), Al::Left, SAYS[lens as usize], DIM, On::Shade); }
+    }
 }
 
 /// A page of the workbench, in seven rows: its name, what can be turned, and then what it has to say or what is looked at.

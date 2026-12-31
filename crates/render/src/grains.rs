@@ -125,7 +125,7 @@ fn held_frame(fit: Fit, cam: &crate::camera::Camera, left: bool) -> (V, impl Fn(
 
 #[derive(Default)]
 pub struct Grains {
-    lens: Lens, pub live: Vec<Dot>,
+    lens: Lens, bears: Vec<Figure>, pub live: Vec<Dot>,
     pub(crate) weapon_mesh: Vec<crate::weapon_mesh::Vertex>,
     /// How what is held next is fitted into the view, while a blow asks for another fit than its arm has at rest.
     pub(crate) fit: Option<Fit>,
@@ -270,6 +270,11 @@ impl Grains {
         self.blows.retain(|b| b.1 < RIPPLE);
     }
     pub fn looks_at_load(&self) -> bool { self.lens == Lens::Load }
+    /// Of what kind the things are that are asked what they bear: for the load lens. What hangs is not, and neither is anything that has no body.
+    pub fn bear(&mut self, all: impl Iterator<Item = Figure>) {
+        self.bears.clear();
+        for f in all { if !self.bears.contains(&f) && !gem_core::shards::hangs(f) { self.bears.push(f); } }
+    }
     pub(crate) fn solid_surfaces(&self) -> bool { self.lens == Lens::Off }
     pub fn blow(&mut self, e: &Event, ground: f32) {
         // Where the grains came off says better where it was struck than where whoever was struck stands.
@@ -571,14 +576,14 @@ impl Grains {
     }
     /// The colours of a figure nobody has touched, for the lens that is up.
     fn whole(&mut self, f: Figure) -> u32 {
+        // Whoever asks what is asked of the matter there gets the same answer about it as about a wall: see `loads`.
+        if self.lens == Lens::Load && !self.bears.contains(&f) { return u32::MAX; }
         let p = plan(f);
         let Some(i) = self.row(WHOLE | f as u32, p.slots.len() as u32) else { return u32::MAX };
         let at = self.rows[i].at;
         if self.rows[i].rev == 0 {
             self.rows[i].rev = 1;
-            // Whoever walks bears nothing but himself.
-            let stands = !p.slots.iter().any(|s| s.zone == gem_matter::Zone::Head);
-            self.paint(f, &Body::whole(f), at, stands.then_some(0.));
+            self.paint(f, &Body::whole(f), at, Some(0.));
         }
         at
     }
@@ -587,7 +592,7 @@ impl Grains {
         self.fig(f);
         let skin = &body.skin[..];
         let (p, to) = (plan(f), &self.figs[f as usize].as_ref().expect("made above").to);
-        let all = if self.lens == Lens::Load { Some(load.map_or_else(|| vec![lens::PLAIN; p.slots.len()], |k| gem_core::shards::strains(f, body, k).into_iter().map(lens::ramp).collect())) } else { lens::whole(self.lens, p, skin) };
+        let all = if self.lens == Lens::Load { Some(load.map_or_else(|| vec![lens::UNTOLD; p.slots.len()], |k| gem_core::shards::strains(f, body, k).into_iter().map(lens::ramp).collect())) } else { lens::whole(self.lens, p, skin) };
         for (j, k) in to.iter().enumerate() {
             let c = all.as_ref().map_or_else(|| lens::grain(self.lens, p, skin, j), |a| a[j]);
             let held = skin.get(j).is_none_or(|s| s.held);
@@ -620,7 +625,7 @@ impl Grains {
         let skin = &body.skin;
         let Some(i) = self.row(id, skin.len() as u32) else { return u32::MAX };
         let (at, since) = (self.rows[i].at, self.rows[i].rev);
-        let load = self.load.filter(|_| self.lens == Lens::Load);
+        let load = self.load.filter(|_| self.lens == Lens::Load && !gem_core::shards::hangs(f));
         let shifts = (load.unwrap_or(0.) - self.rows[i].load).abs() > 0.03;
         if since != body.rev || since == 0 || shifts {
             (self.rows[i].rev, self.rows[i].load) = (body.rev.max(1), load.unwrap_or(0.));

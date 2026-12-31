@@ -36,6 +36,7 @@ mod stow;
 mod heaps;
 mod beds;
 mod lens;
+mod loads;
 mod lime;
 mod level;
 mod look;
@@ -113,7 +114,8 @@ pub struct Renderer {
     title: Option<(Floor, Vec<(f32, f32)>)>, on_title: bool, bytes: Vec<u8>, /// How far the eyes have got used to lamplight.
     used: f32, map_version: Option<u32>, draws: u32, count: u32, cpu_ms: f32, /// Milliseconds a picture stood waiting for the window to take it: of the last one, and as it goes along. No work of ours.
     stood: f32, stood_ms: f32, /// What the inspector has bodies and pools coloured by.
-    pub lens: Lens, /// What the rules move by steps, between two of them.
+    pub lens: Lens, /// What is asked of everything, for the load lens and only while it is up.
+    loads: Option<Box<loads::Loads>>, /// What the rules move by steps, between two of them.
     glide: glide::Glide, /// Which of `STEPS` the scene is drawn at, and who chooses while the player does not.
     step: usize, /// Pixels of the window to one of the scene's, all that may be chosen from (`quality::ways`) and what they were made for, and
     /// what was found the last time, until it is known among which it is.
@@ -202,7 +204,7 @@ impl Renderer {
             faults: frame::Faults::watch(&gpu.device),
             gpu, targets, surface, offscreen: None, format, w, h, scale, ui_scale: 1, hand: 0., level: Level::default(), marks: Default::default(), broke: Default::default(), beds: Default::default(), haze: Default::default(), clouds: Default::default(), heavens: Default::default(), crowns: Default::default(), scene: Scene::default(), grains: Grains::default(), fx: Fx::default(), wakes: Default::default(), pools: Pools::default(), faces: Default::default(), roofs: Default::default(),
             ether, hands: Hands::default(), pack_motion: Default::default(), cam: Camera::default(), bow_focus: false, grade: look::under([look::DIM; 3]), time: 0., drift: (0., 0.), title: None, on_title: false,
-            bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., stood: 0., stood_ms: 0., lens: Default::default(), glide: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
+            bytes: Vec::with_capacity(1 << 18), used: 1., map_version: None, draws: 0, count: 0, cpu_ms: 0., stood: 0., stood_ms: 0., lens: Default::default(), loads: None, glide: Default::default(), shown: vec![], grass: Default::default(), streams: Default::default(),
             step: 0, dot: scale, ways: vec![], made_for: (9, 9, 9), kept: None, held: false, card: None, pace: Pace::new(0), work: 0., gap: 0., screen: 0., cap: 0., wood: 0, loading: false, idle: false, unseen: false, plain: false, yard: false, world: false, under_sky: false, outside: 0., dazzled: 0., bare: false, beyond: None, hole: None, hole_at: 0, region: beyond::ALL, guest: None, breath: 0., air: Default::default(), motes: 1., aired: 0.,
             plane: Default::default(), crown: vec![],
         };
@@ -376,7 +378,8 @@ impl Renderer {
         let title = self.title.take();
         let floor = world.map_or_else(|| &title.as_ref().expect("made above").0, |w| &w.floor);
         if let Some(w) = world { self.level.at(w.time); }
-        self.level.roof_state(world, self.lens == gem_core::inspect::Lens::Load);
+        self.level.roof_state(world);
+        self.loads = world.filter(|_| self.lens == Lens::Load).map(|_| self.loads.take().unwrap_or_else(|| Box::new(loads::Loads::new(&self.gpu))));
         self.level.reveal(world);
         self.level.pages.cracks_are(world.map_or(&[], |w| &w.building.weak));
         self.level.pages.beams_are(world.map_or(&[], |w| &w.building.beams));
@@ -484,6 +487,7 @@ impl Renderer {
         self.fx.step(dt, floor, time);
         self.streams.frame(&self.gpu, world, eye);
         self.pools.frame(&self.gpu, floor, world, self.lens, dt);
+        if let (Some(l), Some(w)) = (&mut self.loads, world) { l.frame(&self.gpu, w, self.cam.eye); }
         self.faces.frame(&self.gpu, world, dt);
         std::mem::swap(&mut self.scene.shown, &mut self.shown);
         if let Some(card) = self.roofs.follow(world, dt) { self.gpu.send_roofs(card); }
@@ -784,6 +788,12 @@ impl Renderer {
                 p.set_pipeline(g.late(Late::Plane));
                 p.draw(0..6, 0..1);
                 draws += 1;
+            } else if let Some(l) = &self.loads {
+                p.set_pipeline(g.late(Late::Loads));
+                p.set_bind_group(1, &g.to_loads(t, &l.view()), &[]);
+                p.draw(0..6, 0..1);
+                p.set_bind_group(1, &t.to_compose, &[]);
+                draws += 1;
             } else if !self.bare && (self.world || g.to_make(|k| k == Late::Compose).is_none()) {
                 p.set_pipeline(g.late(if self.under_sky { Late::ComposeAbove } else { Late::Compose }));
                 p.draw(0..3 * 2, 0..1);
@@ -982,10 +992,10 @@ mod tests {
     /// What is made late is found by its place at the end of the list.
     #[test]
     fn what_is_made_late_is_last_in_the_list() {
-        assert_eq!(Late::ALL.map(|k| gpu::SHADERS[k.place()].0), ["compose above", "light low", "fx low", "air low", "level", "hand", "level", "stream", "stream", "stream", "stream", "stream", "compose", "level", "level", "ether plane"]);
-        assert_eq!(Late::ALL.map(|k| k as usize), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
-        assert_eq!(Late::ALL.map(|k| k.wanted(true, true, false, false, false)), [true, false, false, false, true, true, false, false, false, false, false, false, false, false, false, false]);
-        assert_eq!(Late::ALL.map(Late::on_title), [true, false, false, false, true, false, false, false, false, false, false, false, false, false, false, false]);
+        assert_eq!(Late::ALL.map(|k| gpu::SHADERS[k.place()].0), ["compose above", "light low", "fx low", "air low", "level", "hand", "level", "stream", "stream", "stream", "stream", "stream", "compose", "level", "level", "ether plane", "loads"]);
+        assert_eq!(Late::ALL.map(|k| k as usize), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+        assert_eq!(Late::ALL.map(|k| k.wanted(true, true, false, false, false)), [true, false, false, false, true, true, false, false, false, false, false, false, false, false, false, false, false]);
+        assert_eq!(Late::ALL.map(Late::on_title), [true, false, false, false, true, false, false, false, false, false, false, false, false, false, false, false, false]);
         assert_eq!(Late::ALL.map(Late::low), Late::ALL.map(|k| k.wanted(false, false, false, false, false) && !matches!(k, Late::Hand | Late::Compose)));
     }
     /// What the title leaves out is there before a floor needs it, and nobody waits in the yard for what only a floor below shows.
