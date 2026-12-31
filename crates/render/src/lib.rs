@@ -550,12 +550,11 @@ impl Renderer {
         self.lay_out(ui);
         let grains_at = self.bytes.len() as u64;
         self.bytes.extend_from_slice(bytemuck::cast_slice(&self.grains.live));
-        let mesh_at = self.bytes.len() as u64;
-        self.bytes.extend_from_slice(bytemuck::cast_slice(&self.grains.weapon_mesh));
         self.hole_at = self.bytes.len() as u64;
         if let Some(g) = &self.guest { for o in g.opens() { self.bytes.extend_from_slice(bytemuck::cast_slice(&o)); } }
         else if let Some(h) = &self.hole { for (o, high) in &h.open { self.bytes.extend_from_slice(bytemuck::cast_slice(&[o[0], o[1], o[2], o[3], *high])); } }
         self.gpu.send_instances(&self.bytes);
+        self.grains.cuts.send(&self.gpu, &self.grains.weapon_mesh);
 
         if self.gpu.air().is_some() { self.aired = (self.aired + dt / air::COMES).min(1.); }
         self.bare = self.ahead(ui.screen, Some(floor), dt);
@@ -608,7 +607,7 @@ impl Renderer {
         self.title = title;
 
         let counts = [self.scene.glows.len(), self.scene.marks.len(), self.hands.grips.len(), ui.quads.len()].map(|n| n as u32);
-        let outcome = self.show([marks_at, grips_at, ui_at, grains_at, mesh_at], counts)?;
+        let outcome = self.show([marks_at, grips_at, ui_at, grains_at, self.hole_at], counts)?;
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.cpu_ms += (started.elapsed().as_secs_f32() * 1000. - self.stood - self.cpu_ms) * 0.05;
@@ -722,7 +721,7 @@ impl Renderer {
     }
 
     fn record(&mut self, window: &TextureView, at: [u64; 5], counts: [u32; 4]) {
-        let [marks_at, grips_at, ui_at, grains_at, mesh_at] = at;
+        let [marks_at, grips_at, ui_at, grains_at, grains_to] = at;
         let [mut glows, mut marks, grips, quads] = counts;
         if self.bare { (glows, marks) = (0, 0); }
         let high = !self.level.highs.is_empty();
@@ -749,19 +748,15 @@ impl Renderer {
             if let Some(o) = &self.guest { let n = o.sight.open.len(); p.set_pipeline(g.opening()); p.set_vertex_buffer(0, g.instances.slice(self.hole_at..self.hole_at + 20 * n as u64)); p.draw(0..6, 0..n as u32); draws += 1; }
             // Bodies first: what stands in front of the floor saves shading the floor behind it.
             let live = self.grains.live.len() as u32;
-            if live > 0 { p.set_pipeline(&g.pipes.grain); p.set_vertex_buffer(0, g.instances.slice(grains_at..mesh_at)); p.draw(0..6, 0..live); draws += 1; }
+            if live > 0 { p.set_pipeline(&g.pipes.grain); p.set_vertex_buffer(0, g.instances.slice(grains_at..grains_to)); p.draw(0..6, 0..live); draws += 1; }
             if let (Some(card), true) = (self.grains.card(), self.grains.posed > 0) {
                 p.set_pipeline(&g.pipes.body);
                 p.set_bind_group(2, card, &[]);
                 p.draw(0..6, 0..self.grains.posed);
                 draws += 1;
             }
-            if !self.grains.weapon_mesh.is_empty() {
-                p.set_pipeline(&g.pipes.weapon_mesh);
-                p.set_vertex_buffer(0, g.instances.slice(mesh_at..self.hole_at));
-                p.draw(0..self.grains.weapon_mesh.len() as u32, 0..1);
-                draws += 1;
-            }
+            p.set_pipeline(&g.pipes.weapon_mesh);
+            draws += self.grains.cuts.draw(&mut p, self.grains.weapon_mesh.len() as u32);
             if !self.plane.active {
                 if g.blades.1 > 0 { p.set_pipeline(&g.pipes.grass); p.set_vertex_buffer(0, g.blades.0.slice(..)); p.draw(0..12, 0..g.blades.1); draws += 1; }
                 let [built, dug] = g.heaps.1;

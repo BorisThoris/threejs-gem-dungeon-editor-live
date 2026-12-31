@@ -5,6 +5,7 @@ struct In {
     @location(2) local: vec3f,
     @location(3) color: vec4f,
     @location(4) depth: f32,
+    @location(5) base: u32,
 }
 struct Mid {
     @builtin(position) clip: vec4f,
@@ -18,7 +19,71 @@ struct Mid {
 }
 struct Surface { @location(0) color: vec4f, @location(1) shape: vec4f }
 
-@vertex fn vs(v: In) -> Mid {
+/// Where the corners are of the faces that a weapon was made with, two texels to each: place and depth, normal. Before them stands how its
+/// blade is longer and what it strikes, as `cut.rs` has it. A corner whose depth is less than nothing lies between three of them.
+@group(2) @binding(0) var posed: texture_2d<f32>;
+const HEAD: u32 = 6u;
+fn told_at(i: u32) -> vec4f { return textureLoad(posed, vec2i(i32(i & 2047u), i32(i >> 11u)), 0); }
+
+/// `Grown::lays` in `weapon_mesh.rs`.
+const BLADE_LONG: f32 = 1.0;
+const TAPER = array<vec2f, 6>(vec2f(0.0, 1.0), vec2f(0.105, 0.94), vec2f(0.385, 0.81), vec2f(0.656, 0.67), vec2f(0.836, 0.69), vec2f(0.946, 1.0));
+fn piece(at: f32, a: vec2f, b: vec2f) -> f32 { return (b.y - a.y) * clamp((at - a.x) / (b.x - a.x), 0.0, 1.0); }
+fn tapers(at: f32) -> f32 {
+    return 1.0 + piece(at, TAPER[0], TAPER[1]) + piece(at, TAPER[1], TAPER[2]) + piece(at, TAPER[2], TAPER[3]) + piece(at, TAPER[3], TAPER[4]) + piece(at, TAPER[4], TAPER[5]);
+}
+struct Laid { at: vec3f, normal: vec3f }
+fn lays(base: u32, at: vec3f, normal: vec3f) -> Laid {
+    let start = told_at(base); let way = told_at(base + 1u); let side = told_at(base + 2u).xyz; let bent = told_at(base + 3u).xyz;
+    let d = at - start.xyz;
+    let long = dot(way.xyz, way.xyz);
+    let far = dot(d, way.xyz) / long;
+    if (far <= 0.0) { return Laid(at, normal); }
+    let slim = side * (dot(d, side) / dot(side, side) * (tapers(far / BLADE_LONG) - 1.0));
+    let out = far / way.w;
+    return Laid(at + way.xyz * (far * start.w) + slim + bent * (out * out), normalize(normal - way.xyz * (dot(normal, way.xyz) * (start.w / (1.0 + start.w) / long))));
+}
+
+/// `Line::sinks` in `weapon_mesh.rs`: an edge is drawn as far off as the rules have it touch somebody there.
+const ARM: f32 = 0.4;
+const GIVES: f32 = 0.35;
+const BEFORE: f32 = 0.1;
+const ROOT: f32 = 0.2;
+fn sinks(base: u32, at: vec3f, own: f32) -> f32 {
+    let share = told_at(base + 3u).w;
+    let d = at - g.eye.xyz;
+    let z = dot(d, g.fwd.xyz);
+    if (share <= 0.0 || z <= BEFORE) { return own; }
+    let hand = told_at(base + 4u); let tip = told_at(base + 5u).xyz;
+    let a = vec2f(dot(d, g.right.xyz), dot(d, g.up.xyz)) / z;
+    let to = tip.xy - hand.xy;
+    let on = clamp(dot(a - hand.xy, to) / max(dot(to, to), 1e-4), 0.0, 1.0);
+    let line = 1.0 / ((1.0 - on) / hand.z + on / tip.z);
+    let reaches = (ARM + (hand.w + GIVES - ARM) * on) / sqrt(1.0 + dot(a, a));
+    let shown = max(reaches + z - line, g.size.z);
+    let depth = (1.0 - g.size.z / shown) / (1.0 - g.size.z / z);
+    return own + (depth - own) * share * smoothstep(0.0, ROOT, on);
+}
+
+@vertex fn vs(one: In) -> Mid {
+    var v = one;
+    if (v.depth < 0.0) {
+        let i = v.base + HEAD + u32(v.at.x) * 2u;
+        let share = vec3f(v.at.y, v.at.z, 1.0 - v.at.y - v.at.z);
+        let a = told_at(i); let b = told_at(i + 2u); let c = told_at(i + 4u);
+        let an = told_at(i + 1u).xyz; let bn = told_at(i + 3u).xyz; let cn = told_at(i + 5u).xyz;
+        v.at = a.xyz * share.x + b.xyz * share.y + c.xyz * share.z;
+        v.normal = an * share.x + bn * share.y + cn * share.z;
+        if (told_at(v.base + 2u).w > 0.0) {
+            // Of a longer blade only what looks at the eye is left: see `Grown::grow`.
+            let x = lays(v.base, a.xyz, an); let y = lays(v.base, b.xyz, bn); let z = lays(v.base, c.xyz, cn);
+            let n = cross(y.at - x.at, z.at - x.at);
+            if (dot(n, g.eye.xyz - x.at) * dot(n, x.normal + y.normal + z.normal) < 0.0) { var none: Mid; none.clip = vec4f(0.0, 0.0, 0.0, 1.0); return none; }
+            let laid = lays(v.base, v.at, v.normal);
+            v.at = laid.at; v.normal = laid.normal;
+        }
+        v.depth = sinks(v.base, v.at, a.w);
+    }
     let d = v.at - g.eye.xyz;
     let z = dot(d, g.fwd.xyz);
     var o: Mid;

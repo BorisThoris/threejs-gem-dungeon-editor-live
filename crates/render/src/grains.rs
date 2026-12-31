@@ -69,7 +69,7 @@ struct Row { id: u32, at: u32, len: u32, rev: u32, used: u64, /// What was on it
 /// On where a skin is: it holds only what is left of a small piece, and from bit `PLACE` of the second number up stands which slot each is.
 const PIECE: u32 = 1 << 30;
 const PLACE: u32 = 13;
-const WIDE: u32 = 2048;
+pub(crate) const WIDE: u32 = 2048;
 /// The bones fit in one card. The first part shares its high byte with the parts drawn as a mesh.
 fn part_start(first: u32, covered: u32) -> u32 {
     debug_assert!(first < (1 << 24) && covered < (1 << 8));
@@ -127,6 +127,8 @@ fn held_frame(fit: Fit, cam: &crate::camera::Camera, left: bool) -> (V, impl Fn(
 pub struct Grains {
     lens: Lens, bears: Vec<Figure>, pub live: Vec<Dot>,
     pub(crate) weapon_mesh: Vec<crate::weapon_mesh::Vertex>,
+    /// The weapons in it that are cut on the card.
+    pub(crate) cuts: crate::weapon_mesh::cut::Cuts,
     /// How what is held next is fitted into the view, while a blow asks for another fit than its arm has at rest.
     pub(crate) fit: Option<Fit>,
     /// The blow that what is held next is in the middle of: its edge is drawn as deep as it reaches.
@@ -265,12 +267,16 @@ impl Grains {
         if self.lens != lens { self.lens = lens; self.rows.clear(); }
         self.live.clear();
         self.weapon_mesh.clear();
+        self.cuts.clear();
         self.items.clear();
         self.parts.clear();
         self.frame += 1;
         for b in &mut self.blows { b.1 += dt; }
         self.blows.retain(|b| b.1 < RIPPLE);
     }
+    /// Every corner of what is held, of the arms and of what is cut on the card as well.
+    #[cfg(test)]
+    pub(crate) fn held_corners(&self, cam: &crate::camera::Camera) -> Vec<crate::weapon_mesh::Vertex> { [self.weapon_mesh.clone(), self.cuts.corners(cam)].concat() }
     pub fn looks_at_load(&self) -> bool { self.lens == Lens::Load }
     /// Of what kind the things are that are asked what they bear: for the load lens. What hangs is not, and neither is anything that has no body.
     pub fn bear(&mut self, all: impl Iterator<Item = Figure>) {
@@ -342,7 +348,7 @@ impl Grains {
         if let Some(item) = self.items.last_mut() {
             let from = item.parts.0 as usize;
             let hidden = if self.lens == Lens::Off {
-                crate::weapon_mesh::draw_near(&mut self.weapon_mesh, figure, &body, &self.parts[from..], 0., 0.)
+                crate::weapon_mesh::draw_near(&mut self.weapon_mesh, Some(&mut self.cuts), figure, &body, &self.parts[from..], 0., 0.)
             } else { 0 };
             item.flags |= HAND;
             item.covered = hidden;
@@ -528,16 +534,20 @@ impl Grains {
         let from = self.parts.len() as u32;
         self.parts.extend(one.iter().map(|p| Part { at: e + go(p.at + shift), turn: gem_matter::R(go(p.turn.0), go(p.turn.1), go(p.turn.2)) }));
         let fire = plan(f).flame.and_then(|(k, v)| one.get(k as usize).map(|p| p.put(v) + shift)).filter(|v| v.0 > 0.05).map(|v| { let at = fit.seen(v); (at.0 * side, at.1) });
-        let solid = self.weapon_mesh.len();
+        let (solid, cut) = (self.weapon_mesh.len(), self.cuts.len());
         let hidden = if self.lens == Lens::Off {
-            crate::weapon_mesh::draw_near(&mut self.weapon_mesh, f, body, &self.parts[from as usize..], glow, hot)
+            crate::weapon_mesh::draw_near(&mut self.weapon_mesh, Some(&mut self.cuts), f, body, &self.parts[from as usize..], glow, hot)
         } else { 0 };
         if let Some(grown) = self.grown.filter(|_| arm == f) {
-            grown.placed(|v| e + go(v + shift), &go).grow(&mut self.parts[from as usize..], &mut self.weapon_mesh, solid, e);
+            let grown = grown.placed(|v| e + go(v + shift), &go);
+            grown.grow(&mut self.parts[from as usize..], &mut self.weapon_mesh, solid, e);
+            self.cuts.grow(cut, grown);
         }
         // The weapon alone: hands and sleeves have been drawn before it, and what is fitted to it is no edge.
         if let Some(strike) = self.strike.filter(|_| arm == f) {
-            strike.placed(|v| e + go(v + shift), &go).sink(&mut self.weapon_mesh[solid..], cam);
+            let strike = strike.placed(|v| e + go(v + shift), &go);
+            strike.sink(&mut self.weapon_mesh[solid..], cam);
+            self.cuts.sink(cut, strike, cam);
         }
         let snuffed = f == Figure::Torch && glow == 0.;
         let flags = HAND | if snuffed { DEAD } else { 0 };
@@ -909,7 +919,7 @@ impl Grains {
 /// Finds what of the first `used` bytes of `now`, which is whole rows, is not what `had` says the texture holds; says it to
 /// `send` box by box (corner, size, and the bytes of it), and remembers it. Rows that changed beside each other go as one: it is the
 /// asking that is dear. One that changed by itself, as in nearly every frame, goes from its first new texel to its last.
-fn changed(now: &[u8], used: usize, had: &mut Vec<u8>, mut send: impl FnMut((u32, u32), (u32, u32), &[u8])) {
+pub(crate) fn changed(now: &[u8], used: usize, had: &mut Vec<u8>, mut send: impl FnMut((u32, u32), (u32, u32), &[u8])) {
     const TEXEL: usize = 16;
     const ROW: usize = WIDE as usize * TEXEL;
     let row = |k: usize| k * ROW..((k + 1) * ROW).min(used);
@@ -932,7 +942,7 @@ fn changed(now: &[u8], used: usize, had: &mut Vec<u8>, mut send: impl FnMut((u32
 }
 /// Sends whole rows of a texture `WIDE` texels across, starting at row `from`.
 fn put_rows(q: &wgpu::Queue, t: &Texture, from: u32, bytes: &[u8], texel: u32) { put_box(q, t, (0, from), (WIDE, bytes.len() as u32 / (WIDE * texel)), bytes, texel); }
-fn put_box(q: &wgpu::Queue, t: &Texture, (x, y): (u32, u32), (w, h): (u32, u32), bytes: &[u8], texel: u32) {
+pub(crate) fn put_box(q: &wgpu::Queue, t: &Texture, (x, y): (u32, u32), (w, h): (u32, u32), bytes: &[u8], texel: u32) {
     if w == 0 || h == 0 { return; }
     q.write_texture(wgpu::TexelCopyTextureInfo { texture: t, mip_level: 0, origin: wgpu::Origin3d { x, y, z: 0 }, aspect: wgpu::TextureAspect::All }, bytes, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * texel), rows_per_image: None }, wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 });
 }

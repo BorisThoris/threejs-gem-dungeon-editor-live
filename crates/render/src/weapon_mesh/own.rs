@@ -1,12 +1,13 @@
 //! What a close weapon looks like is what its own grains look like: how light each of them was made, what has been done to it since,
 //! and how its stuff lies within a grain. A mesh has a shape and the finish of each piece of it; this lays the grains over that.
 
-use super::{Vertex, finish::{self, Finish, Of}, firearms, lay, shield};
+use super::{Vertex, cut::{Cuts, Fine}, finish::{self, Finish, Of}, firearms, lay, shield};
 use gem_core::ether::Body;
 use gem_matter::looks::{Lies, State, shown};
 use gem_matter::{Act, Figure, Stuff, V, plan, pose};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 /// In the hand no edge of a face is longer than this, in tiles: about as far as from one grain to the next but one.
 const SPAN: f32 = 0.05;
@@ -218,11 +219,13 @@ fn split(at: [V; 3], share: [[f32; 3]; 3], span: f32, to: &mut Vec<[f32; 3]>) {
 }
 
 /// A weapon that was drawn, and which of its faces it had then. `gaps`: which of its pieces were gone.
-struct Known { f: Figure, close: bool, cast: Cast, gaps: u64, faces: Vec<u32> }
+struct Known { f: Figure, close: bool, cast: Cast, gaps: u64, faces: Vec<u32>, kept: Option<Kept> }
+/// How it was when it last went to the card, and what it was seen by.
+struct Kept { fine: Rc<Fine>, gaps: u64, now: Vec<([f32; 3], f32)>, colors: Vec<[f32; 4]> }
 
 /// Lays its grains over the mesh of a figure, which begins at `from`. `covered`: how many of its parts that stands for. What is
-/// `close` is cut as fine as its grains lie; the rest keeps its faces.
-pub(super) fn dress(out: &mut Vec<Vertex>, from: usize, f: Figure, body: &Body, covered: u32, close: bool) {
+/// `close` is cut as fine as its grains lie; the rest keeps its faces. With `cuts` that is left to the card.
+pub(super) fn dress(out: &mut Vec<Vertex>, cuts: Option<&mut Cuts>, from: usize, f: Figure, body: &Body, covered: u32, close: bool) {
     thread_local! { static KNOWN: RefCell<(Vec<Known>, Vec<Vertex>, Vec<([f32; 3], f32)>)> = const { RefCell::new((vec![], vec![], vec![])) }; }
     if covered == 0 || out.len() == from { return; }
     let gaps = if f == Figure::ArmShield { shield::gaps(body) } else { firearms::gaps(f, body) };
@@ -232,7 +235,7 @@ pub(super) fn dress(out: &mut Vec<Vertex>, from: usize, f: Figure, body: &Body, 
             None => {
                 let cast = Cast::new(f, close);
                 let faces = (0..cast.of.len() as u32).collect();
-                Known { f, close, cast, gaps: 0, faces }
+                Known { f, close, cast, gaps: 0, faces, kept: None }
             }
         };
         if known.gaps != gaps {
@@ -242,11 +245,11 @@ pub(super) fn dress(out: &mut Vec<Vertex>, from: usize, f: Figure, body: &Body, 
         let all_known = known.cast.learn(f, AT_ONCE);
         if all.len() == KEPT { all.remove(0); }
         all.push(known);
-        let Some(Known { cast, faces, .. }) = all.last() else { return; };
+        let Some(Known { cast, faces, kept, .. }) = all.last_mut() else { return; };
         if faces.len() * 3 != out.len() - from { return; }
         let lies = |k: u32| cast.of[k as usize].map_or(Lies::Even, Of::lies) as u8 as f32;
         if !all_known {
-            for (face, &k) in out[from..].chunks_exact_mut(3).zip(faces) {
+            for (face, &k) in out[from..].chunks_exact_mut(3).zip(faces.iter()) {
                 let hide = if cast.of[k as usize] == Some(Of::Leather) { HIDES } else { 1. };
                 for v in face { v.color[3] = lying(lies(k), v.color[3]); v.local = v.local.map(|c| c * hide); }
             }
@@ -268,34 +271,52 @@ pub(super) fn dress(out: &mut Vec<Vertex>, from: usize, f: Figure, body: &Body, 
             let (rgb, gloss) = shown(s.stuff, if g.held { g.rgb } else { s.rgb }, &is, s.at, i);
             (rgb.map(f32::from), f32::from(gloss) / 15.)
         }));
+        // What a place is seen in, by the color of its face there.
+        let seen = |k: u32, p: &Place, face: &[Vertex]| {
+            let [u, v, w] = p.share;
+            let mut color: [f32; 4] = std::array::from_fn(|i| (face[0].color[i] * u + face[1].color[i] * v + face[2].color[i] * w) * if i < 3 { p.tone } else { 1. });
+            let near = &cast.corners[p.corner as usize];
+            if changed && near.grains[0].1 > 0. {
+                let (mut rgb, mut gloss) = ([0.; 3], 0.);
+                for (i, much) in near.grains {
+                    let (c, g) = now[i as usize];
+                    for (sum, c) in rgb.iter_mut().zip(c) { *sum += c * much; }
+                    gloss += g * much;
+                }
+                // Nothing is lighter for it than the grains are that make it so, and what has lost most of a color has lost its polish too.
+                for i in 0..3 {
+                    let (left, own) = ((rgb[i] + DARK) / (near.made[i] + DARK), rgb[i] / FULL);
+                    let to = (color[i] * left).min(color[i].max(own));
+                    color[i] = to + (to.min(own) - to) * (1. - left).max(0.);
+                }
+                color[3] = if gloss < near.gloss { color[3] * gloss / near.gloss } else { color[3] + (1. - color[3]).max(0.) * (gloss - near.gloss) };
+            }
+            color[3] = lying(lies(k), color[3]);
+            color
+        };
+        let places = |k: u32| &cast.places[if k == 0 { 0 } else { cast.ends[k as usize - 1] } as usize..cast.ends[k as usize] as usize];
+        if let Some(cuts) = cuts.filter(|_| close) {
+            // On the card it stays as it is until something else is seen on it, or some of it is gone.
+            let same = kept.as_ref().filter(|k| k.gaps == gaps && k.now == *now && k.colors.iter().zip(&out[from..]).all(|(c, v)| *c == v.color));
+            let fine = same.map(|k| k.fine.clone()).unwrap_or_else(|| {
+                let mut fine = Fine::new();
+                for (face, &k) in out[from..].chunks_exact(3).zip(faces.iter()) { fine.face(places(k).iter().map(|p| (p.share, p.local, seen(k, p, face)))); }
+                let fine = Rc::new(fine);
+                *kept = Some(Kept { fine: fine.clone(), gaps, now: now.clone(), colors: out[from..].iter().map(|v| v.color).collect() });
+                fine
+            });
+            cuts.push(fine, out.drain(from..));
+            return;
+        }
         mesh.clear();
         mesh.extend(out.drain(from..));
-        for (face, &k) in mesh.chunks_exact(3).zip(faces) {
-            let begin = if k == 0 { 0 } else { cast.ends[k as usize - 1] };
-            out.extend(cast.places[begin as usize..cast.ends[k as usize] as usize].iter().map(|p| {
+        for (face, &k) in mesh.chunks_exact(3).zip(faces.iter()) {
+            out.extend(places(k).iter().map(|p| {
                 let [a, b, c] = [face[0], face[1], face[2]];
                 let [u, v, w] = p.share;
                 let of = |a: f32, b: f32, c: f32| a * u + b * v + c * w;
-                let mut color: [f32; 4] = std::array::from_fn(|i| of(a.color[i], b.color[i], c.color[i]) * if i < 3 { p.tone } else { 1. });
-                let near = &cast.corners[p.corner as usize];
-                if changed && near.grains[0].1 > 0. {
-                    let (mut rgb, mut gloss) = ([0.; 3], 0.);
-                    for (i, much) in near.grains {
-                        let (c, g) = now[i as usize];
-                        for (sum, c) in rgb.iter_mut().zip(c) { *sum += c * much; }
-                        gloss += g * much;
-                    }
-                    // Nothing is lighter for it than the grains are that make it so, and what has lost most of a color has lost its polish too.
-                    for i in 0..3 {
-                        let (left, own) = ((rgb[i] + DARK) / (near.made[i] + DARK), rgb[i] / FULL);
-                        let to = (color[i] * left).min(color[i].max(own));
-                        color[i] = to + (to.min(own) - to) * (1. - left).max(0.);
-                    }
-                    color[3] = if gloss < near.gloss { color[3] * gloss / near.gloss } else { color[3] + (1. - color[3]).max(0.) * (gloss - near.gloss) };
-                }
-                color[3] = lying(lies(k), color[3]);
                 Vertex { at: std::array::from_fn(|i| of(a.at[i], b.at[i], c.at[i])), normal: std::array::from_fn(|i| of(a.normal[i], b.normal[i], c.normal[i])),
-                    local: p.local, color, depth: a.depth }
+                    local: p.local, color: seen(k, p, face), depth: a.depth }
             }));
         }
     });
@@ -311,7 +332,7 @@ mod tests {
         let (mut parts, mut out) = (vec![], vec![]);
         pose(f, Act::Idle, 0., &mut parts);
         let covered = draw(&mut out, f, body, &parts, 0., 0.);
-        dress(&mut out, 0, f, body, covered, true);
+        dress(&mut out, None, 0, f, body, covered, true);
         out
     }
     fn cast(f: Figure, close: bool) -> Cast { let mut cast = Cast::new(f, close); assert!(cast.learn(f, usize::MAX)); cast }
@@ -349,7 +370,7 @@ mod tests {
                 for act in [Act::Idle, Act::Attack, Act::Open, Act::Charge, Act::Reap, Act::Fell, Act::Walk] { for step in [0., 0.3, 0.55, 0.9] {
                     let (mut parts, mut out) = (vec![], vec![]);
                     pose(f, act, step, &mut parts);
-                    if super::super::draw_near(&mut out, f, &body, &parts, 0., 0.) == 0 { continue; }
+                    if super::super::draw_near(&mut out, None, f, &body, &parts, 0., 0.) == 0 { continue; }
                     some += 1;
                     assert!(out.iter().any(|v| told(v.color[3]).0 != Lies::Even as u8 as f32), "{f:?} {act:?} at {step} is of no stuff");
                 } }
@@ -398,7 +419,7 @@ mod tests {
             let covered = draw(&mut mesh, f, &body, &parts, 0., 0.);
             if covered == 0 { continue; }
             let own = mesh.clone();
-            dress(&mut mesh, 0, f, &body, covered, false);
+            dress(&mut mesh, None, 0, f, &body, covered, false);
             assert_eq!(own.len(), mesh.len(), "{f:?}");
             for (v, own) in mesh.iter().zip(&own).filter(|(_, own)| [STEEL, EDGE].contains(&own.color)) {
                 steel += 1;
@@ -482,5 +503,78 @@ mod tests {
             assert!(!changed.is_empty(), "nothing is seen of it on {f:?}");
             assert!(changed.iter().all(|(v, _)| (V(v.at[0], v.at[1], v.at[2]) - at).len() < REACH), "{f:?} changed far from it");
         }
+    }
+
+    /// On the card a weapon is what it is without it, corner by corner: at rest and in every stroke, longer and bent, with an edge as deep as it
+    /// strikes, and with blood on it. And little of it has to go there in a picture.
+    #[test]
+    fn a_weapon_cut_on_the_card_is_the_same_weapon() {
+        use super::super::{Grown, Strike, cut::Cuts};
+        let cam = crate::camera::Camera::default();
+        let eye = crate::weapon_mesh::vector(cam.eye);
+        let mut some = 0;
+        for f in [Figure::ArmSword, Figure::ArmKnife, Figure::ArmGreatsword, Figure::ArmMaul, Figure::ArmAxe, Figure::ArmBow, Figure::ArmCrossbow, Figure::ArmPistol, Figure::ArmShield, Figure::ArmFlail] {
+            let mut body = gear::hand(f, None, &Default::default(), 0);
+            for bloody in [false, true] {
+                if bloody { for g in body.skin.iter_mut().skip(40).step_by(3) { g.rgb = [110, 8, 6]; } }
+                for (act, step) in [(Act::Idle, 0.), (Act::Attack, 0.3), (Act::Attack, 0.55), (Act::Stir, 0.5)] { for struck in [false, true] {
+                    let mut parts = vec![];
+                    pose(f, act, step, &mut parts);
+                    // Before the eye, as whoever holds it has it.
+                    for p in &mut parts { p.at = p.at + eye + crate::weapon_mesh::vector(cam.fwd) * 1.2; }
+                    let (mut all, mut arms, mut cuts) = (vec![], vec![], Cuts::default());
+                    let hidden = super::super::draw_near(&mut all, None, f, &body, &parts, 0., 0.);
+                    assert_eq!(super::super::draw_near(&mut arms, Some(&mut cuts), f, &body, &parts, 0., 0.), hidden);
+                    if hidden == 0 { continue; }
+                    assert!(arms.is_empty() && cuts.len() == 1, "{f:?} goes with the arms");
+                    if struck {
+                        let grip = gem_matter::hands::grip(f, act, step);
+                        let strike = Strike::of(f, act, (grip.0 + eye, grip.1), 1., 1.6, 0.8).expect("it strikes");
+                        strike.sink(&mut all, &cam);
+                        cuts.sink(0, strike, &cam);
+                    }
+                    let own = cuts.corners(&cam);
+                    assert_eq!(own.len(), all.len(), "{f:?} {act:?}");
+                    for (a, b) in all.iter().zip(&own) {
+                        let off = (at(a) - at(b)).len() + (crate::weapon_mesh::vector(a.normal) - crate::weapon_mesh::vector(b.normal)).len() + (a.depth - b.depth).abs() * 10.;
+                        assert!(off < 1e-4 && a.local == b.local && a.color == b.color, "{f:?} {act:?} at {step}, struck {struck}: {off}");
+                    }
+                    let (sent, stays) = cuts.weighs();
+                    if some == 0 || act == Act::Idle && !struck && !bloody { println!("{f:?}: {} corners of {} KB, now {} KB in a picture and {} that stay", all.len(), all.len() * size_of::<Vertex>() / 1024, sent / 1024, stays / 1024); }
+                    assert!(sent * 2 < all.len() * size_of::<Vertex>(), "{f:?}: {sent} bytes for {} corners", all.len());
+                    some += 1;
+                } }
+            }
+        }
+        assert!(some > 60, "only {some} were looked at");
+        // One that a worked-out arm holds, with a longer blade that bends: where no face is seen just from its edge both have the same corners.
+        let (f, body) = (Figure::ArmSword, gear::hand(Figure::ArmSword, None, &Default::default(), 0));
+        let mut parts = vec![];
+        pose(f, Act::Attack, 0.5, &mut parts);
+        let (hold, turn) = gem_matter::hands::grip(f, Act::Attack, 0.5);
+        let grown = Grown { at: hold + turn.2 * 0.2, way: turn.2, by: 0.15, side: turn.0, bent: turn.1 * 0.05, long: 1. };
+        let (mut all, mut arms, mut cuts) = (vec![], vec![], Cuts::default());
+        super::super::draw_near(&mut all, None, f, &body, &parts, 0., 0.);
+        super::super::draw_near(&mut arms, Some(&mut cuts), f, &body, &parts, 0., 0.);
+        let mut unmoved = vec![];
+        grown.grow(&mut unmoved, &mut all, 0, eye);
+        cuts.grow(0, grown);
+        let own = cuts.corners(&cam);
+        assert!(own.len().abs_diff(all.len()) * 50 < all.len(), "{} corners of it are seen, and {} on the card", all.len(), own.len());
+        let near = |v: &Vertex, of: &[Vertex]| of.iter().map(|o| (at(o) - at(v)).len()).fold(f32::MAX, f32::min);
+        assert!(own.iter().step_by(37).all(|v| near(v, &all) < 0.02) && all.iter().step_by(37).all(|v| near(v, &own) < 0.02));
+    }
+
+    /// What the shader does to a corner is what is done to it here, by the same numbers.
+    #[test]
+    fn the_shader_has_the_measures_of_a_blow_and_of_a_longer_blade() {
+        use super::super::{ARM, BEFORE, BLADE_LONG, GIVES, ROOT, TAPER};
+        let shader = include_str!("../shaders/weapon_mesh.wgsl");
+        for (name, n) in [("ARM", ARM), ("GIVES", GIVES), ("BEFORE", BEFORE), ("ROOT", ROOT), ("BLADE_LONG", BLADE_LONG)] {
+            assert!(shader.contains(&format!("const {name}: f32 = {n:?};")), "{name} is {n:?}");
+        }
+        assert!(shader.contains(&format!("const HEAD: u32 = {}u;", super::super::cut::HEAD)));
+        let taper = TAPER.map(|(at, much)| format!("vec2f({at:?}, {much:?})")).join(", ");
+        assert!(shader.contains(&taper), "a blade tapers by {taper}");
     }
 }

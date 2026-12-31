@@ -1310,7 +1310,7 @@ mod tests {
                 assert!((held - ruled(at)).len() < 0.001, "{hand:?} at {degrees} degrees, {wide:.2} wide: the hand is {:.3} off at {u:.2}", (held - ruled(at)).len());
                 // The point of the steel is so far from the hand.
                 let point = ruled(at + turn.2 * 1.174);
-                let off = out.weapon_mesh.iter().map(|v| (V(v.at[0], v.at[1], v.at[2]) - point).len()).fold(f32::MAX, f32::min);
+                let off = out.held_corners(camera).iter().map(|v| (V(v.at[0], v.at[1], v.at[2]) - point).len()).fold(f32::MAX, f32::min);
                 assert!(off < 0.03, "{hand:?} at {degrees} degrees, {wide:.2} wide: the point is {off:.3} off at {u:.2}");
                 met += 1;
             });

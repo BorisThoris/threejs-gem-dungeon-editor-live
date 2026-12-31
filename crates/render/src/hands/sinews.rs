@@ -434,7 +434,7 @@ mod tests {
                 let (x, y) = (b.0 - a.0, b.1 - a.1);
                 let beside = ((ruled[0].0 - a.0) * y - (ruled[0].1 - a.1) * x).abs() / x.hypot(y);
                 assert!(beside < 0.03, "{hand:?} at {degrees} degrees, {wide:.2} wide: the foot is {beside:.3} beside the blade in {act:?} at {u:.2}");
-                let steel = out.weapon_mesh.iter().map(|v| (V(v.at[0], v.at[1], v.at[2]) - end).len()).fold(f32::MAX, f32::min);
+                let steel = out.held_corners(camera).iter().map(|v| (V(v.at[0], v.at[1], v.at[2]) - end).len()).fold(f32::MAX, f32::min);
                 assert!(steel < 0.12, "{hand:?}: the steel ends {steel:.3} from where the arm has its end");
                 met += 1;
                 beats[usize::from(act == Do::Stir)] = true;

@@ -123,7 +123,8 @@ pub struct Gpu {
     air: Rc<crate::air::Pipes>,
     pub device: Device, pub queue: Queue, pub info: AdapterInfo,
     pub pipes: Pipes, group: BindGroupLayout, /// What bodies are posed from: see `grains`.
-    pub bodies: BindGroupLayout, shared: BindGroupLayout, samplers: [Sampler; 2], blank: TextureView, /// Floors and ceilings, then walls: colour and shape of each.
+    pub bodies: BindGroupLayout, /// And the corners of what is held: see `weapon_mesh::cut`.
+    pub corners: BindGroupLayout, shared: BindGroupLayout, samplers: [Sampler; 2], blank: TextureView, /// Floors and ceilings, then walls: colour and shape of each.
     surfaces: [TextureView; 4], /// The stones that were laid one by one (`pages`), how many rows of cells there is room for, and what the scene is drawn with.
     pages: ([Texture; 2], usize), pub to_draw: BindGroup,
     pub globals: Buffer, pub common: BindGroup, atlas: [TextureView; 2], sheet: TextureView, map: (TextureView, (u32, u32)), map_tex: Texture, ground: Texture,
@@ -386,7 +387,7 @@ impl Gpu {
         let common = common(d, &self.shared, &globals, &self.atlas, &ground, &self.sheet, &map.0, &self.samplers, &self.surfaces);
         let stones = (paper(d, 1), 1);
         let to_draw = reads(d, &self.group, &stones.0, &self.blank);
-        Gpu { texts: self.texts.clone(), late: self.late.clone(), hole: self.hole.clone(), opening: self.opening.clone(), air: self.air.clone(), layout: self.layout.clone(), info: self.info.clone(), pipes: self.pipes.clone(), group: self.group.clone(), bodies: self.bodies.clone(),
+        Gpu { texts: self.texts.clone(), late: self.late.clone(), hole: self.hole.clone(), opening: self.opening.clone(), air: self.air.clone(), layout: self.layout.clone(), info: self.info.clone(), pipes: self.pipes.clone(), group: self.group.clone(), bodies: self.bodies.clone(), corners: self.corners.clone(),
             shared: self.shared.clone(), samplers: self.samplers.clone(), blank: self.blank.clone(), surfaces: self.surfaces.clone(), pages: stones, to_draw, globals, common, atlas: self.atlas.clone(), sheet: self.sheet.clone(), map, map_tex, ground,
             blades: (vertices(d, 64), 0), heaps: (vertices(d, 64), [0; 2]), slabs: (vertices(d, 64), Default::default()), instances: vertices(d, 1 << 19), hdr: self.hdr, range: self.range, clock: None, sim: self.sim, pane: self.pane.clone(), to_eyes: self.to_eyes.clone(), device: d.clone(), queue: q.clone() }
     }
@@ -437,6 +438,8 @@ impl Gpu {
         // Bodies: four textures read texel by texel in the vertex shader, which WebGL2 can do with nothing filtered.
         let fetch = |binding, sample_type| BindGroupLayoutEntry { binding, visibility: ShaderStages::VERTEX, ty: BindingType::Texture { sample_type, view_dimension: TextureViewDimension::D2, multisampled: false }, count: None };
         let bodies = d.create_bind_group_layout(&BindGroupLayoutDescriptor { label: Some("bodies"), entries: &[fetch(0, TextureSampleType::Uint), fetch(1, TextureSampleType::Float { filterable: false }), fetch(2, TextureSampleType::Uint), fetch(3, TextureSampleType::Uint)] });
+        let corners = d.create_bind_group_layout(&BindGroupLayoutDescriptor { label: Some("posed corners"), entries: &[fetch(0, TextureSampleType::Float { filterable: false })] });
+        let cornered = d.create_pipeline_layout(&PipelineLayoutDescriptor { label: Some("posed corners"), bind_group_layouts: &[Some(&shared), Some(&group), Some(&corners)], immediate_size: 0 });
         let posed = d.create_pipeline_layout(&PipelineLayoutDescriptor { label: Some("bodies"), bind_group_layouts: &[Some(&shared), Some(&group), Some(&bodies)], immediate_size: 0 });
         let body = d.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some("body"), layout: Some(&posed),
@@ -460,10 +463,15 @@ impl Gpu {
             }),
             window: pipe("window", m(8), "fs", &[], &[plain(out)], None),
             ui: pipe("ui", m(6), "fs", &[inst(size_of::<UiQuad>(), &vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Unorm8x4, 3 => Uint8x4])], &[blend(PICTURE, BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha)], None),
-            weapon_mesh: pipe("close weapon mesh", m(WEAPON_MESH), "fs", &[Some(VertexBufferLayout {
-                array_stride: size_of::<crate::weapon_mesh::Vertex>() as u64, step_mode: VertexStepMode::Vertex,
-                attributes: &vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32x4, 4 => Float32],
-            })], &gbuffer, depth(true, CompareFunction::Less)),
+            weapon_mesh: d.create_render_pipeline(&RenderPipelineDescriptor {
+                label: Some("close weapon mesh"), layout: Some(&cornered),
+                vertex: VertexState { module: m(WEAPON_MESH), entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[Some(VertexBufferLayout {
+                    array_stride: size_of::<crate::weapon_mesh::Vertex>() as u64, step_mode: VertexStepMode::Vertex,
+                    attributes: &vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32x4, 4 => Float32],
+                }), inst(4, &vertex_attr_array![5 => Uint32])] },
+                fragment: Some(FragmentState { module: m(WEAPON_MESH), entry_point: Some("fs"), compilation_options: Default::default(), targets: &gbuffer }),
+                primitive: PrimitiveState::default(), depth_stencil: depth(true, CompareFunction::Less), multisample: MultisampleState::default(), multiview_mask: None, cache: None,
+            }),
         };
 
         // Up close every texel is a hard square; far off, smaller pictures stand in and nothing sparkles.
@@ -498,7 +506,7 @@ impl Gpu {
             read: d.create_buffer(&BufferDescriptor { label: None, size: 16, usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST, mapped_at_creation: false }),
             state: Default::default(), wait: 0, ms: 0., new: None, period: queue.get_timestamp_period(),
         });
-        Gpu { texts, late: Default::default(), hole: Default::default(), opening: Default::default(), air: Default::default(), layout, info: adapter.get_info(), pipes, group, bodies, shared, samplers, blank, surfaces, pages: stones, to_draw, globals, common, atlas: pages, sheet, map, map_tex, ground, blades, heaps, slabs, instances, hdr, range, clock, sim, pane, to_eyes, device, queue }
+        Gpu { texts, late: Default::default(), hole: Default::default(), opening: Default::default(), air: Default::default(), layout, info: adapter.get_info(), pipes, group, bodies, corners, shared, samplers, blank, surfaces, pages: stones, to_draw, globals, common, atlas: pages, sheet, map, map_tex, ground, blades, heaps, slabs, instances, hdr, range, clock, sim, pane, to_eyes, device, queue }
     }
 
     /// `picture`: one of that size to go on drawing into, for a pour may be about to begin from what is in it.
@@ -575,7 +583,7 @@ impl Gpu {
     /// Forgets the last scene: whatever is sent only when it changes would else stay for the next one. All fields are named here,
     /// so that a new one has to be thought of.
     pub fn wipe(&mut self) {
-        let Gpu { ground, blades, heaps, slabs, info: _, pipes: _, late: _, hole: _, opening: _, texts: _, air: _, layout: _, group: _, bodies: _, shared: _, samplers: _, blank: _, surfaces: _, pages: _, to_draw: _, globals: _, common: _, atlas: _, sheet: _, map: _, map_tex: _, instances: _, hdr: _, range: _, clock: _, sim: _, pane: _, to_eyes: _, device: _, queue: _ } = self;
+        let Gpu { ground, blades, heaps, slabs, info: _, pipes: _, late: _, hole: _, opening: _, texts: _, air: _, layout: _, group: _, bodies: _, corners: _, shared: _, samplers: _, blank: _, surfaces: _, pages: _, to_draw: _, globals: _, common: _, atlas: _, sheet: _, map: _, map_tex: _, instances: _, hdr: _, range: _, clock: _, sim: _, pane: _, to_eyes: _, device: _, queue: _ } = self;
         (blades.1, heaps.1, slabs.1) = (0, [0; 2], Default::default());
         let (w, h) = (ground.width() as usize, ground.height() as usize);
         self.send_ground(0, 0, &vec![0; w * h * 4], w, (w, h));
