@@ -18,7 +18,8 @@ pub(super) fn draw(out: &mut Vec<Vertex>, f: Figure, parts: &[Part]) -> u32 {
     static SHAFTS: [OnceLock<Vec<Vertex>>; 10] = [const { OnceLock::new() }; 10];
     let index = if bolt { 9 } else { f as usize - Figure::Arrow as usize };
     let mesh = SHAFTS[index].get_or_init(|| make(f, bolt));
-    out.extend(mesh.iter().map(|&v| grip::set(v, tail, shaft.turn, [1.; 4])));
+    let put = grip::Put::new(tail, shaft.turn);
+    out.extend(mesh.iter().map(|&v| put.on(v, [1.; 4])));
     count as u32
 }
 

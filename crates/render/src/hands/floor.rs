@@ -1,7 +1,7 @@
 //! Keep a named floor weapon in the world until the player's hand reaches its grip.
 
 use super::{Fit, smooth, strap};
-use crate::{camera::Camera, grains::Grains};
+use crate::{camera::Camera, grains::Grains, weapon_mesh::own::Stamped};
 use gem_core::{Player, Weapon, ether::Body, wield::{FloorPickup, Hand}};
 use gem_matter::{Act, Figure, Part, R, V, aim, moves::{Grip, hold}, pose};
 
@@ -38,7 +38,7 @@ impl Pickup {
     }
 
     pub(super) fn draw(&self, away: bool, f: Figure, act: Act, u: f32, shift: V,
-        cam: &Camera, left: bool, out: &mut Grains, (reach, lift): (f32, f32), dressed: Option<(&Body, Option<gem_core::make::Make>)>,
+        cam: &Camera, left: bool, out: &mut Grains, (reach, lift): (f32, f32), dressed: Option<(&Stamped, Option<gem_core::make::Make>)>,
     ) {
         let pose = HandPose { f, act, u, shift, left };
         let ready = pose.world(cam);

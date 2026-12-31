@@ -3,6 +3,7 @@
 use super::{Vertex, array, vector, bracer::Bracer, firearms, flesh::Flesh, glove::SHAPES, held::Held, marks::Marks, own::{lying, most, say}, spot::{Ring, Spot}};
 use gem_core::ether::Body;
 use gem_matter::{Figure, Part, R, Stuff, V, Zone, aim, moves, plan};
+use std::cell::RefCell;
 use std::f32::consts::TAU;
 use std::sync::OnceLock;
 
@@ -30,7 +31,7 @@ type Finish = [f32; 4];
 type Row = (V, f32, f32);
 
 /// A gun is held as wide as it is there, so its two know which one it is.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Hold { Sword, Axe, Knife, Greatsword, Maul, Bow, Nock, Trigger(Figure), GunSupport(Figure), Horn, Rod, CrossbowTrigger, CrossbowBrace, Shield, Lantern, CrossbowHook, CrossbowPinch, Spear, Bill, Pick, Staff, Flail, Torch, Fist }
 
 pub(crate) fn hold(f: Figure) -> Option<Hold> {
@@ -342,6 +343,15 @@ impl Wrist {
     }
 }
 
+/// How the fingers are, which is all that the hand is closed by.
+#[derive(Clone, Copy, PartialEq)]
+struct Grasp { hold: Hold, side: usize, open: f32, width: f32, hook: f32, pinch: f32 }
+/// A hand as it was laid last, about what it holds and before the eye has any part in it. `closed`: its places with how far each goes aslant.
+/// `bent`: for which slant and wrist `places` are.
+struct Laid { of: Grasp, closed: Vec<(Vertex, f32)>, bent: Option<(R, R)>, places: Vec<Vertex> }
+/// So many of them stay. An arm has seldom more than two in one picture.
+const LAID: usize = 4;
+
 pub(crate) struct Sleeve {
     parts: [usize; WIDE],
     colors: [Finish; WIDE],
@@ -355,6 +365,7 @@ pub(crate) struct Sleeve {
     /// What the glove is of and looks like, if it goes with what is worn; and in how many eighths the arm is wet.
     glove: Option<(Finish, Stuff, bool)>,
     wet: u8,
+    laid: RefCell<Vec<Laid>>,
 }
 
 /// Bare hands go down in dark leather that keeps their own cast, so that they stand out from the wood they hold.
@@ -405,7 +416,7 @@ impl Sleeve {
             let [r, g, b] = colors[i].map(|c| (c / (235. * counts[i])).min(1.));
             [r, g, b, gloss[i]]
         });
-        Some(Self { parts, colors, stuffs: of.map(|s| most(&s)), radius: radius.clamp(0.058, 0.125), long, marks: Marks::of(body, zone), bracer: None, glove: None, wet: 0 })
+        Some(Self { parts, colors, stuffs: of.map(|s| most(&s)), radius: radius.clamp(0.058, 0.125), long, marks: Marks::of(body, zone), bracer: None, glove: None, wet: 0, laid: RefCell::default() })
     }
 
     /// The plate over the forearm and the glove that goes with it, as their wearer has them now. True if what lost hearts leave is seen
@@ -526,10 +537,14 @@ impl Sleeve {
         let slant = Slant::new(hem_at, if !hold.fixed_contact() { grip.back(elbow - root) } else { V(-1., hem_at.1, hem_at.2) }, palm_side);
         let bent = Wrist::new(hem_at, slant.turn.back(grip.back(elbow - root)));
         let put = Put::new(from, fit(grip));
-        let draw = |mut v: Vertex| {
+        // First the fingers, then the wrist, and last where all of it is.
+        let close = |mut v: Vertex| {
             let at = refit(vector(v.at));
             v.at = array(at);
-            let share = slant.share(at);
+            (v, slant.share(at))
+        };
+        let bend = |(mut v, share): (Vertex, f32)| {
+            let at = vector(v.at);
             let (mut to, mut normal) = (at, vector(v.normal));
             if at.0 < bent.heel.0 {
                 let (at, flex) = bent.bend(at);
@@ -537,8 +552,9 @@ impl Sleeve {
             }
             v.at = array(slant.lay(to, share));
             v.normal = array(slant.lay(normal, share).norm());
-            put.on(v, skin)
+            v
         };
+        let draw = |v: Vertex| put.on(bend(close(v)), skin);
         let contact = root + palm.turn.go(gem_matter::hands::STRING_HOOK);
         let t = if matches!(hold, Hold::Nock) {
             string.map_or(0., |nock| (((nock - contact).len() - 0.025) / 0.17).clamp(0., 1.)).max(open)
@@ -557,7 +573,25 @@ impl Sleeve {
         // Six triangles meet in a vertex of the glove. It is bent for the first of them, and the others take it from there.
         let corners = super::glove::first_corners(side);
         let net = flesh.is_some().then(|| super::arm::net(side));
-        let mut lays = |of: &dyn Fn(usize) -> Vertex| if let Some(net) = net { out.extend(net.hand.iter().map(|&i| draw(of(i as usize)))); } else {
+        let mut lays = |of: &dyn Fn(usize) -> Vertex| if let Some(net) = net {
+            // A hand that holds on as it did only goes where it is now.
+            let (now, turns) = (Grasp { hold, side, open: t, width, hook, pinch }, (slant.turn, bent.turn));
+            let mut all = self.laid.borrow_mut();
+            let mut laid = match all.iter().position(|l| l.of == now) {
+                Some(i) => all.remove(i),
+                None => {
+                    if all.len() == LAID { all.remove(0); }
+                    Laid { of: now, closed: net.hand.iter().map(|&i| close(of(i as usize))).collect(), bent: None, places: vec![] }
+                }
+            };
+            if laid.bent != Some(turns) {
+                laid.places.clear();
+                laid.places.extend(laid.closed.iter().map(|&v| bend(v)));
+                laid.bent = Some(turns);
+            }
+            out.extend(laid.places.iter().map(|v| put.on(*v, skin)));
+            all.push(laid);
+        } else {
             for i in 0..hand.len() {
                 let first = corners[i] as usize;
                 let v = if first < i { out[hand_at + first] } else { draw(of(i)) };
@@ -666,8 +700,6 @@ enum Onto<'a> { Mesh(&'a mut Vec<Vertex>), Flesh(&'a mut Flesh) }
 
 pub(crate) struct HoldAt { pub hold: Hold, pub grip: gem_matter::moves::Grip, pub side: usize, pub open: f32 }
 
-pub(super) fn set(v: Vertex, at: V, turn: R, finish: Finish) -> Vertex { Put::new(at, turn).on(v, finish) }
-
 /// Where a mesh is put, with what its normals need for it worked out once for all of them.
 pub(super) struct Put { at: V, turn: R, normals: R, sign: f32 }
 
@@ -677,7 +709,8 @@ impl Put {
         let x = b.cross(c);
         Put { at, turn, normals: R(x, c.cross(a), a.cross(b)), sign: if a.dot(x) < 0. { -1. } else { 1. } }
     }
-    #[inline]
+    /// It is done to every corner of what is before the eye, in every picture.
+    #[inline(always)]
     pub(super) fn on(&self, mut v: Vertex, finish: Finish) -> Vertex {
         v.normal = array(self.normals.go(vector(v.normal)).norm() * self.sign);
         v.at = array(self.at + self.turn.go(vector(v.at)));
@@ -690,6 +723,38 @@ impl Put {
 mod tests {
     use super::*;
     use gem_matter::{Act, hands, moves, pose};
+
+    #[test]
+    fn a_hand_that_is_only_carried_about_looks_as_if_it_were_laid_anew() {
+        let (eye, joints) = (V(9.5, 8.6, 0.6), [V(-0.5, -0.4, -0.7), V(0.1, -0.2, -0.6)]);
+        let sleeve = |side: usize| Sleeve::of(&Body::whole(Figure::OwnLimbs), side).unwrap();
+        let lay = |s: &Sleeve, (hold, side, open, width): (Hold, usize, f32, f32), at: V, tilt: f32, eye: V| {
+            let (mut flesh, mut scratch) = (Flesh::default(), vec![]);
+            let grip = moves::Grip { at, turn: aim(V(tilt, 0.2, 1.), V(1., 0., 0.)) };
+            assert!(s.before_eye(&mut flesh, &mut scratch, HoldAt { hold, grip, side, open }, joints, width, &|v| V(v.1, -v.0, v.2), eye));
+            (bytemuck::cast_slice::<_, u32>(&flesh.corners).to_vec(), flesh.order)
+        };
+        for side in 0..2 {
+            let mut kept = sleeve(side);
+            let (rest, away) = (V(0.9, 0., -0.35), V(0.9, 0.1, -0.3));
+            let sword = (Hold::Sword, side, 0., 1.);
+            // The eye goes about, the hand stirs, the fingers open, the haft is another one, and it all comes back again.
+            for (i, (how, at, tilt, eye, wet)) in [(sword, rest, 0., eye, 0), (sword, rest, 0., eye, 0), (sword, rest, 0., eye + V(0.3, 0.1, 0.02), 0), (sword, away, 0., eye, 0), (sword, rest, 0.3, eye, 0),
+                ((Hold::Sword, side, 0.5, 1.), rest, 0.3, eye, 0), ((Hold::Sword, side, 0., 1.3), rest, 0.3, eye, 0), ((Hold::Axe, side, 0., 1.), rest, 0.3, eye, 0), ((Hold::Fist, side, 0., 1.), rest, 0., eye, 0),
+                (sword, rest, 0., eye, 0), (sword, rest, 0., eye, 6), (sword, rest, 0., eye, 0)].into_iter().enumerate() {
+                let mut anew = sleeve(side);
+                anew.soaks(wet);
+                kept.soaks(wet);
+                assert!(lay(&kept, how, at, tilt, eye) == lay(&anew, how, at, tilt, eye), "side {side}, the {i}. time");
+            }
+            // And what was closed is not closed again for as long as nothing about the fingers is another.
+            let of = |s: &Sleeve| s.laid.borrow().last().map(|l| (l.closed.as_ptr(), l.places.len()));
+            let was = of(&kept);
+            let seen = [(rest, 0., 0), (away, 0.2, 0), (rest, 0., 6)].map(|(at, tilt, wet)| { kept.soaks(wet); let all = lay(&kept, sword, at, tilt, eye); assert_eq!(of(&kept), was); all });
+            assert!(seen[0] != seen[1] && seen[0] != seen[2], "a bent wrist and a wet sleeve are seen at once");
+            assert!(kept.laid.borrow().len() <= LAID);
+        }
+    }
 
     #[test]
     fn each_rigged_glove_closes_on_and_releases_the_hilt() {

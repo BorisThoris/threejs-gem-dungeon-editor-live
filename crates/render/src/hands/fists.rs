@@ -1,5 +1,5 @@
 //! Pose the unarmed guard and push from the player's sleeves.
-use crate::{camera::Camera, grains::Grains};
+use crate::{camera::Camera, grains::Grains, weapon_mesh::own::Stamped};
 use gem_core::wield::Hand;
 use gem_matter::{Act, Figure, Part, R, V, aim, pitch, pose, yaw};
 
@@ -15,7 +15,7 @@ pub(super) struct Bare { pub at: V, pub turn: R, pub open: f32 }
 /// and nearer the size of a hand on a weapon.
 const FURTHER: f32 = 1.75;
 
-pub(super) fn draw(out: &mut Grains, cam: &Camera, hand: Hand, body: &gem_core::ether::Body, drift: V, bare: Bare) {
+pub(super) fn draw(out: &mut Grains, cam: &Camera, hand: Hand, body: &Stamped, drift: V, bare: Bare) {
     let mut parts = std::mem::take(&mut out.spare[0]);
     placed(hand, Bare { at: bare.at * FURTHER, ..bare }, &mut parts);
     out.held_fist(figure(hand), body, &parts, drift, cam, bare.open);
