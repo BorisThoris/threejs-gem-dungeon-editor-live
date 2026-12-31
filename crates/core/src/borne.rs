@@ -230,7 +230,7 @@ mod tests {
         let i = (0..w.floor.things.len()).find(|i| w.floor.things[*i].kind == ThingKind::Pillar && w.roof_on(*i) > 0.).unwrap();
         let t = &w.floor.things[i];
         let g = w.floor.ground_at(t.x, t.y);
-        let most = (0..60).flat_map(|z| (-8..=8).map(move |x| (x, z))).filter_map(|(x, z)| w.share_at(V(t.x + x as f32 * GRAIN, t.y, g + z as f32 * 0.05))).fold(0f32, f32::larger);
+        let most = (0..60).flat_map(|z| (-8..=8).map(move |x| (x, z))).filter_map(|(x, z)| w.share_at(V(t.x + x as f32 * GRAIN, t.y, g + z as f32 * 0.05))).fold(0f32, Alike::larger);
         assert!(most > 0.01 && most < 1., "{most}");
     }
 }
