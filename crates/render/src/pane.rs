@@ -21,8 +21,16 @@ const HOLDS: f32 = 640.;
 const CLINGS: f32 = 700.;
 /// What holds a drop that moves already, of what holds one that does not.
 const SLIDES: f32 = 0.55;
-/// How many of all bodies a blink takes away where nothing is to be seen moving.
-const TAKES: f32 = 0.4;
+/// A lid presses hardest at its middle. What lies further out than this it slides over, and loosens by so much each time.
+const PRESSES: f32 = 0.5;
+const LOOSENS: f32 = 0.45;
+/// What the largest drop and the largest lump of grit have, in pixels; and how much of what is still to come each of them takes.
+const LARGEST: (f32, f32) = (96., 15.);
+const EACH: (f32, f32) = (0.08, 0.004);
+/// The angle that always leads into the widest gap between those before.
+const WIDEST: f32 = std::f32::consts::TAU * 0.381_966;
+/// Rime: how much vapour comes in a step, how soon that is even, what of it the bare edge holds against ice, and how much makes a pixel of ice.
+const RIMES: (f32, f32, f32, f32) = (0.007, 0.8, 0.05, 0.5);
 /// How warm a face is, and how much sooner what is on one warms to it than what lies on a floor. And how much sooner it dries.
 const FACE: f32 = 32.;
 const WARMS: f32 = 14.;
@@ -39,8 +47,8 @@ const GLOWS: u8 = 128;
 #[derive(Clone, Copy, Debug)]
 pub struct Body { pub of: Stuff, pub at: [f32; 2], pub v: [f32; 2], /// In pixels.
     pub much: f32, pub rgb: [f32; 3], /// How much of what is behind it can not be seen, 0 to 1.
-    pub thick: f32, pub warm: f32, /// A number of its own, 0 to 1.
-    own: f32, /// How far it has run since it left something behind.
+    pub thick: f32, pub warm: f32, /// How far lids have loosened it.
+    loose: f32, /// How far it has run since it left something behind.
     ran: f32 }
 impl Body {
     /// It is a drop, and not a grain.
@@ -64,7 +72,10 @@ pub struct Pane {
     /// Pixel by pixel: how long a trail stays wet, how thick the mist is, and what is frozen.
     wet: Vec<u8>, dew: Vec<u8>, ice: Vec<bool>, pub frozen: usize, /// The wettest there can be, and whether there may be any mist: mostly there is neither.
     damp: u8, misty: bool,
-    whose: Vec<u16>, lid: f32, left: f32, dice: u32, /// Tears along the lower lid: how high they stand, and how fast that changes.
+    /// The vapour before the eye, and how much of it each pixel has taken that is to be ice.
+    steam: Vec<f32>, took: Vec<f32>,
+    whose: Vec<u16>, lid: f32, left: f32, /// How many have settled, how many steps there were, and mist and rime that do not make a drop yet.
+    came: u32, turn: u32, runs_off: f32, thaws: f32, /// Tears along the lower lid: how high they stand, and how fast that changes.
     tears: Vec<[f32; 2]>,
     /// Where what is worn hangs, and how fast it goes. Which of its grains is before each pixel, and what each of those looks like.
     hangs: [f32; 2], swings: [f32; 2], rim: Vec<u16>, plate: Vec<[u8; 4]>, brow: Brow,
@@ -73,6 +84,12 @@ pub struct Pane {
     pub look: Vec<[u8; 4]>, pub bend: Vec<[u8; 4]>,
 }
 
+/// Every place of a square, each as far as can be from those just before it. So whoever does a few of them at a time favours no side.
+fn turn(k: u32, bits: u32) -> (usize, usize) {
+    (0..bits).fold((0, 0), |(x, y), b| { let (d, one) = (k >> (2 * b) & 3, 1 << (bits - 1 - b)); (x | if (d ^ d >> 1) & 1 == 1 { one } else { 0 }, y | if d & 1 == 1 { one } else { 0 }) })
+}
+/// The number a place has in that order, for four by four: what mist has to reach before it stands there in a bead.
+fn bead(x: usize, y: usize) -> u8 { let of = |x: usize, y: usize| ((x ^ y) & 1) * 2 + (y & 1); (of(x, y) * 4 + of(x >> 1, y >> 1)) as u8 * 15 }
 fn over(a: [f32; 2]) -> f32 { a[0].hypot(a[1]) }
 /// Colours in between two, by how much there is of each.
 fn mixed(a: [f32; 3], b: [f32; 3], k: f32) -> [f32; 3] { std::array::from_fn(|c| a[c] + (b[c] - a[c]) * k) }
@@ -84,44 +101,46 @@ impl Pane {
         let one = Pane::dot(size);
         let (w, h) = (size.0.div_ceil(one).max(8) as usize, size.1.div_ceil(one).max(8) as usize);
         if (w, h) == (self.w, self.h) { return; }
-        *self = Pane { w, h, brow: std::mem::take(&mut self.brow), dice: self.dice, wet: vec![0; w * h], dew: vec![0; w * h], ice: vec![false; w * h], whose: vec![0; w * h], tears: vec![[0.; 2]; w / WELL + 1], look: vec![[0; 4]; w * h], bend: vec![[0; 4]; w * h], ..Default::default() };
+        *self = Pane { w, h, brow: std::mem::take(&mut self.brow), came: self.came, steam: vec![0.; w * h], took: vec![0.; w * h], wet: vec![0; w * h], dew: vec![0; w * h], ice: vec![false; w * h], whose: vec![0; w * h], tears: vec![[0.; 2]; w / WELL + 1], look: vec![[0; 4]; w * h], bend: vec![[0; 4]; w * h], ..Default::default() };
         self.sets();
     }
-    /// 0 to 1, and another every time. Nothing of the run hangs on it.
-    fn any(&mut self) -> f32 { self.dice = self.dice.wrapping_mul(0x2c92_77b5).wrapping_add(0xac56_4b05); ((self.dice >> 9) ^ (self.dice >> 21)) as f32 % 4096. / 4096. }
     /// How far out a pixel is: 0 in the middle, 1 in a corner.
     fn out(&self, x: f32, y: f32) -> f32 { let (a, b) = (x / self.w as f32 * 2. - 1., y / self.h as f32 * 2. - 1.); ((a * a * 0.9 + b * b * 1.1).sqrt() - 0.3).clamp(0., 1.) }
-    /// Somewhere, and sooner far out: whoever blinks keeps the middle clear.
-    fn spot(&mut self) -> [f32; 2] {
-        let mut p = [0.; 2];
-        for _ in 0..5 { p = [self.any() * self.w as f32, self.any() * self.h as f32]; if self.any() < 0.06 + 0.94 * self.out(p[0], p[1]) { break; } }
-        p
+    /// Where something ends that was on its way there: further out. Whoever blinks keeps the middle clear.
+    fn aside(&self, at: [f32; 2]) -> [f32; 2] {
+        let (w, h) = (self.w as f32, self.h as f32);
+        let to = [at[0] / w * 2. - 1., at[1] / h * 2. - 1.];
+        let far = (to[0] * to[0] * 0.9 + to[1] * to[1] * 1.1).sqrt().clamp(0.001, 1.).powf(-0.4);
+        [((to[0] * far + 1.) * 0.5 * w).clamp(0., w - 1.), ((to[1] * far + 1.) * 0.5 * h).clamp(0., h - 1.)]
     }
     pub fn lands(&mut self, of: Stuff, rgb: [f32; 3], much: f32, thick: f32, at: [f32; 2], v: [f32; 2]) {
         if self.bodies.len() >= BODIES || self.w == 0 { return; }
-        let own = self.any();
-        self.bodies.push(Body { of, at, v, much, rgb, thick, warm: of.row().warmth.comes, own, ran: 0. });
+        self.bodies.push(Body { of, at, v, much, rgb, thick, warm: of.row().warmth.comes, loose: 0., ran: 0. });
     }
     /// So many pixels of a stuff come at the face at once, from `from`: 0 is straight ahead, -1 the left edge. They go on the way they came.
+    /// What is heavy goes straight on, and the smaller it breaks the further it is thrown aside, each into the widest gap there is.
     pub fn splash(&mut self, of: Stuff, rgb: [f32; 3], thick: f32, much: f32, from: f32) {
-        let (w, h, runs) = (self.w as f32, self.h as f32, of.row().flow.is_some());
-        let hit = [w * (0.5 + 0.5 * from.clamp(-1., 1.)), h * (0.3 + 0.3 * self.any())];
-        let mut left = much;
+        let (w, h) = (self.w as f32, self.h as f32);
+        let (most, each) = if of.row().flow.is_some() { (LARGEST.0, EACH.0) } else { (LARGEST.1, EACH.1) };
+        let (mut left, mut k) = (much, 0);
         while left > 0.5 && self.bodies.len() < BODIES {
-            let each = if runs { 1. + 95. * self.any().powi(5) } else { 1. + 14. * self.any().powi(8) }.min(left);
-            left -= each;
-            let (far, way) = (self.any().sqrt() * h * 0.75, self.any() * std::f32::consts::TAU);
+            let one = (left * each).clamp(1., most).min(left);
+            left -= one;
+            let (far, way) = ((1. - left / much).sqrt(), k as f32 * WIDEST);
+            k += 1;
             let to = [way.cos(), way.sin()];
-            let mut at = [hit[0] + to[0] * far, hit[1] + to[1] * far];
-            if self.any() > 0.15 + self.out(at[0], at[1]) { at = self.spot(); }
+            let at = [w * (0.5 + 0.5 * from.clamp(-1., 1.) + 0.5 * to[0] * far), h * (0.45 + 0.5 * to[1] * far)];
             if at[0] < 0. || at[1] < 0. || at[0] >= w || at[1] >= h { continue; }
-            let (fast, dark) = (30. + 150. * self.any(), 0.25 * self.any());
-            self.lands(of, mixed(rgb, [0.; 3], dark), each, thick, at, [to[0] * fast, to[1] * fast]);
+            let fast = 30. + 150. * far;
+            self.lands(of, rgb, one, thick, self.aside(at), [to[0] * fast, to[1] * fast]);
         }
     }
     /// The same of what only drifts there, a body at a time. `over` it: off the edge of what is worn, where that keeps the rest of it off.
     pub fn settles(&mut self, of: Stuff, rgb: [f32; 3], thick: f32, much: f32, over: bool) {
-        let mut at = self.spot();
+        // Air brings it everywhere alike, so each comes where there is most room yet.
+        let (x, y) = turn(self.came, 7);
+        self.came = self.came.wrapping_add(1);
+        let mut at = self.aside([(x as f32 + 0.5) / 128. * self.w as f32, (y as f32 + 0.5) / 128. * self.h as f32]);
         if over { at[1] = (0..self.h).find(|y| self.worn(at[0] as usize, *y).is_none()).unwrap_or(0) as f32 + 1.; }
         self.lands(of, rgb, much, thick, at, [0.; 2]);
     }
@@ -149,6 +168,7 @@ impl Pane {
         let (w, h) = (self.w as f32, self.h as f32);
         let sweeps = (lid > self.lid).then_some((self.lid * h, lid * h));
         self.lid = lid;
+        self.turn = self.turn.wrapping_add(1);
         let mut left = vec![];
         let mut all = std::mem::take(&mut self.bodies);
         all.retain_mut(|b| {
@@ -164,17 +184,18 @@ impl Pane {
             }
             if runs { b.much -= (0.12 + b.much / b.of.row().flow.map_or(60., |f| f.lasts.clamp(4., 90.)) * DRIES) * (1. + m.warm / 12.) * STEP; }
             if b.much < 0.5 { return false; }
-            // Where nothing is to stir, a lid that is not seen to fall takes some of it away from where it lies.
-            if m.still { return !sweeps.is_some_and(|(a, z)| b.at[1] >= a - 1. && b.at[1] < z) || self.any() > TAKES; }
-            // The lid takes it along, and loses hold of some of it on the way.
-            if let Some((a, z)) = sweeps && b.at[1] >= a - 1. && b.at[1] < z {
-                if self.any() < 0.8 { b.at[1] = z + 0.5; b.v[1] = b.v[1].max(40.); b.much *= 0.94; b.ran = 0.; if !runs && self.any() < 0.12 { return false; } }
+            // The lid takes it along, until it comes to where a lid does not press. What that slides over sits looser from then on.
+            let pressed = sweeps.filter(|(a, z)| b.at[1] >= a - 1. && b.at[1] < *z).map(|(_, z)| (z, self.out(b.at[0], b.at[1]) - b.loose < PRESSES));
+            // Where nothing is to stir, one that is not seen to fall takes it away from where it lies.
+            if m.still { if let Some((_, takes)) = pressed { b.loose += LOOSENS; return !takes; } return true; }
+            if let Some((z, takes)) = pressed {
+                if takes { b.at[1] = z + 0.5; b.v[1] = b.v[1].max(40.); b.much *= 0.94; b.ran = 0.; } else { b.loose += LOOSENS; }
             }
             let mid = [b.at[0] / w * 2. - 1., b.at[1] / h * 2. - 1.];
             let gust = m.wind * m.wind * 1.6;
             let f = [push[0] + mid[0] * gust, push[1] + if runs { PULL } else { PULL * 0.6 } + (mid[1] - 0.2) * gust];
             let stiff = b.of.row().flow.map_or(1., |f| 0.6 + f.stands);
-            let holds = if runs { HOLDS * stiff / r } else { CLINGS * (0.6 + 1.2 * b.own) };
+            let holds = if runs { HOLDS * stiff / r } else { CLINGS * (0.6 + 1.2 * (self.out(b.at[0], b.at[1]) - b.loose).max(0.)) };
             let fast = over(b.v);
             if fast < 2. && over(f) <= holds { b.v = [0.; 2]; return true; }
             let way = if fast < 2. { f.map(|c| c / over(f).max(1.)) } else { b.v.map(|c| c / fast) };
@@ -183,19 +204,19 @@ impl Pane {
             // What holds it can stop it, and not turn it round.
             if fast >= 2. && over(f) < holds * SLIDES && b.v[0] * way[0] + b.v[1] * way[1] <= 0. { b.v = [0.; 2]; }
             if runs && fast > 6. {
-                // It goes where it is wet already, and never quite straight.
+                // It goes where it is wet already.
                 let wet = |dx: f32| { let (x, y) = (b.at[0] + dx, b.at[1] + r + 1.); if x < 0. || y < 0. || x >= w || y >= h { 0. } else { self.wet[y as usize * self.w + x as usize] as f32 } };
                 let lean = (wet(r + 1.) - wet(-r - 1.)) / 255.;
-                b.v[0] += (lean * 90. + (self.any() - 0.5) * 260.) * STEP * 4.;
+                b.v[0] += lean * 90. * STEP * 4.;
                 let (x, y) = (b.at[0] as usize, b.at[1] as usize);
                 for x in x.saturating_sub(r as usize / 2)..=(x + r as usize / 2).min(self.w - 1) { let i = y.min(self.h - 1) * self.w + x; self.wet[i] = 255; self.dew[i] = 0; }
                 self.damp = 255;
                 b.ran += fast * STEP;
-                if b.ran > 5. + 9. * b.own && b.much > 5. {
+                if b.ran > 5. + 2. * r && b.much > 5. {
                     b.ran = 0.;
                     let bit = (b.much * 0.09).clamp(0.8, 3.);
                     b.much -= bit;
-                    left.push(Body { much: bit, at: [b.at[0], b.at[1] - r], v: [0.; 2], ran: 0., own: self.any(), ..*b });
+                    left.push(Body { much: bit, at: [b.at[0], b.at[1] - r], v: [0.; 2], ran: 0., loose: 0., ..*b });
                 }
             }
             for c in 0..2 { b.at[c] += b.v[c] * STEP; }
@@ -247,35 +268,53 @@ impl Pane {
     fn mists(&mut self, m: &Moves) {
         self.misty = m.mist >= 0.01 || m.breath >= 0.01 || self.misty && self.dew.iter().any(|d| *d > 0);
         if !self.misty { return; }
-        for _ in 0..self.w * self.h / 14 {
-            let (x, y) = ((self.any() * self.w as f32) as usize, (self.any() * self.h as f32) as usize);
+        let (ox, oy) = turn(self.turn % 16, 2);
+        for y in (oy..self.h).step_by(4) { for x in (ox..self.w).step_by(4) {
             let i = y * self.w + x;
             let low = (y as f32 / self.h as f32 * 1.8 - 0.9).max(0.);
             let to = ((m.mist * (0.2 + 1.1 * self.out(x as f32, y as f32)) + m.breath * low) * 255.).min(255.) as i32;
             let had = self.dew[i] as i32;
-            self.dew[i] = if self.wet[i] > 0 { 0 } else { (had + (to - had).clamp(-22, 34)) as u8 };
-            if self.dew[i] > 170 && self.any() < 0.004 {
+            self.dew[i] = if self.wet[i] > 0 { 0 } else { (had + (to - had).clamp(-25, 39)) as u8 };
+            if self.dew[i] > 170 { self.runs_off += 0.004; }
+            if self.dew[i] > 170 && self.runs_off >= 1. {
+                self.runs_off -= 1.;
                 let mut took = 0.;
                 for y in y.saturating_sub(2)..(y + 3).min(self.h) { for x in x.saturating_sub(2)..(x + 3).min(self.w) { let d = &mut self.dew[y * self.w + x]; took += *d as f32 / 255.; *d = 0; } }
                 self.lands(Stuff::Water, water(), took * 0.35, 0., [x as f32, y as f32], [0.; 2]);
             }
-        }
+        } }
     }
-    /// Rime grows from the edge inwards, onto itself, and a needle sooner than a sheet. What thaws of it runs down.
+    /// Rime grows from the edge inwards, out of the vapour before the eye. Whatever freezes has taken it from beside it, so a tip that
+    /// reaches further gets more: it grows in needles and not in a sheet. What thaws of it runs down.
     fn freezes(&mut self, m: &Moves) {
-        let to = (m.rime * 0.3 * (self.w * self.h) as f32) as usize;
+        let (w, h, to) = (self.w, self.h, (m.rime * 0.3 * (self.w * self.h) as f32) as usize);
         if to == 0 && self.frozen == 0 { return; }
-        let thaws = self.frozen > to + 30 || m.warm > 6.;
-        for _ in 0..if thaws { 500 } else { 900 } {
-            let (x, y) = ((self.any() * self.w as f32) as usize, (self.any() * self.h as f32) as usize);
-            let i = y * self.w + x;
-            let edge = x == 0 || y == 0 || x + 1 == self.w || y + 1 == self.h;
-            let near = |ice: &[bool], x: usize, y: usize| { let mut n = 0; for (dx, dy) in [(0, 1), (2, 1), (1, 0), (1, 2), (0, 0), (2, 2), (0, 2), (2, 0)] { let (a, b) = (x + dx, y + dy); if a > 0 && b > 0 && a <= self.w && b <= self.h && ice[(b - 1) * self.w + a - 1] { n += 1; } } n };
-            let n = near(&self.ice, x, y);
-            if thaws {
-                if self.ice[i] && n < 7 { self.ice[i] = false; self.frozen -= 1; if self.any() < 0.12 { self.lands(Stuff::Water, water(), 2.5, 0., [x as f32, y as f32], [0.; 2]); } }
-            } else if !self.ice[i] && self.frozen < to && (edge || n == 1 || n == 2 || n > 4) && self.any() < 0.25 + self.out(x as f32, y as f32) { self.ice[i] = true; self.frozen += 1; }
+        if self.frozen > to + 30 || m.warm > 6. {
+            let (ox, oy) = turn(self.turn % 64, 3);
+            for y in (oy..h).step_by(8) { for x in (ox..w).step_by(8) {
+                let i = y * w + x;
+                let n = (y.saturating_sub(1)..(y + 2).min(h)).flat_map(|y| (x.saturating_sub(1)..(x + 2).min(w)).map(move |x| y * w + x)).filter(|j| self.ice[*j]).count();
+                if !self.ice[i] || n > 7 { continue; }
+                (self.ice[i], self.took[i]) = (false, 0.);
+                self.frozen -= 1;
+                self.thaws += 0.3;
+                if self.thaws >= 2.5 { self.lands(Stuff::Water, water(), self.thaws, 0., [x as f32, y as f32], [0.; 2]); self.thaws = 0.; }
+            } }
+            return;
         }
+        if self.frozen >= to { return; }
+        let (comes, evens, bare, makes) = RIMES;
+        let had = self.steam.clone();
+        for y in 0..h { for x in 0..w {
+            let i = y * w + x;
+            if self.ice[i] { self.steam[i] = 0.; continue; }
+            let beside = [if y > 0 { i - w } else { i }, if y + 1 < h { i + w } else { i }, if x > 0 { i - 1 } else { i }, if x + 1 < w { i + 1 } else { i }];
+            let v = had[i] + (beside.iter().map(|j| had[*j]).sum::<f32>() * 0.25 - had[i]) * evens + comes * m.rime * self.out(x as f32, y as f32);
+            let holds = if beside.iter().any(|j| self.ice[*j]) { 0.5 } else if beside.contains(&i) { bare * 0.5 } else { 0. };
+            self.steam[i] = v * (1. - holds);
+            self.took[i] += v * holds;
+        } }
+        for i in 0..w * h { if self.took[i] > makes && !self.ice[i] && self.frozen < to { self.ice[i] = true; self.frozen += 1; } }
     }
     /// Tears stand along the lower lid. They are water, and swing to and fro in it.
     fn wells(&mut self, m: &Moves, push: [f32; 2]) {
@@ -288,8 +327,7 @@ impl Pane {
             let at = |k: usize| self.tears[k][0];
             let bow = at(i.saturating_sub(1)) + at((i + 1).min(n - 1)) - 2. * at(i);
             let to = level * (0.45 + 0.9 * side * side);
-            let own = (((i as f32) * 1.7 + self.left).sin() + (i as f32 * 0.61).sin()) * m.tears * 14.;
-            self.tears[i][1] += (bow * 210. + (to - at(i)) * 16. + side * push[0] * level * 0.03 + own - self.tears[i][1] * 1.6) * STEP;
+            self.tears[i][1] += (bow * 210. + (to - at(i)) * 16. + side * push[0] * level * 0.03 - self.tears[i][1] * 1.6) * STEP;
         }
         for t in &mut self.tears { t[0] += t[1] * STEP; if t[0] < 0. { *t = [0., t[1].max(0.)]; } if t[0] > 34. { *t = [34., 0.]; } }
     }
@@ -336,7 +374,7 @@ impl Pane {
             let at = |dx: i32, dy: i32| { let k = self.rim[((y + dy).clamp(0, high - 1) * wide + (x + dx).clamp(0, wide - 1)) as usize]; (k > 0 && self.brow.bits[k as usize - 1].held).then(|| k - 1) };
             let Some(k) = at(0, 0) else { return [0; 4] };
             let (under, beside, above) = (at(0, 1), at(if x < wide / 2 { 1 } else { -1 }, 0), at(0, -1));
-            let lit = if under.is_none() || beside.is_none() { 1.25 } else if above != Some(k) || at(-1, 0) != Some(k) { 0.2 } else if under != Some(k) || beside != Some(k) { 0.62 } else { 0.36 + 0.05 * (((x / 2 * 31 + y / 2 * 17) ^ (x / 2 * y / 2)) % 4) as f32 };
+            let lit = if under.is_none() || beside.is_none() { 1.25 } else if above != Some(k) || at(-1, 0) != Some(k) { 0.2 } else if under != Some(k) || beside != Some(k) { 0.62 } else { 0.43 };
             let [r, g, b] = self.brow.bits[k as usize].rgb.map(|c| (c as f32 * lit).clamp(0., 255.) as u8);
             [r, g, b, 255]
         }).collect();
@@ -359,15 +397,16 @@ impl Pane {
         let shade = |rgb: [f32; 3], k: f32| rgb.map(|c| (c * k).clamp(0., 255.) as u8);
         if self.misty || self.damp > 0 || self.frozen > 0 { for i in 0..w * h {
             let (x, y) = (i % w, i / w);
-            if self.dew[i] > 26 && self.dew[i] as u32 > 26 + beads(x as u32 / 2, y as u32 / 2) { self.look[i] = [172, 184, 190, 74]; self.bend[i][3] = 255; }
+            if self.dew[i] > 26 + bead(x, y) { self.look[i] = [172, 184, 190, 74]; self.bend[i][3] = 255; }
             if self.wet[i] > 0 { self.bend[i] = [128, 136, 0, 0]; self.look[i] = [0; 4]; }
             if self.ice[i] {
-                let grain = (x * 7 + y * 13 + (x * y) % 5) % 4;
+                // Thick where there is ice all round it, and it bends what is behind it the way it slopes.
                 let lone = |j: usize| !self.ice.get(j).copied().unwrap_or(true);
-                let edge = lone(i.wrapping_sub(w)) || lone(i + w);
-                let [r, g, b] = shade([176., 210., 232.], if edge { 1.1 } else { 0.72 + 0.08 * grain as f32 });
+                let (over, under, left, right) = (lone(i.wrapping_sub(w)), lone(i + w), x > 0 && lone(i - 1), x + 1 < w && lone(i + 1));
+                let edge = over || under;
+                let [r, g, b] = shade([176., 210., 232.], if edge { 1.1 } else if left || right { 0.96 } else { 0.76 });
                 self.look[i] = [r, g, b, if edge { 225 } else { 150 }];
-                self.bend[i] = [128 + 8 * (grain as u8), 124, if edge && grain == 0 { 150 } else { 0 }, 255];
+                self.bend[i] = [128 + if right { 16 } else { 0 } - if left { 16 } else { 0 }, 124, if over && left && right { 150 } else { 0 }, 255];
             }
         } }
         for b in &self.bodies {
@@ -380,7 +419,7 @@ impl Pane {
                     let (x, y) = (b.at[0] as i32 + k % n, b.at[1] as i32 + k / n);
                     if x < 0 || y < 0 || x >= w as i32 || y >= h as i32 { continue; }
                     let i = y as usize * w + x as usize;
-                    let [r, g, c] = shade(b.rgb, 0.7 + 0.5 * b.own - 0.18 * (k / n) as f32);
+                    let [r, g, c] = shade(b.rgb, 0.95 - 0.18 * (k / n) as f32);
                     self.look[i] = [r, g, c, 255]; self.bend[i] = [128, 128, (hot * 255.) as u8, if hot > 0. { GLOWS } else { 255 }];
                 }
                 continue;
@@ -395,8 +434,7 @@ impl Pane {
                 let (along, across) = ((d[0] * way[0] + d[1] * way[1]) / long, d[0] * way[1] - d[1] * way[0]);
                 let thin = r * (1. + 0.28 * (along / r).clamp(-1., 0.7)) / long.sqrt();
                 let q = ((along / r).powi(2) + (across / thin).powi(2)).sqrt();
-                // No two have the same edge. It is only asked for near it.
-                if q > 0.87 && (q > 1.13 || q > 1. + 0.12 * ((b.own * 50. + d[0].atan2(d[1]) * 3.).sin())) && (x != b.at[0] as i32 || y != b.at[1] as i32) { continue; }
+                if q > 1. && (x != b.at[0] as i32 || y != b.at[1] as i32) { continue; }
                 let i = y as usize * w + x as usize;
                 let lit = (d[0] + d[1]) / r.max(1.);
                 let k = if q > 0.72 && lit > 0.2 { 0.62 } else if lit < -0.55 { 1.3 } else { 1. };
@@ -432,8 +470,6 @@ pub fn news(had: &mut Vec<[u8; 4]>, now: &[[u8; 4]], w: usize) -> std::ops::Rang
     had[from * w..to * w].copy_from_slice(&now[from * w..to * w]);
     from..to
 }
-/// How thick mist has to be before it is seen in a place: it stands in beads, and no two next to each other are as large.
-fn beads(x: u32, y: u32) -> u32 { let h = x.wrapping_mul(0x9e37_79b1) ^ y.wrapping_mul(0x85eb_ca6b); (h ^ h >> 15).wrapping_mul(0x2c1b_3c6d) >> 24 }
 /// How much a fluid colours what is seen through it: water hardly, blood altogether.
 pub fn colours(rgb: [u8; 3]) -> f32 {
     let (lo, hi) = (rgb.into_iter().min().unwrap_or(0) as f32, rgb.into_iter().max().unwrap_or(0).max(1) as f32);
@@ -537,6 +573,26 @@ mod tests {
             runs(&mut p, Moves { mist: 0.5, rime: 0.5, tears: 1., ..Default::default() }, 0.5);
             p.draws();
         }
+    }
+    /// What is thrown at a face leaves the middle clearer than the rest, and no two grains of it lie in one place.
+    #[test]
+    fn a_splash_keeps_the_middle_clear() {
+        let mut p = pane();
+        p.splash(Stuff::Stone, [120.; 3], 1., 900., 0.);
+        let inner = p.bodies.iter().filter(|b| p.out(b.at[0], b.at[1]) == 0.).count();
+        let area = (0..p.w * p.h).filter(|i| p.out((i % p.w) as f32, (i / p.w) as f32) == 0.).count() as f32 / (p.w * p.h) as f32;
+        assert!(inner > 0 && (inner as f32) < p.bodies.len() as f32 * area * 0.7, "{inner} of {} in {area} of it", p.bodies.len());
+        let places: std::collections::BTreeSet<_> = p.bodies.iter().map(|b| (b.at[0] as i32, b.at[1] as i32)).collect();
+        assert!(places.len() * 10 > p.bodies.len() * 9, "{} places for {}", places.len(), p.bodies.len());
+    }
+    /// Rime stands in needles: a little way in from the edge there is ice and none by turns.
+    #[test]
+    fn rime_grows_in_needles() {
+        let mut p = pane();
+        runs(&mut p, Moves { rime: 0.6, ..Default::default() }, 6.);
+        let row = 8 * p.w;
+        let (ice, starts) = (row..row + p.w).fold((0, 0), |(n, s), i| (n + p.ice[i] as u32, s + (p.ice[i] && !p.ice[i - 1]) as u32));
+        assert!(starts > 20 && ice < p.w as u32 * 4 / 5, "{ice} frozen in {starts} needles");
     }
     /// However much there is, there is no more than there is room for; and rime that thaws is water.
     #[test]
