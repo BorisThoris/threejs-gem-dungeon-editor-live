@@ -51,7 +51,7 @@ struct Globals {
     // Of a place with a hole in it that is looked through: how high that is, and 1.
     gate: vec4f,
     // What is before the player's eyes (gaze.rs). 0: how far the lids are down; pixels of the picture to one of the pane's; whether there is
-    // anything on it; how hot the air is. 1: the light on the face, last. 2: what a flash has left, and how much of that.
+    // anything on it; how hot the air is. 1: how far that has risen; the light on the face, last. 2: what a flash has left, and how much of that.
     gaze: array<vec4f, 3>,
 }
 @group(0) @binding(0) var<uniform> g: Globals;

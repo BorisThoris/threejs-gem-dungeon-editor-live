@@ -9,8 +9,9 @@ fn through(v: vec2f, at: vec2i) -> vec3f {
     let bend = textureLoad(pane, at + vec2i(0, PANE_H), 0);
     let heat = g.gaze[0].w;
     var by = round((bend.xy * 255.0 - 128.0) / 8.0);
-    // Air over a fire goes by rows, a pixel at a time.
-    if (heat > 0.0) { by.x += round(sin(f32(at.y) * 0.55 - g.air.y * 9.0) * sin(f32(at.y) * 0.17 + g.air.y * 5.0) * heat * 1.6 * smoothstep(0.25, 0.9, v.y / g.fine.y)); }
+    // Air over a fire goes by rows, a pixel at a time, and rises as fast as that is hot.
+    let row = f32(at.y) + g.gaze[1].x;
+    if (heat > 0.0) { by.x += round(sin(row * 0.55) * sin(row * 0.17) * heat * 1.6 * smoothstep(0.25, 0.9, v.y / g.fine.y)); }
     if (bend.a == 0.0 && all(by == vec2f(0.0))) { return textureLoad(t0, vec2i(v) / i32(g.fine.z), 0).rgb; }
     let to = clamp((vec2f(at) + 0.5 + by) * g.gaze[0].y, vec2f(0.0), g.fine.xy - 1.0);
     return textureLoad(t0, vec2i(to) / i32(g.fine.z), 0).rgb;
@@ -43,7 +44,10 @@ fn lidded(c: vec3f, at: vec2i) -> vec3f {
     let bow = (1.0 - floor(x * x * 24.0) / 24.0) * 0.2;
     let over = floor((shut * 1.16 - 0.2 + bow * (1.0 - shut)) * size.y * 0.82);
     let under = floor(size.y * (1.2 - 0.4 * shut - bow * (1.0 - shut)));
-    let lash = floor(7.0 * hash(vec2f(f32(at.x / 2), 3.0))) * step(0.45, hash(vec2f(f32(at.x / 2), 9.0)));
+    // Lash by lash in a row, each two wide and two from the next: short in the middle, longer towards the outer corners, and that way they lean.
+    let out_ = abs(x); let down = max(y - over, 0.0);
+    let root = i32(floor(f32(at.x) - sign(x) * floor(down * out_)));
+    let lash = select(0.0, floor(3.0 + 5.0 * smoothstep(0.1, 0.9, out_)), ((root / 2) & 1) == 0);
     let skin = vec3f(0.05, 0.022, 0.014) * g.gaze[1].a;
     if (y < over || y > under) { return skin * (0.35 + 0.3 * bayer(at)) * step(3.0, max(over - y, y - under)) + skin * 1.3 * step(max(over - y, y - under), 2.0); }
     if (y < over + lash) { return c * 0.12; }

@@ -28,6 +28,8 @@ const WARY: f32 = 3.2;
 const FULL: (f32, f32) = (3200., 2600.);
 /// What comes back from a cut, if it were made at no distance at all.
 const SPATTER: f32 = 0.4;
+/// Pixels that the air over a whole fire rises in a second.
+const RISES_IN: f32 = 24.;
 /// How high what is thrown up goes, for the square of its speed.
 const RISES: f32 = 0.055;
 /// How far the lids hang of somebody who is ill or has one heart left.
@@ -53,9 +55,11 @@ pub struct Seen<'a> {
 pub struct Gaze {
     pane: Pane,
     /// 0 to 1 each. `mist` and `rime` are how much of them there is to be: how much there is, is on the pane.
-    mist: f32, rime: f32, sting: f32, after: f32, heat: f32, after_rgb: [f32; 3],
+    mist: f32, rime: f32, sting: f32, after: f32, heat: f32, after_rgb: [f32; 3], /// How far the air over a fire has risen before them, in pixels.
+    risen: f32,
     /// Pixels that have come, of each kind that hangs in the air and then of rain and snow, and do not make a grain yet.
-    owed: [f32; KINDS + 2],
+    owed: [f32; KINDS + 2], /// Every other one comes down from the edge of what is worn.
+    drips: bool,
     /// Seconds into a blink, if there is one; seconds since the last; how many there have been.
     lid: Option<f32>, since: f32, blinks: u32,
     worn: Option<(Figure, u32)>,
@@ -123,10 +127,9 @@ impl Gaze {
     fn comes(&mut self, k: usize, of: Stuff, rgb: [f32; 3], thick: f32, much: f32, each: f32, over: bool) {
         self.owed[k] += much;
         while self.owed[k] > 0. {
-            let h = (self.blinks.wrapping_mul(97) ^ self.owed[k].to_bits()).wrapping_mul(0x9e37_79b1) >> 24;
-            let one = each * (0.35 + 2.4 * (h as f32 / 255.).powi(3));
-            self.owed[k] -= one;
-            self.pane.settles(of, rgb, thick, one, over && h & 1 == 0);
+            self.owed[k] -= each;
+            self.drips = !self.drips;
+            self.pane.settles(of, rgb, thick, each, over && self.drips);
         }
     }
 
@@ -157,6 +160,7 @@ impl Gaze {
         if w.under_water(x, y, s.eye[2]) > 0. { self.pane.washes(); self.pane.splash(Stuff::Water, water(), 0., 500., 0.); self.sting *= (-3. * dt).exp(); }
         let heat = w.fires.iter().map(|f| { let (dx, dy) = (f.x as f32 + 0.5 - x, f.y as f32 + 0.5 - y); f.heat * (1. - (dx * dx + dy * dy).sqrt() / 2.6).max(0.) }).sum::<f32>().min(1.);
         self.heat += (heat - self.heat) * (1. - (-4. * dt).exp());
+        self.risen = if self.heat < SEEN { 0. } else { self.risen + RISES_IN * self.heat * dt };
         let dries = (-1.4 * self.heat * dt).exp();
         for v in [&mut self.mist, &mut self.rime] { *v *= dries; }
         // Air goes in and out faster after a run, and shows on what is before the mouth: on iron always, more in the cold.
@@ -166,8 +170,8 @@ impl Gaze {
 
     /// So much is the matter with the eyes, 0 to 1.
     fn bothers(&self) -> f32 { let [clear, stain, grit] = self.pane.holds(); (grit * 2.5 / FULL.1).max(stain * 2. / FULL.0).max(clear * 0.6 / FULL.0).max(self.sting).max(self.rime * 0.5).min(1.) }
-    /// Seconds from the last blink to the next. No two are alike, and none is a throw of anybody's dice.
-    fn waits(&self) -> f32 { let h = (self.blinks.wrapping_mul(0x9e37_79b1) >> 24) as f32 / 255.; (APART.0 + (APART.1 - APART.0) * self.bothers()) * (0.75 + 0.6 * h) }
+    /// Seconds from the last blink to the next. They fall sooner while air goes out, so no two are alike.
+    fn waits(&self) -> f32 { (APART.0 + (APART.1 - APART.0) * self.bothers()) * (1.05 - 0.3 * (self.breath * std::f32::consts::TAU).sin()) }
 
     fn blinks(&mut self, w: &World, dt: f32) {
         self.since += dt;
@@ -240,7 +244,7 @@ impl Gaze {
         let heat = if s.still || self.heat < SEEN { 0. } else { self.heat };
         let any = self.pane.any_there() || after > 0. || heat > 0.;
         let [r, g, b] = self.after_rgb;
-        [[lids, Pane::dot(size) as f32, any as u8 as f32, heat], [0., 0., 0., 0.03 + 0.5 * w.player.exposure], [r, g, b, after]]
+        [[lids, Pane::dot(size) as f32, any as u8 as f32, heat], [self.risen, 0., 0., 0.03 + 0.5 * w.player.exposure], [r, g, b, after]]
     }
 }
 
