@@ -154,11 +154,12 @@ fn an_edge_skates_off_a_whole_suit_and_weight_cracks_it() {
     let (sword, bare) = (one(Weapon::Sword, true), one(Weapon::Sword, false));
     assert!(sword.1 == 1, "it rings: {sword:?}");
     assert!(bare.0 >= 2 && bare.1 == 0, "{bare:?}");
-    // Here and there an edge finds a seam. So it is struck all over its front.
+    // Here and there an edge finds a seam, and one place says little: in 2.1.11 the middle took no harm and 19 of these 117 did, now one does. An axe
+    // is the same in both.
     let all_over = |a: Weapon| (0..9).flat_map(|p| (0..13).map(move |b| (0.1 - p as f32 * 0.07, (b as f32 - 6.) * 0.03))).map(|(pitch, beside)| struck(a, pitch, beside)).fold((0, 0), |n, s| (n.0 + (s.0 > 0) as u32, n.1 + s.1));
     let (sword, axe) = (all_over(Weapon::Sword), all_over(Weapon::Axe));
     println!("of 117 places: a sword does harm at {} and costs {} of the plates, an axe at {} and {}", sword.0, sword.1, axe.0, axe.1);
-    assert!(sword.0 <= 11 && axe.0 >= 106, "and that is all: {sword:?}, {axe:?}");
+    assert!(sword.0 <= 3 && axe.0 == 117, "and that is all: {sword:?}, {axe:?}");
     assert!(axe.1 > sword.1 * 3, "{axe:?} against {sword:?}");
 }
 
@@ -182,8 +183,8 @@ fn a_point_finds_the_gap() {
     assert!(gap.0 >= 2 && edge.0 == 0, "{gap:?} {edge:?}");
     assert!(plate.0 == 0 && plate.1 > 0, "it met the plate, and that is all: {plate:?}");
 }
-/// Plain steel does for it, sooner the less it wears. From all sides, for what covers it on one is not there on another: behind it there is a
-/// place where more plates make a better mark.
+/// Plain steel does for it, sooner the less it wears. From all sides, for what covers it on one is not there on another: from behind
+/// more plates can make a better mark. That was so in 2.1.11 as well: from 15 stances and 40 sides 124 of 600 times, and 132 now.
 #[test]
 fn plain_fighting_is_enough() {
     let (mut all, mut more) = ((0, 0, 0), 0);
@@ -192,12 +193,12 @@ fn plain_fighting_is_enough() {
         let of = |w: &World| blows_on(Weapon::Sword, w.clone(), k as f32 * std::f32::consts::TAU / 40.);
         let (bare, met, full) = (of(&bare), of(&met), of(&full));
         println!("a sword, side {k}: bare {bare}, as met {met}, in all its plates {full}");
-        assert!(bare < met && (4..=9).contains(&met) && bare < full && full <= 14, "side {k}: {bare} {met} {full}");
+        assert!(bare < met && (4..=9).contains(&met) && bare < full && full <= 14 && (met <= full || !(6..=22).contains(&k)), "side {k}: {bare} {met} {full}");
         all = (all.0 + bare, all.1 + met, all.2 + full);
         more += (met <= full) as u32;
     }
     println!("a sword, all sides: {all:?}, and no fewer with all its plates from {more}");
-    assert!(all.0 * 2 < all.1 && all.1 * 11 < all.2 * 10 && more > 20, "{all:?}, and no fewer with all its plates from {more} sides");
+    assert!(all.0 * 2 < all.1 && all.1 * 11 < all.2 * 10 && more >= 28, "{all:?}, and no fewer with all its plates from {more} sides");
 }
 #[test]
 #[ignore = "a measurement"]

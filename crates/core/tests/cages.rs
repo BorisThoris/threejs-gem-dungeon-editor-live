@@ -53,7 +53,7 @@ fn opens(w: &mut World) {
 fn wood_gives_to_an_axe_and_sooner_than_to_a_sword() {
     // At the breast of whoever strikes: a blow goes in where one looks.
     const LOW: f32 = -0.1;
-    // No two blows slant alike, and a lucky sword is as quick as an axe. So there are many of these.
+    // No two blows slant alike, and a lucky sword is as quick as an axe, in 2.1.11 in 9 of these 24 (axe 81, sword 107 in all). So there are many.
     let (mut axes, mut swords) = (0, 0);
     for seed in 0..24 {
         let (mut w, b, _) = cage_of(seed, Stuff::Wood);
