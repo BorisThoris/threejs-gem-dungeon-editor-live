@@ -196,6 +196,7 @@ fn plain_fighting_is_enough() {
         all = (all.0 + bare, all.1 + met, all.2 + full);
         more += (met <= full) as u32;
     }
+    println!("a sword, all sides: {all:?}, and no fewer with all its plates from {more}");
     assert!(all.0 * 2 < all.1 && all.1 * 11 < all.2 * 10 && more > 20, "{all:?}, and no fewer with all its plates from {more} sides");
 }
 #[test]

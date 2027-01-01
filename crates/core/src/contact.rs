@@ -204,13 +204,12 @@ impl crate::Player {
         if self.arms.hand_blow().is_some() { return wind + back; }
         // A staff that is worked gathers once its windup is over, and has its stroke still to come.
         if self.weapon == crate::data::Weapon::Staff && matches!(self.craft.spell.carrier, crate::powers::Carrier::Point | crate::powers::Carrier::Line) { return wind + back; }
-        // What the windup only draws back is over as much sooner after it, or the hands would be busy longer than they were.
+        let through = || (stroke_span(self.blow_motion(self.weapon)).1 - LANDS) / (1. - LANDS) * back.larger(0.1) + crate::tuning::DT;
+        if self.arms.beat >= 2 && !self.points_first() { return wind + through().larger(0.2); }
+        // What the windup only draws back is over as much sooner after it, or the hands would be busy longer than they were. The edge still
+        // gets to the end of its path.
         let drawn = self.drawn();
-        let follow = if (self.arms.beat >= 2 || drawn > 0.) && !self.points_first() {
-            let end = stroke_span(self.blow_motion(self.weapon)).1;
-            (end - LANDS) / (1. - LANDS) * back.larger(0.1) + crate::tuning::DT
-        } else { 0. };
-        wind + follow.larger(0.2 - drawn)
+        wind + if drawn > 0. { through().clamp(0.2 - drawn, 0.2) } else { 0.2 }
     }
 
     /// The contact point travels with this weapon even after the other hand takes the lead.

@@ -65,6 +65,7 @@ fn wood_gives_to_an_axe_and_sooner_than_to_a_sword() {
         assert!(axe > 1, "one blow is not enough");
         (axes, swords) = (axes + axe, swords + sword);
     }
+    println!("wood, all: axe {axes}, sword {swords}");
     assert!(axes * 10 < swords * 9, "axe {axes}, sword {swords}");
 }
 
