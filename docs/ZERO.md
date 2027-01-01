@@ -97,6 +97,7 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | level.wgsl covered | 1 | 42 |
 | level.wgsl broken | 7 | 14, 15 |
 | level.wgsl lying | 23 | 42 |
+| loads.wgsl fs | 1 | 0 |
 | rock.wgsl fs_cave | 4 | 14, 15 |
 | sky.wgsl lanterns | 7 | 55 |
 | sky.wgsl beyond | 1 | 55 |
@@ -116,12 +117,14 @@ are packed or told apart, the camera, the time a pose is at, and the noise itsel
 | flung.rs | 1 | 64 |
 | fx.rs | 19 | 61, 64 |
 | fx/ground.rs | 11 | 52, 61 |
+| gaze.rs | 1 | 0 |
 | grains.rs | 2 | 0 |
 | grass.rs | 2 | 24 |
-| hands.rs | 30 | 0, 75 |
+| hands.rs | 33 | 0, 75 |
 | hands/crossing.rs | 24 | 0 |
 | hands/item.rs | 4 | 0 |
 | hands/returning.rs | 2 | 0 |
+| hands/sinews.rs | 7 | 0 |
 | hands/support.rs | 1 | 0 |
 | level.rs | 9 | 0 |
 | pack_hand.rs | 1 | 0 |
