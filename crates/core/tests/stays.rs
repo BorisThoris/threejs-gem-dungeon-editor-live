@@ -43,6 +43,9 @@ fn a_floor_is_as_one_left_it() {
         plays(&mut w, 40.);
         // A floor stays awake until what was let fall there has come down. That is not what this is about.
         for _ in 0..60 * 2 { step(&mut w, &Input::default()); }
+        let rolls = |w: &World| w.lost.iter().any(|l| l.t >= 0. && l.goods().is_some());
+        for _ in 0..60 * 20 { if !rolls(&w) { break; } step(&mut w, &Input::default()); }
+        assert!(!rolls(&w), "seed {seed}: what was let fall never lies still");
         if w.phase != Phase::Play || w.depth != 1 { continue; }
         let (was, had) = (told(&w), (w.player.gems, w.player.items.clone(), w.stats.kills, w.seed));
         w.lab_up();

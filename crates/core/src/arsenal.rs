@@ -109,7 +109,7 @@ impl Player {
         (start, (end + self.draws(self.arms.beat)) * self.gear.recovery(self.weapon) - self.drawn())
     }
     /// How much of the windup of the blow this arm is at only draws the weapon back, in seconds.
-    fn drawn(&self) -> f32 {
+    pub(crate) fn drawn(&self) -> f32 {
         if self.arms.special() || self.arms.hand_blow().is_some() { return 0.; }
         self.draws(self.arms.beat) * if self.arms.charged() { CHARGE_WIND } else if self.arms.quick { 0.5 } else { 1. }
     }
@@ -443,6 +443,13 @@ mod tests {
                 assert!((is - was).abs() < 1e-3, "{a:?}, quick {quick}, {how:?}, {slow} times as slow: {is}, and it was {was}");
                 assert!(w.player.swing_times().1 > 0.2, "{a:?} is hardly recovered from");
             } }
+            // And the hands are as soon free for a kick, a run or a door, but for the two steps a maul takes to be through.
+            (w.player.arms.heavy, w.player.arms.beat) = (Effort::Light, 0);
+            for (quick, wind) in [(false, wind), (true, wind * 0.5)] {
+                w.player.arms.quick = quick;
+                let (is, was) = (w.player.attack_pose_time(), wind + 0.2);
+                assert!((-1e-4..0.04).contains(&(is - was)), "{a:?}, quick {quick}: busy for {is}, and it was {was}");
+            }
         }
     }
 }

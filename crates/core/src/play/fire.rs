@@ -476,7 +476,10 @@ fn topple(fire: &mut Fires, w: &World, i: &mut Input) -> bool {
     if !ready(w, false) { return false; }
     let d = far(w, t.x, t.y);
     if t.gone || d < UNDER || w.building.falls.iter().any(|f| f.thing == thing) || !fire.nearly(w, thing) { return false; }
-    if !w.mobs.iter().any(|m| foe(m) && heavy(w, m) && (m.x - t.x).hypotenuse(m.y - t.y) < UNDER - 0.3 && clear(&w.floor, t.x, t.y, m.x, m.y, false)) { return false; }
+    // Whoever walks is met where they are when the blow lands, and not where they were when it was let go.
+    let lands = p.swing_times().0 / DT;
+    let off = |m: &Mob| (m.x + (m.x - m.px) * lands - t.x).hypotenuse(m.y + (m.y - m.py) * lands - t.y);
+    if !w.mobs.iter().any(|m| foe(m) && heavy(w, m) && off(m) < UNDER - 0.3 && clear(&w.floor, t.x, t.y, m.x, m.y, false)) { return false; }
     let (a, g) = (way(w, t.x, t.y), p.weapon.info());
     // Nobody in the way of it.
     if g.balls == 0 && d < g.reach.smaller(WALL_REACH) + 0.38 && !w.mobs.iter().any(|m| m.fightable() && far(w, m.x, m.y) - 0.35 <= g.reach && crate::sim::angle_gap(way(w, m.x, m.y), a) <= g.arc.to_radians()) { fire.strikes(w, i, a, 0., false); return true; }

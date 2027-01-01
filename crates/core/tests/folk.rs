@@ -481,6 +481,9 @@ fn bram_pays_once_for_each_gathered_delivery_and_switches_materials() {
     }
     let wood = stock(&w, Stuff::Wood);
     assert!(wood >= SUPPLY_WOOD, "the yard crate supplied {wood} wood");
+    // Nobody hands anything over in the middle of a blow.
+    for _ in 0..60 { if w.player.act != Act::Attack { break; } idle(&mut w, 1); }
+    let wood = stock(&w, Stuff::Wood);
     at_bram(&mut w);
     assert!(row(&w, DELIVER_SUPPLIES).4, "{:?}", row(&w, DELIVER_SUPPLIES));
     let mut rattle = w.clone();

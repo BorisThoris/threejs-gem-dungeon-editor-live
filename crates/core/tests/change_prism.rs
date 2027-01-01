@@ -28,7 +28,7 @@ fn spill(w: &mut World, n: usize, r: f32) {
     for k in 0..n { let a = k as f32 * 2.4; let r = r * (0.6 + 0.4 * (k % 7) as f32 / 7.); w.lab_spilt(Stuff::Blood, AT.0 + a.cos() * r, AT.1 + a.sin() * r, 0.01); }
 }
 /// Every plate it has room for.
-fn suited() -> World { let mut w = prism(); suit(&mut w); w }
+fn suited() -> World { thread_local! { static ONE: World = { let mut w = prism(); suit(&mut w); w }; } ONE.with(Clone::clone) }
 fn suit(w: &mut World) { for _ in 0..12 { if w.mobs[0].armour() >= 1. { break; } spill(w, 200, 1.); (w.player.x, w.player.y) = (3.5, 11.); pin(w, 5.); } assert_eq!(w.mobs[0].plates(), 6); w.mobs[0].hp = w.mobs[0].max_hp; w.grains.clear(); *w = tidy(std::mem::replace(w, World::lab(5))); }
 /// The same one, in a room where nothing has been spilt.
 fn tidy(mut w: World) -> World { let mut to = World::lab(5); to.mobs.clear(); std::mem::swap(&mut to.mobs, &mut w.mobs); to }
@@ -150,12 +150,16 @@ fn a_whole_suit_makes_it_slow() {
 // ------------------------------------------------------------ breaking
 #[test]
 fn an_edge_skates_off_a_whole_suit_and_weight_cracks_it() {
-    let one = |a: Weapon, full: bool| { let mut w = if full { suited() } else { stripped() }; wield(&mut w, a); let had = w.mobs[0].body.worn; let hurt = blow(&mut w, (0., 1.2), 0.); (hurt, had.saturating_sub(w.mobs[0].body.worn), said(&w, tuning::changes::prism::RINGS)) };
-    let (sword, axe, bare) = (one(Weapon::Sword, true), one(Weapon::Axe, true), one(Weapon::Sword, false));
-    println!("sword {sword:?}, axe {axe:?}, sword on none {bare:?}");
-    assert!(sword.0 == 0 && sword.2 == 1, "it rings, and that is all: {sword:?}");
+    let one = |a: Weapon, full: bool| { let mut w = if full { suited() } else { stripped() }; wield(&mut w, a); let hurt = blow(&mut w, (0., 1.2), 0.); (hurt, said(&w, tuning::changes::prism::RINGS)) };
+    let (sword, bare) = (one(Weapon::Sword, true), one(Weapon::Sword, false));
+    assert!(sword.1 == 1, "it rings: {sword:?}");
+    assert!(bare.0 >= 2 && bare.1 == 0, "{bare:?}");
+    // Here and there an edge finds a seam. So it is struck all over its front.
+    let all_over = |a: Weapon| (0..9).flat_map(|p| (0..13).map(move |b| (0.1 - p as f32 * 0.07, (b as f32 - 6.) * 0.03))).map(|(pitch, beside)| struck(a, pitch, beside)).fold((0, 0), |n, s| (n.0 + (s.0 > 0) as u32, n.1 + s.1));
+    let (sword, axe) = (all_over(Weapon::Sword), all_over(Weapon::Axe));
+    println!("of 117 places: a sword does harm at {} and costs {} of the plates, an axe at {} and {}", sword.0, sword.1, axe.0, axe.1);
+    assert!(sword.0 <= 11 && axe.0 >= 106, "and that is all: {sword:?}, {axe:?}");
     assert!(axe.1 > sword.1 * 3, "{axe:?} against {sword:?}");
-    assert!(bare.0 >= 2 && bare.2 == 0, "{bare:?}");
 }
 
 /// One blow at a whole suit, so many radians beside its middle: the harm, the plates' grains it cost, and the rest of it.
@@ -178,19 +182,21 @@ fn a_point_finds_the_gap() {
     assert!(gap.0 >= 2 && edge.0 == 0, "{gap:?} {edge:?}");
     assert!(plate.0 == 0 && plate.1 > 0, "it met the plate, and that is all: {plate:?}");
 }
-/// Plain steel does for it, sooner the less it wears. From eight sides, for what covers it on one is not there on another.
+/// Plain steel does for it, sooner the less it wears. From all sides, for what covers it on one is not there on another: behind it there is a
+/// place where more plates make a better mark.
 #[test]
 fn plain_fighting_is_enough() {
-    let mut all = (0, 0, 0);
+    let (mut all, mut more) = ((0, 0, 0), 0);
     let (bare, met, full) = (stripped(), prism(), suited());
-    for k in 0..8 {
-        let of = |w: &World| blows_on(Weapon::Sword, w.clone(), k as f32 * std::f32::consts::FRAC_PI_4);
+    for k in 0..40 {
+        let of = |w: &World| blows_on(Weapon::Sword, w.clone(), k as f32 * std::f32::consts::TAU / 40.);
         let (bare, met, full) = (of(&bare), of(&met), of(&full));
         println!("a sword, side {k}: bare {bare}, as met {met}, in all its plates {full}");
-        assert!(bare < met && met <= full && (4..=9).contains(&met) && full <= 14, "side {k}: {bare} {met} {full}");
+        assert!(bare < met && (4..=9).contains(&met) && bare < full && full <= 14, "side {k}: {bare} {met} {full}");
         all = (all.0 + bare, all.1 + met, all.2 + full);
+        more += (met <= full) as u32;
     }
-    assert!(all.0 < all.1 && all.1 < all.2, "{all:?}");
+    assert!(all.0 * 2 < all.1 && all.1 * 11 < all.2 * 10 && more > 20, "{all:?}, and no fewer with all its plates from {more} sides");
 }
 #[test]
 #[ignore = "a measurement"]

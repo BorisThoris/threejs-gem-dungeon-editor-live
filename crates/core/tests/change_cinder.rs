@@ -33,10 +33,12 @@ fn hard(w: &World, z: Zone) -> f32 {
 }
 fn own(w: &World) -> usize { w.events.iter().filter(|x| x.kind == Ev::Seethe && x.n == OWN).count() }
 fn wield(w: &mut World, a: Weapon) { w.equip(a); for _ in 0..60 { step(w, Input::default()); } }
-fn blow(w: &mut World, d: f32, pitch: f32) -> i32 {
+fn blow(w: &mut World, d: f32, pitch: f32) -> i32 { blow_on(w, d, pitch, false) }
+/// The same. What has set is as long cold as anything gets until it is struck, also what sets while the blow is on its way.
+fn blow_on(w: &mut World, d: f32, pitch: f32, cold: bool) -> i32 {
     (w.player.x, w.player.y, w.player.ready_at) = (AT.0, AT.1 + d, 0.);
     let had = w.mobs[0].hp;
-    for k in 0..60 { for m in w.mobs.iter_mut().filter(|m| m.mode != Mode::Dead).take(1) { (m.x, m.y) = AT; m.set(Mode::Stagger); m.timer = 9.; } step(w, Input { attack: k == 0, pitch, ..Default::default() }); }
+    for k in 0..60 { for m in w.mobs.iter_mut().filter(|m| m.mode != Mode::Dead).take(1) { (m.x, m.y) = AT; m.set(Mode::Stagger); m.timer = 9.; if cold { for s in &mut m.body.skin { s.frail = 0; } } } step(w, Input { attack: k == 0, pitch, ..Default::default() }); }
     had - w.mobs.first().map_or(0, |m| m.hp)
 }
 fn blows(a: Weapon, d: f32, pitch: Option<f32>, ready: impl Fn(&mut World)) -> u32 {
@@ -218,9 +220,10 @@ fn what_has_set_breaks_off_in_lumps() {
         pin(&mut w, 0.1);
         wield(&mut w, a);
         if wetted { wet(&mut w, 0.7); }
-        if old { for s in &mut w.mobs[0].body.skin { s.frail = 0; } }
         let (left, worth) = (w.mobs[0].body.left, all(&w));
-        let hurt = blow(&mut w, 1.2, -0.85);
+        let hurt = blow_on(&mut w, 1.2, -0.85, old);
+        // Nobody counts the grains of a body before something happens to it.
+        let left = if left == 0 { w.mobs[0].body.skin.len() as _ } else { left };
         assert!((all(&w) - worth).abs() < 0.5, "{} of {worth}", all(&w));
         (hurt, (left as f32 - w.mobs[0].body.left as f32) / w.mobs[0].body.skin.len() as f32)
     };

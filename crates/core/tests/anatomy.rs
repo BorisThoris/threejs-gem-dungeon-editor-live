@@ -19,6 +19,8 @@ fn meet(clad: bool, d: f32) -> World {
     w
 }
 const UP: f32 = -std::f32::consts::FRAC_PI_2;
+/// After so many steps a guard who is held where he is stands as he did.
+const BREATH: u32 = 21;
 fn wait(w: &mut World, s: f32) { for _ in 0..(s * 60.) as u32 { w.player.lives = 9; w.step(&Input { aim: Some(UP), ..Default::default() }); w.audit().unwrap(); } }
 fn saw(w: &World, e: Ev) -> bool { w.events.iter().any(|x| x.kind == e) }
 fn all(w: &World) -> f32 { w.mobs.iter().map(ether::weight).sum::<f32>() + w.loose().1 + w.player.ether }
@@ -34,16 +36,23 @@ fn swing(w: &mut World, pitch: f32, k: u32) {
 
 #[test]
 fn armour_comes_off_before_the_bones_do() {
-    let (mut bare, mut clad) = (meet(false, 1.3), meet(true, 1.3));
-    let hp = clad.mobs[0].hp;
-    assert_eq!(clad.mobs[0].armour(), 1.);
-    blow(&mut bare, 0.);
-    blow(&mut clad, 0.);
-    assert!(saw(&clad, Ev::Clang), "iron rings");
-    assert!(clad.mobs[0].armour() < 1., "and is cut away");
-    assert!(clad.mobs[0].hp > bare.mobs[0].hp, "{} of {hp} in armour, {} without", clad.mobs[0].hp, bare.mobs[0].hp);
     let flesh = |w: &World| { let b = &w.mobs[0].body; let own = (b.skin.len() as u32 - b.clad) as f32; (b.left - b.worn) as f32 / own };
-    assert!(flesh(&clad) > flesh(&bare), "what is under it is spared");
+    // A guard breathes, and where the edge meets him depends on when it comes. So he is struck at every step of one breath.
+    let (mut spared, mut open) = (0., 0.);
+    for k in 0..BREATH {
+        let (mut bare, mut clad) = (meet(false, 1.3), meet(true, 1.3));
+        for w in [&mut bare, &mut clad] { for _ in 0..k { w.mobs[0].set(Mode::Stagger); w.step(&Input { aim: Some(UP), ..Default::default() }); } w.events.clear(); }
+        let hp = clad.mobs[0].hp;
+        assert_eq!(clad.mobs[0].armour(), 1.);
+        blow(&mut bare, 0.);
+        blow(&mut clad, 0.);
+        assert!(saw(&clad, Ev::Clang), "iron rings");
+        assert!(clad.mobs[0].armour() < 1., "and is cut away");
+        assert!(clad.mobs[0].hp > bare.mobs[0].hp, "{} of {hp} in armour, {} without", clad.mobs[0].hp, bare.mobs[0].hp);
+        (spared, open) = (spared + flesh(&clad) / BREATH as f32, open + flesh(&bare) / BREATH as f32);
+    }
+    println!("left of the flesh: {spared:.3} in armour, {open:.3} without");
+    assert!(spared > open + 0.03, "what is under it is spared: {spared} in armour, {open} without");
 }
 
 #[test]

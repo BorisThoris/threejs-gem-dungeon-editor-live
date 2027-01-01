@@ -17,7 +17,8 @@ fn wait(w: &mut World, secs: f32) { let aim = Some(w.player.face); for _ in 0..(
 /// Waits for something, and says whether it came.
 fn until(w: &mut World, secs: f32, is: impl Fn(&World) -> bool) -> bool { for _ in 0..(secs * 10.) as u32 { if is(w) { return true; } wait(w, 0.1); } is(w) }
 fn put(w: &mut World, at: (f32, f32), face: f32) { let p = &mut w.player; (p.x, p.y, p.px, p.py, p.face) = (at.0, at.1, at.0, at.1, face); }
-fn cage(of: Stuff) -> (World, usize, usize) { let (mut w, b, s) = World::lab_cage(5, of); assert_eq!(stuff(&w.floor.things[b]), of); put(&mut w, AWAY, PI); wait(&mut w, 0.5); (w, b, s) }
+fn cage(of: Stuff) -> (World, usize, usize) { cage_of(5, of) }
+fn cage_of(seed: u32, of: Stuff) -> (World, usize, usize) { let (mut w, b, s) = World::lab_cage(seed, of); assert_eq!(stuff(&w.floor.things[b]), of); put(&mut w, AWAY, PI); wait(&mut w, 0.5); (w, b, s) }
 fn shut(w: &World) -> bool { w.floor.flags[w.floor.idx(BARS.0, BARS.1)] & SOLID != 0 }
 fn left(w: &World, b: usize) -> f32 { if w.floor.things[b].gone { 0. } else { w.prop(b).map_or(1., |p| p.body.left as f32 / p.body.skin.len() as f32) } }
 /// Stands in front of the bars and strikes until they are down, at most so often. Says how many it took.
@@ -52,13 +53,19 @@ fn opens(w: &mut World) {
 fn wood_gives_to_an_axe_and_sooner_than_to_a_sword() {
     // At the breast of whoever strikes: a blow goes in where one looks.
     const LOW: f32 = -0.1;
-    let (mut w, b, _) = cage(Stuff::Wood);
-    let axe = strike(&mut w, b, Weapon::Axe, LOW, 12).expect("an axe is for wood");
-    is_through(&mut w, b);
-    let (mut w, b, _) = cage(Stuff::Wood);
-    let sword = strike(&mut w, b, Weapon::Sword, LOW, 30).expect("a sword does it in the end");
-    println!("wood: axe {axe}, sword {sword}");
-    assert!(axe > 1 && axe < sword);
+    // No two blows slant alike, and a lucky sword is as quick as an axe. So there are many of these.
+    let (mut axes, mut swords) = (0, 0);
+    for seed in 0..24 {
+        let (mut w, b, _) = cage_of(seed, Stuff::Wood);
+        let axe = strike(&mut w, b, Weapon::Axe, LOW, 12).expect("an axe is for wood");
+        is_through(&mut w, b);
+        let (mut w, b, _) = cage_of(seed, Stuff::Wood);
+        let sword = strike(&mut w, b, Weapon::Sword, LOW, 30).expect("a sword does it in the end");
+        println!("wood {seed}: axe {axe}, sword {sword}");
+        assert!(axe > 1, "one blow is not enough");
+        (axes, swords) = (axes + axe, swords + sword);
+    }
+    assert!(axes * 10 < swords * 9, "axe {axes}, sword {swords}");
 }
 
 #[test]
@@ -217,7 +224,11 @@ fn a_guard_killed_there_holds_them_up_too() {
         if let Some(m) = w.mobs.iter_mut().find(|m| m.id == id) { (m.x, m.y) = PAN; }
         put(&mut w, (8.6, PAN.1), PI);
         step(&mut w, &Input { aim: Some(PI), attack: true, ..Default::default() });
-        for _ in 0..40 { step(&mut w, &Input { aim: Some(PI), ..Default::default() }); }
+        // He would step aside from a blow he sees coming, and this is about one who dies on the pan.
+        for _ in 0..40 {
+            if let Some(m) = w.mobs.iter_mut().find(|m| m.id == id && m.mode != Mode::Dead) { (m.x, m.y) = PAN; }
+            step(&mut w, &Input { aim: Some(PI), ..Default::default() });
+        }
     }
     assert!(dead(&w));
     put(&mut w, AWAY, PI);
